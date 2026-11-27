@@ -9,8 +9,10 @@ import "@solana/wallet-adapter-react-ui/styles.css";
 export default function RootLayout({ children }) {
   const endpoint = useMemo(
     () => process.env.NEXT_PUBLIC_SOLANA_RPC_URL || clusterApiUrl("devnet"),
-    []
+    new Array()
   );
+
+  const wallets = useMemo(() => new Array(), new Array());
 
   return (
     <html lang="en">
@@ -20,7 +22,7 @@ export default function RootLayout({ children }) {
       </head>
       <body className="bg-[#0b0e11] text-white font-mono antialiased">
         <ConnectionProvider endpoint={endpoint}>
-          <WalletProvider wallets={[]} autoConnect>
+          <WalletProvider wallets={wallets} autoConnect>
             <WalletModalProvider>{children}</WalletModalProvider>
           </WalletProvider>
         </ConnectionProvider>
