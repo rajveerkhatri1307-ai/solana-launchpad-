@@ -9,7 +9,7 @@ import { walletAdapterIdentity } from "@metaplex-foundation/umi-signer-wallet-ad
 import { createAndMint, mplTokenMetadata, TokenStandard } from "@metaplex-foundation/mpl-token-metadata";
 import { generateSigner, percentAmount, publicKey as umiPublicKey, sol, none } from "@metaplex-foundation/umi";
 import { transferSol, setAuthority, AuthorityType } from "@metaplex-foundation/mpl-toolbox";
-import { Plus, LineChart, Wallet, ExternalLink, Copy, Check, X, Flame, Sparkles, TrendingUp, ArrowLeft } from "lucide-react";
+import { Plus, LineChart, Wallet, ExternalLink, Copy, Check, X, Flame, Sparkles, TrendingUp, ArrowLeft, Users } from "lucide-react";
 
 const TREASURY = process.env.NEXT_PUBLIC_TREASURY_WALLET || "11111111111111111111111111111111";
 
@@ -18,8 +18,8 @@ export default function AllInOneApp() {
   const wallet = useWallet();
 
   const [view, setView] = useState("home");
-  const [trending, setTrending] = useState();
-  const [newest, setNewest] = useState();
+  const [trending, setTrending] = useState(new Array());
+  const [newest, setNewest] = useState(new Array());
   const [tab, setTab] = useState("trending");
   const [loadingCoins, setLoadingCoins] = useState(true);
   const [chartCoin, setChartCoin] = useState(null);
@@ -47,15 +47,18 @@ export default function AllInOneApp() {
         ]);
         const boosts = await bRes.json();
         const latest = await lRes.json();
-        const tAddrs = Array.from(new Set((Array.isArray(boosts) ? boosts :).filter((b) => b.chainId === "solana").map((b) => b.tokenAddress))).slice(0, 20);
-        const nAddrs = Array.from(new Set((Array.isArray(latest) ? latest :).filter((b) => b.chainId === "solana").map((b) => b.tokenAddress))).slice(0, 20);
+        const safeBoosts = Array.isArray(boosts) ? boosts : new Array();
+        const safeLatest = Array.isArray(latest) ? latest : new Array();
+
+        const tAddrs = Array.from(new Set(safeBoosts.filter((b) => b.chainId === "solana").map((b) => b.tokenAddress))).slice(0, 20);
+        const nAddrs = Array.from(new Set(safeLatest.filter((b) => b.chainId === "solana").map((b) => b.tokenAddress))).slice(0, 20);
 
         const enrich = async (addrs) => {
-          if (!addrs.length) return;
+          if (!addrs.length) return new Array();
           const res = await fetch(`https://dexscreener.com{addrs.join(",")}`);
           const data = await res.json();
           const map = new Map();
-          (data.pairs ||).forEach((p) => {
+          (data.pairs || new Array()).forEach((p) => {
             if (p.chainId === "solana" && !map.has(p.baseToken.address)) map.set(p.baseToken.address, p);
           });
           return Array.from(map.values());
@@ -73,7 +76,7 @@ export default function AllInOneApp() {
     loadCoins();
     const id = setInterval(loadCoins, 30000);
     return () => clearInterval(id);
-  },);
+  }, new Array());
 
   const openWalletModal = async (coin) => {
     setWalletCoin(coin);
@@ -88,6 +91,13 @@ export default function AllInOneApp() {
     } finally {
       setChecking(false);
     }
+  };
+
+  const formatMoney = (num) => {
+    if (!num) return "—";
+    if (num >= 1_000_000) return `$${(num / 1_000_000).toFixed(2)}M`;
+    if (num >= 1_000) return `$${(num / 1_000).toFixed(1)}K`;
+    return `$${num.toFixed(0)}`;
   };
 
   const totalFee = (0.02 + (revokeMint ? 0.01 : 0) + (revokeFreeze ? 0.01 : 0)).toFixed(2);
@@ -177,140 +187,123 @@ export default function AllInOneApp() {
                   <h2 className="text-xl font-bold">{king.baseToken.name} <span className="text-gray-400 text-sm">(${king.baseToken.symbol})</span></h2>
                   <div className="flex flex-wrap gap-4 text-xs text-gray-300 mt-1">
                     <span>Price: ${Number(king.priceUsd || 0).toFixed(6)}</span>
-                    <span>MCap: ${king.fdv ? (king.fdv / 1000).toFixed(1) + "K" : "N/A"}</span>
+                    <span className="text-[#86efac] font-bold">Market Cap: {formatMoney(king.marketCap || king.fdv)}</span>
+                    <span>24h Vol: {formatMoney(king.volume?.h24)}</span>
                     <span className={(king.priceChange?.h24 || 0) >= 0 ? "text-[#86efac]" : "text-red-400"}>24h: {(king.priceChange?.h24 || 0).toFixed(2)}%</span>
                   </div>
                 </div>
               </div>
-              <div className="flex gap-3 w-full md:w-auto">
-                <button onClick={() => setChartCoin(king)} className="flex-1 md:flex-initial flex items-center justify-center gap-2 bg-[#0b0e11] border border-gray-700 text-xs font-bold px-4 py-2.5 rounded"><LineChart className="w-4 h-4 text-[#86efac]" /> Live Chart</button>
-                <button onClick={() => openWalletModal(king)} className="flex-1 md:flex-initial flex items-center justify-center gap-2 bg-[#86efac] text-black text-xs font-bold px-4 py-2.5 rounded"><Wallet className="w-4 h-4" /> View in Your Wallet</button>
-              </div>
-            </div>
-          )}
+              <div className="flex flex-wrap gap-2 w-full md:w-auto">
+                <button onClick={() => setChartCoin(king)} className="flex-1 md:flex-initial flex items-center justify-center gap-1.5 bg-[#0b0e11] border border-gray-700 text-xs font-bold px-3.5 py-2.5 rounded"><LineChart className="w-4 h-4 text-[#86efac]" /> Chart</button>
+                <a href={`https://solscan.io{king.baseToken.address}#holders`} target="_blank" rel="noreferrer" className="flex-1 md:flex-initial flex items-center justify-center gap-1.5 bg-[#0b0e11] border border-gray-700 text-xs font-bold px-3.5 py-2.5 rounded"><Users className="w-4 h-4 text-[#86efac]" /> Holders</a>
+Use code with caution.
+<button onClick={() => openWalletModal(king)} className="flex-1 md:flex-initial flex items-center justify-center gap-1.5 bg-[#86efac] text-black text-xs font-bold px-4 py-2.5 rounded"> In Wallet
 
-          <div className="flex flex-wrap gap-2 mb-6">
-            <button onClick={() => setTab("trending")} className={`flex items-center gap-1.5 px-4 py-2 rounded text-xs font-bold ${tab === "trending" ? "bg-[#86efac] text-black" : "bg-[#13171d] text-gray-300 border border-gray-800"}`}><Flame className="w-3.5 h-3.5" /> Trending Movers</button>
-            <button onClick={() => setTab("new")} className={`flex items-center gap-1.5 px-4 py-2 rounded text-xs font-bold ${tab === "new" ? "bg-[#86efac] text-black" : "bg-[#13171d] text-gray-300 border border-gray-800"}`}><Sparkles className="w-3.5 h-3.5" /> Newly Minted</button>
-            <button onClick={() => setTab("gainers")} className={`flex items-center gap-1.5 px-4 py-2 rounded text-xs font-bold ${tab === "gainers" ? "bg-[#86efac] text-black" : "bg-[#13171d] text-gray-300 border border-gray-800"}`}><TrendingUp className="w-3.5 h-3.5" /> Top Gainers %</button>
-          </div>
 
-          {loadingCoins ? (
-            <div className="text-center py-20 text-gray-400 text-sm">Loading live Solana trending & newly minted coins...</div>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {list.map((coin) => {
-                const chg = coin.priceChange?.h24 || 0;
-                return (
-                  <div key={coin.baseToken.address} className="bg-[#13171d] border border-gray-800 hover:border-[#86efac]/60 rounded-lg p-4 flex flex-col justify-between">
-                    <div className="flex items-start gap-3 mb-4">
-                      <img src={coin.info?.imageUrl || "https://placehold.co"} alt={coin.baseToken.name} className="w-14 h-14 rounded object-cover bg-[#0b0e11] border border-gray-700 shrink-0" />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <h3 className="font-bold text-sm truncate">{coin.baseToken.name}</h3>
-                          <span className={`text-xs font-bold px-1.5 py-0.5 rounded shrink-0 ${chg >= 0 ? "bg-[#86efac]/10 text-[#86efac]" : "bg-red-500/10 text-red-400"}`}>{chg >= 0 ? `+${chg.toFixed(1)}%` : `${chg.toFixed(1)}%`}</span>
-                        </div>
-                        <p className="text-xs text-gray-400">${coin.baseToken.symbol}</p>
-                        <div className="flex gap-2 text-[11px] text-gray-300 mt-2">
-                          <span>${Number(coin.priceUsd || 0).toFixed(6)}</span>
-                          <span>•</span>
-                          <span>MCap: ${coin.fdv ? (coin.fdv / 1000).toFixed(1) + "K" : "—"}</span>
-                        </div>
-                      </div>
-                    </div>
-                    <div className="grid grid-cols-2 gap-2 pt-3 border-t border-gray-800">
-                      <button onClick={() => setChartCoin(coin)} className="flex items-center justify-center gap-1.5 bg-[#0b0e11] border border-gray-700 text-xs py-2 rounded"><LineChart className="w-3.5 h-3.5 text-[#86efac]" /> Live Chart</button>
-                      <button onClick={() => openWalletModal(coin)} className="flex items-center justify-center gap-1.5 bg-[#86efac]/15 hover:bg-[#86efac] text-[#86efac] hover:text-black border border-[#86efac]/40 font-bold text-xs py-2 rounded"><Wallet className="w-3.5 h-3.5" /> View in Wallet</button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
+)}
+<button onClick={() => setTab("trending")} className={flex items-center gap-1.5 px-4 py-2 rounded text-xs font-bold ${tab === "trending" ? "bg-[#86efac] text-black" : "bg-[#13171d] text-gray-300 border border-gray-800"}}> Trending Movers
+<button onClick={() => setTab("new")} className={flex items-center gap-1.5 px-4 py-2 rounded text-xs font-bold ${tab === "new" ? "bg-[#86efac] text-black" : "bg-[#13171d] text-gray-300 border border-gray-800"}}> Newly Minted
+<button onClick={() => setTab("gainers")} className={flex items-center gap-1.5 px-4 py-2 rounded text-xs font-bold ${tab === "gainers" ? "bg-[#86efac] text-black" : "bg-[#13171d] text-gray-300 border border-gray-800"}}> Top Gainers %
+{loadingCoins ? (
+Loading live Solana trending & newly minted coins...
+) : (
 
-          <button onClick={() => { setMintAddress(""); setView("create"); }} title="Create New Coin" className="fixed bottom-6 right-6 z-40 w-14 h-14 rounded-full bg-[#86efac] hover:bg-[#4ade80] text-black flex items-center justify-center shadow-2xl">
-            <Plus className="w-7 h-7" />
-          </button>
-        </main>
-      ) : (
-        <main className="max-w-lg w-full mx-auto px-4 py-8 flex-1">
-          <div className="bg-[#13171d] border border-gray-800 rounded-lg p-6">
-            {!mintAddress ? (
-              <>
-                <h1 className="text-lg font-bold text-[#86efac] mb-1">[start a new coin]</h1>
-                <p className="text-xs text-gray-400 mb-6">Non-custodial SPL token creator. 100% mints directly to your wallet.</p>
-                <form onSubmit={handleCreateCoin} className="space-y-4 text-sm">
-                  <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Coin Name (e.g. Chai Coin)" className="w-full bg-[#0b0e11] border border-gray-700 rounded p-2.5 text-white outline-none focus:border-[#86efac]" />
-                  <input required value={symbol} onChange={(e) => setSymbol(e.target.value.toUpperCase())} placeholder="Ticker (e.g. CHAI)" className="w-full bg-[#0b0e11] border border-gray-700 rounded p-2.5 text-white outline-none focus:border-[#86efac]" />
-                  <input type="number" required value={supply} onChange={(e) => setSupply(e.target.value)} placeholder="Total Supply" className="w-full bg-[#0b0e11] border border-gray-700 rounded p-2.5 text-white outline-none focus:border-[#86efac]" />
-                  <textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Description..." className="w-full bg-[#0b0e11] border border-gray-700 rounded p-2.5 text-white outline-none focus:border-[#86efac]" />
-                  <input type="file" accept="image/*" required onChange={(e) => setFile(e.target.files?. || null)} className="w-full text-xs text-gray-400 file:mr-4 file:py-2 file:px-4 file:rounded file:border-0 file:bg-[#86efac] file:text-black file:font-bold" />
-                  <div className="pt-3 border-t border-gray-800 space-y-2 text-xs">
-                    <label className="flex items-center justify-between cursor-pointer"><span>Revoke Mint Authority (+0.01 SOL)</span><input type="checkbox" checked={revokeMint} onChange={(e) => setRevokeMint(e.target.checked)} className="accent-[#86efac]" /></label>
-                    <label className="flex items-center justify-between cursor-pointer"><span>Revoke Freeze Authority (+0.01 SOL)</span><input type="checkbox" checked={revokeFreeze} onChange={(e) => setRevokeFreeze(e.target.checked)} className="accent-[#86efac]" /></label>
-                  </div>
-                  <button type="submit" disabled={minting} className="w-full bg-[#86efac] hover:bg-[#4ade80] text-black font-bold py-3 rounded transition disabled:opacity-50">{minting ? "minting on solana..." : `launch coin (${totalFee} SOL)`}</button>
-                </form>
-              </>
-            ) : (
-              <div className="space-y-4 text-xs">
-                <p className="text-[#86efac] font-bold text-sm">✓ {name} (${symbol}) Minted Successfully!</p>
-                <div className="flex items-center gap-2 bg-[#0b0e11] border border-gray-700 rounded p-2.5">
-                  <span className="truncate flex-1">{mintAddress}</span>
-                  <button onClick={() => { navigator.clipboard.writeText(mintAddress); setCopied(mintAddress); setTimeout(() => setCopied(""), 2000); }} className="flex items-center gap-1 bg-[#86efac] text-black font-bold px-2.5 py-1 rounded">{copied === mintAddress ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}{copied === mintAddress ? "Copied" : "Copy"}</button>
-                </div>
-                <div className="bg-[#0b0e11] border border-gray-800 rounded p-3 space-y-1 text-gray-300">
-                  <p className="font-bold text-white">Next Steps to Make Your Coin Tradable:</p>
-                  <p>1. Copy your Token Mint Address above.</p>
-                  <p>2. Open Raydium Liquidity Pool below & connect your wallet.</p>
-                  <p>3. Pair your tokens with SOL to start live trading.</p>
-                </div>
-                <a href="https://raydium.io" target="_blank" rel="noreferrer" className="w-full flex items-center justify-center gap-2 bg-[#86efac] text-black font-bold py-3 rounded">Open Raydium Liquidity Pool <ExternalLink className="w-4 h-4" /></a>
-                <a href={`https://solscan.io{mintAddress}`} target="_blank" rel="noreferrer" className="w-full flex items-center justify-center gap-2 bg-[#0b0e11] border border-gray-700 font-bold py-2.5 rounded text-[#86efac]">Verify on Solscan <ExternalLink className="w-3.5 h-3.5" /></a>
-              </div>
-            )}
-          </div>
-        </main>
-      )}
+{list.map((coin) => {
+const chg = coin.priceChange?.h24 || 0;
+return (
 
-      {chartCoin && (
-        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
-          <div className="bg-[#13171d] border border-gray-700 rounded-lg w-full max-w-4xl h-[75vh] flex flex-col overflow-hidden">
-            <div className="flex items-center justify-between px-4 py-3 border-b border-gray-800">
-              <span className="font-bold text-sm text-[#86efac]">{chartCoin.baseToken.name} (${chartCoin.baseToken.symbol}) — Live Chart</span>
-              <button onClick={() => setChartCoin(null)} className="text-gray-400 hover:text-white"><X className="w-5 h-5" /></button>
-            </div>
-            <iframe src={`https://dexscreener.com{chartCoin.baseToken.address}?embed=1&theme=dark&trades=0&info=0`} className="w-full h-full border-0" title="Live Chart" />
-          </div>
-        </div>
-      )}
 
-      {walletCoin && (
-        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
-          <div className="bg-[#13171d] border border-gray-700 rounded-lg w-full max-w-md p-5 space-y-4">
-            <div className="flex items-center justify-between border-b border-gray-800 pb-3">
-              <span className="font-bold text-sm text-[#86efac]">View {walletCoin.baseToken.symbol} in Your Wallet</span>
-              <button onClick={() => setWalletCoin(null)} className="text-gray-400 hover:text-white"><X className="w-5 h-5" /></button>
-            </div>
-            <div className="bg-[#0b0e11] border border-gray-800 rounded p-3 text-xs">
-              <p className="text-gray-400 mb-1">Your Connected Wallet Balance:</p>
-              {!wallet.publicKey ? <p className="text-yellow-400">Connect your Phantom/Solflare wallet at the top first.</p> : checking ? <p className="text-gray-300">Checking Solana blockchain...</p> : <p className="text-lg font-bold text-[#86efac]">{balance} {walletCoin.baseToken.symbol}</p>}
-            </div>
-            <div className="text-xs">
-              <p className="text-gray-400 mb-1">Token Mint Address (Paste into Phantom or Trust Wallet):</p>
-              <div className="flex items-center gap-2 bg-[#0b0e11] border border-gray-700 rounded p-2">
-                <span className="truncate flex-1">{walletCoin.baseToken.address}</span>
-                <button onClick={() => { navigator.clipboard.writeText(walletCoin.baseToken.address); setCopied(walletCoin.baseToken.address); setTimeout(() => setCopied(""), 2000); }} className="flex items-center gap-1 bg-[#86efac] text-black font-bold px-2.5 py-1 rounded shrink-0">{copied === walletCoin.baseToken.address ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}{copied === walletCoin.baseToken.address ? "Copied" : "Copy"}</button>
-              </div>
-            </div>
-            <a href={`https://solscan.io{walletCoin.baseToken.address}`} target="_blank" rel="noreferrer" className="w-full flex items-center justify-center gap-2 bg-[#0b0e11] border border-gray-700 text-xs font-bold py-2.5 rounded text-[#86efac]">Inspect Token on Solscan <ExternalLink className="w-3.5 h-3.5" /></a>
-          </div>
-        </div>
-      )}
+<img src={coin.info?.imageUrl || "https://placehold.co"} alt={coin.baseToken.name} className="w-14 h-14 rounded object-cover bg-[#0b0e11] border border-gray-700 shrink-0" />
 
-      <footer className="max-w-7xl mx-auto text-center text-[11px] text-gray-500 py-6 px-4 border-t border-gray-900">
-        Non-custodial Solana SPL token creator & live market data viewer. We do not facilitate token swaps, custody assets, or hold liquidity.
-      </footer>
-    </div>
-  );
+
+{coin.baseToken.name}
+<span className={text-xs font-bold px-1.5 py-0.5 rounded shrink-0 ${chg >= 0 ? "bg-[#86efac]/10 text-[#86efac]" : "bg-red-500/10 text-red-400"}}>{chg >= 0 ? +${chg.toFixed(1)}% : ${chg.toFixed(1)}%}
+\({coin.baseToken.symbol} • \){Number(coin.priceUsd || 0).toFixed(6)}
+MCap: {formatMoney(coin.marketCap || coin.fdv)}
+•
+Vol: {formatMoney(coin.volume?.h24)}
+
+
+
+
+<button onClick={() => setChartCoin(coin)} className="flex items-center justify-center gap-1 bg-[#0b0e11] hover:bg-gray-900 border border-gray-700 text-[11px] py-2 rounded"> Chart
+<a href={https://solscan.io{coin.baseToken.address}#holders} target="_blank" rel="noreferrer" className="flex items-center justify-center gap-1 bg-[#0b0e11] hover:bg-gray-900 border border-gray-700 text-[11px] py-2 rounded"> Holders
+<button onClick={() => openWalletModal(coin)} className="flex items-center justify-center gap-1 bg-[#86efac]/15 hover:bg-[#86efac] text-[#86efac] hover:text-black border border-[#86efac]/40 font-bold text-[11px] py-2 rounded"> Wallet
+
+
+);
+})}
+
+)}
+<button onClick={() => { setMintAddress(""); setView("create"); }} title="Create New Coin" className="fixed bottom-6 right-6 z-40 w-14 h-14 rounded-full bg-[#86efac] hover:bg-[#4ade80] text-black flex items-center justify-center shadow-2xl">
+
+
+
+) : (
+
+
+{!mintAddress ? (
+<>
+[start a new coin]
+Non-custodial SPL token creator. 100% mints directly to your wallet.
+<input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Coin Name (e.g. Chai Coin)" className="w-full bg-[#0b0e11] border border-gray-700 rounded p-2.5 text-white outline-none focus:border-[#86efac]" />
+<input required value={symbol} onChange={(e) => setSymbol(e.target.value.toUpperCase())} placeholder="Ticker (e.g. CHAI)" className="w-full bg-[#0b0e11] border border-gray-700 rounded p-2.5 text-white outline-none focus:border-[#86efac]" />
+<input type="number" required value={supply} onChange={(e) => setSupply(e.target.value)} placeholder="Total Supply" className="w-full bg-[#0b0e11] border border-gray-700 rounded p-2.5 text-white outline-none focus:border-[#86efac]" />
+<textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Description..." className="w-full bg-[#0b0e11] border border-gray-700 rounded p-2.5 text-white outline-none focus:border-[#86efac]" />
+<input type="file" accept="image/*" required onChange={(e) => setFile(e.target.files?. || null)} className="w-full text-xs text-gray-400 file:mr-4 file:py-2 file:px-4 file:rounded file:border-0 file:bg-[#86efac] file:text-black file:font-bold" />
+Revoke Mint Authority (+0.01 SOL)<input type="checkbox" checked={revokeMint} onChange={(e) => setRevokeMint(e.target.checked)} className="accent-[#86efac]" />
+Revoke Freeze Authority (+0.01 SOL)<input type="checkbox" checked={revokeFreeze} onChange={(e) => setRevokeFreeze(e.target.checked)} className="accent-[#86efac]" />
+{minting ? "minting on solana..." : launch coin (${totalFee} SOL)}
+
+</>
+) : (
+✓ {name} (${symbol}) Minted Successfully!
+{mintAddress}
+<button onClick={() => { navigator.clipboard.writeText(mintAddress); setCopied(mintAddress); setTimeout(() => setCopied(""), 2000); }} className="flex items-center gap-1 bg-[#86efac] text-black font-bold px-2.5 py-1 rounded">{copied === mintAddress ?  : }{copied === mintAddress ? "Copied" : "Copy"}
+
+Next Steps to Make Your Coin Tradable & Show Market Cap:
+1. Copy your Token Mint Address above.
+1. Open Raydium Liquidity Pool below & connect your wallet.
+1. Pair your tokens with SOL to open trading & live market cap.
+Open Raydium Liquidity Pool 
+<a href={https://solscan.io{mintAddress}#holders} target="_blank" rel="noreferrer" className="w-full flex items-center justify-center gap-2 bg-[#0b0e11] border border-gray-700 font-bold py-2.5 rounded text-[#86efac]">View Holders & Supply on Solscan 
+
+)}
+
+
+)}
+{chartCoin && (
+
+
+
+{chartCoin.baseToken.name} (${chartCoin.baseToken.symbol}) • MCap: {formatMoney(chartCoin.marketCap || chartCoin.fdv)}
+<button onClick={() => setChartCoin(null)} className="text-gray-400 hover:text-white">
+
+<iframe src={https://dexscreener.com{chartCoin.baseToken.address}?embed=1&theme=dark&trades=0&info=0} className="w-full h-full border-0" title="Live Chart" />
+
+
+)}
+{walletCoin && (
+
+
+
+View {walletCoin.baseToken.symbol} in Your Wallet
+<button onClick={() => setWalletCoin(null)} className="text-gray-400 hover:text-white">
+
+Your Connected Wallet Balance:
+{!wallet.publicKey ? Connect your Phantom/Solflare wallet at the top first. : checking ? Checking Solana blockchain... : {balance} {walletCoin.baseToken.symbol}}
+
+Token Mint Address (Paste into Phantom or Trust Wallet):
+{walletCoin.baseToken.address}
+<button onClick={() => { navigator.clipboard.writeText(walletCoin.baseToken.address); setCopied(walletCoin.baseToken.address); setTimeout(() => setCopied(""), 2000); }} className="flex items-center gap-1 bg-[#86efac] text-black font-bold px-2.5 py-1 rounded shrink-0">{copied === walletCoin.baseToken.address ?  : }{copied === walletCoin.baseToken.address ? "Copied" : "Copy"}
+
+
+<a href={https://solscan.io{walletCoin.baseToken.address}#holders} target="_blank" rel="noreferrer" className="w-full flex items-center justify-center gap-2 bg-[#0b0e11] border border-gray-700 text-xs font-bold py-2.5 rounded text-[#86efac]">View Holders & Info on Solscan 
+
+
+)}
+Non-custodial Solana SPL token creator & live market data viewer. We do not facilitate token swaps, custody assets, or hold liquidity.
+
+
+);
 }
