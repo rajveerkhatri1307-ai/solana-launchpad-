@@ -1,108 +1,124 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import { X, ExternalLink, TrendingUp, BarChart3, Droplets, Activity } from "lucide-react";
+import React, { useState, useRef } from "react";
+import { useConnection, useWallet } from "@solana/wallet-adapter-react";
+import { createUmi } from "@metaplex-foundation/umi-bundle-defaults";
+import { walletAdapterIdentity } from "@metaplex-foundation/umi-signer-wallet-adapters";
+import { createAndMint, mplTokenMetadata, TokenStandard } from "@metaplex-foundation/mpl-token-metadata";
+import { generateSigner, percentAmount, publicKey as umiPublicKey, sol, none } from "@metaplex-foundation/umi";
+import { transferSol, setAuthority, AuthorityType } from "@metaplex-foundation/mpl-toolbox";
+import { X, Lock, ImagePlus } from "lucide-react";
+import MintSuccessView from "./MintSuccessView";
 
-export default function ChartModal({ coin, onClose }) {
-  const [candles, setCandles] = useState(new Array());
-  const [loading, setLoading] = useState(true);
+const TREASURY = process.env.NEXT_PUBLIC_TREASURY_WALLET || "11111111111111111111111111111111";
 
-  useEffect(() => {
-    if (!coin) return;
-    setLoading(true);
-    setCandles(new Array());
+export default function CreateModal({ onClose }) {
+  const { connection } = useConnection();
+  const wallet = useWallet();
+  const fileRef = useRef(null);
 
-    const tokenAddr = coin.baseToken.address;
-    const baseApi = "https" + "://api." + "://geckoterminal.com";
+  const [name, setName] = useState("");
+  const [symbol, setSymbol] = useState("");
+  const [description, setDescription] = useState("");
+  const [website, setWebsite] = useState("");
+  const [twitter, setTwitter] = useState("");
+  const [telegram, setTelegram] = useState("");
+  const [file, setFile] = useState(null);
+  const [preview, setPreview] = useState("");
+  const [revokeMint, setRevokeMint] = useState(true);
+  const [revokeFreeze, setRevokeFreeze] = useState(true);
+  const [minting, setMinting] = useState(false);
+  const [mintAddress, setMintAddress] = useState("");
 
-    async function loadCandles() {
-      try {
-        let pool = coin.pairAddress;
-        if (!pool) {
-          const pRes = await fetch(baseApi + "/tokens/" + tokenAddr + "/pools?page=1");
-          const pJson = await pRes.json();
-          pool = pJson?.data?.at(0)?.attributes?.address;
-        }
-        if (!pool) return;
-        const oRes = await fetch(baseApi + "/pools/" + pool + "/ohlcv/hour?limit=24");
-        const oJson = await oRes.json();
-        const list = (oJson?.data?.attributes?.ohlcv_list || new Array()).reverse();
-        setCandles(list);
-      } catch (e) {
-        console.error(e);
-      } finally {
-        setLoading(false);
-      }
+  const pickPhoto = (e) => {
+    const f = e.target.files?.item(0) || null;
+    if (!f) return;
+    if (preview) URL.revokeObjectURL(preview);
+    setFile(f);
+    setPreview(URL.createObjectURL(f));
+  };
+
+  const launchCoin = async (e) => {
+    e.preventDefault();
+    if (!wallet.publicKey) return alert("Connect your Phantom or Solflare wallet first!");
+    if (!file) return alert("Tap the box at the top to add your coin photo!");
+    setMinting(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("name", name.trim());
+      fd.append("symbol", symbol.trim());
+      fd.append("description", description.trim());
+      fd.append("website", website.trim());
+      fd.append("twitter", twitter.trim());
+      fd.append("telegram", telegram.trim());
+
+      const upRes = await fetch("/api/upload", { method: "POST", body: fd });
+      const upData = await upRes.json();
+      if (!upRes.ok) throw new Error(upData.error || "IPFS upload failed");
+
+      const umi = createUmi(connection.rpcEndpoint).use(walletAdapterIdentity(wallet)).use(mplTokenMetadata());
+      const mint = generateSigner(umi);
+      let tx = createAndMint(umi, {
+        mint, authority: umi.identity, name: name.trim(), symbol: symbol.trim(), uri: upData.uri,
+        sellerFeeBasisPoints: percentAmount(0), decimals: 6, amount: BigInt("1000000000") * BigInt(1000000),
+        tokenOwner: umi.identity.publicKey, tokenStandard: TokenStandard.Fungible,
+      });
+      if (revokeMint) tx = tx.add(setAuthority(umi, { owned: mint.publicKey, owner: umi.identity, authorityType: AuthorityType.MintTokens, newAuthority: none() }));
+      if (revokeFreeze) tx = tx.add(setAuthority(umi, { owned: mint.publicKey, owner: umi.identity, authorityType: AuthorityType.FreezeAccount, newAuthority: none() }));
+      tx = tx.add(transferSol(umi, { source: umi.identity, destination: umiPublicKey(TREASURY), amount: sol(0.01) }));
+
+      await tx.sendAndConfirm(umi);
+      setMintAddress(mint.publicKey.toString());
+    } catch (err) {
+      alert("Minting failed: " + (err.message || "Check SOL balance"));
+    } finally {
+      setMinting(false);
     }
-    loadCandles();
-  }, [coin]);
-
-  if (!coin) return null;
-
-  const targetAddr = coin.pairAddress || coin.baseToken.address;
-  const externalUrl = "https" + "://www." + "://geckoterminal.com" + targetAddr;
-  const fmt = (n) => !n ? "—" : n >= 1e6 ? "$" + (n / 1e6).toFixed(2) + "M" : n >= 1e3 ? "$" + (n / 1e3).toFixed(1) + "K" : "$" + Number(n).toFixed(0);
-  const c24 = coin.priceChange?.h24 || 0;
-
-  const highs = candles.map((c) => c[2]);
-  const lows = candles.map((c) => c[3]);
-  const maxP = highs.length ? Math.max(...highs) : 1;
-  const minP = lows.length ? Math.min(...lows) : 0;
-  const span = maxP - minP || 1;
-  const toY = (price) => 170 - ((price - minP) / span) * 150;
+  };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-[#08130e] border border-emerald-500/50 rounded-2xl w-full max-w-3xl p-6 space-y-5 shadow-2xl">
-        <div className="flex items-center justify-between border-b border-emerald-900/60 pb-3.5">
-          <div className="flex items-center gap-3">
-            <img src={coin.info?.imageUrl || "https://placehold.co"} alt={coin.baseToken.symbol} className="w-10 h-10 rounded-xl object-cover border border-emerald-500/40" />
-            <div>
-              <h3 className="font-black text-base text-white">{coin.baseToken.name} <span className="text-emerald-400">(${coin.baseToken.symbol})</span></h3>
-              <span className="text-xs text-emerald-200/70">Live Price: <b className="text-white">${Number(coin.priceUsd || 0).toFixed(6)}</b></span>
+    <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+      <div className="bg-[#08130e] border border-emerald-500/40 rounded-2xl w-full max-w-lg p-6 shadow-2xl">
+        <div className="flex items-center justify-between border-b border-emerald-900/60 pb-3 mb-4">
+          <h2 className="text-base font-black text-emerald-400">[start a new coin]</h2>
+          <button type="button" onClick={onClose} className="text-gray-400 hover:text-white"><X className="w-5 h-5" /></button>
+        </div>
+        {mintAddress ? (
+          <MintSuccessView name={name} symbol={symbol} mintAddress={mintAddress} />
+        ) : (
+          <form onSubmit={launchCoin} className="space-y-3 text-xs">
+            <div onClick={() => fileRef.current?.click()} className="flex flex-col items-center justify-center w-full h-36 bg-[#040a07] hover:bg-emerald-950/40 border-2 border-dashed border-emerald-500/60 rounded-2xl cursor-pointer p-3 text-center">
+              {preview ? (
+                <><img src={preview} alt="Preview" className="w-16 h-16 rounded-full object-cover border-2 border-emerald-400" /><span className="text-[11px] font-bold text-emerald-300 mt-1">Tap to change photo</span></>
+              ) : (
+                <><div className="w-14 h-14 rounded-2xl bg-emerald-500/15 border border-emerald-500/40 flex items-center justify-center text-emerald-400 mb-1"><ImagePlus className="w-8 h-8" /></div><span className="font-black text-sm text-white">Tap to Add Coin Photo</span><span className="text-[11px] text-emerald-200/60">PNG, JPG, GIF or WEBP</span></>
+              )}
+              <input ref={fileRef} type="file" accept="image/*" onChange={pickPhoto} className="hidden" />
             </div>
-          </div>
-          <button onClick={onClose} className="p-1.5 rounded-lg bg-emerald-950/60 text-gray-300 hover:text-white"><X className="w-5 h-5" /></button>
-        </div>
-
-        <div className="bg-[#040a07] border border-emerald-900/60 rounded-2xl p-4">
-          <div className="flex justify-between text-xs mb-3">
-            <span className="text-emerald-200/70 font-bold flex items-center gap-1.5"><TrendingUp className="w-4 h-4 text-emerald-400" /> 24H LIVE HOURLY CANDLESTICKS</span>
-            <span className={`font-black ${c24 >= 0 ? "text-emerald-400" : "text-red-400"}`}>{c24 >= 0 ? "+" + c24.toFixed(2) + "%" : c24.toFixed(2) + "%"}</span>
-          </div>
-
-          {loading ? (
-            <div className="h-44 flex items-center justify-center text-emerald-400 text-xs font-bold animate-pulse">Loading live hourly candles...</div>
-          ) : candles.length > 0 ? (
-            <svg viewBox="0 0 480 180" className="w-full h-48">
-              {candles.map((c, i) => {
-                const x = i * 20 + 10;
-                const isGreen = c[4] >= c[1];
-                const color = isGreen ? "#10b981" : "#f87171";
-                const top = toY(Math.max(c[1], c[4]));
-                const bot = toY(Math.min(c[1], c[4]));
-                return (
-                  <g key={i}>
-                    <line x1={x} y1={toY(c[2])} x2={x} y2={toY(c[3])} stroke={color} strokeWidth="1.5" />
-                    <rect x={x - 5} y={top} width="10" height={Math.max(2, bot - top)} fill={color} rx="1.5" />
-                  </g>
-                );
-              })}
-            </svg>
-          ) : (
-            <div className="h-44 flex items-center justify-center text-emerald-200/60 text-xs">Fresh pool—hourly candles indexing soon.</div>
-          )}
-        </div>
-
-        <div className="grid grid-cols-3 gap-3 text-xs">
-          <div className="bg-[#040a07] border border-emerald-900/60 rounded-xl p-3"><span className="text-emerald-200/50 flex items-center gap-1"><BarChart3 className="w-3.5 h-3.5 text-emerald-400" /> Market Cap</span><b className="text-white text-sm mt-0.5 block">{fmt(coin.marketCap || coin.fdv)}</b></div>
-          <div className="bg-[#040a07] border border-emerald-900/60 rounded-xl p-3"><span className="text-emerald-200/50 flex items-center gap-1"><Activity className="w-3.5 h-3.5 text-emerald-400" /> 24h Volume</span><b className="text-emerald-400 text-sm mt-0.5 block">{fmt(coin.volume?.h24)}</b></div>
-          <div className="bg-[#040a07] border border-emerald-900/60 rounded-xl p-3"><span className="text-emerald-200/50 flex items-center gap-1"><Droplets className="w-3.5 h-3.5 text-emerald-400" /> Liquidity</span><b className="text-white text-sm mt-0.5 block">{fmt(coin.liquidity?.usd)}</b></div>
-        </div>
-
-        <a href={externalUrl} target="_blank" rel="noreferrer" className="w-full flex items-center justify-center gap-1.5 bg-emerald-500 hover:bg-emerald-400 text-black font-black text-xs py-3 rounded-xl transition">
-          Open Full Interactive Chart on GeckoTerminal <ExternalLink className="w-4 h-4" />
-        </a>
+            <div className="grid grid-cols-2 gap-2.5">
+              <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Coin Name" className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-2.5 text-white outline-none" />
+              <input required value={symbol} onChange={(e) => setSymbol(e.target.value.toUpperCase())} placeholder="Ticker ($SYMBOL)" className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-2.5 text-white outline-none" />
+            </div>
+            <div className="bg-[#040a07] border border-emerald-700/60 rounded-xl p-2.5 text-emerald-300 font-bold flex justify-between">
+              <span className="flex items-center gap-1"><Lock className="w-3.5 h-3.5" /> Fixed Supply:</span>
+              <span className="text-white">1,000,000,000 (6 Decimals)</span>
+            </div>
+            <textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Coin story..." className="w-full bg-[#040a07] border border-emerald-900/70 rounded-xl p-2.5 text-white outline-none" />
+            <div className="grid grid-cols-3 gap-2">
+              <input value={website} onChange={(e) => setWebsite(e.target.value)} placeholder="Website" className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-2 text-white outline-none" />
+              <input value={twitter} onChange={(e) => setTwitter(e.target.value)} placeholder="X / Twitter" className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-2 text-white outline-none" />
+              <input value={telegram} onChange={(e) => setTelegram(e.target.value)} placeholder="Telegram" className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-2 text-white outline-none" />
+            </div>
+            <div className="pt-2 border-t border-emerald-900/50 space-y-2">
+              <label className="flex items-center justify-between"><span>Revoke Mint Authority (Free)</span><input type="checkbox" checked={revokeMint} onChange={(e) => setRevokeMint(e.target.checked)} className="accent-emerald-400" /></label>
+              <label className="flex items-center justify-between"><span>Revoke Freeze Authority (Free)</span><input type="checkbox" checked={revokeFreeze} onChange={(e) => setRevokeFreeze(e.target.checked)} className="accent-emerald-400" /></label>
+            </div>
+            <button type="submit" disabled={minting} className="w-full bg-emerald-500 hover:bg-emerald-400 text-black font-black py-3 rounded-xl disabled:opacity-50">
+              {minting ? "Minting 1B Supply..." : "Launch Coin (0.01 SOL)"}
+            </button>
+          </form>
+        )}
       </div>
     </div>
   );
