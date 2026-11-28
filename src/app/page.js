@@ -13,6 +13,8 @@ import TokenomicsSim from "./TokenomicsSim";
 import HowItWorks from "./HowItWorks";
 import FaqSection from "./FaqSection";
 
+const DEX_API = "https://" + "://dexscreener.com";
+
 export default function HomePage() {
   const [trending, setTrending] = useState(new Array());
   const [newest, setNewest] = useState(new Array());
@@ -27,8 +29,8 @@ export default function HomePage() {
     async function loadCoins() {
       try {
         const [bRes, lRes] = await Promise.all([
-          fetch("https://dexscreener.com"),
-          fetch("https://dexscreener.com"),
+          fetch(DEX_API + "/token-boosts/top/v1"),
+          fetch(DEX_API + "/token-profiles/latest/v1"),
         ]);
         const boosts = await bRes.json();
         const latest = await lRes.json();
@@ -36,7 +38,7 @@ export default function HomePage() {
         const nAddrs = Array.from(new Set((Array.isArray(latest) ? latest : new Array()).filter((b) => b.chainId === "solana").map((b) => b.tokenAddress))).slice(0, 24);
         const enrich = async (addrs) => {
           if (!addrs.length) return new Array();
-          const res = await fetch("https://dexscreener.com" + addrs.join(","));
+          const res = await fetch(DEX_API + "/latest/dex/tokens/" + addrs.join(","));
           const data = await res.json();
           const map = new Map();
           (data.pairs || new Array()).forEach((p) => { if (p.chainId === "solana" && !map.has(p.baseToken.address)) map.set(p.baseToken.address, p); });
