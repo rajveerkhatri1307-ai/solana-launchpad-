@@ -10,7 +10,7 @@ import { transferSol, setAuthority, AuthorityType } from "@metaplex-foundation/m
 import { X, Lock, ImagePlus } from "lucide-react";
 import MintSuccessView from "./MintSuccessView";
 
-const TREASURY = process.env.NEXT_PUBLIC_TREASURY_WALLET || "11111111111111111111111111111111";
+const TREASURY = process.env.NEXT_PUBLIC_TREASURY_WALLET || "";
 
 export default function CreateModal({ onClose }) {
   const { connection } = useConnection();
@@ -53,14 +53,11 @@ export default function CreateModal({ onClose }) {
       fd.append("twitter", twitter.trim());
       fd.append("telegram", telegram.trim());
 
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 25000);
-      const upRes = await fetch("/api/upload", { method: "POST", body: fd, signal: ctrl.signal });
-      clearTimeout(timer);
+      const upRes = await fetch("/api/upload", { method: "POST", body: fd });
       const upData = await upRes.json();
-      if (!upRes.ok) throw new Error(upData.error || "Pinata IPFS upload failed");
+      if (!upRes.ok) throw new Error(upData.error || "IPFS upload failed");
 
-      setStatus("2/3 Approve transaction in Phantom...");
+      setStatus("2/3 Approve in Phantom...");
       const umi = createUmi(connection.rpcEndpoint).use(walletAdapterIdentity(wallet)).use(mplTokenMetadata());
       const mint = generateSigner(umi);
       let tx = createAndMint(umi, {
@@ -70,16 +67,15 @@ export default function CreateModal({ onClose }) {
       });
       if (revokeMint) tx = tx.add(setAuthority(umi, { owned: mint.publicKey, owner: umi.identity, authorityType: AuthorityType.MintTokens, newAuthority: none() }));
       if (revokeFreeze) tx = tx.add(setAuthority(umi, { owned: mint.publicKey, owner: umi.identity, authorityType: AuthorityType.FreezeAccount, newAuthority: none() }));
-      tx = tx.add(transferSol(umi, { source: umi.identity, destination: umiPublicKey(TREASURY), amount: sol(0.01) }));
+      if (TREASURY && TREASURY.length >= 32) {
+        tx = tx.add(transferSol(umi, { source: umi.identity, destination: umiPublicKey(TREASURY), amount: sol(0.01) }));
+      }
 
-      const built = await tx.buildAndSign(umi);
-      setStatus("3/3 Confirming on Solana Mainnet...");
-      const sig = await umi.rpc.sendTransaction(built, { skipPreflight: true });
-      const bh = await umi.rpc.getLatestBlockhash();
-      await umi.rpc.confirmTransaction(sig, { strategy: { type: "blockhash", ...bh }, commitment: "confirmed" });
+      await tx.sendAndConfirm(umi, { send: { skipPreflight: true } });
       setMintAddress(mint.publicKey.toString());
     } catch (err) {
-      alert("Error: " + (err.name === "AbortError" ? "IPFS upload timed out—check PINATA_JWT in Hostinger." : err.message || "Transaction failed"));
+      console.error("Mint error:", err);
+      alert("Minting failed: " + (err.message || JSON.stringify(err)));
     } finally {
       setStatus("");
     }
