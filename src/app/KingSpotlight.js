@@ -4,7 +4,7 @@ import React from "react";
 import { Crown, LineChart, Wallet, Users } from "lucide-react";
 
 export default function KingSpotlight({ king, formatMoney, onChart, onWallet }) {
-  if (!king) return null;
+  if (!king || !king.baseToken) return null;
   const chg = king.priceChange?.h24 || 0;
   const solscanUrl = "https" + "://solscan.io/token/" + king.baseToken.address + "#holders";
 
