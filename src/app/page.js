@@ -172,20 +172,33 @@ export default function HomePage() {
           <div className="bg-[#13171d] border border-gray-700 rounded-lg w-full max-w-md p-5 space-y-4">
             <div className="flex items-center justify-between border-b border-gray-800 pb-3">
               <span className="font-bold text-sm text-[#86efac]">View {walletCoin.baseToken.symbol} in Your Wallet</span>
-Use code with caution.
 <button onClick={() => setWalletCoin(null)} className="text-gray-400 hover:text-white">
 
 Your Connected Wallet Balance:
-{!publicKey ? Connect your Phantom/Solflare wallet first. : checking ? Checking Solana... : {balance} {walletCoin.baseToken.symbol}}
-
-
+{!publicKey
+? "Connect your Phantom/Solflare wallet first."
+: checking
+? "Checking Solana..."
+: balance + " " + walletCoin.baseToken.symbol}
 {walletCoin.baseToken.address}
-<button onClick={() => { navigator.clipboard.writeText(walletCoin.baseToken.address); setCopied(walletCoin.baseToken.address); setTimeout(() => setCopied(""), 2000); }} className="flex items-center gap-1 bg-[#86efac] text-black font-bold px-2.5 py-1 rounded shrink-0">
+<button
+onClick={() => {
+navigator.clipboard.writeText(walletCoin.baseToken.address);
+setCopied(walletCoin.baseToken.address);
+setTimeout(() => setCopied(""), 2000);
+}}
+className="flex items-center gap-1 bg-[#86efac] text-black font-bold px-2.5 py-1 rounded shrink-0"
+>
 {copied === walletCoin.baseToken.address ?  : }
 {copied === walletCoin.baseToken.address ? "Copied" : "Copy"}
 
 
-<a href={"https://solscan.io" + walletCoin.baseToken.address + "#holders"} target="_blank" rel="noreferrer" className="w-full flex items-center justify-center gap-2 bg-[#0b0e11] border border-gray-700 text-xs font-bold py-2.5 rounded text-[#86efac]">
+<a
+href={"solscan.io" + walletCoin.baseToken.address + "#holders"}
+target="_blank"
+rel="noreferrer"
+className="w-full flex items-center justify-center gap-2 bg-[#0b0e11] border border-gray-700 text-xs font-bold py-2.5 rounded text-[#86efac]"
+>
 View Holders & Info on Solscan 
 
 
@@ -195,13 +208,4 @@ Non-custodial Solana SPL token creator & live market data viewer. We do not faci
 
 
 );
-}
-
-### Quick Checklist Before Redeploying on Hostinger
-1. **Confirm `src/app/CreateModal.js` exists** inside `src/app/` (next to `page.js` and `layout.js`).
-2. **Confirm `src/app/api/upload/src/app/page.js` is deleted** (only `route.js` should be inside `src/app/api/upload/`).
-3. **Commit `src/app/page.js`** above and click **Redeploy** on Hostinger!
-
-<FollowUp>
-  Commit **`src/app/page.js`** (with `CreateModal.js` in `src/app/`) and click **Redeploy** on Hostinger—let me know once your **build succeeds** or paste any **new log output** if needed!
-</FollowUp>
+}          
