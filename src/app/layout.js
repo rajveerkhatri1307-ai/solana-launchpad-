@@ -5,6 +5,7 @@ import { ConnectionProvider, WalletProvider } from "@solana/wallet-adapter-react
 import { WalletModalProvider } from "@solana/wallet-adapter-react-ui";
 import { clusterApiUrl } from "@solana/web3.js";
 import "@solana/wallet-adapter-react-ui/styles.css";
+import "./globals.css";
 
 export default function RootLayout({ children }) {
   const endpoint = useMemo(
@@ -17,7 +18,6 @@ export default function RootLayout({ children }) {
     <html lang="en">
       <head>
         <title>pump.royal // Solana Movers & SPL Token Creator</title>
-        <script src="https://tailwindcss.com"></script>
       </head>
       <body className="bg-[#040a07] text-white font-mono antialiased">
         <ConnectionProvider endpoint={endpoint}>
