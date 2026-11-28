@@ -7,6 +7,8 @@ import CreateModal from "./CreateModal";
 import WalletModal from "./WalletModal";
 import ChartModal from "./ChartModal";
 import CoinGrid from "./CoinGrid";
+import LiveTicker from "./LiveTicker";
+import HeroBanner from "./HeroBanner";
 
 export default function HomePage() {
   const [trending, setTrending] = useState(new Array());
@@ -51,28 +53,32 @@ export default function HomePage() {
   const gainers = Array.from(new Map([...trending, ...newest].map((c) => [c.baseToken.address, c])).values()).sort((a, b) => (b.priceChange?.h24 || -999) - (a.priceChange?.h24 || -999));
   const rawList = tab === "trending" ? trending : tab === "new" ? newest : gainers;
   const list = rawList.filter((c) => c.baseToken.name.toLowerCase().includes(search.toLowerCase()) || c.baseToken.symbol.toLowerCase().includes(search.toLowerCase()));
-  const king = gainers || trending;
+  const king = gainers[0] || trending[0];
   const activeTab = "flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-extrabold bg-emerald-500 text-black shadow-lg shadow-emerald-500/25";
   const idleTab = "flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold bg-[#08130e] text-emerald-100/80 border border-emerald-900/60";
 
   return (
     <div className="min-h-screen bg-[#040a07] text-white flex flex-col justify-between">
-      <header className="sticky top-0 z-30 bg-[#040a07]/90 backdrop-blur-md border-b border-emerald-900/50 px-4 py-3.5">
-        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <Zap className="w-6 h-6 text-emerald-400" />
-            <span className="text-xl font-black text-white">pump<span className="text-emerald-400">.royal</span></span>
+      <div>
+        <LiveTicker coins={gainers} onSelectCoin={setChartCoin} />
+        <header className="sticky top-0 z-30 bg-[#040a07]/90 backdrop-blur-md border-b border-emerald-900/50 px-4 py-3.5">
+          <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <Zap className="w-6 h-6 text-emerald-400" />
+              <span className="text-xl font-black text-white">pump<span className="text-emerald-400">.royal</span></span>
+            </div>
+            <div className="flex items-center gap-3">
+              <button onClick={() => setShowCreate(true)} className="flex items-center gap-1.5 bg-emerald-500 hover:bg-emerald-400 text-black font-black text-xs md:text-sm px-5 py-2.5 rounded-xl shadow-lg shadow-emerald-500/30">
+                <Plus className="w-4 h-4" /> <span>Start a New Coin</span>
+              </button>
+              <WalletMultiButton />
+            </div>
           </div>
-          <div className="flex items-center gap-3">
-            <button onClick={() => setShowCreate(true)} className="flex items-center gap-1.5 bg-emerald-500 hover:bg-emerald-400 text-black font-black text-xs md:text-sm px-5 py-2.5 rounded-xl shadow-lg shadow-emerald-500/30">
-              <Plus className="w-4 h-4" /> <span>Start a New Coin</span>
-            </button>
-            <WalletMultiButton />
-          </div>
-        </div>
-      </header>
+        </header>
+      </div>
 
       <main className="max-w-7xl w-full mx-auto px-4 py-8 flex-1">
+        <HeroBanner onOpenCreate={() => setShowCreate(true)} totalCoins={gainers.length} />
         {king && (
           <div className="mb-8 rounded-2xl bg-gradient-to-r from-[#081710] via-[#0b2217] to-[#06120c] border-2 border-emerald-500/50 p-5 flex flex-col md:flex-row items-center justify-between gap-6 shadow-2xl">
             <div className="flex items-center gap-4">
@@ -89,7 +95,6 @@ export default function HomePage() {
             </div>
           </div>
         )}
-
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
           <div className="flex flex-wrap gap-2">
             <button onClick={() => setTab("trending")} className={tab === "trending" ? activeTab : idleTab}><Flame className="w-3.5 h-3.5" /> Trending Movers</button>
@@ -98,7 +103,6 @@ export default function HomePage() {
           </div>
           <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search coin name or ticker..." className="w-full md:w-72 bg-[#08130e] border border-emerald-900/70 focus:border-emerald-400 rounded-xl px-4 py-2.5 text-xs text-white outline-none" />
         </div>
-
         <CoinGrid list={list} loading={loading} formatMoney={formatMoney} onChart={setChartCoin} onWallet={setWalletCoin} />
       </main>
 
