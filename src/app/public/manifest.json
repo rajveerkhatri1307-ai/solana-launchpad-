@@ -1,0 +1,16 @@
+{
+  "name": "pump.royal — Solana SPL Token Creator & Market Terminal",
+  "short_name": "pump.royal",
+  "description": "Non-custodial Solana SPL token creator with instant authority revocation and live DexScreener market analytics.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#040a07",
+  "theme_color": "#10b981",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+} 
