@@ -10,12 +10,14 @@ import CoinGrid from "./CoinGrid";
 import LiveTicker from "./LiveTicker";
 import HeroBanner from "./HeroBanner";
 import LiveStatsBar from "./LiveStatsBar";
+import MyPortfolio from "./MyPortfolio";
 import TokenInspector from "./TokenInspector";
 import TokenomicsSim from "./TokenomicsSim";
+import TokenCompare from "./TokenCompare";
 import HowItWorks from "./HowItWorks";
 import FaqSection from "./FaqSection";
 
-const DEX_API = "https" + "://://dexscreener.com";
+const DEX_API = "https://" + "api." + "dexscreener.com";
 
 export default function HomePage() {
   const [trending, setTrending] = useState(new Array());
@@ -87,6 +89,7 @@ export default function HomePage() {
 
       <main className="max-w-7xl w-full mx-auto px-4 py-8 flex-1">
         <HeroBanner onOpenCreate={() => setShowCreate(true)} totalCoins={gainers.length} />
+        <MyPortfolio />
         <LiveStatsBar coins={gainers} formatMoney={formatMoney} />
 
         {king && (
@@ -118,6 +121,7 @@ export default function HomePage() {
         <CoinGrid list={list} loading={loading} formatMoney={formatMoney} onChart={setChartCoin} onWallet={setWalletCoin} />
         <TokenInspector />
         <TokenomicsSim onOpenCreate={() => setShowCreate(true)} />
+        <TokenCompare />
         <HowItWorks />
         <FaqSection />
       </main>
