@@ -9,6 +9,8 @@ import ChartModal from "./ChartModal";
 import CoinGrid from "./CoinGrid";
 import LiveTicker from "./LiveTicker";
 import HeroBanner from "./HeroBanner";
+import TokenomicsSim from "./TokenomicsSim";
+import HowItWorks from "./HowItWorks";
 
 export default function HomePage() {
   const [trending, setTrending] = useState(new Array());
@@ -104,6 +106,8 @@ export default function HomePage() {
           <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search coin name or ticker..." className="w-full md:w-72 bg-[#08130e] border border-emerald-900/70 focus:border-emerald-400 rounded-xl px-4 py-2.5 text-xs text-white outline-none" />
         </div>
         <CoinGrid list={list} loading={loading} formatMoney={formatMoney} onChart={setChartCoin} onWallet={setWalletCoin} />
+        <TokenomicsSim onOpenCreate={() => setShowCreate(true)} />
+        <HowItWorks />
       </main>
 
       {showCreate && <CreateModal onClose={() => setShowCreate(false)} />}
