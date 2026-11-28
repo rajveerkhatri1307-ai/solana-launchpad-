@@ -32,7 +32,7 @@ export default function ChartModal({ coin, onClose }) {
           </button>
         </div>
         <iframe
-          src={"https://dexscreener.com" + coin.baseToken.address + "?embed=1&theme=dark&trades=0&info=0"}
+          src={"https://" + "://dexscreener.com" + coin.baseToken.address + "?embed=1&theme=dark&trades=0&info=0"}
           className="w-full h-full border-0"
           title="Live Solana Chart"
         />
