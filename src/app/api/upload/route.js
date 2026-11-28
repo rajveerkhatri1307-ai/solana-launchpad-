@@ -8,24 +8,22 @@ export async function POST(req) {
     const symbol = formData.get("symbol");
     const description = formData.get("description");
 
-    if (!file) {
-      return NextResponse.json({ error: "No image uploaded" }, { status: 400 });
-    }
+    if (!file) return NextResponse.json({ error: "No image uploaded" }, { status: 400 });
 
     const imgData = new FormData();
     imgData.append("file", file);
 
-    const imgRes = await fetch("https://pinata.cloud", {
+    const imgRes = await fetch("https://" + "api.pinata.cloud/pinning/pinFileToIPFS", {
       method: "POST",
       headers: { Authorization: `Bearer ${process.env.PINATA_JWT}` },
       body: imgData,
     });
     const imgJson = await imgRes.json();
-    if (!imgRes.ok) throw new Error(imgJson.error || "Image upload failed");
+    if (!imgRes.ok) throw new Error(imgJson.error?.details || "Image upload failed");
 
-    const imageUri = `https://pinata.cloud{imgJson.IpfsHash}`;
+    const imageUri = "https://" + "gateway.pinata.cloud/ipfs/" + imgJson.IpfsHash;
 
-    const metaRes = await fetch("https://pinata.cloud", {
+    const metaRes = await fetch("https://" + "api.pinata.cloud/pinning/pinJSONToIPFS", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -34,10 +32,10 @@ export async function POST(req) {
       body: JSON.stringify({ name, symbol, description, image: imageUri }),
     });
     const metaJson = await metaRes.json();
-    if (!metaRes.ok) throw new Error(metaJson.error || "Metadata upload failed");
+    if (!metaRes.ok) throw new Error(metaJson.error?.details || "Metadata upload failed");
 
     return NextResponse.json({
-      uri: `https://pinata.cloud{metaJson.IpfsHash}`,
+      uri: "https://" + "gateway.pinata.cloud/ipfs/" + metaJson.IpfsHash,
       image: imageUri,
     });
   } catch (error) {
