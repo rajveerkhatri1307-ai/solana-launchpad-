@@ -1,16 +1,12 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { WalletMultiButton } from "@solana/wallet-adapter-react-ui";
-import { PublicKey } from "@solana/web3.js";
-import { Plus, LineChart, Wallet, ExternalLink, Copy, Check, X, Flame, Sparkles, TrendingUp, Users } from "lucide-react";
+import { Plus, LineChart, Wallet, X, Flame, Sparkles, TrendingUp, Users } from "lucide-react";
 import CreateModal from "./CreateModal";
+import WalletModal from "./WalletModal";
 
 export default function HomePage() {
-  const { connection } = useConnection();
-  const { publicKey } = useWallet();
-
   const [trending, setTrending] = useState(new Array());
   const [newest, setNewest] = useState(new Array());
   const [tab, setTab] = useState("trending");
@@ -18,9 +14,6 @@ export default function HomePage() {
   const [showCreate, setShowCreate] = useState(false);
   const [chartCoin, setChartCoin] = useState(null);
   const [walletCoin, setWalletCoin] = useState(null);
-  const [balance, setBalance] = useState(null);
-  const [checking, setChecking] = useState(false);
-  const [copied, setCopied] = useState("");
 
   useEffect(() => {
     async function loadCoins() {
@@ -61,21 +54,6 @@ export default function HomePage() {
     const id = setInterval(loadCoins, 30000);
     return () => clearInterval(id);
   }, new Array());
-
-  const openWalletModal = async (coin) => {
-    setWalletCoin(coin);
-    setBalance(null);
-    if (!publicKey) return;
-    setChecking(true);
-    try {
-      const acc = await connection.getParsedTokenAccountsByOwner(publicKey, { mint: new PublicKey(coin.baseToken.address) });
-      setBalance(acc.value.length > 0 ? acc.value.account.data.parsed.info.tokenAmount.uiAmountString || "0" : "0");
-    } catch {
-      setBalance("0");
-    } finally {
-      setChecking(false);
-    }
-  };
 
   const formatMoney = (num) => {
     if (!num) return "—";
@@ -140,7 +118,7 @@ export default function HomePage() {
                   <div className="grid grid-cols-3 gap-1.5 pt-3 border-t border-gray-800">
                     <button onClick={() => setChartCoin(coin)} className="flex items-center justify-center gap-1 bg-[#0b0e11] border border-gray-700 text-[11px] py-2 rounded"><LineChart className="w-3.5 h-3.5 text-[#86efac]" /> Chart</button>
                     <a href={"https://solscan.io" + coin.baseToken.address + "#holders"} target="_blank" rel="noreferrer" className="flex items-center justify-center gap-1 bg-[#0b0e11] border border-gray-700 text-[11px] py-2 rounded"><Users className="w-3.5 h-3.5 text-[#86efac]" /> Holders</a>
-                    <button onClick={() => openWalletModal(coin)} className="flex items-center justify-center gap-1 bg-[#86efac]/15 hover:bg-[#86efac] text-[#86efac] hover:text-black border border-[#86efac]/40 font-bold text-[11px] py-2 rounded"><Wallet className="w-3.5 h-3.5" /> Wallet</button>
+                    <button onClick={() => setWalletCoin(coin)} className="flex items-center justify-center gap-1 bg-[#86efac]/15 hover:bg-[#86efac] text-[#86efac] hover:text-black border border-[#86efac]/40 font-bold text-[11px] py-2 rounded"><Wallet className="w-3.5 h-3.5" /> Wallet</button>
                   </div>
                 </div>
               );
@@ -154,6 +132,7 @@ export default function HomePage() {
       </main>
 
       {showCreate && <CreateModal onClose={() => setShowCreate(false)} />}
+      <WalletModal coin={walletCoin} onClose={() => setWalletCoin(null)} />
 
       {chartCoin && (
         <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
@@ -167,45 +146,9 @@ export default function HomePage() {
         </div>
       )}
 
-      {walletCoin && (
-        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
-          <div className="bg-[#13171d] border border-gray-700 rounded-lg w-full max-w-md p-5 space-y-4">
-            <div className="flex items-center justify-between border-b border-gray-800 pb-3">
-              <span className="font-bold text-sm text-[#86efac]">View {walletCoin.baseToken.symbol} in Your Wallet</span>
-<button onClick={() => setWalletCoin(null)} className="text-gray-400 hover:text-white">
-
-Your Connected Wallet Balance:
-{!publicKey
-? "Connect your Phantom/Solflare wallet first."
-: checking
-? "Checking Solana..."
-: balance + " " + walletCoin.baseToken.symbol}
-{walletCoin.baseToken.address}
-<button
-onClick={() => {
-navigator.clipboard.writeText(walletCoin.baseToken.address);
-setCopied(walletCoin.baseToken.address);
-setTimeout(() => setCopied(""), 2000);
-}}
-className="flex items-center gap-1 bg-[#86efac] text-black font-bold px-2.5 py-1 rounded shrink-0"
->
-{copied === walletCoin.baseToken.address ?  : }
-{copied === walletCoin.baseToken.address ? "Copied" : "Copy"}
-
-
-<a
-href={"solscan.io" + walletCoin.baseToken.address + "#holders"}
-target="_blank"
-rel="noreferrer"
-className="w-full flex items-center justify-center gap-2 bg-[#0b0e11] border border-gray-700 text-xs font-bold py-2.5 rounded text-[#86efac]"
->
-View Holders & Info on Solscan 
-
-
-
-)}
-Non-custodial Solana SPL token creator & live market data viewer. We do not facilitate token swaps, custody assets, or hold liquidity.
-
-
-);
-}          
+      <footer className="max-w-7xl mx-auto text-center text-[11px] text-gray-500 py-6 px-4 border-t border-gray-900">
+        Non-custodial Solana SPL token creator & live market data viewer. We do not facilitate token swaps, custody assets, or hold liquidity.
+      </footer>
+    </div>
+  );
+}
