@@ -6,7 +6,7 @@ import { TrendingUp } from "lucide-react";
 export default function ProfitTargetCalc() {
   const [entryMcap, setEntryMcap] = useState(10000);
   const [bagUsd, setBagUsd] = useState(100);
-  const mults =;
+  const mults = new Array(2, 5, 10, 50);
 
   return (
     <div className="my-8 rounded-2xl bg-[#07150f] border border-emerald-800/60 p-6 text-xs">
