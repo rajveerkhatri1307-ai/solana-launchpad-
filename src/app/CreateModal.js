@@ -27,6 +27,9 @@ export default function CreateModal({ onClose }) {
   const [copied, setCopied] = useState(false);
 
   const totalFee = (0.02 + (revokeMint ? 0.01 : 0) + (revokeFreeze ? 0.01 : 0)).toFixed(2);
+  const numSupply = Number(supply) || 1000000000;
+  const poolTokens96 = Math.floor(numSupply * 0.96).toLocaleString();
+  const creatorTokens4 = Math.floor(numSupply * 0.04).toLocaleString();
 
   const handleCreateCoin = async (e) => {
     e.preventDefault();
@@ -92,7 +95,7 @@ export default function CreateModal({ onClose }) {
             <input required value={symbol} onChange={(e) => setSymbol(e.target.value.toUpperCase())} placeholder="Ticker (e.g. CHAI)" className="w-full bg-[#0b0e11] border border-gray-700 rounded p-2.5 text-white outline-none" />
             <input type="number" required value={supply} onChange={(e) => setSupply(e.target.value)} placeholder="Total Supply" className="w-full bg-[#0b0e11] border border-gray-700 rounded p-2.5 text-white outline-none" />
             <textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Description..." className="w-full bg-[#0b0e11] border border-gray-700 rounded p-2.5 text-white outline-none" />
-            <input type="file" accept="image/*" required onChange={(e) => setFile(e.target.files ? e.target.files[0] : null)} className="w-full text-xs text-gray-400" />
+            <input type="file" accept="image/*" required onChange={(e) => setFile(e.target.files ? e.target.files : null)} className="w-full text-xs text-gray-400" />
             <div className="pt-2 border-t border-gray-800 space-y-2 text-xs">
               <label className="flex items-center justify-between"><span>Revoke Mint Authority (+0.01 SOL)</span><input type="checkbox" checked={revokeMint} onChange={(e) => setRevokeMint(e.target.checked)} /></label>
               <label className="flex items-center justify-between"><span>Revoke Freeze Authority (+0.01 SOL)</span><input type="checkbox" checked={revokeFreeze} onChange={(e) => setRevokeFreeze(e.target.checked)} /></label>
@@ -102,7 +105,7 @@ export default function CreateModal({ onClose }) {
             </button>
           </form>
         ) : (
-          <div className="space-y-4 text-xs">
+          <div className="space-y-3 text-xs">
             <p className="text-[#86efac] font-bold text-sm">Minted {name} (${symbol}) Successfully!</p>
             <div className="flex items-center gap-2 bg-[#0b0e11] border border-gray-700 rounded p-2.5">
               <span className="truncate flex-1">{mintAddress}</span>
@@ -111,8 +114,14 @@ export default function CreateModal({ onClose }) {
                 {copied ? "Copied" : "Copy"}
               </button>
             </div>
+            <div className="bg-[#0b0e11] border border-gray-800 rounded p-3 space-y-1 text-gray-300">
+              <p className="font-bold text-white">Launch Liquidity Guide (Keep 4% Like Pump.fun):</p>
+              <p>1. Copy your Mint Address above & open Raydium CPMM Pool below.</p>
+              <p>2. Deposit <span className="text-[#86efac] font-bold">{poolTokens96} {symbol} (96%)</span> + your starting SOL.</p>
+              <p>3. Keep <span className="text-[#86efac] font-bold">{creatorTokens4} {symbol} (4%)</span> in your wallet.</p>
+            </div>
             <a href="https://raydium.io" target="_blank" rel="noreferrer" className="w-full flex items-center justify-center gap-2 bg-[#86efac] text-black font-bold py-3 rounded">
-              Open Raydium Liquidity Pool <ExternalLink className="w-4 h-4" />
+              Open Raydium CPMM Pool <ExternalLink className="w-4 h-4" />
             </a>
             <a href={"https://solscan.io" + mintAddress + "#holders"} target="_blank" rel="noreferrer" className="w-full flex items-center justify-center gap-2 bg-[#0b0e11] border border-gray-700 font-bold py-2.5 rounded text-[#86efac]">
               View Holders & Supply on Solscan <ExternalLink className="w-3.5 h-3.5" />
