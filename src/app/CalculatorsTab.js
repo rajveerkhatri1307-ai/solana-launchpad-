@@ -16,6 +16,7 @@ import TokenCompare from "./TokenCompare";
 import LpLockGuide from "./LpLockGuide";
 import DexBannerSpecs from "./DexBannerSpecs";
 import SafetyChecklist from "./SafetyChecklist";
+import CreatorBadgesBar from "./CreatorBadgesBar";
 import CreatorSupportBanner from "./CreatorSupportBanner";
 import ExternalDexLinks from "./ExternalDexLinks";
 import SolanaNewsLinks from "./SolanaNewsLinks";
@@ -40,6 +41,7 @@ export default function CalculatorsTab({ onOpenCreate }) {
       <LpLockGuide />
       <DexBannerSpecs />
       <SafetyChecklist />
+      <CreatorBadgesBar />
       <CreatorSupportBanner />
       <ExternalDexLinks />
       <SolanaNewsLinks />
