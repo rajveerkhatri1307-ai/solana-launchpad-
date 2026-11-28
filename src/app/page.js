@@ -9,11 +9,13 @@ import ChartModal from "./ChartModal";
 import CoinGrid from "./CoinGrid";
 import LiveTicker from "./LiveTicker";
 import HeroBanner from "./HeroBanner";
+import LiveStatsBar from "./LiveStatsBar";
+import TokenInspector from "./TokenInspector";
 import TokenomicsSim from "./TokenomicsSim";
 import HowItWorks from "./HowItWorks";
 import FaqSection from "./FaqSection";
 
-const DEX_API = "https://" + "://dexscreener.com";
+const DEX_API = "https" + "://://dexscreener.com";
 
 export default function HomePage() {
   const [trending, setTrending] = useState(new Array());
@@ -63,15 +65,13 @@ export default function HomePage() {
   const idleTab = "flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold bg-[#08130e] text-emerald-100/80 border border-emerald-900/60 hover:border-emerald-500/50 transition";
 
   return (
-    <div className="min-h-screen bg-[#040a07] text-white flex flex-col justify-between bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-emerald-950/35 via-[#040a07] to-[#020504]">
+    <div className="min-h-screen bg-[#040a07] text-white flex flex-col justify-between">
       <div>
         <LiveTicker coins={gainers} onSelectCoin={setChartCoin} />
         <header className="sticky top-0 z-30 bg-[#040a07]/90 backdrop-blur-md border-b border-emerald-900/50 px-4 py-3.5">
           <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-emerald-500/20 border border-emerald-400/50 flex items-center justify-center text-emerald-400">
-                <Zap className="w-5 h-5" />
-              </div>
+              <div className="w-9 h-9 rounded-xl bg-emerald-500/20 border border-emerald-400/50 flex items-center justify-center text-emerald-400"><Zap className="w-5 h-5" /></div>
               <span className="text-xl font-black text-white">pump<span className="text-emerald-400">.royal</span></span>
               <span className="hidden sm:inline-flex items-center gap-1 text-[10px] font-bold uppercase bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 px-2.5 py-0.5 rounded-full animate-pulse">● Live Solana</span>
             </div>
@@ -87,9 +87,10 @@ export default function HomePage() {
 
       <main className="max-w-7xl w-full mx-auto px-4 py-8 flex-1">
         <HeroBanner onOpenCreate={() => setShowCreate(true)} totalCoins={gainers.length} />
+        <LiveStatsBar coins={gainers} formatMoney={formatMoney} />
 
         {king && (
-          <div className="mb-8 rounded-2xl bg-gradient-to-r from-[#081710] via-[#0b2217] to-[#06120c] border-2 border-emerald-500/50 p-5 md:p-6 flex flex-col md:flex-row items-center justify-between gap-6 shadow-2xl shadow-emerald-950/60">
+          <div className="mb-8 rounded-2xl bg-gradient-to-r from-[#081710] via-[#0b2217] to-[#06120c] border-2 border-emerald-500/50 p-5 md:p-6 flex flex-col md:flex-row items-center justify-between gap-6 shadow-2xl">
             <div className="flex items-center gap-4">
               <img src={king.info?.imageUrl || "https://placehold.co"} alt={king.baseToken.name} className="w-16 h-16 md:w-20 md:h-20 rounded-2xl object-cover border-2 border-emerald-400 shadow-lg" />
               <div>
@@ -115,6 +116,7 @@ export default function HomePage() {
         </div>
 
         <CoinGrid list={list} loading={loading} formatMoney={formatMoney} onChart={setChartCoin} onWallet={setWalletCoin} />
+        <TokenInspector />
         <TokenomicsSim onOpenCreate={() => setShowCreate(true)} />
         <HowItWorks />
         <FaqSection />
