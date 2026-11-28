@@ -40,7 +40,7 @@ export default function CoinGrid({ list, loading, formatMoney, onChart, onWallet
               <button onClick={() => onChart(coin)} className="flex items-center justify-center gap-1 bg-[#040a07] hover:bg-emerald-950 border border-emerald-800/60 text-emerald-200 text-[11px] font-bold py-2 rounded-lg">
                 <LineChart className="w-3.5 h-3.5 text-emerald-400" /> Chart
               </button>
-              <a href={"https://solscan.io" + coin.baseToken.address + "#holders"} target="_blank" rel="noreferrer" className="flex items-center justify-center gap-1 bg-[#040a07] hover:bg-emerald-950 border border-emerald-800/60 text-emerald-200 text-[11px] font-bold py-2 rounded-lg">
+              <a href={"https://" + "solscan.io/token/" + coin.baseToken.address + "#holders"} target="_blank" rel="noreferrer" className="flex items-center justify-center gap-1 bg-[#040a07] hover:bg-emerald-950 border border-emerald-800/60 text-emerald-200 text-[11px] font-bold py-2 rounded-lg">
                 <Users className="w-3.5 h-3.5 text-emerald-400" /> Holders
               </a>
               <button onClick={() => onWallet(coin)} className="flex items-center justify-center gap-1 bg-emerald-500/20 hover:bg-emerald-500 text-emerald-300 hover:text-black border border-emerald-500/40 font-extrabold text-[11px] py-2 rounded-lg">
