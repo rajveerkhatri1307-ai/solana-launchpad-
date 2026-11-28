@@ -15,7 +15,7 @@ export default function ChartModal({ coin, onClose }) {
     ? "$" + (mcap / 1000).toFixed(1) + "K"
     : "$" + mcap.toFixed(0);
 
-  const chartUrl = "https" + "://://dexscreener.com" + coin.baseToken.address + "?embed=1&theme=dark&trades=0&info=0";
+  const chartUrl = "https://" + "://dexscreener.com" + coin.baseToken.address + "?embed=1&theme=dark&trades=0&info=0";
 
   return (
     <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
