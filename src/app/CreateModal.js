@@ -27,7 +27,7 @@ export default function CreateModal({ onClose }) {
   const [preview, setPreview] = useState("");
   const [revokeMint, setRevokeMint] = useState(true);
   const [revokeFreeze, setRevokeFreeze] = useState(true);
-  const [minting, setMinting] = useState(false);
+  const [status, setStatus] = useState("");
   const [mintAddress, setMintAddress] = useState("");
 
   const pickPhoto = (e) => {
@@ -42,8 +42,8 @@ export default function CreateModal({ onClose }) {
     e.preventDefault();
     if (!wallet.publicKey) return alert("Connect your Phantom or Solflare wallet first!");
     if (!file) return alert("Tap the box at the top to add your coin photo!");
-    setMinting(true);
     try {
+      setStatus("1/3 Uploading logo to IPFS...");
       const fd = new FormData();
       fd.append("file", file);
       fd.append("name", name.trim());
@@ -53,10 +53,14 @@ export default function CreateModal({ onClose }) {
       fd.append("twitter", twitter.trim());
       fd.append("telegram", telegram.trim());
 
-      const upRes = await fetch("/api/upload", { method: "POST", body: fd });
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 25000);
+      const upRes = await fetch("/api/upload", { method: "POST", body: fd, signal: ctrl.signal });
+      clearTimeout(timer);
       const upData = await upRes.json();
-      if (!upRes.ok) throw new Error(upData.error || "IPFS upload failed");
+      if (!upRes.ok) throw new Error(upData.error || "Pinata IPFS upload failed");
 
+      setStatus("2/3 Approve transaction in Phantom...");
       const umi = createUmi(connection.rpcEndpoint).use(walletAdapterIdentity(wallet)).use(mplTokenMetadata());
       const mint = generateSigner(umi);
       let tx = createAndMint(umi, {
@@ -68,12 +72,16 @@ export default function CreateModal({ onClose }) {
       if (revokeFreeze) tx = tx.add(setAuthority(umi, { owned: mint.publicKey, owner: umi.identity, authorityType: AuthorityType.FreezeAccount, newAuthority: none() }));
       tx = tx.add(transferSol(umi, { source: umi.identity, destination: umiPublicKey(TREASURY), amount: sol(0.01) }));
 
-      await tx.sendAndConfirm(umi);
+      const built = await tx.buildAndSign(umi);
+      setStatus("3/3 Confirming on Solana Mainnet...");
+      const sig = await umi.rpc.sendTransaction(built, { skipPreflight: true });
+      const bh = await umi.rpc.getLatestBlockhash();
+      await umi.rpc.confirmTransaction(sig, { strategy: { type: "blockhash", ...bh }, commitment: "confirmed" });
       setMintAddress(mint.publicKey.toString());
     } catch (err) {
-      alert("Minting failed: " + (err.message || "Check SOL balance"));
+      alert("Error: " + (err.name === "AbortError" ? "IPFS upload timed out—check PINATA_JWT in Hostinger." : err.message || "Transaction failed"));
     } finally {
-      setMinting(false);
+      setStatus("");
     }
   };
 
@@ -114,8 +122,8 @@ export default function CreateModal({ onClose }) {
               <label className="flex items-center justify-between"><span>Revoke Mint Authority (Free)</span><input type="checkbox" checked={revokeMint} onChange={(e) => setRevokeMint(e.target.checked)} className="accent-emerald-400" /></label>
               <label className="flex items-center justify-between"><span>Revoke Freeze Authority (Free)</span><input type="checkbox" checked={revokeFreeze} onChange={(e) => setRevokeFreeze(e.target.checked)} className="accent-emerald-400" /></label>
             </div>
-            <button type="submit" disabled={minting} className="w-full bg-emerald-500 hover:bg-emerald-400 text-black font-black py-3 rounded-xl disabled:opacity-50">
-              {minting ? "Minting 1B Supply..." : "Launch Coin (0.01 SOL)"}
+            <button type="submit" disabled={Boolean(status)} className="w-full bg-emerald-500 hover:bg-emerald-400 text-black font-black py-3 rounded-xl disabled:opacity-60">
+              {status || "Launch Coin (0.01 SOL)"}
             </button>
           </form>
         )}
