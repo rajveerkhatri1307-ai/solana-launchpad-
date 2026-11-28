@@ -36,7 +36,10 @@ export default function HomePage() {
 
   const loadCoins = async () => {
     try {
-      const [bRes, lRes] = await Promise.all([fetch(DEX_API + "/token-boosts/top/v1"), fetch(DEX_API + "/token-profiles/latest/v1")]);
+      const [bRes, lRes] = await Promise.all([
+        fetch(DEX_API + "/token-boosts/top/v1"),
+        fetch(DEX_API + "/token-profiles/latest/v1"),
+      ]);
       const boosts = await bRes.json();
       const latest = await lRes.json();
       const tAddrs = Array.from(new Set((Array.isArray(boosts) ? boosts : new Array()).filter((b) => b.chainId === "solana").map((b) => b.tokenAddress))).slice(0, 24);
@@ -46,7 +49,7 @@ export default function HomePage() {
         const res = await fetch(DEX_API + "/latest/dex/tokens/" + addrs.join(","));
         const data = await res.json();
         const map = new Map();
-        (data.pairs || new Array()).forEach((p) => { if (p.chainId === "solana" && !map.has(p.baseToken.address)) map.set(p.baseToken.address, p); });
+        (data.pairs || new Array()).forEach((p) => { if (p.chainId === "solana" && p.baseToken?.address && !map.has(p.baseToken.address)) map.set(p.baseToken.address, p); });
         return Array.from(map.values());
       };
       const [tList, nList] = await Promise.all([enrich(tAddrs), enrich(nAddrs)]);
@@ -66,7 +69,7 @@ export default function HomePage() {
   const rawList = tab === "trending" ? trending : tab === "new" ? newest : gainers;
   const filtered = rawList.filter((c) => c.baseToken.name.toLowerCase().includes(search.toLowerCase()) || c.baseToken.symbol.toLowerCase().includes(search.toLowerCase()) || c.baseToken.address.toLowerCase().includes(search.toLowerCase()));
   const list = [...filtered].sort((a, b) => sortBy === "mcap" ? (b.marketCap || 0) - (a.marketCap || 0) : sortBy === "vol" ? (b.volume?.h24 || 0) - (a.volume?.h24 || 0) : sortBy === "gainers" ? (b.priceChange?.h24 || -999) - (a.priceChange?.h24 || -999) : 0);
-  const king = gainers || trending;
+  const king = gainers.at(0) || trending.at(0) || null;
   const activeTab = "flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-extrabold bg-emerald-500 text-black shadow-lg shadow-emerald-500/20 active:scale-95 transition";
   const idleTab = "flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-[#08130e] text-emerald-100/80 border border-emerald-900/60 hover:border-emerald-500/50 active:scale-95 transition";
 
