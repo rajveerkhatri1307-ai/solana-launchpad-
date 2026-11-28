@@ -15,6 +15,8 @@ export default function ChartModal({ coin, onClose }) {
     ? "$" + (mcap / 1000).toFixed(1) + "K"
     : "$" + mcap.toFixed(0);
 
+  const chartUrl = "https" + "://://dexscreener.com" + coin.baseToken.address + "?embed=1&theme=dark&trades=0&info=0";
+
   return (
     <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
       <div className="bg-[#08130e] border border-emerald-500/40 rounded-2xl w-full max-w-4xl h-[78vh] flex flex-col overflow-hidden shadow-2xl shadow-emerald-950/50">
@@ -31,11 +33,7 @@ export default function ChartModal({ coin, onClose }) {
             <X className="w-5 h-5" />
           </button>
         </div>
-        <iframe
-          src={"https://" + "://dexscreener.com" + coin.baseToken.address + "?embed=1&theme=dark&trades=0&info=0"}
-          className="w-full h-full border-0"
-          title="Live Solana Chart"
-        />
+        <iframe src={chartUrl} className="w-full h-full border-0" title="Live Solana Chart" />
       </div>
     </div>
   );
