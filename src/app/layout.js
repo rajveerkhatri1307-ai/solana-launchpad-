@@ -11,16 +11,15 @@ export default function RootLayout({ children }) {
     () => process.env.NEXT_PUBLIC_SOLANA_RPC_URL || clusterApiUrl("devnet"),
     new Array()
   );
-
   const wallets = useMemo(() => new Array(), new Array());
 
   return (
     <html lang="en">
       <head>
-        <title>PumpLaunch // Solana Movers & SPL Token Creator</title>
+        <title>pump.royal // Solana Movers & SPL Token Creator</title>
         <script src="https://tailwindcss.com"></script>
       </head>
-      <body className="bg-[#0b0e11] text-white font-mono antialiased">
+      <body className="bg-[#040a07] text-white font-mono antialiased">
         <ConnectionProvider endpoint={endpoint}>
           <WalletProvider wallets={wallets} autoConnect>
             <WalletModalProvider>{children}</WalletModalProvider>
