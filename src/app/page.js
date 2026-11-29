@@ -6,8 +6,6 @@ import { fetchSolanaCoins } from "./fetchSolanaCoins";
 import Navbar from "./Navbar";
 import LiveTicker from "./LiveTicker";
 import PromotedSpotlight from "./PromotedSpotlight";
-import KingSpotlight from "./KingSpotlight";
-import ValueStrip from "./ValueStrip";
 import ViewToggleBar from "./ViewToggleBar";
 import SortSelector from "./SortSelector";
 import CoinGrid from "./CoinGrid";
@@ -27,7 +25,7 @@ export default function HomePage() {
   const [allCoins, setAllCoins] = useState([]);
   const [tab, setTab] = useState("trending");
   const [section, setSection] = useState("market");
-  const [viewMode, setViewMode] = useState("grid");
+  const [viewMode, setViewMode] = useState("table");
   const [sortBy, setSortBy] = useState("default");
   const [search, setSearch] = useState("");
   const [visibleCount, setVisibleCount] = useState(60);
@@ -75,9 +73,8 @@ export default function HomePage() {
   );
   const visibleList = sorted.slice(0, visibleCount);
   const topGainers = [...allCoins].sort((a, b) => (b.priceChange?.h24 || -999) - (a.priceChange?.h24 || -999));
-  const king = topGainers[0] || allCoins[0] || null;
-  const activeTab = "flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold bg-emerald-500 text-black shadow-sm active:scale-95 transition";
-  const idleTab = "flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-[#08130e] text-emerald-100/80 border border-emerald-900/60 hover:border-emerald-500/50 active:scale-95 transition";
+  const activeTab = "flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold bg-emerald-500 text-black transition";
+  const idleTab = "flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-[#08130e] text-emerald-100/80 border border-emerald-900/60 hover:border-emerald-500/50 transition";
   const switchTab = (next) => { setTab(next); setVisibleCount(60); };
 
   return (
@@ -90,8 +87,6 @@ export default function HomePage() {
         {section === "market" && (
           <>
             <PromotedSpotlight />
-            <KingSpotlight king={king} formatMoney={fmt} onChart={setChartCoin} onWallet={setWalletCoin} />
-            <ValueStrip />
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2 mb-3">
               <div className="flex flex-wrap items-center gap-1.5">
                 <button onClick={() => switchTab("trending")} className={tab === "trending" ? activeTab : idleTab}><Flame className="w-3 h-3" /> All ({allCoins.length})</button>
@@ -109,13 +104,13 @@ export default function HomePage() {
             </div>
             {!loading && visibleList.length === 0 ? (
               <EmptySearchState query={search} onReset={() => setSearch("")} />
-            ) : viewMode === "grid" ? (
-              <CoinGrid list={visibleList} loading={loading} formatMoney={fmt} onChart={setChartCoin} onWallet={setWalletCoin} />
-            ) : (
+            ) : viewMode === "table" ? (
               <CoinTable list={visibleList} formatMoney={fmt} onChart={setChartCoin} onWallet={setWalletCoin} />
+            ) : (
+              <CoinGrid list={visibleList} loading={loading} formatMoney={fmt} onChart={setChartCoin} onWallet={setWalletCoin} />
             )}
             {visibleCount < sorted.length && (
-              <div className="mt-5 flex justify-center">
+              <div className="mt-4 flex justify-center">
                 <button type="button" onClick={() => setVisibleCount((v) => v + 60)} className="bg-[#08130e] hover:bg-emerald-950 border border-emerald-500/50 text-emerald-300 font-black text-xs px-5 py-2 rounded-xl transition">
                   Load More Coins ({visibleList.length} of {sorted.length})
                 </button>
