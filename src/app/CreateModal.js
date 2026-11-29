@@ -7,8 +7,9 @@ import { walletAdapterIdentity } from "@metaplex-foundation/umi-signer-wallet-ad
 import { createAndMint, mplTokenMetadata, TokenStandard } from "@metaplex-foundation/mpl-token-metadata";
 import { generateSigner, percentAmount, publicKey as umiPublicKey, sol, none } from "@metaplex-foundation/umi";
 import { transferSol, setAuthority, AuthorityType } from "@metaplex-foundation/mpl-toolbox";
-import { X, Lock, ImagePlus, Wand2 } from "lucide-react";
+import { X, Lock, ImagePlus } from "lucide-react";
 import MintSuccessView from "./MintSuccessView";
+import AutoLogoButton from "./AutoLogoButton";
 
 const TREASURY = process.env.NEXT_PUBLIC_TREASURY_WALLET || "";
 
@@ -31,42 +32,12 @@ export default function CreateModal({ onClose }) {
   const [status, setStatus] = useState("");
   const [mintAddress, setMintAddress] = useState("");
 
-  const pickPhoto = (e) => {
-    const f = e.target.files?.item(0) || null;
+  const applyPhoto = (f) => {
     if (!f) return;
     if (preview) URL.revokeObjectURL(preview);
     setFile(f);
     setPreview(URL.createObjectURL(f));
     setMetadataUri("");
-  };
-
-  const generateAutoLogo = () => {
-    const tag = (symbol || name || "ROYAL").slice(0, 6).toUpperCase();
-    const canvas = document.createElement("canvas");
-    canvas.width = 512;
-    canvas.height = 512;
-    const ctx = canvas.getContext("2d");
-    const grad = ctx.createLinearGradient(0, 0, 512, 512);
-    grad.addColorStop(0, "#10b981");
-    grad.addColorStop(1, "#042f2e");
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, 512, 512);
-    ctx.strokeStyle = "#facc15";
-    ctx.lineWidth = 18;
-    ctx.strokeRect(24, 24, 464, 464);
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "900 92px sans-serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText("$" + tag, 256, 260);
-    canvas.toBlob((blob) => {
-      if (!blob) return;
-      const autoFile = new File([blob], tag.toLowerCase() + ".png", { type: "image/png" });
-      if (preview) URL.revokeObjectURL(preview);
-      setFile(autoFile);
-      setPreview(URL.createObjectURL(autoFile));
-      setMetadataUri("");
-    }, "image/png");
   };
 
   const handleAction = async (e) => {
@@ -85,7 +56,6 @@ export default function CreateModal({ onClose }) {
         fd.append("website", website.trim());
         fd.append("twitter", twitter.trim());
         fd.append("telegram", telegram.trim());
-
         const upRes = await fetch("/api/upload", { method: "POST", body: fd });
         const upData = await upRes.json();
         if (!upRes.ok) throw new Error(upData.error || "IPFS upload failed");
@@ -107,11 +77,9 @@ export default function CreateModal({ onClose }) {
       if (TREASURY && TREASURY.length >= 32) {
         tx = tx.add(transferSol(umi, { source: umi.identity, destination: umiPublicKey(TREASURY), amount: sol(0.01) }));
       }
-
       await tx.sendAndConfirm(umi, { send: { skipPreflight: true } });
       const newMint = mint.publicKey.toString();
       setMintAddress(newMint);
-
       try {
         const prev = JSON.parse(localStorage.getItem("pump_royal_created_coins") || "[]");
         prev.unshift({ mint: newMint, name: name.trim(), symbol: symbol.trim(), image: preview, creator: wallet.publicKey.toString(), createdAt: Date.now() });
@@ -142,12 +110,9 @@ export default function CreateModal({ onClose }) {
                 ) : (
                   <><ImagePlus className="w-7 h-7 text-emerald-400 mb-1" /><span className="font-black text-xs text-white">Tap to Add Photo</span></>
                 )}
-                <input ref={fileRef} type="file" accept="image/*" onChange={pickPhoto} className="hidden" />
+                <input ref={fileRef} type="file" accept="image/*" onChange={(e) => applyPhoto(e.target.files?.item(0))} className="hidden" />
               </div>
-              <button type="button" onClick={generateAutoLogo} className="w-32 h-32 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/50 rounded-2xl flex flex-col items-center justify-center p-2 text-center gap-1.5">
-                <Wand2 className="w-6 h-6 text-yellow-400" />
-                <span className="font-black text-[11px] text-emerald-300">Auto-Generate Logo</span>
-              </button>
+              <AutoLogoButton symbol={symbol} name={name} onGenerated={applyPhoto} />
             </div>
             <div className="grid grid-cols-2 gap-2.5">
               <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Coin Name" className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-2.5 text-white outline-none" />
@@ -166,4 +131,13 @@ export default function CreateModal({ onClose }) {
             <div className="pt-2 border-t border-emerald-900/50 space-y-2">
               <label className="flex items-center justify-between"><span>Revoke Mint Authority (Free)</span><input type="checkbox" checked={revokeMint} onChange={(e) => setRevokeMint(e.target.checked)} className="accent-emerald-400" /></label>
               <label className="flex items-center justify-between"><span>Revoke Freeze Authority (Free)</span><input type="checkbox" checked={revokeFreeze} onChange={(e) => setRevokeFreeze(e.target.checked)} className="accent-emerald-400" /></label>
-            </div> 
+            </div>
+            <button type="submit" disabled={Boolean(status)} className="w-full bg-emerald-500 hover:bg-emerald-400 text-black font-black py-3 rounded-xl disabled:opacity-60">
+              {status || (!metadataUri ? "Step 1: Prepare & Upload Logo" : "Step 2: Approve in Phantom (0.01 SOL)")}
+            </button>
+          </form>
+        )}
+      </div>
+    </div>
+  );
+}
