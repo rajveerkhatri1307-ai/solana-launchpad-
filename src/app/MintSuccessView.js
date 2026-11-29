@@ -23,18 +23,13 @@ export default function MintSuccessView({ name, symbol, mintAddress }) {
         </button>
       </div>
       <div className="bg-[#040a07] border border-emerald-900/60 rounded-xl p-3 space-y-1 text-emerald-100/80">
-        <p className="font-bold text-white">Launch Liquidity Guide (Keep 4% Like Pump.fun):</p>
-        <p>1. Deposit <b className="text-emerald-400">960,000,000 {symbol} (96%)</b> + starting SOL on Raydium or Meteora.</p>
+        <p className="font-bold text-white">Make Your Coin Tradeable on Meteora (~0.02 SOL Fee):</p>
+        <p>1. Deposit <b className="text-emerald-400">960,000,000 {symbol} (96%)</b> + starting SOL on Meteora.</p>
         <p>2. Keep <b className="text-emerald-400">40,000,000 {symbol} (4%)</b> in your wallet.</p>
       </div>
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-        <a href="https://raydium.io" target="_blank" rel="noreferrer" className="flex items-center justify-center gap-1.5 bg-emerald-500 hover:bg-emerald-400 text-black font-black py-3 rounded-xl">
-          Raydium Pool (~0.15 SOL) <ExternalLink className="w-3.5 h-3.5" />
-        </a>
-        <a href="https://meteora.ag" target="_blank" rel="noreferrer" className="flex items-center justify-center gap-1.5 bg-[#040a07] hover:bg-emerald-950 border border-emerald-500/50 text-emerald-300 font-black py-3 rounded-xl">
-          Meteora Pool (~0.02 SOL) <ExternalLink className="w-3.5 h-3.5" />
-        </a>
-      </div>
+      <a href="https://meteora.ag" target="_blank" rel="noreferrer" className="w-full flex items-center justify-center gap-1.5 bg-emerald-500 hover:bg-emerald-400 text-black font-black py-3 rounded-xl">
+        Open Meteora Pool (~0.02 SOL) <ExternalLink className="w-4 h-4" />
+      </a>
       <div className="grid grid-cols-2 gap-2">
         <a href={"https://solscan.io" + mintAddress + "#holders"} target="_blank" rel="noreferrer" className="flex items-center justify-center gap-1.5 bg-[#040a07] border border-emerald-800/60 font-bold py-2.5 rounded-xl text-emerald-400">
           Solscan Holders <ExternalLink className="w-3.5 h-3.5" />
