@@ -4,6 +4,7 @@ import React from "react";
 import { WalletMultiButton } from "@solana/wallet-adapter-react-ui";
 import { Plus, Zap, ExternalLink } from "lucide-react";
 import WalletBalancePill from "./WalletBalancePill";
+import SignInButton from "./SignInButton";
 
 export default function Navbar({ onOpenCreate, section, setSection }) {
   const navBtn = (id, label) => (
@@ -37,13 +38,14 @@ export default function Navbar({ onOpenCreate, section, setSection }) {
         </div>
         <div className="flex items-center gap-2">
           <WalletBalancePill />
-          <a href="https://raydium.io" target="_blank" rel="noreferrer" className="hidden sm:inline-flex items-center gap-1.5 bg-[#08130e] hover:bg-emerald-950 border border-emerald-700/60 text-emerald-300 font-bold text-xs px-3 py-2.5 rounded-xl transition">
+          <a href="https://raydium.io" target="_blank" rel="noreferrer" className="hidden lg:inline-flex items-center gap-1.5 bg-[#08130e] hover:bg-emerald-950 border border-emerald-700/60 text-emerald-300 font-bold text-xs px-3 py-2.5 rounded-xl transition">
             <span>Raydium Pool</span>
             <ExternalLink className="w-3.5 h-3.5" />
           </a>
           <button type="button" onClick={() => onOpenCreate && onOpenCreate()} className="flex items-center gap-1.5 bg-emerald-500 hover:bg-emerald-400 text-black font-black text-xs md:text-sm px-4 py-2.5 rounded-xl shadow-lg shadow-emerald-500/30 active:scale-95 transition">
             <Plus className="w-4 h-4" /> <span>Start a New Coin</span>
           </button>
+          <SignInButton />
           <WalletMultiButton />
         </div>
       </div>
