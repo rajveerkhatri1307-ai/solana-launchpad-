@@ -7,7 +7,7 @@ import { walletAdapterIdentity } from "@metaplex-foundation/umi-signer-wallet-ad
 import { createAndMint, mplTokenMetadata, TokenStandard } from "@metaplex-foundation/mpl-token-metadata";
 import { generateSigner, percentAmount, publicKey as umiPublicKey, sol, none } from "@metaplex-foundation/umi";
 import { transferSol, setAuthority, AuthorityType } from "@metaplex-foundation/mpl-toolbox";
-import { X, Lock, ImagePlus } from "lucide-react";
+import { X, Lock, ImagePlus, Wand2 } from "lucide-react";
 import MintSuccessView from "./MintSuccessView";
 
 const TREASURY = process.env.NEXT_PUBLIC_TREASURY_WALLET || "";
@@ -25,6 +25,7 @@ export default function CreateModal({ onClose }) {
   const [telegram, setTelegram] = useState("");
   const [file, setFile] = useState(null);
   const [preview, setPreview] = useState("");
+  const [metadataUri, setMetadataUri] = useState("");
   const [revokeMint, setRevokeMint] = useState(true);
   const [revokeFreeze, setRevokeFreeze] = useState(true);
   const [status, setStatus] = useState("");
@@ -36,32 +37,68 @@ export default function CreateModal({ onClose }) {
     if (preview) URL.revokeObjectURL(preview);
     setFile(f);
     setPreview(URL.createObjectURL(f));
+    setMetadataUri("");
   };
 
-  const launchCoin = async (e) => {
+  const generateAutoLogo = () => {
+    const tag = (symbol || name || "ROYAL").slice(0, 6).toUpperCase();
+    const canvas = document.createElement("canvas");
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext("2d");
+    const grad = ctx.createLinearGradient(0, 0, 512, 512);
+    grad.addColorStop(0, "#10b981");
+    grad.addColorStop(1, "#042f2e");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 512, 512);
+    ctx.strokeStyle = "#facc15";
+    ctx.lineWidth = 18;
+    ctx.strokeRect(24, 24, 464, 464);
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "900 92px sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("$" + tag, 256, 260);
+    canvas.toBlob((blob) => {
+      if (!blob) return;
+      const autoFile = new File([blob], tag.toLowerCase() + ".png", { type: "image/png" });
+      if (preview) URL.revokeObjectURL(preview);
+      setFile(autoFile);
+      setPreview(URL.createObjectURL(autoFile));
+      setMetadataUri("");
+    }, "image/png");
+  };
+
+  const handleAction = async (e) => {
     e.preventDefault();
     if (!wallet.publicKey) return alert("Connect your Phantom or Solflare wallet first!");
-    if (!file) return alert("Tap the box at the top to add your coin photo!");
+    if (!file) return alert("Add a coin photo or tap 'Auto-Generate Logo'!");
+
     try {
-      setStatus("1/3 Uploading logo to IPFS...");
-      const fd = new FormData();
-      fd.append("file", file);
-      fd.append("name", name.trim());
-      fd.append("symbol", symbol.trim());
-      fd.append("description", description.trim());
-      fd.append("website", website.trim());
-      fd.append("twitter", twitter.trim());
-      fd.append("telegram", telegram.trim());
+      if (!metadataUri) {
+        setStatus("Uploading logo to IPFS...");
+        const fd = new FormData();
+        fd.append("file", file);
+        fd.append("name", name.trim());
+        fd.append("symbol", symbol.trim());
+        fd.append("description", description.trim());
+        fd.append("website", website.trim());
+        fd.append("twitter", twitter.trim());
+        fd.append("telegram", telegram.trim());
 
-      const upRes = await fetch("/api/upload", { method: "POST", body: fd });
-      const upData = await upRes.json();
-      if (!upRes.ok) throw new Error(upData.error || "IPFS upload failed");
+        const upRes = await fetch("/api/upload", { method: "POST", body: fd });
+        const upData = await upRes.json();
+        if (!upRes.ok) throw new Error(upData.error || "IPFS upload failed");
+        setMetadataUri(upData.uri);
+        setStatus("");
+        return;
+      }
 
-      setStatus("2/3 Approve in Phantom...");
+      setStatus("Opening Phantom to sign...");
       const umi = createUmi(connection.rpcEndpoint).use(walletAdapterIdentity(wallet)).use(mplTokenMetadata());
       const mint = generateSigner(umi);
       let tx = createAndMint(umi, {
-        mint, authority: umi.identity, name: name.trim(), symbol: symbol.trim(), uri: upData.uri,
+        mint, authority: umi.identity, name: name.trim(), symbol: symbol.trim(), uri: metadataUri,
         sellerFeeBasisPoints: percentAmount(0), decimals: 6, amount: BigInt("1000000000") * BigInt(1000000),
         tokenOwner: umi.identity.publicKey, tokenStandard: TokenStandard.Fungible,
       });
@@ -72,10 +109,16 @@ export default function CreateModal({ onClose }) {
       }
 
       await tx.sendAndConfirm(umi, { send: { skipPreflight: true } });
-      setMintAddress(mint.publicKey.toString());
+      const newMint = mint.publicKey.toString();
+      setMintAddress(newMint);
+
+      try {
+        const prev = JSON.parse(localStorage.getItem("pump_royal_created_coins") || "[]");
+        prev.unshift({ mint: newMint, name: name.trim(), symbol: symbol.trim(), image: preview, creator: wallet.publicKey.toString(), createdAt: Date.now() });
+        localStorage.setItem("pump_royal_created_coins", JSON.stringify(prev.slice(0, 50)));
+      } catch {}
     } catch (err) {
-      console.error("Mint error:", err);
-      alert("Minting failed: " + (err.message || JSON.stringify(err)));
+      alert("Minting failed: " + (err.message || "Check SOL balance"));
     } finally {
       setStatus("");
     }
@@ -91,14 +134,20 @@ export default function CreateModal({ onClose }) {
         {mintAddress ? (
           <MintSuccessView name={name} symbol={symbol} mintAddress={mintAddress} />
         ) : (
-          <form onSubmit={launchCoin} className="space-y-3 text-xs">
-            <div onClick={() => fileRef.current?.click()} className="flex flex-col items-center justify-center w-full h-36 bg-[#040a07] hover:bg-emerald-950/40 border-2 border-dashed border-emerald-500/60 rounded-2xl cursor-pointer p-3 text-center">
-              {preview ? (
-                <><img src={preview} alt="Preview" className="w-16 h-16 rounded-full object-cover border-2 border-emerald-400" /><span className="text-[11px] font-bold text-emerald-300 mt-1">Tap to change photo</span></>
-              ) : (
-                <><div className="w-14 h-14 rounded-2xl bg-emerald-500/15 border border-emerald-500/40 flex items-center justify-center text-emerald-400 mb-1"><ImagePlus className="w-8 h-8" /></div><span className="font-black text-sm text-white">Tap to Add Coin Photo</span><span className="text-[11px] text-emerald-200/60">PNG, JPG, GIF or WEBP</span></>
-              )}
-              <input ref={fileRef} type="file" accept="image/*" onChange={pickPhoto} className="hidden" />
+          <form onSubmit={handleAction} className="space-y-3 text-xs">
+            <div className="flex gap-2">
+              <div onClick={() => fileRef.current?.click()} className="flex-1 flex flex-col items-center justify-center h-32 bg-[#040a07] hover:bg-emerald-950/40 border-2 border-dashed border-emerald-500/60 rounded-2xl cursor-pointer p-2 text-center">
+                {preview ? (
+                  <><img src={preview} alt="Preview" className="w-14 h-14 rounded-full object-cover border-2 border-emerald-400" /><span className="text-[10px] font-bold text-emerald-300 mt-1">Tap to change</span></>
+                ) : (
+                  <><ImagePlus className="w-7 h-7 text-emerald-400 mb-1" /><span className="font-black text-xs text-white">Tap to Add Photo</span></>
+                )}
+                <input ref={fileRef} type="file" accept="image/*" onChange={pickPhoto} className="hidden" />
+              </div>
+              <button type="button" onClick={generateAutoLogo} className="w-32 h-32 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/50 rounded-2xl flex flex-col items-center justify-center p-2 text-center gap-1.5">
+                <Wand2 className="w-6 h-6 text-yellow-400" />
+                <span className="font-black text-[11px] text-emerald-300">Auto-Generate Logo</span>
+              </button>
             </div>
             <div className="grid grid-cols-2 gap-2.5">
               <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Coin Name" className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-2.5 text-white outline-none" />
@@ -117,13 +166,4 @@ export default function CreateModal({ onClose }) {
             <div className="pt-2 border-t border-emerald-900/50 space-y-2">
               <label className="flex items-center justify-between"><span>Revoke Mint Authority (Free)</span><input type="checkbox" checked={revokeMint} onChange={(e) => setRevokeMint(e.target.checked)} className="accent-emerald-400" /></label>
               <label className="flex items-center justify-between"><span>Revoke Freeze Authority (Free)</span><input type="checkbox" checked={revokeFreeze} onChange={(e) => setRevokeFreeze(e.target.checked)} className="accent-emerald-400" /></label>
-            </div>
-            <button type="submit" disabled={Boolean(status)} className="w-full bg-emerald-500 hover:bg-emerald-400 text-black font-black py-3 rounded-xl disabled:opacity-60">
-              {status || "Launch Coin (0.01 SOL)"}
-            </button>
-          </form>
-        )}
-      </div>
-    </div>
-  );
-}
+            </div> 
