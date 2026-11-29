@@ -7,7 +7,6 @@ import Navbar from "./Navbar";
 import LiveTicker from "./LiveTicker";
 import PromotedSpotlight from "./PromotedSpotlight";
 import ViewToggleBar from "./ViewToggleBar";
-import SortSelector from "./SortSelector";
 import CoinGrid from "./CoinGrid";
 import CoinTable from "./CoinTable";
 import EmptySearchState from "./EmptySearchState";
@@ -26,7 +25,6 @@ export default function HomePage() {
   const [tab, setTab] = useState("trending");
   const [section, setSection] = useState("market");
   const [viewMode, setViewMode] = useState("table");
-  const [sortBy, setSortBy] = useState("default");
   const [search, setSearch] = useState("");
   const [visibleCount, setVisibleCount] = useState(60);
   const [loading, setLoading] = useState(true);
@@ -66,12 +64,7 @@ export default function HomePage() {
     c.baseToken.symbol.toLowerCase().includes(search.toLowerCase()) ||
     c.baseToken.address.toLowerCase().includes(search.toLowerCase())
   );
-  const sorted = [...filtered].sort((a, b) =>
-    sortBy === "mcap" ? (b.marketCap || 0) - (a.marketCap || 0) :
-    sortBy === "vol" ? (b.volume?.h24 || 0) - (a.volume?.h24 || 0) :
-    sortBy === "gainers" ? (b.priceChange?.h24 || -999) - (a.priceChange?.h24 || -999) : 0
-  );
-  const visibleList = sorted.slice(0, visibleCount);
+  const visibleList = filtered.slice(0, visibleCount);
   const topGainers = [...allCoins].sort((a, b) => (b.priceChange?.h24 || -999) - (a.priceChange?.h24 || -999));
   const activeTab = "flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold bg-emerald-500 text-black transition";
   const idleTab = "flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-[#08130e] text-emerald-100/80 border border-emerald-900/60 hover:border-emerald-500/50 transition";
@@ -98,7 +91,6 @@ export default function HomePage() {
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
                 <ViewToggleBar viewMode={viewMode} setViewMode={setViewMode} />
-                <SortSelector sortBy={sortBy} setSortBy={setSortBy} />
                 <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search coin or paste CA..." className="w-full sm:w-48 bg-[#08130e] border border-emerald-900/70 focus:border-emerald-400 rounded-lg px-2.5 py-1.5 text-[11px] text-white outline-none" />
               </div>
             </div>
@@ -109,10 +101,10 @@ export default function HomePage() {
             ) : (
               <CoinGrid list={visibleList} loading={loading} formatMoney={fmt} onChart={setChartCoin} onWallet={setWalletCoin} />
             )}
-            {visibleCount < sorted.length && (
+            {visibleCount < filtered.length && (
               <div className="mt-4 flex justify-center">
                 <button type="button" onClick={() => setVisibleCount((v) => v + 60)} className="bg-[#08130e] hover:bg-emerald-950 border border-emerald-500/50 text-emerald-300 font-black text-xs px-5 py-2 rounded-xl transition">
-                  Load More Coins ({visibleList.length} of {sorted.length})
+                  Load More Coins ({visibleList.length} of {filtered.length})
                 </button>
               </div>
             )}
