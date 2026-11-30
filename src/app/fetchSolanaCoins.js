@@ -12,9 +12,11 @@ export async function fetchSolanaCoins() {
   }
 
   try {
-    const gtRes = await fetch("https://geckoterminal.com");
+    const gtRes = await fetch("https://geckoterminal.com", {
+      headers: { Accept: "application/json" },
+    });
     const gtJson = await gtRes.json();
-    const list = Array.isArray(gtJson.data) ? gtJson.data : [];
+    const list = Array.isArray(gtJson.data) ? gtJson.data : new Array();
     return list.map((pool) => {
       const attr = pool.attributes || {};
       const baseId = pool.relationships?.base_token?.data?.id || "";
@@ -24,7 +26,7 @@ export async function fetchSolanaCoins() {
         chainId: "solana",
         pairAddress: attr.address || mint,
         baseToken: { address: mint, name: symbol, symbol },
-        priceUsd: attr.base_token_price_usd || "0",
+        priceUsd: Number(attr.base_token_price_usd || 0),
         priceChange: {
           m5: Number(attr.price_change_percentage?.m5 || 0),
           h1: Number(attr.price_change_percentage?.h1 || 0),
@@ -38,7 +40,6 @@ export async function fetchSolanaCoins() {
       };
     });
   } catch {
-    return [];
+    return new Array();
   }
 }
-
