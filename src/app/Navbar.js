@@ -1,10 +1,10 @@
 "use client";
 
 import React from "react";
-import { WalletMultiButton } from "@solana/wallet-adapter-react-ui";
 import { Zap } from "lucide-react";
 import WalletBalancePill from "./WalletBalancePill";
 import SignInButton from "./SignInButton";
+import ConnectWalletButton from "./ConnectWalletButton";
 
 export default function Navbar({ section, setSection }) {
   const navBtn = (id, label) => (
@@ -36,10 +36,10 @@ export default function Navbar({ section, setSection }) {
             {navBtn("calculators", "📊 Simulators")}
           </nav>
         </div>
-        <div className="flex items-center gap-1.5 scale-90 origin-right">
+        <div className="flex items-center gap-1.5">
           <WalletBalancePill />
           <SignInButton />
-          <WalletMultiButton />
+          <ConnectWalletButton />
         </div>
       </div>
     </header>
