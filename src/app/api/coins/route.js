@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-const GT_SOL = "https://geckoterminal.com";
+const GT_BASE = "https://geckoterminal.com";
 const JUP_ALL = "https://jup.ag";
 const DEX_SEARCH = "https://dexscreener.com";
 
@@ -12,8 +12,8 @@ export async function GET() {
     "cat", "moon", "bonk", "wif", "pop", "trump", "agent", "inu", "coin",
   ];
   const urls = [
-    ...Array.from({ length: 10 }, (_, i) => `${GT_SOL}/trending_pools?page=${i + 1}`),
-    ...Array.from({ length: 10 }, (_, i) => `${GT_SOL}/new_pools?page=${i + 1}`),
+    ...Array.from({ length: 10 }, (_, i) => GT_BASE + "/trending_pools?page=" + (i + 1)),
+    ...Array.from({ length: 10 }, (_, i) => GT_BASE + "/new_pools?page=" + (i + 1)),
   ];
 
   const [gtRes, dexRes, jupRes] = await Promise.allSettled([
@@ -93,4 +93,3 @@ export async function GET() {
 
   return NextResponse.json({ coins: Array.from(map.values()) });
 }
-
