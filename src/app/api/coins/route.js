@@ -1,14 +1,16 @@
 import { NextResponse } from "next/server";
 
-const GT_SOL = "https" + "://api." + "://geckoterminal.com";
-const JUP_ALL = "https" + "://tokens." + "jup.ag/tokens?tags=verified,community,lst,birdeye-trending";
-const DEX_SEARCH = "https" + "://api." + "://dexscreener.com";
+const GT_SOL = "https://geckoterminal.com";
+const JUP_ALL = "https://jup.ag";
+const DEX_SEARCH = "https://dexscreener.com";
 
 export async function GET() {
   const map = new Map();
 
-  // 1. Fetch live market data (prices, 1h/24h %, volume, liquidity) from GeckoTerminal & DexScreener
-  const terms = ["SOL", "USDC", "pump", "raydium", "meteora", "ai", "meme", "pepe", "doge", "cat", "moon", "bonk", "wif", "pop", "trump", "agent", "inu", "coin"];
+  const terms = [
+    "SOL", "USDC", "pump", "raydium", "meteora", "ai", "meme", "pepe", "doge",
+    "cat", "moon", "bonk", "wif", "pop", "trump", "agent", "inu", "coin",
+  ];
   const urls = [
     ...Array.from({ length: 10 }, (_, i) => `${GT_SOL}/trending_pools?page=${i + 1}`),
     ...Array.from({ length: 10 }, (_, i) => `${GT_SOL}/new_pools?page=${i + 1}`),
@@ -64,7 +66,6 @@ export async function GET() {
     });
   }
 
-  // 2. Fill up to 10,000+ Solana coins from Jupiter's full ecosystem token registry
   if (jupRes.status === "fulfilled" && Array.isArray(jupRes.value)) {
     jupRes.value.slice(0, 12000).forEach((t, idx) => {
       const addr = t.address;
@@ -92,3 +93,4 @@ export async function GET() {
 
   return NextResponse.json({ coins: Array.from(map.values()) });
 }
+
