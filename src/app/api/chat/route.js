@@ -34,27 +34,31 @@ async function callGemini(model, apiKey, contents) {
 export async function POST(req) {
   try {
     const { history } = await req.json();
-    const apiKey = (process.env.GEMINI_API_KEY || "").trim();
-    if (!apiKey || !Array.isArray(history)) {
+    if (!Array.isArray(history) || history.length === 0) {
       return NextResponse.json({ fallback: true });
     }
 
     const trimmed = history.slice(1).slice(-8);
     if (trimmed.length === 0) return NextResponse.json({ fallback: true });
 
-    const contents = trimmed.map((m) => ({
-      role: m.role === "user" ? "user" : "model",
-      parts: [{ text: String(m.text || "").slice(0, 1000) }],
-    }));
+    const apiKey = (process.env.GEMINI_API_KEY || "").trim();
+    if (apiKey) {
+      const contents = trimmed.map((m) => ({
+        role: m.role === "user" ? "user" : "model",
+        parts: [{ text: String(m.text || "").slice(0, 1000) }],
+      }));
 
-    const reply =
-      (await callGemini("gemini-2.5-flash", apiKey, contents)) ||
-      (await callGemini("gemini-2.0-flash", apiKey, contents));
+      const reply =
+        (await callGemini("gemini-2.5-flash", apiKey, contents)) ||
+        (await callGemini("gemini-2.0-flash", apiKey, contents));
 
-    if (!reply) return NextResponse.json({ fallback: true });
-    return NextResponse.json({ reply: reply.trim(), source: "gemini" });
+      if (reply) {
+        return NextResponse.json({ reply: reply.trim(), source: "gemini" });
+      }
+    }
+
+    return NextResponse.json({ fallback: true });
   } catch {
     return NextResponse.json({ fallback: true });
   }
 }
-
