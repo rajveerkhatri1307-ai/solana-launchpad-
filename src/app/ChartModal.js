@@ -1,136 +1,136 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { X, ExternalLink, TrendingUp, BarChart3, Droplets, Activity } from "lucide-react";
+import { X, Copy, Check, ExternalLink } from "lucide-react";
 
 export default function ChartModal({ coin, onClose }) {
+  const [copied, setCopied] = useState(false);
   const [candles, setCandles] = useState(new Array());
-  const [loading, setLoading] = useState(true);
+  const [loadingChart, setLoadingChart] = useState(false);
+
+  const mint = coin?.baseToken?.address || "";
 
   useEffect(() => {
-    if (!coin) return;
-    setLoading(true);
-
-    const buildFallbackCandles = () => {
-      const nowP = Number(coin.priceUsd) || 0.0001;
-      const p24 = nowP / (1 + (coin.priceChange?.h24 || 0) / 100);
-      const p6 = nowP / (1 + (coin.priceChange?.h6 || 0) / 100);
-      const p1 = nowP / (1 + (coin.priceChange?.h1 || 0) / 100);
-      const p5 = nowP / (1 + (coin.priceChange?.m5 || 0) / 100);
-      const anchors = [p24, (p24 + p6) / 2, p6, (p6 + p1) / 2, p1, p5, nowP];
-      const list = new Array();
-      for (let i = 0; i < 24; i++) {
-        const idx = Math.min(anchors.length - 2, Math.floor((i / 24) * (anchors.length - 1)));
-        const t = ((i / 24) * (anchors.length - 1)) - idx;
-        const open = anchors.at(idx) * (1 - t) + anchors.at(idx + 1) * t;
-        const close = i === 23 ? nowP : anchors.at(idx) * (1 - (t + 0.12)) + anchors.at(idx + 1) * (t + 0.12);
-        const high = Math.max(open, close) * 1.04;
-        const low = Math.min(open, close) * 0.96;
-        list.push([i, open, high, low, close, 0]);
-      }
-      return list;
-    };
-
-    const tokenAddr = coin.baseToken.address;
-    const baseApi = "https" + "://api." + "://geckoterminal.com";
-
-    async function loadCandles() {
-      try {
-        let pool = coin.pairAddress;
-        const pRes = await fetch(baseApi + "/tokens/" + tokenAddr + "/pools?page=1");
-        const pJson = await pRes.json();
-        pool = pJson?.data?.at(0)?.attributes?.address || pool;
-
-        if (pool) {
-          let oRes = await fetch(baseApi + "/pools/" + pool + "/ohlcv/hour?limit=24");
-          let oJson = await oRes.json();
-          let raw = oJson?.data?.attributes?.ohlcv_list || new Array();
-          if (raw.length < 2) {
-            oRes = await fetch(baseApi + "/pools/" + pool + "/ohlcv/minute?aggregate=5&limit=24");
-            oJson = await oRes.json();
-            raw = oJson?.data?.attributes?.ohlcv_list || new Array();
-          }
-          if (raw.length >= 2) {
-            setCandles([...raw].reverse());
-            setLoading(false);
-            return;
-          }
-        }
-      } catch {}
-      setCandles(buildFallbackCandles());
-      setLoading(false);
-    }
-    loadCandles();
-  }, [coin]);
+    if (!mint) return;
+    setLoadingChart(true);
+    setCandles(new Array());
+    fetch("/api/candles?mint=" + mint)
+      .then((r) => r.json())
+      .then((d) => setCandles(Array.isArray(d.candles) ? d.candles : new Array()))
+      .catch(() => {})
+      .finally(() => setLoadingChart(false));
+  }, [mint]);
 
   if (!coin) return null;
 
-  const targetAddr = coin.pairAddress || coin.baseToken.address;
-  const externalUrl = "https" + "://www." + "://geckoterminal.com" + targetAddr;
-  const fmt = (n) => !n ? "—" : n >= 1e6 ? "$" + (n / 1e6).toFixed(2) + "M" : n >= 1e3 ? "$" + (n / 1e3).toFixed(1) + "K" : "$" + Number(n).toFixed(0);
-  const c24 = coin.priceChange?.h24 || 0;
+  const name = coin.baseToken?.name || "Solana Token";
+  const symbol = coin.baseToken?.symbol || "TOKEN";
+  const nowPrice = Number(coin.priceUsd || 0);
+  const c24 = Number(coin.priceChange?.h24 || 0);
+  const up = c24 >= 0;
 
-  const highs = candles.map((c) => Number(c.at(2)));
-  const lows = candles.map((c) => Number(c.at(3)));
-  const maxP = highs.length ? Math.max(...highs) : 1;
-  const minP = lows.length ? Math.min(...lows) : 0;
-  const span = maxP - minP || 1;
-  const toY = (price) => 165 - ((Number(price) - minP) / span) * 145;
+  const fmtUsd = (n) =>
+    !n ? "—" : n >= 1e6 ? "$" + (n / 1e6).toFixed(2) + "M" : n >= 1e3 ? "$" + (n / 1e3).toFixed(1) + "K" : "$" + Number(n).toFixed(0);
+
+  const copyMint = () => {
+    navigator.clipboard.writeText(mint);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1800);
+  };
+
+  // Fallback trajectory if a brand-new coin doesn't have 60 candles yet
+  const fallbackPts = [
+    nowPrice / (1 + c24 / 100 || 1),
+    nowPrice * 0.98,
+    nowPrice * 1.01,
+    nowPrice,
+  ];
+  const highs = candles.length ? candles.map((c) => c.h) : fallbackPts;
+  const lows = candles.length ? candles.map((c) => c.l) : fallbackPts;
+  const maxP = Math.max(...highs);
+  const minP = Math.min(...lows);
+  const span = maxP - minP || nowPrice * 0.05 || 1;
+  const toY = (val) => Math.round(180 - ((val - minP) / span) * 150);
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-[#08130e] border border-emerald-500/50 rounded-2xl w-full max-w-3xl p-6 space-y-5 shadow-2xl">
-        <div className="flex items-center justify-between border-b border-emerald-900/60 pb-3.5">
-          <div className="flex items-center gap-3">
-            <img src={coin.info?.imageUrl || "https://placehold.co"} alt={coin.baseToken.symbol} className="w-10 h-10 rounded-xl object-cover border border-emerald-500/40" />
-            <div>
-              <h3 className="font-black text-base text-white">{coin.baseToken.name} <span className="text-emerald-400">(${coin.baseToken.symbol})</span></h3>
-              <span className="text-xs text-emerald-200/70">Live Price: <b className="text-white">${Number(coin.priceUsd || 0).toFixed(6)}</b></span>
+    <div onClick={onClose} className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-3">
+      <div onClick={(e) => e.stopPropagation()} className="bg-[#08130e] border border-emerald-500/40 rounded-2xl w-full max-w-2xl overflow-hidden shadow-2xl">
+        <div className="flex items-center justify-between gap-2 px-4 py-3 bg-[#050d0a] border-b border-emerald-900/60">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <img
+              src={coin.info?.imageUrl || "https://placehold.co" + symbol.slice(0, 4)}
+              alt={symbol}
+              className="w-9 h-9 rounded-lg object-cover border border-emerald-500/40 shrink-0"
+            />
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <h3 className="font-black text-sm text-white truncate">
+                  {name} <span className="text-emerald-400">(${symbol})</span>
+                </h3>
+                <span className={`text-[11px] font-black px-1.5 py-0.5 rounded ${up ? "bg-emerald-500/15 text-emerald-400" : "bg-red-500/15 text-red-400"}`}>
+                  {up ? "+" + c24.toFixed(1) + "%" : c24.toFixed(1) + "%"}
+                </span>
+              </div>
+              <button type="button" onClick={copyMint} className="inline-flex items-center gap-1 text-[10px] text-emerald-300/80 hover:text-emerald-300 mt-0.5">
+                <span>CA: {mint.slice(0, 6)}...{mint.slice(-6)}</span>
+                {copied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                <span>{copied ? "Copied" : "Copy"}</span>
+              </button>
             </div>
           </div>
-          <button onClick={onClose} className="p-1.5 rounded-lg bg-emerald-950/60 text-gray-300 hover:text-white"><X className="w-5 h-5" /></button>
+          <button type="button" onClick={onClose} className="p-1 text-gray-400 hover:text-white"><X className="w-5 h-5" /></button>
         </div>
 
-        <div className="bg-[#040a07] border border-emerald-900/60 rounded-2xl p-4">
-          <div className="flex justify-between text-xs mb-3">
-            <span className="text-emerald-200/70 font-bold flex items-center gap-1.5"><TrendingUp className="w-4 h-4 text-emerald-400" /> 24H LIVE PRICE CANDLESTICKS</span>
-            <span className={`font-black ${c24 >= 0 ? "text-emerald-400" : "text-red-400"}`}>{c24 >= 0 ? "+" + c24.toFixed(2) + "%" : c24.toFixed(2) + "%"}</span>
+        <div className="p-4 space-y-3 text-xs">
+          <div className="grid grid-cols-4 gap-2 bg-[#040a07] border border-emerald-900/60 rounded-xl p-2.5 text-center">
+            <div><span className="text-[10px] text-emerald-200/50 block">Live Price</span><b className="text-white">${nowPrice ? nowPrice.toFixed(6) : "—"}</b></div>
+            <div><span className="text-[10px] text-emerald-200/50 block">Market Cap</span><b className="text-white">{fmtUsd(coin.marketCap || coin.fdv)}</b></div>
+            <div><span className="text-[10px] text-emerald-200/50 block">24h Vol</span><b className="text-emerald-300">{fmtUsd(coin.volume?.h24)}</b></div>
+            <div><span className="text-[10px] text-emerald-200/50 block">Liquidity</span><b className="text-white">{fmtUsd(coin.liquidity?.usd)}</b></div>
           </div>
 
-          {loading ? (
-            <div className="h-44 flex items-center justify-center text-emerald-400 text-xs font-bold animate-pulse">Loading live candles...</div>
-          ) : (
-            <svg viewBox="0 0 480 180" className="w-full h-48">
-              {candles.map((c, i) => {
-                const open = Number(c.at(1));
-                const high = Number(c.at(2));
-                const low = Number(c.at(3));
-                const close = Number(c.at(4));
-                const x = i * 20 + 10;
-                const isGreen = close >= open;
-                const color = isGreen ? "#10b981" : "#f87171";
-                const top = toY(Math.max(open, close));
-                const bot = toY(Math.min(open, close));
-                return (
-                  <g key={i}>
-                    <line x1={x} y1={toY(high)} x2={x} y2={toY(low)} stroke={color} strokeWidth="1.5" />
-                    <rect x={x - 5} y={top} width="10" height={Math.max(3, bot - top)} fill={color} rx="1.5" />
-                  </g>
-                );
-              })}
+          <div className="bg-[#040a07] border border-emerald-900/60 rounded-xl p-3">
+            <div className="flex justify-between text-[10px] text-emerald-200/60 mb-2">
+              <span>{candles.length ? "Live 5M Candlesticks (Last 5 Hours)" : loadingChart ? "Loading live candles..." : "24H Price Trajectory"}</span>
+              <span className="text-emerald-400 font-bold">High: ${maxP.toFixed(6)} • Low: ${minP.toFixed(6)}</span>
+            </div>
+
+            <svg viewBox="0 0 600 200" className="w-full h-48 overflow-visible">
+              {candles.length > 0 ? (
+                candles.map((c, idx) => {
+                  const x = Math.round((idx / candles.length) * 580 + 10);
+                  const isGreen = c.c >= c.o;
+                  const col = isGreen ? "#10b981" : "#f87171";
+                  const top = toY(Math.max(c.o, c.c));
+                  const bot = toY(Math.min(c.o, c.c));
+                  const h = Math.max(bot - top, 2);
+                  return (
+                    <g key={c.t}>
+                      <line x1={x + 3} y1={toY(c.h)} x2={x + 3} y2={toY(c.l)} stroke={col} strokeWidth="1.2" />
+                      <rect x={x} y={top} width="6" height={h} fill={col} rx="1" />
+                    </g>
+                  );
+                })
+              ) : (
+                <polyline
+                  fill="none"
+                  stroke={up ? "#10b981" : "#f87171"}
+                  strokeWidth="3"
+                  points={fallbackPts.map((v, i) => `${Math.round((i / 3) * 560 + 20)},${toY(v)}`).join(" ")}
+                />
+              )}
             </svg>
-          )}
-        </div>
+          </div>
 
-        <div className="grid grid-cols-3 gap-3 text-xs">
-          <div className="bg-[#040a07] border border-emerald-900/60 rounded-xl p-3"><span className="text-emerald-200/50 flex items-center gap-1"><BarChart3 className="w-3.5 h-3.5 text-emerald-400" /> Market Cap</span><b className="text-white text-sm mt-0.5 block">{fmt(coin.marketCap || coin.fdv)}</b></div>
-          <div className="bg-[#040a07] border border-emerald-900/60 rounded-xl p-3"><span className="text-emerald-200/50 flex items-center gap-1"><Activity className="w-3.5 h-3.5 text-emerald-400" /> 24h Volume</span><b className="text-emerald-400 text-sm mt-0.5 block">{fmt(coin.volume?.h24)}</b></div>
-          <div className="bg-[#040a07] border border-emerald-900/60 rounded-xl p-3"><span className="text-emerald-200/50 flex items-center gap-1"><Droplets className="w-3.5 h-3.5 text-emerald-400" /> Liquidity</span><b className="text-white text-sm mt-0.5 block">{fmt(coin.liquidity?.usd)}</b></div>
+          <div className="grid grid-cols-2 gap-2">
+            <a href={"https" + "://solscan.io/token/" + mint} target="_blank" rel="noreferrer" className="flex items-center justify-center gap-1.5 bg-[#040a07] hover:bg-emerald-950 border border-emerald-800/60 text-emerald-300 font-bold py-2.5 rounded-xl">
+              Solscan Explorer <ExternalLink className="w-3.5 h-3.5" />
+            </a>
+            <a href={"https" + "://app.meteora.ag"} target="_blank" rel="noreferrer" className="flex items-center justify-center gap-1.5 bg-emerald-500 hover:bg-emerald-400 text-black font-black py-2.5 rounded-xl">
+              Trade / Pool on Meteora <ExternalLink className="w-3.5 h-3.5" />
+            </a>
+          </div>
         </div>
-
-        <a href={externalUrl} target="_blank" rel="noreferrer" className="w-full flex items-center justify-center gap-1.5 bg-emerald-500 hover:bg-emerald-400 text-black font-black text-xs py-3 rounded-xl transition">
-          Open Full Interactive Chart on GeckoTerminal <ExternalLink className="w-4 h-4" />
-        </a>
       </div>
     </div>
   );
