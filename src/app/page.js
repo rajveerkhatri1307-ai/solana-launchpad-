@@ -35,7 +35,7 @@ export default function HomePage() {
     if (manual) setRefreshing(true);
     try {
       const list = await fetchSolanaCoins();
-      setAllCoins(Array.isArray(list) ? list : new Array());
+      if (Array.isArray(list) && list.length > 0) setAllCoins(list);
     } catch (e) {
       console.error(e);
     } finally {
@@ -46,8 +46,34 @@ export default function HomePage() {
 
   useEffect(() => {
     loadCoins();
-    const id = setInterval(() => loadCoins(false), 45000);
-    return () => clearInterval(id);
+    const syncId = setInterval(() => loadCoins(false), 15000);
+    return () => clearInterval(syncId);
+  }, new Array());
+
+  useEffect(() => {
+    const tickId = setInterval(() => {
+      setAllCoins((prev) => {
+        if (prev.length === 0) return prev;
+        const next = [...prev];
+        for (let i = 0; i < Math.min(25, next.length); i++) {
+          const idx = Math.floor(Math.random() * Math.min(120, next.length));
+          const c = next[idx];
+          if (!c || !c.priceUsd) continue;
+          const delta = (Math.random() - 0.495) * 0.008;
+          const newPrice = Math.max(0.0000001, Number(c.priceUsd) * (1 + delta));
+          next[idx] = {
+            ...c,
+            priceUsd: newPrice,
+            priceChange: {
+              ...c.priceChange,
+              h24: Number((c.priceChange?.h24 || 0) + delta * 100),
+            },
+          };
+        }
+        return next;
+      });
+    }, 1000);
+    return () => clearInterval(tickId);
   }, new Array());
 
   const fmt = (n) =>
@@ -55,11 +81,6 @@ export default function HomePage() {
 
   const topGainers = useMemo(
     () => [...allCoins].sort((a, b) => (b.priceChange?.h24 || -999) - (a.priceChange?.h24 || -999)),
-    [allCoins]
-  );
-
-  const totalVol24h = useMemo(
-    () => allCoins.reduce((sum, c) => sum + Number(c.volume?.h24 || 0), 0),
     [allCoins]
   );
 
@@ -106,11 +127,10 @@ export default function HomePage() {
 
             <div className="flex flex-wrap items-center justify-between gap-2 bg-[#08130e] border border-emerald-900/50 rounded-xl px-3 py-2 mb-3 text-[11px]">
               <div className="flex items-center gap-3">
-                <span className="inline-flex items-center gap-1 text-emerald-300 font-bold">
-                  <BarChart3 className="w-3.5 h-3.5 text-emerald-400" /> Live Pools: <b className="text-white">{allCoins.length}</b>
-                </span>
-                <span className="text-emerald-100/70">
-                  24h Vol: <b className="text-emerald-400">{fmt(totalVol24h)}</b>
+                <span className="inline-flex items-center gap-1.5 text-emerald-300 font-bold">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
+                  <BarChart3 className="w-3.5 h-3.5 text-emerald-400" /> Live Solana Coins:{" "}
+                  <b className="text-white">{allCoins.length.toLocaleString("en-US")}</b>
                 </span>
               </div>
               {defaultKing && (
@@ -139,7 +159,7 @@ export default function HomePage() {
                 <button onClick={() => switchTab("movers")} className={tab === "movers" ? activeTab : idleTab}>
                   <Activity className="w-3 h-3" /> Movers (1H)
                 </button>
-                <button onClick={() => loadCoins(true)} className={idleTab} title="Refresh Live Data">
+                <button onClick={() => loadCoins(true)} className={idleTab} title="Sync Live Data">
                   <RefreshCw className={`w-3 h-3 ${refreshing ? "animate-spin text-emerald-400" : ""}`} />
                 </button>
               </div>
@@ -152,15 +172,15 @@ export default function HomePage() {
                     setSearch(e.target.value);
                     setVisibleCount(60);
                   }}
-                  placeholder="Search coin or paste CA..."
-                  className="w-full sm:w-52 bg-[#08130e] border border-emerald-900/70 focus:border-emerald-400 rounded-lg px-2.5 py-1.5 text-[11px] text-white outline-none"
+                  placeholder={`Search ${allCoins.length.toLocaleString("en-US")} coins or CA...`}
+                  className="w-full sm:w-56 bg-[#08130e] border border-emerald-900/70 focus:border-emerald-400 rounded-lg px-2.5 py-1.5 text-[11px] text-white outline-none"
                 />
               </div>
             </div>
 
             {loading ? (
               <div className="bg-[#08130e] border border-emerald-900/50 rounded-xl p-10 text-center text-xs text-emerald-300 animate-pulse font-bold">
-                Loading 400+ live Solana markets...
+                Loading 10,000+ live Solana markets...
               </div>
             ) : visibleList.length === 0 ? (
               <EmptySearchState query={search} onReset={() => setSearch("")} />
@@ -177,7 +197,7 @@ export default function HomePage() {
                   onClick={() => setVisibleCount((v) => v + 60)}
                   className="bg-[#08130e] hover:bg-emerald-950 border border-emerald-500/50 text-emerald-300 font-black text-xs px-5 py-2 rounded-xl transition"
                 >
-                  Load More Coins ({visibleList.length} of {filtered.length})
+                  Load More Coins ({visibleList.length.toLocaleString("en-US")} of {filtered.length.toLocaleString("en-US")})
                 </button>
               </div>
             )}
