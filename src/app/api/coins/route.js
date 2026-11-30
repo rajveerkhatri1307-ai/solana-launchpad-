@@ -50,6 +50,6 @@ export async function GET() {
 
     return NextResponse.json({ coins: Array.from(map.values()) });
   } catch {
-    return NextResponse.json({ coins: });
+    return NextResponse.json({ coins: new Array() });
   }
 }
