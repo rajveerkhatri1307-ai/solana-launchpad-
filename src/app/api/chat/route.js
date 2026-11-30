@@ -6,8 +6,30 @@ Always follow these exact platform facts:
 - pump.royal charges a flat 0.01 SOL fee (10x-30x cheaper than competitors).
 - Every coin has a fixed 1,000,000,000 (1B) supply (6 decimals) sent 100% straight to the creator's wallet—zero bonding-curve sniper bots.
 - Mint & Freeze authorities are revoked for free, and logos/metadata are pinned permanently on IPFS.
-- To make a coin tradeable, guide users ONLY to Meteora (https://meteora.ag, ~0.02 SOL fee)—NEVER mention Raydium. Meteora Initial Price = Starting SOL / 960000000 (deposit 960,000,000 tokens = 96%, keep 40,000,000 = 4% in wallet; Bin Step = 100, Base Fee = 1%).
+- To make a coin tradeable, guide users ONLY to Meteora (app.meteora.ag, ~0.02 SOL fee)—NEVER mention Raydium. Meteora Initial Price = Starting SOL / 960000000 (deposit 960,000,000 tokens = 96%, keep 40,000,000 = 4% in wallet; Bin Step = 100, Base Fee = 1%).
 - Built-in features: Live 10,000+ Solana token screener (Top Gainers, Top Losers, Big Market Cap, Movers 1H), 'My Coins' portfolio page, 'King of the Hill' 0.25 SOL crown takeover, and free Creator Tools (Token Safety Scanner, Token Burner, Multi-Wallet Airdropper, Free SOL Rent Reclaimer).`;
+
+async function callGemini(model, apiKey, contents) {
+  const endpoint =
+    "https" +
+    "://://googleapis.com" +
+    model +
+    ":generateContent?key=" +
+    apiKey;
+
+  const res = await fetch(endpoint, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+      contents,
+    }),
+  });
+
+  if (!res.ok) return null;
+  const data = await res.json();
+  return data?.candidates?.at(0)?.content?.parts?.at(0)?.text || null;
+}
 
 export async function POST(req) {
   try {
@@ -25,24 +47,14 @@ export async function POST(req) {
       parts: [{ text: String(m.text || "").slice(0, 1000) }],
     }));
 
-    const endpoint =
-      "https://googleapis.com" +
-      apiKey;
+    const reply =
+      (await callGemini("gemini-2.5-flash", apiKey, contents)) ||
+      (await callGemini("gemini-2.0-flash", apiKey, contents));
 
-    const res = await fetch(endpoint, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
-        contents,
-      }),
-    });
-
-    const data = await res.json();
-    const reply = data?.candidates?.at(0)?.content?.parts?.at(0)?.text;
     if (!reply) return NextResponse.json({ fallback: true });
-    return NextResponse.json({ reply: reply.trim() });
+    return NextResponse.json({ reply: reply.trim(), source: "gemini" });
   } catch {
     return NextResponse.json({ fallback: true });
   }
 }
+
