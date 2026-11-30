@@ -1,46 +1,44 @@
-const DEX_API = "https" + "://api." + "dexscreener.com";
-const QUERIES = [
-  "SOL", "USDC", "pump", "raydium", "meteora", "ai", "agent", "meme", "coin", "token",
-  "pepe", "doge", "cat", "dog", "moon", "inu", "bonk", "wif", "pop", "bome",
-];
-
 export async function fetchSolanaCoins() {
-  const [bRes, lRes, ...sRes] = await Promise.all([
-    fetch(DEX_API + "/token-boosts/top/v1"),
-    fetch(DEX_API + "/token-profiles/latest/v1"),
-    ...QUERIES.map((q) => fetch(DEX_API + "/latest/dex/search?q=" + q)),
-  ]);
-
-  const boosts = await bRes.json();
-  const latest = await lRes.json();
-  const searchJsons = await Promise.all(sRes.map((r) => r.json()));
-
-  const extraAddrs = Array.from(
-    new Set(
-      [...(Array.isArray(boosts) ? boosts : []), ...(Array.isArray(latest) ? latest : [])]
-        .filter((b) => b.chainId === "solana")
-        .map((b) => b.tokenAddress)
-    )
-  ).slice(0, 90);
-
-  const chunks = [];
-  for (let i = 0; i < extraAddrs.length; i += 30) chunks.push(extraAddrs.slice(i, i + 30));
-  const chunkJsons = await Promise.all(
-    chunks.map((c) => fetch(DEX_API + "/latest/dex/tokens/" + c.join(",")).then((r) => r.json()))
-  );
-
-  const map = new Map();
-  const ingest = (pairs) => {
-    (pairs || []).forEach((p) => {
-      const addr = p.baseToken?.address;
-      if (p.chainId === "solana" && addr && (p.liquidity?.usd || 0) > 500) {
-        const prev = map.get(addr);
-        if (!prev || (p.volume?.h24 || 0) > (prev.volume?.h24 || 0)) map.set(addr, p);
+  try {
+    const res = await fetch("/api/coins");
+    if (res.ok) {
+      const data = await res.json();
+      if (Array.isArray(data.coins) && data.coins.length > 0) {
+        return data.coins;
       }
-    });
-  };
+    }
+  } catch (err) {
+    console.error("Server /api/coins fallback triggered:", err);
+  }
 
-  chunkJsons.forEach((d) => ingest(d.pairs));
-  searchJsons.forEach((d) => ingest(d.pairs));
-  return Array.from(map.values());
+  try {
+    const gtRes = await fetch("https://geckoterminal.com");
+    const gtJson = await gtRes.json();
+    const list = Array.isArray(gtJson.data) ? gtJson.data : [];
+    return list.map((pool) => {
+      const attr = pool.attributes || {};
+      const baseId = pool.relationships?.base_token?.data?.id || "";
+      const mint = baseId.replace("solana_", "");
+      const symbol = (attr.name || "TOKEN").split("/").at(0)?.trim() || "TOKEN";
+      return {
+        chainId: "solana",
+        pairAddress: attr.address || mint,
+        baseToken: { address: mint, name: symbol, symbol },
+        priceUsd: attr.base_token_price_usd || "0",
+        priceChange: {
+          m5: Number(attr.price_change_percentage?.m5 || 0),
+          h1: Number(attr.price_change_percentage?.h1 || 0),
+          h6: Number(attr.price_change_percentage?.h6 || 0),
+          h24: Number(attr.price_change_percentage?.h24 || 0),
+        },
+        volume: { h24: Number(attr.volume_usd?.h24 || 0) },
+        liquidity: { usd: Number(attr.reserve_in_usd || 0) },
+        marketCap: Number(attr.market_cap_usd || attr.fdv_usd || 0),
+        fdv: Number(attr.fdv_usd || 0),
+      };
+    });
+  } catch {
+    return [];
+  }
 }
+
