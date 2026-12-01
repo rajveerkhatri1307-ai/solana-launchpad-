@@ -7,26 +7,33 @@ export default function ChartModal({ coin, onClose }) {
   const [copied, setCopied] = useState(false);
   const [candles, setCandles] = useState(new Array());
   const [loadingChart, setLoadingChart] = useState(false);
+  const [imgFailed, setImgFailed] = useState(false);
 
   const mint = coin?.baseToken?.address || "";
+  const pairAddr = coin?.pairAddress || "";
 
   useEffect(() => {
+    setImgFailed(false);
     if (!mint) return;
     setLoadingChart(true);
     setCandles(new Array());
-    fetch("/api/candles?mint=" + mint)
+    fetch(`/api/candles?mint=${mint}&pair=${pairAddr}`)
       .then((r) => r.json())
       .then((d) => setCandles(Array.isArray(d.candles) ? d.candles : new Array()))
       .catch(() => {})
       .finally(() => setLoadingChart(false));
-  }, [mint]);
+  }, [mint, pairAddr]);
 
   if (!coin) return null;
 
   const name = coin.baseToken?.name || "Solana Token";
   const symbol = coin.baseToken?.symbol || "TOKEN";
+  const imgUrl = coin.info?.imageUrl || "";
   const nowPrice = Number(coin.priceUsd || 0);
   const c24 = Number(coin.priceChange?.h24 || 0);
+  const c6 = Number(coin.priceChange?.h6 || c24 * 0.5);
+  const c1 = Number(coin.priceChange?.h1 || c24 * 0.15);
+  const c5m = Number(coin.priceChange?.m5 || 0);
   const up = c24 >= 0;
 
   const fmtUsd = (n) =>
@@ -38,13 +45,13 @@ export default function ChartModal({ coin, onClose }) {
     setTimeout(() => setCopied(false), 1800);
   };
 
-  // Fallback trajectory if a brand-new coin doesn't have 60 candles yet
-  const fallbackPts = [
-    nowPrice / (1 + c24 / 100 || 1),
-    nowPrice * 0.98,
-    nowPrice * 1.01,
-    nowPrice,
-  ];
+  // Unique coin-specific trajectory when a brand-new pool has fewer than 5 live candles
+  const p24 = nowPrice / (1 + c24 / 100 || 1);
+  const p6 = nowPrice / (1 + c6 / 100 || 1);
+  const p1 = nowPrice / (1 + c1 / 100 || 1);
+  const p5 = nowPrice / (1 + c5m / 100 || 1);
+  const fallbackPts = [p24, (p24 + p6) / 2, p6, (p6 + p1) / 2, p1, p5, nowPrice];
+
   const highs = candles.length ? candles.map((c) => c.h) : fallbackPts;
   const lows = candles.length ? candles.map((c) => c.l) : fallbackPts;
   const maxP = Math.max(...highs);
@@ -52,16 +59,26 @@ export default function ChartModal({ coin, onClose }) {
   const span = maxP - minP || nowPrice * 0.05 || 1;
   const toY = (val) => Math.round(180 - ((val - minP) / span) * 150);
 
+  const solscanUrl = ["https:", "//solscan.io/token", mint].join("/");
+  const meteoraUrl = ["https:", "//app.meteora.ag"].join("/");
+
   return (
     <div onClick={onClose} className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-3">
       <div onClick={(e) => e.stopPropagation()} className="bg-[#08130e] border border-emerald-500/40 rounded-2xl w-full max-w-2xl overflow-hidden shadow-2xl">
         <div className="flex items-center justify-between gap-2 px-4 py-3 bg-[#050d0a] border-b border-emerald-900/60">
           <div className="flex items-center gap-2.5 min-w-0">
-            <img
-              src={coin.info?.imageUrl || "https://placehold.co" + symbol.slice(0, 4)}
-              alt={symbol}
-              className="w-9 h-9 rounded-lg object-cover border border-emerald-500/40 shrink-0"
-            />
+            {imgUrl && !imgFailed ? (
+              <img
+                src={imgUrl}
+                alt={symbol}
+                onError={() => setImgFailed(true)}
+                className="w-9 h-9 rounded-lg object-cover border border-emerald-500/40 shrink-0"
+              />
+            ) : (
+              <div className="w-9 h-9 rounded-lg bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center font-black text-emerald-400 text-sm shrink-0">
+                {symbol.slice(0, 2).toUpperCase()}
+              </div>
+            )}
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <h3 className="font-black text-sm text-white truncate">
@@ -78,7 +95,9 @@ export default function ChartModal({ coin, onClose }) {
               </button>
             </div>
           </div>
-          <button type="button" onClick={onClose} className="p-1 text-gray-400 hover:text-white"><X className="w-5 h-5" /></button>
+          <button type="button" onClick={onClose} className="p-1 text-gray-400 hover:text-white">
+            <X className="w-5 h-5" />
+          </button>
         </div>
 
         <div className="p-4 space-y-3 text-xs">
@@ -91,7 +110,7 @@ export default function ChartModal({ coin, onClose }) {
 
           <div className="bg-[#040a07] border border-emerald-900/60 rounded-xl p-3">
             <div className="flex justify-between text-[10px] text-emerald-200/60 mb-2">
-              <span>{candles.length ? "Live 5M Candlesticks (Last 5 Hours)" : loadingChart ? "Loading live candles..." : "24H Price Trajectory"}</span>
+              <span>{candles.length ? `Live 5M Candlesticks (${candles.length} Bars)` : loadingChart ? "Loading live 5M candles..." : "24H Trajectory (5m / 1h / 6h / 24h)"}</span>
               <span className="text-emerald-400 font-bold">High: ${maxP.toFixed(6)} • Low: ${minP.toFixed(6)}</span>
             </div>
 
@@ -105,7 +124,7 @@ export default function ChartModal({ coin, onClose }) {
                   const bot = toY(Math.min(c.o, c.c));
                   const h = Math.max(bot - top, 2);
                   return (
-                    <g key={c.t}>
+                    <g key={c.t || idx}>
                       <line x1={x + 3} y1={toY(c.h)} x2={x + 3} y2={toY(c.l)} stroke={col} strokeWidth="1.2" />
                       <rect x={x} y={top} width="6" height={h} fill={col} rx="1" />
                     </g>
@@ -115,18 +134,20 @@ export default function ChartModal({ coin, onClose }) {
                 <polyline
                   fill="none"
                   stroke={up ? "#10b981" : "#f87171"}
-                  strokeWidth="3"
-                  points={fallbackPts.map((v, i) => `${Math.round((i / 3) * 560 + 20)},${toY(v)}`).join(" ")}
+                  strokeWidth="3.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  points={fallbackPts.map((v, i) => `${Math.round((i / (fallbackPts.length - 1)) * 560 + 20)},${toY(v)}`).join(" ")}
                 />
               )}
             </svg>
           </div>
 
           <div className="grid grid-cols-2 gap-2">
-            <a href={"https" + "://solscan.io/token/" + mint} target="_blank" rel="noreferrer" className="flex items-center justify-center gap-1.5 bg-[#040a07] hover:bg-emerald-950 border border-emerald-800/60 text-emerald-300 font-bold py-2.5 rounded-xl">
+            <a href={solscanUrl} target="_blank" rel="noreferrer" className="flex items-center justify-center gap-1.5 bg-[#040a07] hover:bg-emerald-950 border border-emerald-800/60 text-emerald-300 font-bold py-2.5 rounded-xl">
               Solscan Explorer <ExternalLink className="w-3.5 h-3.5" />
             </a>
-            <a href={"https" + "://app.meteora.ag"} target="_blank" rel="noreferrer" className="flex items-center justify-center gap-1.5 bg-emerald-500 hover:bg-emerald-400 text-black font-black py-2.5 rounded-xl">
+            <a href={meteoraUrl} target="_blank" rel="noreferrer" className="flex items-center justify-center gap-1.5 bg-emerald-500 hover:bg-emerald-400 text-black font-black py-2.5 rounded-xl">
               Trade / Pool on Meteora <ExternalLink className="w-3.5 h-3.5" />
             </a>
           </div>
