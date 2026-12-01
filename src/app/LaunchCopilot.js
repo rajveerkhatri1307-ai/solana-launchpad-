@@ -3,35 +3,7 @@
 import React, { useState, useRef, useEffect } from "react";
 import { Bot, X, Send, Sparkles, Rocket, Copy, Check, RotateCcw, BookOpen, MessageSquare } from "lucide-react";
 import { PROMPTS, STEPS, smartFallback } from "./copilotHelpers";
-
-const CLIENT_SYSTEM_PROMPT =
-  "You are PUMP.ROYAL AI, a sharp, friendly Solana crypto & memecoin launch advisor built into pump.royal. " +
-  "Keep replies punchy, creative, and helpful. Platform facts: 0.01 SOL flat fee (+ ~0.017 SOL Solana network rent), " +
-  "1,000,000,000 (1B) fixed supply sent 100% to creator's wallet, free Mint & Freeze revoke + IPFS metadata, " +
-  "King of the Hill 0.25 SOL 24h spotlight, and free Creator Tools (Safety Scanner, Burner, Airdropper, SOL Rent Reclaimer). " +
-  "Do not push external DEX links unless the user specifically asks how to add liquidity after minting.";
-
-async function askBrowserAi(history) {
-  const messages = [
-    { role: "system", content: CLIENT_SYSTEM_PROMPT },
-    ...history.slice(1).slice(-6).map((m) => ({
-      role: m.role === "user" ? "user" : "assistant",
-      content: String(m.text || "").slice(0, 800),
-    })),
-  ];
-
-  const polyHost = "https://" + ["text", "pollinations", "ai"].join(".");
-  const res = await fetch(`${polyHost}/openai`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ model: "openai", messages }),
-  });
-
-  if (!res.ok) return null;
-  const data = await res.json();
-  const reply = data?.choices?.at(0)?.message?.content?.trim();
-  return reply && reply.length > 2 ? reply : null;
-}
+import { raceFastAi } from "./aiRace";
 
 export default function LaunchCopilot({ onOpenCreate }) {
   const [open, setOpen] = useState(false);
@@ -39,11 +11,8 @@ export default function LaunchCopilot({ onOpenCreate }) {
   const [input, setInput] = useState("");
   const [thinking, setThinking] = useState(false);
   const [copiedIdx, setCopiedIdx] = useState(-1);
-  const [aiStatus, setAiStatus] = useState("AI Ready");
-  const initialMsg = {
-    role: "bot",
-    text: "👑 Welcome to pump.royal AI! Ask anything—custom coin ideas & tweets, stories, tokenomics strategy, or switch to the Guide tab above.",
-  };
+  const [aiStatus, setAiStatus] = useState("Fast AI Ready");
+  const initialMsg = { role: "bot", text: "👑 Welcome to pump.royal AI! Ask anything—coin ideas, tweets, stories, or switch to the 4-Step Guide." };
   const [msgs, setMsgs] = useState([initialMsg]);
   const endRef = useRef(null);
 
@@ -58,40 +27,14 @@ export default function LaunchCopilot({ onOpenCreate }) {
     setMsgs(nextHistory);
     setInput("");
     setThinking(true);
-
+    const t0 = Date.now();
     try {
-      // 1. Try server-side Gemini route first
-      const res = await fetch("/api/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ history: nextHistory }),
-      });
-      const data = await res.json();
-      if (data.live && data.reply) {
-        setAiStatus("Gemini Live");
-        setMsgs((prev) => [...prev, { role: "bot", text: data.reply }]);
-        return;
-      }
-
-      // 2. Direct browser AI call if server route is rate-limited
-      const directReply = await askBrowserAi(nextHistory);
-      if (directReply) {
-        setAiStatus("AI Live");
-        setMsgs((prev) => [...prev, { role: "bot", text: directReply }]);
-        return;
-      }
-
+      const winner = await raceFastAi(nextHistory);
+      setAiStatus(`${winner.label} • ${((Date.now() - t0) / 1000).toFixed(1)}s`);
+      setMsgs((prev) => [...prev, { role: "bot", text: winner.reply }]);
+    } catch {
       setAiStatus("Smart Mode");
       setMsgs((prev) => [...prev, { role: "bot", text: smartFallback(clean) }]);
-    } catch {
-      const directReply = await askBrowserAi(nextHistory).catch(() => null);
-      if (directReply) {
-        setAiStatus("AI Live");
-        setMsgs((prev) => [...prev, { role: "bot", text: directReply }]);
-      } else {
-        setAiStatus("Smart Mode");
-        setMsgs((prev) => [...prev, { role: "bot", text: smartFallback(clean) }]);
-      }
     } finally {
       setThinking(false);
     }
@@ -119,7 +62,7 @@ export default function LaunchCopilot({ onOpenCreate }) {
                   <Rocket className="w-3 h-3" /> Launch
                 </button>
               )}
-              <button type="button" onClick={() => setMsgs([initialMsg])} title="Reset chat" className="p-1 text-gray-400 hover:text-white"><RotateCcw className="w-3.5 h-3.5" /></button>
+              <button type="button" onClick={() => setMsgs([initialMsg])} title="Reset" className="p-1 text-gray-400 hover:text-white"><RotateCcw className="w-3.5 h-3.5" /></button>
               <button type="button" onClick={() => setOpen(false)} className="p-1 text-gray-400 hover:text-white"><X className="w-4 h-4" /></button>
             </div>
           </div>
@@ -176,3 +119,5 @@ export default function LaunchCopilot({ onOpenCreate }) {
     </>
   );
 }
+
+
