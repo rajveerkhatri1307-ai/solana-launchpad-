@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { PublicKey, SystemProgram, Transaction, LAMPORTS_PER_SOL } from "@solana/web3.js";
-import { Crown, LineChart, ExternalLink, X } from "lucide-react";
+import { Crown, LineChart, X } from "lucide-react";
 
 const TREASURY = process.env.NEXT_PUBLIC_TREASURY_WALLET || "";
 
@@ -65,11 +65,18 @@ export default function KingSpotlight({ defaultKing, formatMoney, onChart }) {
       <div className="rounded-2xl bg-gradient-to-r from-[#1a1505] via-[#0a1f15] to-[#08130e] border border-yellow-500/50 p-3.5 flex flex-col sm:flex-row items-center justify-between gap-3 shadow-lg">
         {activeCoin ? (
           <div className="flex items-center gap-3 min-w-0">
-            <img
-              src={activeCoin.info?.imageUrl || "https://placehold.co" + (activeCoin.baseToken?.symbol || "SOL").slice(0, 4)}
-              alt={activeCoin.baseToken?.symbol}
-              className="w-11 h-11 rounded-xl object-cover border-2 border-yellow-400 shrink-0"
-            />
+            {activeCoin.info?.imageUrl ? (
+              <img
+                src={activeCoin.info.imageUrl}
+                alt={activeCoin.baseToken?.symbol}
+                onError={(e) => { e.currentTarget.style.display = "none"; }}
+                className="w-11 h-11 rounded-xl object-cover border-2 border-yellow-400 shrink-0"
+              />
+            ) : (
+              <div className="w-11 h-11 rounded-xl bg-yellow-400/20 border-2 border-yellow-400 flex items-center justify-center font-black text-yellow-300 text-sm shrink-0">
+                {(activeCoin.baseToken?.symbol || "SOL").slice(0, 2).toUpperCase()}
+              </div>
+            )}
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
                 <span className="inline-flex items-center gap-1 bg-yellow-400 text-black font-black text-[10px] px-2 py-0.5 rounded-md">
@@ -101,11 +108,6 @@ export default function KingSpotlight({ defaultKing, formatMoney, onChart }) {
             <button type="button" onClick={() => onChart(activeCoin)} className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1 bg-[#040a07] hover:bg-emerald-950 border border-emerald-700/60 text-emerald-300 font-bold text-[11px] px-3 py-2 rounded-xl">
               <LineChart className="w-3.5 h-3.5" /> Chart
             </button>
-          )}
-          {(activeCoin || customMint) && (
-            <a href={"https" + "://solscan.io/token/" + (activeCoin ? activeCoin.baseToken.address : customMint)} target="_blank" rel="noreferrer" className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1 bg-[#040a07] hover:bg-emerald-950 border border-emerald-700/60 text-white font-bold text-[11px] px-3 py-2 rounded-xl">
-              Solscan <ExternalLink className="w-3 h-3" />
-            </a>
           )}
           <button type="button" onClick={() => setOpen(true)} className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1 bg-yellow-400 hover:bg-yellow-300 text-black font-black text-[11px] px-3.5 py-2 rounded-xl transition">
             <Crown className="w-3.5 h-3.5" /> Claim Crown (0.25 SOL)
