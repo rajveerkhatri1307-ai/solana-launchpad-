@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
+import { createPortal } from "react-dom";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { Wallet, X, CheckCircle2, ExternalLink, LogOut } from "lucide-react";
 
@@ -15,6 +16,11 @@ const ELIGIBLE_WALLETS = [
 export default function ConnectWalletButton() {
   const { wallets, select, connect, disconnect, publicKey, connected } = useWallet();
   const [open, setOpen] = useState(false);
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, new Array());
 
   const addr = publicKey ? publicKey.toString() : "";
 
@@ -46,34 +52,30 @@ export default function ConnectWalletButton() {
     );
   }
 
-  return (
-    <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="inline-flex items-center gap-1.5 bg-emerald-500 hover:bg-emerald-400 text-black font-black text-[11px] px-3 py-1.5 rounded-lg shadow-sm transition"
-      >
-        <Wallet className="w-3.5 h-3.5" />
-        <span>Select Wallet</span>
-      </button>
-
-      {open && (
-        <div onClick={() => setOpen(false)} className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
-          <div onClick={(e) => e.stopPropagation()} className="bg-[#08130e] border border-emerald-500/50 rounded-2xl w-full max-w-sm p-5 space-y-3 shadow-2xl text-xs">
+  const modal = open && mounted
+    ? createPortal(
+        <div
+          onClick={() => setOpen(false)}
+          className="fixed inset-0 z-[9999] bg-black/85 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-[#08130e] border border-emerald-500/50 rounded-2xl w-full max-w-sm p-5 space-y-3 shadow-2xl text-xs my-auto"
+          >
             <div className="flex items-center justify-between border-b border-emerald-900/60 pb-2.5">
               <h3 className="font-black text-sm text-white flex items-center gap-1.5">
                 <Wallet className="w-4 h-4 text-emerald-400" /> Eligible Solana Wallets
               </h3>
-              <button type="button" onClick={() => setOpen(false)} className="text-gray-400 hover:text-white">
+              <button type="button" onClick={() => setOpen(false)} className="text-gray-400 hover:text-white p-1">
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             <p className="text-[11px] text-emerald-100/70">
-              Choose an eligible wallet to connect with <b>pump.royal</b>:
+              Choose an eligible wallet to connect with <b className="text-white">pump.royal</b>:
             </p>
 
-            <div className="space-y-2">
+            <div className="space-y-2 max-h-[65vh] overflow-y-auto pr-0.5">
               {ELIGIBLE_WALLETS.map((w) => {
                 const isDetected = wallets.some(
                   (installed) =>
@@ -105,8 +107,22 @@ export default function ConnectWalletButton() {
               })}
             </div>
           </div>
-        </div>
-      )}
+        </div>,
+        document.body
+      )
+    : null;
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="inline-flex items-center gap-1.5 bg-emerald-500 hover:bg-emerald-400 text-black font-black text-[11px] px-3 py-1.5 rounded-lg shadow-sm transition"
+      >
+        <Wallet className="w-3.5 h-3.5" />
+        <span>Select Wallet</span>
+      </button>
+      {modal}
     </>
   );
 }
