@@ -2,10 +2,10 @@ import { NextResponse } from "next/server";
 
 export async function GET() {
   const map = new Map();
-  const gtBase = ["https:", "", "geckoterminal.com", "api", "v2", "networks", "solana"].join("/");
-  const dexBase = ["https:", "", "dexscreener.com", "latest", "dex", "search"].join("/");
+  const gtBase = ["https:", "", "://geckoterminal.com", "api", "v2", "networks", "solana"].join("/");
+  const dexBase = ["https:", "", "://dexscreener.com", "latest", "dex", "search"].join("/");
 
-  const gtPages =;
+  const gtPages = Array.from({ length: 6 }, (_, i) => i + 1);
   const gtUrls = [
     ...gtPages.map((p) => `${gtBase}/trending_pools?include=base_token&page=${p}`),
     ...gtPages.map((p) => `${gtBase}/new_pools?include=base_token&page=${p}`),
