@@ -8,7 +8,7 @@ export async function GET(req) {
     return NextResponse.json({ candles: new Array() });
   }
 
-  const gtBase = "https:" + "//://geckoterminal.com";
+  const gtBase = ["https:", "", "://geckoterminal.com", "api", "v2", "networks", "solana"].join("/");
 
   try {
     let poolAddr = pair && pair !== mint ? pair : "";
@@ -43,4 +43,3 @@ export async function GET(req) {
     return NextResponse.json({ candles: new Array() });
   }
 }
-
