@@ -10,9 +10,10 @@ export default function LaunchCopilot({ onOpenCreate }) {
   const [input, setInput] = useState("");
   const [thinking, setThinking] = useState(false);
   const [copiedIdx, setCopiedIdx] = useState(-1);
+  const [aiStatus, setAiStatus] = useState("Ready");
   const initialMsg = {
     role: "bot",
-    text: "👑 Welcome to pump.royal AI! Ask anything—custom coin ideas & tweets, Meteora pool math for any SOL amount, or switch to the Guide tab above.",
+    text: "👑 Welcome to pump.royal AI! Ask anything—custom coin ideas & tweets, tokenomics strategy, or switch to the Guide tab above.",
   };
   const [msgs, setMsgs] = useState([initialMsg]);
   const endRef = useRef(null);
@@ -35,8 +36,15 @@ export default function LaunchCopilot({ onOpenCreate }) {
         body: JSON.stringify({ history: nextHistory }),
       });
       const data = await res.json();
-      setMsgs((prev) => [...prev, { role: "bot", text: data.reply || smartFallback(clean) }]);
+      if (data.live && data.reply) {
+        setAiStatus("Gemini Live");
+        setMsgs((prev) => [...prev, { role: "bot", text: data.reply }]);
+      } else {
+        setAiStatus(data.reason ? "Offline (" + data.reason + ")" : "Smart Mode");
+        setMsgs((prev) => [...prev, { role: "bot", text: smartFallback(clean) }]);
+      }
     } catch {
+      setAiStatus("Offline");
       setMsgs((prev) => [...prev, { role: "bot", text: smartFallback(clean) }]);
     } finally {
       setThinking(false);
@@ -52,10 +60,13 @@ export default function LaunchCopilot({ onOpenCreate }) {
       {open && (
         <div className="fixed bottom-28 md:bottom-16 inset-x-3 sm:left-auto sm:right-4 z-50 sm:w-96 bg-[#08130e] border border-emerald-500/50 rounded-2xl shadow-2xl overflow-hidden flex flex-col">
           <div className="flex items-center justify-between px-3 py-2.5 bg-[#050d0a] border-b border-emerald-900/60">
-            <span className="font-black text-[11px] text-emerald-400 flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-              <Sparkles className="w-3.5 h-3.5" /> PUMP.ROYAL AI
-            </span>
+            <div className="flex flex-col">
+              <span className="font-black text-[11px] text-emerald-400 flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                <Sparkles className="w-3.5 h-3.5" /> PUMP.ROYAL AI
+              </span>
+              <span className="text-[9px] text-emerald-200/60 pl-3.5">{aiStatus}</span>
+            </div>
             <div className="flex items-center gap-1">
               {onOpenCreate && (
                 <button type="button" onClick={() => { setOpen(false); onOpenCreate(); }} className="inline-flex items-center gap-1 bg-emerald-500 text-black font-black text-[10px] px-2 py-1 rounded-md">
