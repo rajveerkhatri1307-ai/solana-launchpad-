@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { TrendingUp, TrendingDown, Crown, Activity, RefreshCw, BarChart3 } from "lucide-react";
 import { fetchSolanaCoins } from "./fetchSolanaCoins";
 import Navbar from "./Navbar";
@@ -30,6 +30,7 @@ export default function HomePage() {
   const [refreshing, setRefreshing] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
   const [chartCoin, setChartCoin] = useState(null);
+  const loaderRef = useRef(null);
 
   const loadCoins = async (manual = false) => {
     if (manual) setRefreshing(true);
@@ -48,32 +49,6 @@ export default function HomePage() {
     loadCoins();
     const syncId = setInterval(() => loadCoins(false), 15000);
     return () => clearInterval(syncId);
-  }, new Array());
-
-  useEffect(() => {
-    const tickId = setInterval(() => {
-      setAllCoins((prev) => {
-        if (prev.length === 0) return prev;
-        const next = [...prev];
-        for (let i = 0; i < Math.min(25, next.length); i++) {
-          const idx = Math.floor(Math.random() * Math.min(120, next.length));
-          const c = next[idx];
-          if (!c || !c.priceUsd) continue;
-          const delta = (Math.random() - 0.495) * 0.008;
-          const newPrice = Math.max(0.0000001, Number(c.priceUsd) * (1 + delta));
-          next[idx] = {
-            ...c,
-            priceUsd: newPrice,
-            priceChange: {
-              ...c.priceChange,
-              h24: Number((c.priceChange?.h24 || 0) + delta * 100),
-            },
-          };
-        }
-        return next;
-      });
-    }, 1000);
-    return () => clearInterval(tickId);
   }, new Array());
 
   const fmt = (n) =>
@@ -103,6 +78,23 @@ export default function HomePage() {
     );
   }, [rankedCoins, search]);
 
+  useEffect(() => {
+    const el = loaderRef.current;
+    if (!el || visibleCount >= filtered.length) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.at(0)?.isIntersecting) {
+          setVisibleCount((prev) => Math.min(prev + 60, filtered.length));
+        }
+      },
+      { rootMargin: "350px" }
+    );
+
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [visibleCount, filtered.length, section]);
+
   const visibleList = filtered.slice(0, visibleCount);
   const defaultKing = topGainers.at(0) || allCoins.at(0) || null;
   const activeTab = "flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold bg-emerald-500 text-black shadow-sm transition";
@@ -114,7 +106,7 @@ export default function HomePage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#040a07] text-white flex flex-col justify-between pb-14 md:pb-0">
+    <div className="min-h-screen bg-[#040a07] text-white flex flex-col justify-between pb-16 md:pb-0">
       <div>
         <LiveTicker coins={topGainers.slice(0, 30)} onSelectCoin={setChartCoin} />
         <Navbar section={section} setSection={setSection} />
@@ -126,13 +118,11 @@ export default function HomePage() {
             <KingSpotlight defaultKing={defaultKing} formatMoney={fmt} onChart={setChartCoin} />
 
             <div className="flex flex-wrap items-center justify-between gap-2 bg-[#08130e] border border-emerald-900/50 rounded-xl px-3 py-2 mb-3 text-[11px]">
-              <div className="flex items-center gap-3">
-                <span className="inline-flex items-center gap-1.5 text-emerald-300 font-bold">
-                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
-                  <BarChart3 className="w-3.5 h-3.5 text-emerald-400" /> Live Solana Coins:{" "}
-                  <b className="text-white">{allCoins.length.toLocaleString("en-US")}</b>
-                </span>
-              </div>
+              <span className="inline-flex items-center gap-1.5 text-emerald-300 font-bold">
+                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
+                <BarChart3 className="w-3.5 h-3.5 text-emerald-400" /> Live Coins:{" "}
+                <b className="text-white">{allCoins.length.toLocaleString("en-US")}</b>
+              </span>
               {defaultKing && (
                 <button
                   type="button"
@@ -173,14 +163,14 @@ export default function HomePage() {
                     setVisibleCount(60);
                   }}
                   placeholder={`Search ${allCoins.length.toLocaleString("en-US")} coins or CA...`}
-                  className="w-full sm:w-56 bg-[#08130e] border border-emerald-900/70 focus:border-emerald-400 rounded-lg px-2.5 py-1.5 text-[11px] text-white outline-none"
+                  className="w-full sm:w-56 bg-[#08130e] border border-emerald-900/70 focus:border-emerald-400 rounded-lg px-2.5 py-1.5 text-xs text-white outline-none"
                 />
               </div>
             </div>
 
             {loading ? (
               <div className="bg-[#08130e] border border-emerald-900/50 rounded-xl p-10 text-center text-xs text-emerald-300 animate-pulse font-bold">
-                Loading 10,000+ live Solana markets...
+                Loading live crypto markets...
               </div>
             ) : visibleList.length === 0 ? (
               <EmptySearchState query={search} onReset={() => setSearch("")} />
@@ -190,17 +180,7 @@ export default function HomePage() {
               <CoinGrid list={visibleList} loading={loading} formatMoney={fmt} onChart={setChartCoin} />
             )}
 
-            {visibleCount < filtered.length && (
-              <div className="mt-4 flex justify-center">
-                <button
-                  type="button"
-                  onClick={() => setVisibleCount((v) => v + 60)}
-                  className="bg-[#08130e] hover:bg-emerald-950 border border-emerald-500/50 text-emerald-300 font-black text-xs px-5 py-2 rounded-xl transition"
-                >
-                  Load More Coins ({visibleList.length.toLocaleString("en-US")} of {filtered.length.toLocaleString("en-US")})
-                </button>
-              </div>
-            )}
+            {visibleCount < filtered.length && <div ref={loaderRef} className="h-10 w-full" />}
           </>
         )}
 
