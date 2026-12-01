@@ -7,17 +7,16 @@ export default function CoinTable({ list, formatMoney, onChart, watchlist = new 
   const watchSet = new Set(watchlist);
 
   return (
-    <div className="bg-[#08130e] border border-emerald-900/60 rounded-xl overflow-x-auto touch-pan-x">
-      <table className="w-full text-left border-collapse text-xs min-w-[600px]">
+    <div className="bg-[#08130e] border border-emerald-900/60 rounded-xl overflow-x-auto">
+      <table className="w-full text-left border-collapse text-xs min-w-[580px]">
         <thead>
           <tr className="border-b border-emerald-900/60 text-[10px] uppercase text-emerald-200/60 bg-[#050d0a]">
-            <th className="py-2.5 px-3 sticky left-0 z-10 bg-[#050d0a]">Coin</th>
+            <th className="py-2.5 px-3">Coin</th>
             <th className="py-2.5 px-2">Price</th>
             <th className="py-2.5 px-2">1H %</th>
             <th className="py-2.5 px-2">24H %</th>
             <th className="py-2.5 px-2">MCap</th>
             <th className="py-2.5 px-2">24H Vol</th>
-            <th className="py-2.5 px-2">Liquidity</th>
             <th className="py-2.5 px-3 text-right">Chart</th>
           </tr>
         </thead>
@@ -33,9 +32,10 @@ export default function CoinTable({ list, formatMoney, onChart, watchlist = new 
               <tr
                 key={addr}
                 onClick={() => onChart && onChart(coin)}
-                className="hover:bg-emerald-950/40 active:bg-emerald-950/60 cursor-pointer transition"
+                style={{ contentVisibility: "auto", containIntrinsicSize: "44px" }}
+                className="hover:bg-emerald-950/40 cursor-pointer"
               >
-                <td className="py-2 px-3 sticky left-0 z-10 bg-[#08130e]">
+                <td className="py-2 px-3">
                   <div className="flex items-center gap-2">
                     {onToggleWatch && (
                       <button
@@ -44,7 +44,6 @@ export default function CoinTable({ list, formatMoney, onChart, watchlist = new 
                           e.stopPropagation();
                           onToggleWatch(addr);
                         }}
-                        title={starred ? "Remove from Watchlist" : "Add to Watchlist"}
                         className="p-0.5 text-gray-500 hover:text-yellow-400 shrink-0"
                       >
                         <Star className={`w-3.5 h-3.5 ${starred ? "fill-yellow-400 text-yellow-400" : ""}`} />
@@ -66,7 +65,7 @@ export default function CoinTable({ list, formatMoney, onChart, watchlist = new 
                         {sym.slice(0, 2).toUpperCase()}
                       </div>
                     )}
-                    <div className="min-w-0 max-w-[110px] sm:max-w-[145px]">
+                    <div className="min-w-0 max-w-[115px] sm:max-w-[155px]">
                       <p className="font-black text-white truncate">{coin.baseToken.name}</p>
                       <span className="text-[10px] font-bold text-emerald-400">${sym}</span>
                     </div>
@@ -83,7 +82,6 @@ export default function CoinTable({ list, formatMoney, onChart, watchlist = new 
                 </td>
                 <td className="py-2 px-2 font-bold text-white whitespace-nowrap">{formatMoney(coin.marketCap || coin.fdv)}</td>
                 <td className="py-2 px-2 font-bold text-emerald-300 whitespace-nowrap">{formatMoney(coin.volume?.h24)}</td>
-                <td className="py-2 px-2 text-emerald-100/80 whitespace-nowrap">{formatMoney(coin.liquidity?.usd)}</td>
                 <td className="py-2 px-3 text-right whitespace-nowrap">
                   <button
                     type="button"
