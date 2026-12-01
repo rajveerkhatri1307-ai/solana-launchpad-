@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { X, Copy, Check, ExternalLink, CandlestickChart, TrendingUp } from "lucide-react";
+import { X, Copy, Check, CandlestickChart, TrendingUp, Calculator } from "lucide-react";
 import { TIMEFRAMES, loadCandleBars } from "./chartHelpers";
+import InteractiveChartCanvas from "./InteractiveChartCanvas";
 
 export default function ChartModal({ coin, onClose }) {
   const [copied, setCopied] = useState(false);
@@ -12,23 +13,21 @@ export default function ChartModal({ coin, onClose }) {
   const [tf, setTf] = useState("15m");
   const [chartType, setChartType] = useState("candles");
   const [hoverIdx, setHoverIdx] = useState(-1);
+  const [usdAmt, setUsdAmt] = useState("100");
 
   const mint = coin?.baseToken?.address || "";
-  const pairAddr = coin?.pairAddress || "";
   const symbol = coin?.baseToken?.symbol || "CRYPTO";
-  const isSolMint = mint.length >= 32;
 
   useEffect(() => {
     setImgFailed(false);
     setHoverIdx(-1);
-    if (!mint) return;
+    if (!coin) return;
     setLoadingChart(true);
-    setCandles(new Array());
-    loadCandleBars(mint, pairAddr, symbol, tf)
+    loadCandleBars(coin, tf)
       .then((bars) => setCandles(bars))
       .catch(() => {})
       .finally(() => setLoadingChart(false));
-  }, [mint, pairAddr, symbol, tf]);
+  }, [coin, tf]);
 
   if (!coin) return null;
 
@@ -46,28 +45,18 @@ export default function ChartModal({ coin, onClose }) {
   const fmtPrice = (p) =>
     !p ? "—" : p >= 1 ? "$" + p.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "$" + p.toFixed(6);
 
-  const p24 = nowPrice / (1 + c24 / 100 || 1);
-  const p6 = nowPrice / (1 + c6 / 100 || 1);
-  const p1 = nowPrice / (1 + c1 / 100 || 1);
-  const p5 = nowPrice / (1 + c5m / 100 || 1);
-  const fallbackPts = [p24, (p24 + p6) / 2, p6, (p6 + p1) / 2, p1, p5, nowPrice];
-
-  const highs = candles.length ? candles.map((c) => c.h) : fallbackPts;
-  const lows = candles.length ? candles.map((c) => c.l) : fallbackPts;
-  const maxP = Math.max(...highs);
-  const minP = Math.min(...lows);
-  const span = maxP - minP || nowPrice * 0.05 || 1;
-  const toY = (val) => Math.round(180 - ((val - minP) / span) * 150);
-
   const activeCandle = hoverIdx >= 0 && candles.at(hoverIdx) ? candles.at(hoverIdx) : null;
-  const lineCoords = (candles.length ? candles.map((c) => c.c) : fallbackPts)
-    .map((v, i, arr) => `${Math.round((i / Math.max(arr.length - 1, 1)) * 560 + 20)},${toY(v)}`)
-    .join(" ");
+  const estTokens =
+    nowPrice > 0 && Number(usdAmt) > 0
+      ? (Number(usdAmt) / nowPrice).toLocaleString("en-US", { maximumFractionDigits: 2 })
+      : "—";
 
-  const explorerUrl = isSolMint
-    ? "https://" + ["solscan", "io"].join(".") + "/token/" + mint
-    : "https://" + ["coinpaprika", "com"].join(".") + "/coin/" + mint;
-  const meteoraUrl = "https://" + ["app", "meteora", "ag"].join(".");
+  const periods = [
+    { label: "5M", val: c5m },
+    { label: "1H", val: c1 },
+    { label: "6H", val: c6 },
+    { label: "24H", val: c24 },
+  ];
 
   return (
     <div onClick={onClose} className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-3">
@@ -89,9 +78,9 @@ export default function ChartModal({ coin, onClose }) {
                 </span>
               </div>
               <button type="button" onClick={() => { navigator.clipboard.writeText(mint); setCopied(true); setTimeout(() => setCopied(false), 1800); }} className="inline-flex items-center gap-1 text-[10px] text-emerald-300/80 hover:text-emerald-300 mt-0.5">
-                <span>ID: {mint.length > 18 ? `${mint.slice(0, 6)}...${mint.slice(-6)}` : mint}</span>
+                <span>CA: {mint.length > 18 ? `${mint.slice(0, 6)}...${mint.slice(-6)}` : mint}</span>
                 {copied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-                <span>{copied ? "Copied" : "Copy"}</span>
+                <span>{copied ? "Copied" : "Copy CA"}</span>
               </button>
             </div>
           </div>
@@ -107,10 +96,10 @@ export default function ChartModal({ coin, onClose }) {
           </div>
 
           <div className="bg-[#040a07] border border-emerald-900/60 rounded-xl p-3">
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
               <div className="flex items-center gap-1">
                 {TIMEFRAMES.map((t) => (
-                  <button key={t.id} type="button" onClick={() => setTf(t.id)} className={`px-2 py-0.5 rounded text-[10px] font-black transition ${tf === t.id ? "bg-emerald-500 text-black" : "bg-[#08130e] text-emerald-200/70 hover:text-white"}`}>
+                  <button key={t.id} type="button" onClick={() => setTf(t.id)} className={`px-2.5 py-1 rounded text-[10px] font-black transition ${tf === t.id ? "bg-emerald-500 text-black" : "bg-[#08130e] text-emerald-200/70 hover:text-white"}`}>
                     {t.label}
                   </button>
                 ))}
@@ -120,46 +109,45 @@ export default function ChartModal({ coin, onClose }) {
                   <CandlestickChart className="w-3 h-3" /> Candles
                 </button>
                 <button type="button" onClick={() => setChartType("line")} className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold ${chartType === "line" ? "bg-emerald-500/20 text-emerald-300" : "text-gray-400"}`}>
-                  <TrendingUp className="w-3 h-3" /> Line
+                  <TrendingUp className="w-3 h-3" /> Area
                 </button>
               </div>
             </div>
 
-            <div className="flex justify-between text-[10px] text-emerald-200/60 mb-1.5">
-              <span>{activeCandle ? `O: ${fmtPrice(activeCandle.o)} • H: ${fmtPrice(activeCandle.h)} • L: ${fmtPrice(activeCandle.l)} • C: ${fmtPrice(activeCandle.c)}` : loadingChart ? "Loading chart data..." : `${tf.toUpperCase()} Live Market Chart`}</span>
-              <span className="text-emerald-400 font-bold">High: {fmtPrice(maxP)} • Low: {fmtPrice(minP)}</span>
+            <div className="text-[10px] text-emerald-300/90 font-mono mb-1 h-4">
+              {activeCandle
+                ? `O: ${fmtPrice(activeCandle.o)}  H: ${fmtPrice(activeCandle.h)}  L: ${fmtPrice(activeCandle.l)}  C: ${fmtPrice(activeCandle.c)}`
+                : loadingChart
+                ? "Syncing live candles..."
+                : `Hover or tap bars to inspect ${tf.toUpperCase()} OHLC prices`}
             </div>
 
-            <svg viewBox="0 0 600 200" className="w-full h-48 overflow-visible" onMouseLeave={() => setHoverIdx(-1)}>
-              {candles.length > 0 && chartType === "candles" ? (
-                candles.map((c, idx) => {
-                  const x = Math.round((idx / candles.length) * 580 + 10);
-                  const col = c.c >= c.o ? "#10b981" : "#f87171";
-                  const top = toY(Math.max(c.o, c.c));
-                  const bot = toY(Math.min(c.o, c.c));
-                  return (
-                    <g key={c.t || idx} onMouseEnter={() => setHoverIdx(idx)} className="cursor-crosshair">
-                      <line x1={x + 3} y1={toY(c.h)} x2={x + 3} y2={toY(c.l)} stroke={col} strokeWidth="1.2" />
-                      <rect x={x} y={top} width="6" height={Math.max(bot - top, 2)} fill={col} rx="1" />
-                    </g>
-                  );
-                })
-              ) : (
-                <polyline fill="none" stroke={up ? "#10b981" : "#f87171"} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" points={lineCoords} />
-              )}
-            </svg>
+            <InteractiveChartCanvas bars={candles} chartType={chartType} up={up} hoverIdx={hoverIdx} setHoverIdx={setHoverIdx} fmtPrice={fmtPrice} />
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
-            <a href={explorerUrl} target="_blank" rel="noreferrer" className="flex items-center justify-center gap-1.5 bg-[#040a07] hover:bg-emerald-950 border border-emerald-800/60 text-emerald-300 font-bold py-2.5 rounded-xl">
-              Market Explorer <ExternalLink className="w-3.5 h-3.5" />
-            </a>
-            <a href={meteoraUrl} target="_blank" rel="noreferrer" className="flex items-center justify-center gap-1.5 bg-emerald-500 hover:bg-emerald-400 text-black font-black py-2.5 rounded-xl">
-              Open Meteora Pools <ExternalLink className="w-3.5 h-3.5" />
-            </a>
+          <div className="grid grid-cols-4 gap-2">
+            {periods.map((p) => (
+              <div key={p.label} className="bg-[#040a07] border border-emerald-900/60 rounded-xl p-2 text-center">
+                <span className="text-[10px] text-emerald-200/50 block">{p.label}</span>
+                <b className={p.val >= 0 ? "text-emerald-400" : "text-red-400"}>
+                  {p.val >= 0 ? "+" + p.val.toFixed(1) + "%" : p.val.toFixed(1) + "%"}
+                </b>
+              </div>
+            ))}
+          </div>
+
+          <div className="bg-[#040a07] border border-emerald-900/60 rounded-xl p-2.5 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-[11px] text-emerald-200/80">
+              <Calculator className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              <span>Value Calculator: $</span>
+              <input type="number" min="1" value={usdAmt} onChange={(e) => setUsdAmt(e.target.value)} className="w-16 bg-[#08130e] border border-emerald-800/70 rounded-lg px-2 py-1 text-white font-bold outline-none" />
+              <span>USD =</span>
+            </div>
+            <b className="text-emerald-400 text-xs">{estTokens} {symbol}</b>
           </div>
         </div>
       </div>
     </div>
   );
 }
+
