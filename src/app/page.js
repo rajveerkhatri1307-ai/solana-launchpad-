@@ -5,6 +5,7 @@ import { fetchSolanaCoins } from "./fetchSolanaCoins";
 import Navbar from "./Navbar";
 import LiveTicker from "./LiveTicker";
 import MarketTerminal from "./MarketTerminal";
+import CalloutsPage from "./CalloutsPage";
 import ToolsTab from "./ToolsTab";
 import CalculatorsTab from "./CalculatorsTab";
 import CreatedCoinsPage from "./CreatedCoinsPage";
@@ -107,6 +108,7 @@ export default function HomePage() {
             onOpenHow={() => setShowHow(true)}
           />
         )}
+        {section === "callouts" && <CalloutsPage allCoins={allCoins} onChart={setChartCoin} />}
         {section === "tools" && <ToolsTab />}
         {section === "calculators" && <CalculatorsTab />}
         {section === "portfolio" && <CreatedCoinsPage onOpenCreate={() => setShowCreate(true)} />}
