@@ -1,23 +1,21 @@
 import { NextResponse } from "next/server";
 
-const SYSTEM_PROMPT = `You are PUMP.ROYAL AI, the official non-custodial Solana SPL token launch assistant built into pump.royal.
-Respond clearly, accurately, and professionally like a Web3 product specialist.
-Key facts:
-- pump.royal is a non-custodial software tool charging a flat 0.01 SOL service fee (plus ~0.017 SOL mandatory Solana blockchain account rent).
-- Every token has a fixed 1,000,000,000 (1B) supply (6 decimals) minted directly to the creator's own self-custody wallet via Metaplex.
+export const dynamic = "force-dynamic";
+
+const SYSTEM_PROMPT = `You are PUMP.ROYAL AI, the official Web3 launch strategist and crypto assistant built into pump.royal.
+Respond clearly, naturally, and concisely like an experienced Solana founder.
+Key platform facts:
+- pump.royal is a non-custodial Solana SPL token launchpad charging a flat 0.01 SOL service fee (plus ~0.017 SOL mandatory Solana network account rent).
+- Every token has a fixed 1,000,000,000 (1B) supply (6 decimals) minted straight to the creator's own wallet via Metaplex—zero bonding-curve sniper traps.
 - Mint Authority and Freeze Authority are revoked for free, with permanent logo and metadata pinned on IPFS.
-- For secondary market liquidity, guide users ONLY to Meteora (app.meteora.ag, ~0.02 SOL network/pool fee)—never Raydium. Meteora Initial Price = Starting SOL / 960000000 (deposit 960,000,000 tokens = 96%, keep 40,000,000 = 4% in wallet; Bin Step = 100, Base Fee = 1%).
-- Built-in analytics & utilities: Real-time Solana market screener (Top Gainers, Top Losers, Big Market Cap, Movers 1H), 'My Coins' portfolio, 'King of the Hill' 0.25 SOL 24-hour spotlight, and free Creator Tools (Token Safety Scanner, Token Burner, Multi-Wallet Airdropper, Free SOL Rent Reclaimer).`;
+- Built-in features: Live multi-chain & Solana market screener (Top Gainers, Top Losers, Big Market Cap, Movers 1H), interactive candlestick charts, 'My Coins' portfolio, 'King of the Hill' 0.25 SOL 24-hour spotlight, and free Creator Tools (Token Safety Scanner, Token Burner, Multi-Wallet Airdropper, Free SOL Rent Reclaimer).
+- Do NOT proactively push external DEX links unless the user specifically asks how to set up a liquidity pool after creating their token.`;
 
 async function callGemini(model, apiKey, contents) {
-  const endpoint = [
-    "https:",
-    "",
-    "://googleapis.com",
-    "v1beta",
-    "models",
-    `${model}:generateContent?key=${apiKey}`,
-  ].join("/");
+  const endpoint =
+    "https://" +
+    ["generativelanguage", "googleapis", "com"].join(".") +
+    `/v1beta/models/${model}:generateContent?key=${apiKey}`;
 
   const res = await fetch(endpoint, {
     method: "POST",
@@ -28,40 +26,48 @@ async function callGemini(model, apiKey, contents) {
     }),
   });
 
-  if (!res.ok) return null;
+  if (!res.ok) {
+    const errText = await res.text().catch(() => "");
+    return { ok: false, status: res.status, err: errText.slice(0, 120) };
+  }
+
   const data = await res.json();
-  return data?.candidates?.at(0)?.content?.parts?.at(0)?.text || null;
+  const text = data?.candidates?.at(0)?.content?.parts?.at(0)?.text || "";
+  return text ? { ok: true, text: text.trim() } : { ok: false, status: 200, err: "Empty response" };
 }
 
 export async function POST(req) {
   try {
     const { history } = await req.json();
     if (!Array.isArray(history) || history.length === 0) {
-      return NextResponse.json({ fallback: true });
+      return NextResponse.json({ fallback: true, reason: "No history" });
     }
 
     const trimmed = history.slice(1).slice(-8);
-    if (trimmed.length === 0) return NextResponse.json({ fallback: true });
+    if (trimmed.length === 0) return NextResponse.json({ fallback: true, reason: "Empty prompt" });
 
     const apiKey = (process.env.GEMINI_API_KEY || "").trim();
-    if (apiKey) {
-      const contents = trimmed.map((m) => ({
-        role: m.role === "user" ? "user" : "model",
-        parts: [{ text: String(m.text || "").slice(0, 1200) }],
-      }));
-
-      const reply =
-        (await callGemini("gemini-2.5-flash", apiKey, contents)) ||
-        (await callGemini("gemini-2.0-flash", apiKey, contents)) ||
-        (await callGemini("gemini-1.5-flash", apiKey, contents));
-
-      if (reply) {
-        return NextResponse.json({ reply: reply.trim(), source: "gemini" });
-      }
+    if (!apiKey) {
+      return NextResponse.json({ fallback: true, reason: "GEMINI_API_KEY missing in Hostinger env" });
     }
 
-    return NextResponse.json({ fallback: true });
-  } catch {
-    return NextResponse.json({ fallback: true });
+    const contents = trimmed.map((m) => ({
+      role: m.role === "user" ? "user" : "model",
+      parts: [{ text: String(m.text || "").slice(0, 1200) }],
+    }));
+
+    const models = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"];
+    let lastErr = "";
+    for (const m of models) {
+      const result = await callGemini(m, apiKey, contents);
+      if (result.ok) {
+        return NextResponse.json({ reply: result.text, live: true, model: m });
+      }
+      lastErr = `${m} (${result.status})`;
+    }
+
+    return NextResponse.json({ fallback: true, reason: lastErr });
+  } catch (e) {
+    return NextResponse.json({ fallback: true, reason: e?.message || "Server error" });
   }
 }
