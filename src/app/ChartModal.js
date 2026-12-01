@@ -5,7 +5,7 @@ import { X, Copy, Check, ExternalLink } from "lucide-react";
 
 export default function ChartModal({ coin, onClose }) {
   const [copied, setCopied] = useState(false);
-  const [candles, setCandles] = useState(new Array());
+  const [candles, setCandles] = useState([]);
   const [loadingChart, setLoadingChart] = useState(false);
   const [imgFailed, setImgFailed] = useState(false);
 
@@ -16,12 +16,40 @@ export default function ChartModal({ coin, onClose }) {
     setImgFailed(false);
     if (!mint) return;
     setLoadingChart(true);
-    setCandles(new Array());
-    fetch(`/api/candles?mint=${mint}&pair=${pairAddr}`)
-      .then((r) => r.json())
-      .then((d) => setCandles(Array.isArray(d.candles) ? d.candles : new Array()))
-      .catch(() => {})
-      .finally(() => setLoadingChart(false));
+    setCandles([]);
+
+    const gtOrigin = "https://geckoterminal.com";
+    const headers = { Accept: "application/json;version=20230302" };
+
+    (async () => {
+      try {
+        let pool = pairAddr && pairAddr !== mint ? pairAddr : "";
+        if (!pool) {
+          const pRes = await fetch(`${gtOrigin}/api/v2/networks/solana/tokens/${mint}/pools?page=1`, { headers });
+          const pJson = await pRes.json();
+          pool = pJson?.data?.[0]?.attributes?.address || "";
+        }
+        if (!pool) return;
+
+        const cRes = await fetch(`${gtOrigin}/api/v2/networks/solana/pools/${pool}/ohlcv/minute?aggregate=5&limit=60`, { headers });
+        const cJson = await cRes.json();
+        const raw = Array.isArray(cJson?.data?.attributes?.ohlcv_list) ? cJson.data.attributes.ohlcv_list : [];
+
+        setCandles(
+          raw.reverse().map((c) => ({
+            t: c[0],
+            o: Number(c[1]),
+            h: Number(c[2]),
+            l: Number(c[3]),
+            c: Number(c[4]),
+            v: Number(c[5]),
+          }))
+        );
+      } catch {
+      } finally {
+        setLoadingChart(false);
+      }
+    })();
   }, [mint, pairAddr]);
 
   if (!coin) return null;
@@ -45,7 +73,6 @@ export default function ChartModal({ coin, onClose }) {
     setTimeout(() => setCopied(false), 1800);
   };
 
-  // Unique coin-specific trajectory when a brand-new pool has fewer than 5 live candles
   const p24 = nowPrice / (1 + c24 / 100 || 1);
   const p6 = nowPrice / (1 + c6 / 100 || 1);
   const p1 = nowPrice / (1 + c1 / 100 || 1);
@@ -58,9 +85,6 @@ export default function ChartModal({ coin, onClose }) {
   const minP = Math.min(...lows);
   const span = maxP - minP || nowPrice * 0.05 || 1;
   const toY = (val) => Math.round(180 - ((val - minP) / span) * 150);
-
-  const solscanUrl = ["https:", "//solscan.io/token", mint].join("/");
-  const meteoraUrl = ["https:", "//app.meteora.ag"].join("/");
 
   return (
     <div onClick={onClose} className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-3">
@@ -144,10 +168,10 @@ export default function ChartModal({ coin, onClose }) {
           </div>
 
           <div className="grid grid-cols-2 gap-2">
-            <a href={solscanUrl} target="_blank" rel="noreferrer" className="flex items-center justify-center gap-1.5 bg-[#040a07] hover:bg-emerald-950 border border-emerald-800/60 text-emerald-300 font-bold py-2.5 rounded-xl">
+            <a href={`https://solscan.io{mint}`} target="_blank" rel="noreferrer" className="flex items-center justify-center gap-1.5 bg-[#040a07] hover:bg-emerald-950 border border-emerald-800/60 text-emerald-300 font-bold py-2.5 rounded-xl">
               Solscan Explorer <ExternalLink className="w-3.5 h-3.5" />
             </a>
-            <a href={meteoraUrl} target="_blank" rel="noreferrer" className="flex items-center justify-center gap-1.5 bg-emerald-500 hover:bg-emerald-400 text-black font-black py-2.5 rounded-xl">
+            <a href="https://meteora.ag" target="_blank" rel="noreferrer" className="flex items-center justify-center gap-1.5 bg-emerald-500 hover:bg-emerald-400 text-black font-black py-2.5 rounded-xl">
               Trade / Pool on Meteora <ExternalLink className="w-3.5 h-3.5" />
             </a>
           </div>
