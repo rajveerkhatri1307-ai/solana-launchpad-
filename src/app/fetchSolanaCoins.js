@@ -7,25 +7,30 @@ export async function fetchSolanaCoins() {
         return data.coins;
       }
     }
-  } catch (err) {
-    console.error("Server /api/coins fallback triggered:", err);
-  }
+  } catch {}
 
   try {
-    const gtRes = await fetch("https://geckoterminal.com", {
-      headers: { Accept: "application/json" },
-    });
+    const gtUrl = ["https:", "", "geckoterminal.com", "api", "v2", "networks", "solana", "trending_pools?include=base_token&page=1"].join("/");
+    const gtRes = await fetch(gtUrl, { headers: { Accept: "application/json" } });
     const gtJson = await gtRes.json();
-    const list = Array.isArray(gtJson.data) ? gtJson.data : new Array();
-    return list.map((pool) => {
+    const imgMap = new Map();
+    (gtJson.included || new Array()).forEach((inc) => {
+      if (inc.type === "token" && inc.id && inc.attributes?.image_url) {
+        imgMap.set(inc.id, { img: inc.attributes.image_url, name: inc.attributes.name });
+      }
+    });
+
+    return (gtJson.data || new Array()).map((pool) => {
       const attr = pool.attributes || {};
       const baseId = pool.relationships?.base_token?.data?.id || "";
       const mint = baseId.replace("solana_", "");
+      const meta = imgMap.get(baseId);
       const symbol = (attr.name || "TOKEN").split("/").at(0)?.trim() || "TOKEN";
       return {
         chainId: "solana",
         pairAddress: attr.address || mint,
-        baseToken: { address: mint, name: symbol, symbol },
+        baseToken: { address: mint, name: meta?.name || symbol, symbol },
+        info: { imageUrl: meta?.img || "" },
         priceUsd: Number(attr.base_token_price_usd || 0),
         priceChange: {
           m5: Number(attr.price_change_percentage?.m5 || 0),
