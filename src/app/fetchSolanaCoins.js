@@ -4,14 +4,12 @@ export async function fetchSolanaCoins() {
   const dexOrigin = "https://dexscreener.com";
   const gtHeaders = { Accept: "application/json;version=20230302" };
 
-  // 1. Fetch 10 pages of live Solana trending & new pools from GeckoTerminal (works cleanly in India)
-  const pages =;
+  const pages = Array.from({ length: 10 }, (_, i) => i + 1);
   const gtUrls = [
     ...pages.map((p) => `${gtOrigin}/api/v2/networks/solana/trending_pools?include=base_token&page=${p}`),
     ...pages.map((p) => `${gtOrigin}/api/v2/networks/solana/new_pools?include=base_token&page=${p}`),
   ];
 
-  // 2. Fetch high-volume Solana pairs from DexScreener in parallel
   const queries = ["SOL", "JUP", "BONK", "WIF", "POPCAT", "RAY", "AI", "MEME", "PEPE", "CAT"];
   const dexUrls = queries.map((q) => `${dexOrigin}/latest/dex/search?q=${q}`);
 
@@ -25,7 +23,7 @@ export async function fetchSolanaCoins() {
       if (res.status !== "fulfilled" || !Array.isArray(res.value?.data)) return;
 
       const tokenMeta = new Map();
-      const included = Array.isArray(res.value.included) ? res.value.included : [];
+      const included = Array.isArray(res.value.included) ? res.value.included : new Array();
       included.forEach((item) => {
         if (item.type === "token" && item.id) {
           tokenMeta.set(item.id, {
@@ -42,7 +40,7 @@ export async function fetchSolanaCoins() {
         if (!mint || mint.length < 32) return;
 
         const meta = tokenMeta.get(baseId);
-        const symbol = (attr.name || "TOKEN").split("/")[0]?.trim() || "TOKEN";
+        const symbol = (attr.name || "TOKEN").split("/").at(0)?.trim() || "TOKEN";
         const coin = {
           chainId: "solana",
           pairAddress: attr.address || mint,
