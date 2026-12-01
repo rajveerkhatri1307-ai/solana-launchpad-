@@ -2,10 +2,10 @@ import { NextResponse } from "next/server";
 
 export async function GET() {
   const map = new Map();
-  const gtBase = "https:" + "//://geckoterminal.com";
-  const dexBase = "https:" + "//://dexscreener.com";
+  const gtBase = ["https:", "", "geckoterminal.com", "api", "v2", "networks", "solana"].join("/");
+  const dexBase = ["https:", "", "dexscreener.com", "latest", "dex", "search"].join("/");
 
-  const gtPages = Array.from({ length: 8 }, (_, i) => i + 1);
+  const gtPages =;
   const gtUrls = [
     ...gtPages.map((p) => `${gtBase}/trending_pools?include=base_token&page=${p}`),
     ...gtPages.map((p) => `${gtBase}/new_pools?include=base_token&page=${p}`),
@@ -18,7 +18,7 @@ export async function GET() {
 
   const [gtResults, dexResults] = await Promise.allSettled([
     Promise.allSettled(gtUrls.map((u) => fetch(u, { headers: { Accept: "application/json" } }).then((r) => r.json()))),
-    Promise.allSettled(dexTerms.map((q) => fetch(dexBase + q).then((r) => r.json()))),
+    Promise.allSettled(dexTerms.map((q) => fetch(`${dexBase}?q=${q}`).then((r) => r.json()))),
   ]);
 
   if (gtResults.status === "fulfilled") {
@@ -87,4 +87,3 @@ export async function GET() {
 
   return NextResponse.json({ coins: Array.from(map.values()) });
 }
-
