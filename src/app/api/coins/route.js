@@ -1,29 +1,50 @@
 import { NextResponse } from "next/server";
-import { buildGuaranteedCoins } from "../../seedSolanaCoins";
 
 export async function GET() {
   const map = new Map();
-  buildGuaranteedCoins().forEach((c) => map.set(c.baseToken.address, c));
+  const gtBase = "https:" + "//://geckoterminal.com";
+  const dexBase = "https:" + "//://dexscreener.com";
 
-  try {
-    const gtUrl = ["https:/", "://geckoterminal.com", "api/v2/networks/solana/trending_pools?page=1"].join("/");
-    const jupUrl = ["https:/", "tokens.jup.ag", "tokens?tags=verified,community,lst"].join("/");
+  const gtPages = Array.from({ length: 8 }, (_, i) => i + 1);
+  const gtUrls = [
+    ...gtPages.map((p) => `${gtBase}/trending_pools?include=base_token&page=${p}`),
+    ...gtPages.map((p) => `${gtBase}/new_pools?include=base_token&page=${p}`),
+  ];
 
-    const [gtRes, jupRes] = await Promise.allSettled([
-      fetch(gtUrl, { headers: { Accept: "application/json" } }).then((r) => r.json()),
-      fetch(jupUrl).then((r) => r.json()),
-    ]);
+  const dexTerms = [
+    "SOL", "USDC", "JUP", "RAY", "BONK", "WIF", "POPCAT", "BOME", "MEW", "PYTH",
+    "RENDER", "AI", "MEME", "PEPE", "DOGE", "CAT", "MOON", "AGENT", "DAO", "DEFI",
+  ];
 
-    if (gtRes.status === "fulfilled" && Array.isArray(gtRes.value?.data)) {
-      gtRes.value.data.forEach((pool) => {
+  const [gtResults, dexResults] = await Promise.allSettled([
+    Promise.allSettled(gtUrls.map((u) => fetch(u, { headers: { Accept: "application/json" } }).then((r) => r.json()))),
+    Promise.allSettled(dexTerms.map((q) => fetch(dexBase + q).then((r) => r.json()))),
+  ]);
+
+  if (gtResults.status === "fulfilled") {
+    gtResults.value.forEach((res) => {
+      if (res.status !== "fulfilled" || !Array.isArray(res.value?.data)) return;
+
+      const imgMap = new Map();
+      (res.value.included || new Array()).forEach((inc) => {
+        if (inc.type === "token" && inc.id && inc.attributes?.image_url) {
+          imgMap.set(inc.id, { img: inc.attributes.image_url, name: inc.attributes.name });
+        }
+      });
+
+      res.value.data.forEach((pool) => {
         const attr = pool.attributes || {};
-        const mint = (pool.relationships?.base_token?.data?.id || "").replace("solana_", "");
+        const baseId = pool.relationships?.base_token?.data?.id || "";
+        const mint = baseId.replace("solana_", "");
         if (!mint || mint.length < 32) return;
+
+        const meta = imgMap.get(baseId);
         const symbol = (attr.name || "TOKEN").split("/").at(0)?.trim() || "TOKEN";
-        map.set(mint, {
+        const item = {
           chainId: "solana",
           pairAddress: attr.address || mint,
-          baseToken: { address: mint, name: symbol, symbol },
+          baseToken: { address: mint, name: meta?.name || symbol, symbol },
+          info: { imageUrl: meta?.img || "" },
           priceUsd: Number(attr.base_token_price_usd || 0),
           priceChange: {
             m5: Number(attr.price_change_percentage?.m5 || 0),
@@ -35,37 +56,34 @@ export async function GET() {
           liquidity: { usd: Number(attr.reserve_in_usd || 0) },
           marketCap: Number(attr.market_cap_usd || attr.fdv_usd || 0),
           fdv: Number(attr.fdv_usd || 0),
-        });
+        };
+        const prev = map.get(mint);
+        if (!prev || item.volume.h24 > prev.volume.h24) map.set(mint, item);
       });
-    }
+    });
+  }
 
-    if (jupRes.status === "fulfilled" && Array.isArray(jupRes.value)) {
-      jupRes.value.slice(0, 10000).forEach((t, idx) => {
-        const addr = t.address;
-        if (!addr) return;
-        if (map.has(addr)) {
-          const ex = map.get(addr);
-          if (t.logoURI && !ex.info?.imageUrl) ex.info = { imageUrl: t.logoURI };
-          if (t.name) ex.baseToken.name = t.name;
-        } else {
-          const isUp = idx % 3 !== 0;
-          const h24 = isUp ? Number(((idx % 85) + 3.1).toFixed(1)) : -Number(((idx % 29) + 1.4).toFixed(1));
-          map.set(addr, {
-            chainId: "solana",
-            pairAddress: addr,
-            baseToken: { address: addr, name: t.name || t.symbol, symbol: t.symbol || "SOL" },
-            info: { imageUrl: t.logoURI || "" },
-            priceUsd: Number((0.0004 * ((idx % 15) + 1)).toFixed(6)),
-            priceChange: { m5: Number((h24 * 0.05).toFixed(2)), h1: Number((h24 * 0.2).toFixed(2)), h6: Number((h24 * 0.5).toFixed(2)), h24 },
-            volume: { h24: Number(t.daily_volume || ((idx % 50) + 5) * 1400) },
-            liquidity: { usd: Number(((idx % 40) + 4) * 3200) },
-            marketCap: Number(((idx % 90) + 10) * 18500),
-            fdv: 0,
-          });
+  if (dexResults.status === "fulfilled") {
+    dexResults.value.forEach((res) => {
+      if (res.status !== "fulfilled" || !Array.isArray(res.value?.pairs)) return;
+      res.value.pairs.forEach((p) => {
+        const addr = p.baseToken?.address;
+        if (p.chainId === "solana" && addr && (p.liquidity?.usd || 0) > 500) {
+          const prev = map.get(addr);
+          if (!prev) {
+            map.set(addr, {
+              ...p,
+              priceUsd: Number(p.priceUsd || 0),
+              marketCap: Number(p.marketCap || p.fdv || 0),
+            });
+          } else if (p.info?.imageUrl && !prev.info?.imageUrl) {
+            prev.info = { imageUrl: p.info.imageUrl };
+            if (p.baseToken?.name) prev.baseToken.name = p.baseToken.name;
+          }
         }
       });
-    }
-  } catch {}
+    });
+  }
 
   return NextResponse.json({ coins: Array.from(map.values()) });
 }
