@@ -1,10 +1,11 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { X, Copy, Check, Calculator, CandlestickChart, TrendingUp } from "lucide-react";
+import { X, Copy, Check, CandlestickChart, TrendingUp, Star } from "lucide-react";
 import { TIMEFRAMES, loadCandleBars } from "./chartHelpers";
 import InteractiveChartCanvas from "./InteractiveChartCanvas";
 import TradingViewBox from "./TradingViewBox";
+import ChartFooterBar from "./ChartFooterBar";
 
 const TV_MAJOR = new Set([
   "BTC", "ETH", "SOL", "BNB", "XRP", "DOGE", "ADA", "AVAX", "TRX", "DOT",
@@ -13,10 +14,9 @@ const TV_MAJOR = new Set([
   "FLOKI", "BOME", "JUP", "PYTH", "RAY", "AAVE", "MKR", "STX", "IMX", "GALA",
 ]);
 
-export default function ChartModal({ coin, onClose }) {
+export default function ChartModal({ coin, onClose, watchlist = new Array(), onToggleWatch }) {
   const [copied, setCopied] = useState(false);
   const [imgFailed, setImgFailed] = useState(false);
-  const [usdAmt, setUsdAmt] = useState("100");
   const [candles, setCandles] = useState(new Array());
   const [loadingChart, setLoadingChart] = useState(false);
   const [tf, setTf] = useState("15m");
@@ -27,6 +27,7 @@ export default function ChartModal({ coin, onClose }) {
   const symbol = coin?.baseToken?.symbol || "SOL";
   const cleanSym = symbol.toUpperCase().replace(/[^A-Z0-9]/g, "") || "SOL";
   const useTradingView = mint.length < 32 && TV_MAJOR.has(cleanSym);
+  const starred = Array.isArray(watchlist) && watchlist.includes(mint);
 
   useEffect(() => {
     setImgFailed(false);
@@ -45,9 +46,6 @@ export default function ChartModal({ coin, onClose }) {
   const imgUrl = coin.info?.imageUrl || "";
   const nowPrice = Number(coin.priceUsd || 0);
   const c24 = Number(coin.priceChange?.h24 || 0);
-  const c6 = Number(coin.priceChange?.h6 || c24 * 0.5);
-  const c1 = Number(coin.priceChange?.h1 || c24 * 0.15);
-  const c5m = Number(coin.priceChange?.m5 || 0);
   const up = c24 >= 0;
 
   const fmtUsd = (n) =>
@@ -56,21 +54,10 @@ export default function ChartModal({ coin, onClose }) {
     !p ? "—" : p >= 1 ? "$" + p.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "$" + p.toFixed(6);
 
   const activeCandle = hoverIdx >= 0 && candles.at(hoverIdx) ? candles.at(hoverIdx) : null;
-  const estTokens =
-    nowPrice > 0 && Number(usdAmt) > 0
-      ? (Number(usdAmt) / nowPrice).toLocaleString("en-US", { maximumFractionDigits: 2 })
-      : "—";
-
-  const periods = [
-    { label: "5M", val: c5m },
-    { label: "1H", val: c1 },
-    { label: "6H", val: c6 },
-    { label: "24H", val: c24 },
-  ];
 
   return (
-    <div onClick={onClose} className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4">
-      <div onClick={(e) => e.stopPropagation()} className="bg-[#08130e] border border-emerald-500/40 rounded-2xl w-full max-w-3xl overflow-hidden shadow-2xl flex flex-col">
+    <div onClick={onClose} className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
+      <div onClick={(e) => e.stopPropagation()} className="bg-[#08130e] border border-emerald-500/40 rounded-2xl w-full max-w-3xl overflow-hidden shadow-2xl flex flex-col my-auto">
         <div className="flex items-center justify-between gap-2 px-4 py-3 bg-[#050d0a] border-b border-emerald-900/60">
           <div className="flex items-center gap-2.5 min-w-0">
             {imgUrl && !imgFailed ? (
@@ -83,7 +70,7 @@ export default function ChartModal({ coin, onClose }) {
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <h3 className="font-black text-sm text-white truncate">{name} <span className="text-emerald-400">(${symbol})</span></h3>
-                <span className={`text-[11px] font-black px-1.5 py-0.5 rounded ${up ? "bg-emerald-500/15 text-emerald-400" : "bg-red-500/15 text-red-400"}`}>
+                <span className={`text-[11px] font-black px-1.5 py-0.5 rounded shrink-0 ${up ? "bg-emerald-500/15 text-emerald-400" : "bg-red-500/15 text-red-400"}`}>
                   {up ? "+" + c24.toFixed(1) + "%" : c24.toFixed(1) + "%"}
                 </span>
               </div>
@@ -94,7 +81,14 @@ export default function ChartModal({ coin, onClose }) {
               </button>
             </div>
           </div>
-          <button type="button" onClick={onClose} className="p-1 text-gray-400 hover:text-white"><X className="w-5 h-5" /></button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {onToggleWatch && (
+              <button type="button" onClick={() => onToggleWatch(mint)} className="p-1.5 rounded-lg bg-[#08130e] border border-emerald-900/70 text-gray-400 hover:text-yellow-400">
+                <Star className={`w-4 h-4 ${starred ? "fill-yellow-400 text-yellow-400" : ""}`} />
+              </button>
+            )}
+            <button type="button" onClick={onClose} className="p-1 text-gray-400 hover:text-white"><X className="w-5 h-5" /></button>
+          </div>
         </div>
 
         <div className="p-3 sm:p-4 space-y-3 text-xs">
@@ -128,39 +122,14 @@ export default function ChartModal({ coin, onClose }) {
               </div>
 
               <div className="text-[10px] text-emerald-300/90 font-mono mb-1 h-4">
-                {activeCandle
-                  ? `O: ${fmtPrice(activeCandle.o)}  H: ${fmtPrice(activeCandle.h)}  L: ${fmtPrice(activeCandle.l)}  C: ${fmtPrice(activeCandle.c)}`
-                  : loadingChart
-                  ? "Syncing live DEX candles..."
-                  : `Hover or tap bars to inspect ${tf.toUpperCase()} OHLC prices`}
+                {activeCandle ? `O: ${fmtPrice(activeCandle.o)}  H: ${fmtPrice(activeCandle.h)}  L: ${fmtPrice(activeCandle.l)}  C: ${fmtPrice(activeCandle.c)}` : loadingChart ? "Syncing live DEX candles..." : `Hover or tap bars to inspect ${tf.toUpperCase()} OHLC prices`}
               </div>
 
               <InteractiveChartCanvas bars={candles} chartType={chartType} up={up} hoverIdx={hoverIdx} setHoverIdx={setHoverIdx} fmtPrice={fmtPrice} />
             </div>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            <div className="grid grid-cols-4 gap-1.5">
-              {periods.map((p) => (
-                <div key={p.label} className="bg-[#040a07] border border-emerald-900/60 rounded-xl p-2 text-center">
-                  <span className="text-[10px] text-emerald-200/50 block">{p.label}</span>
-                  <b className={p.val >= 0 ? "text-emerald-400" : "text-red-400"}>
-                    {p.val >= 0 ? "+" + p.val.toFixed(1) + "%" : p.val.toFixed(1) + "%"}
-                  </b>
-                </div>
-              ))}
-            </div>
-
-            <div className="bg-[#040a07] border border-emerald-900/60 rounded-xl p-2.5 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 text-[11px] text-emerald-200/80">
-                <Calculator className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                <span>Value: $</span>
-                <input type="number" min="1" value={usdAmt} onChange={(e) => setUsdAmt(e.target.value)} className="w-16 bg-[#08130e] border border-emerald-800/70 rounded-lg px-2 py-1 text-white font-bold outline-none" />
-                <span>=</span>
-              </div>
-              <b className="text-emerald-400 text-xs truncate">{estTokens} {symbol}</b>
-            </div>
-          </div>
+          <ChartFooterBar coin={coin} />
         </div>
       </div>
     </div>
