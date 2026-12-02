@@ -15,9 +15,6 @@ import MobileBottomNav from "./MobileBottomNav";
 import CreateModal from "./CreateModal";
 import ChartModal from "./ChartModal";
 import LaunchCopilot from "./LaunchCopilot";
-import HowItWorksModal from "./HowItWorksModal";
-import TokenomicsModal from "./TokenomicsModal";
-import PriceAlertModal from "./PriceAlertModal";
 
 export default function HomePage() {
   const [allCoins, setAllCoins] = useState(new Array());
@@ -27,9 +24,6 @@ export default function HomePage() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
-  const [showHow, setShowHow] = useState(false);
-  const [showTok, setShowTok] = useState(false);
-  const [showAlerts, setShowAlerts] = useState(false);
   const [chartCoin, setChartCoin] = useState(null);
 
   useEffect(() => {
@@ -78,13 +72,12 @@ export default function HomePage() {
   useEffect(() => {
     loadCoins();
     const id = setInterval(() => {
-      if (!showCreate && !chartCoin && !showHow && !showTok && !showAlerts && document.visibilityState === "visible") loadCoins(false);
+      if (!showCreate && !chartCoin && document.visibilityState === "visible") loadCoins(false);
     }, 30000);
     return () => clearInterval(id);
-  }, [showCreate, chartCoin, showHow, showTok, showAlerts]);
+  }, [showCreate, chartCoin]);
 
   const hotCoins = useMemo(() => [...allCoins].sort((a, b) => (b.priceChange?.h24 || -999) - (a.priceChange?.h24 || -999)).slice(0, 12), [allCoins]);
-  const triggeredCount = alerts.filter((a) => a.triggered).length;
 
   return (
     <div className="min-h-screen w-full overflow-x-hidden bg-[#040a07] text-white flex flex-col justify-between pb-16 md:pb-0">
@@ -105,10 +98,6 @@ export default function HomePage() {
               onChart={setChartCoin}
               watchlist={watchlist}
               onToggleWatch={toggleWatch}
-              triggeredCount={triggeredCount}
-              onOpenAlerts={() => setShowAlerts(true)}
-              onOpenTok={() => setShowTok(true)}
-              onOpenHow={() => setShowHow(true)}
             />
           </>
         )}
@@ -121,10 +110,15 @@ export default function HomePage() {
       <ComplianceFooter />
       <MobileBottomNav section={section} setSection={setSection} onOpenCreate={() => setShowCreate(true)} />
       {showCreate && <CreateModal onClose={() => setShowCreate(false)} />}
-      <HowItWorksModal open={showHow} onClose={() => setShowHow(false)} onOpenCreate={() => setShowCreate(true)} />
-      <TokenomicsModal open={showTok} onClose={() => setShowTok(false)} onOpenCreate={() => setShowCreate(true)} />
-      <PriceAlertModal open={showAlerts} onClose={() => setShowAlerts(false)} coins={allCoins} alerts={alerts} onAddAlert={addAlert} onDeleteAlert={deleteAlert} />
-      <ChartModal coin={chartCoin} onClose={() => setChartCoin(null)} watchlist={watchlist} onToggleWatch={toggleWatch} />
+      <ChartModal
+        coin={chartCoin}
+        onClose={() => setChartCoin(null)}
+        watchlist={watchlist}
+        onToggleWatch={toggleWatch}
+        alerts={alerts}
+        onAddAlert={addAlert}
+        onDeleteAlert={deleteAlert}
+      />
       <LaunchCopilot onOpenCreate={() => setShowCreate(true)} />
     </div>
   );
