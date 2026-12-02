@@ -1,30 +1,65 @@
 import "./globals.css";
-import WalletProviders from "./WalletProviders";
+import WalletContextProvider from "./WalletContextProvider";
 
 export const metadata = {
-  title: "pump.royal — 0.01 SOL Solana Token Creator & Live Screener",
+  title: "pump.royal | No-Code Solana Token Creator & Live DEX Terminal (0.01 SOL)",
   description:
-    "Mint a 1,000,000,000 supply Solana SPL token in 10 seconds for 0.01 SOL with free authority revocation and instant Meteora liquidity.",
-  appleWebApp: {
-    capable: true,
-    statusBarStyle: "black-translucent",
-    title: "pump.royal",
+    "Create your own Solana SPL token in 60 seconds with no coding for a flat 0.01 SOL fee. 100% self-custodial token minting, automatic mint & freeze authority revocation, live charts, and creator tools.",
+  keywords: [
+    "create your own crypto token",
+    "no code solana token creator",
+    "mint solana spl token",
+    "create meme coin solana",
+    "solana token generator",
+    "pump royal",
+    "solana launchpad",
+  ],
+  openGraph: {
+    title: "pump.royal — Create Your Own Solana Token in 60 Seconds",
+    description:
+      "Self-serve, non-custodial Solana SPL token generator for 0.01 SOL with real-time candlestick charts and creator utilities.",
+    type: "website",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "pump.royal | No-Code Solana Token Creator (0.01 SOL)",
+    description:
+      "Launch your own 1,000,000,000 supply Solana SPL token in 60 seconds with automatic authority revocation.",
   },
 };
 
 export const viewport = {
   width: "device-width",
   initialScale: 1,
-  maximumScale: 1,
-  userScalable: false,
   themeColor: "#040a07",
 };
+
+const SCHEMA_JSON = JSON.stringify({
+  "@context": "https://schema.org",
+  "@type": "WebApplication",
+  name: "pump.royal",
+  applicationCategory: "FinanceApplication",
+  operatingSystem: "Web",
+  description:
+    "Self-serve, non-custodial Solana SPL token creator and real-time DEX market terminal.",
+  offers: {
+    "@type": "Offer",
+    price: "0.01",
+    priceCurrency: "SOL",
+  },
+});
 
 export default function RootLayout({ children }) {
   return (
     <html lang="en">
-      <body className="bg-[#040a07] text-white antialiased overflow-x-hidden selection:bg-emerald-500 selection:text-black">
-        <WalletProviders>{children}</WalletProviders>
+      <head>
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: SCHEMA_JSON }}
+        />
+      </head>
+      <body className="bg-[#040a07] text-white antialiased selection:bg-emerald-500 selection:text-black">
+        <WalletContextProvider>{children}</WalletContextProvider>
       </body>
     </html>
   );
