@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { X, Copy, Check, CandlestickChart, TrendingUp, Star } from "lucide-react";
-import { TIMEFRAMES, loadCandleBars } from "./chartHelpers";
+import { TIMEFRAMES, loadCandleBars, formatExactPrice } from "./chartHelpers";
 import InteractiveChartCanvas from "./InteractiveChartCanvas";
 import TradingViewBox from "./TradingViewBox";
 import ChartFooterBar from "./ChartFooterBar";
@@ -50,8 +50,6 @@ export default function ChartModal({ coin, onClose, watchlist = new Array(), onT
 
   const fmtUsd = (n) =>
     !n ? "—" : n >= 1e6 ? "$" + (n / 1e6).toFixed(2) + "M" : n >= 1e3 ? "$" + (n / 1e3).toFixed(1) + "K" : "$" + Number(n).toFixed(0);
-  const fmtPrice = (p) =>
-    !p ? "—" : p >= 1 ? "$" + p.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "$" + p.toFixed(6);
 
   const activeCandle = hoverIdx >= 0 && candles.at(hoverIdx) ? candles.at(hoverIdx) : null;
 
@@ -93,7 +91,7 @@ export default function ChartModal({ coin, onClose, watchlist = new Array(), onT
 
         <div className="p-3 sm:p-4 space-y-3 text-xs">
           <div className="grid grid-cols-4 gap-2 bg-[#040a07] border border-emerald-900/60 rounded-xl p-2.5 text-center">
-            <div><span className="text-[10px] text-emerald-200/50 block">Live Price</span><b className="text-white">{fmtPrice(nowPrice)}</b></div>
+            <div><span className="text-[10px] text-emerald-200/50 block">Live Price</span><b className="text-white">{formatExactPrice(nowPrice)}</b></div>
             <div><span className="text-[10px] text-emerald-200/50 block">Market Cap</span><b className="text-white">{fmtUsd(coin.marketCap || coin.fdv)}</b></div>
             <div><span className="text-[10px] text-emerald-200/50 block">24h Vol</span><b className="text-emerald-300">{fmtUsd(coin.volume?.h24)}</b></div>
             <div><span className="text-[10px] text-emerald-200/50 block">Liquidity</span><b className="text-white">{fmtUsd(coin.liquidity?.usd)}</b></div>
@@ -122,10 +120,14 @@ export default function ChartModal({ coin, onClose, watchlist = new Array(), onT
               </div>
 
               <div className="text-[10px] text-emerald-300/90 font-mono mb-1 h-4">
-                {activeCandle ? `O: ${fmtPrice(activeCandle.o)}  H: ${fmtPrice(activeCandle.h)}  L: ${fmtPrice(activeCandle.l)}  C: ${fmtPrice(activeCandle.c)}` : loadingChart ? "Syncing live DEX candles..." : `Hover or tap bars to inspect ${tf.toUpperCase()} OHLC prices`}
+                {activeCandle
+                  ? `O: ${formatExactPrice(activeCandle.o)}  H: ${formatExactPrice(activeCandle.h)}  L: ${formatExactPrice(activeCandle.l)}  C: ${formatExactPrice(activeCandle.c)}`
+                  : loadingChart
+                  ? "Syncing live DEX candles..."
+                  : `Hover or tap bars to inspect ${tf.toUpperCase()} OHLC prices`}
               </div>
 
-              <InteractiveChartCanvas bars={candles} chartType={chartType} up={up} hoverIdx={hoverIdx} setHoverIdx={setHoverIdx} fmtPrice={fmtPrice} />
+              <InteractiveChartCanvas bars={candles} chartType={chartType} up={up} hoverIdx={hoverIdx} setHoverIdx={setHoverIdx} fmtPrice={formatExactPrice} />
             </div>
           )}
 
