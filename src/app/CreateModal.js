@@ -1,142 +1,122 @@
 "use client";
 
-import React, { useState, useRef } from "react";
+import React, { useState } from "react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
-import { createUmi } from "@metaplex-foundation/umi-bundle-defaults";
-import { walletAdapterIdentity } from "@metaplex-foundation/umi-signer-wallet-adapters";
-import { createAndMint, mplTokenMetadata, TokenStandard } from "@metaplex-foundation/mpl-token-metadata";
-import { generateSigner, percentAmount, publicKey as umiPublicKey, sol, none } from "@metaplex-foundation/umi";
-import { transferSol, setAuthority, AuthorityType } from "@metaplex-foundation/mpl-toolbox";
-import { X, Lock, ImagePlus } from "lucide-react";
+import { X, ShieldCheck, Lock } from "lucide-react";
+import { launchSolanaToken } from "./mintToken";
+import LogoPickerBox from "./LogoPickerBox";
 import MintSuccessView from "./MintSuccessView";
-import AutoLogoButton from "./AutoLogoButton";
-
-const TREASURY = process.env.NEXT_PUBLIC_TREASURY_WALLET || "";
 
 export default function CreateModal({ onClose }) {
   const { connection } = useConnection();
   const wallet = useWallet();
-  const fileRef = useRef(null);
 
   const [name, setName] = useState("");
   const [symbol, setSymbol] = useState("");
-  const [description, setDescription] = useState("");
-  const [website, setWebsite] = useState("");
+  const [desc, setDesc] = useState("");
   const [twitter, setTwitter] = useState("");
+  const [website, setWebsite] = useState("");
   const [telegram, setTelegram] = useState("");
-  const [file, setFile] = useState(null);
-  const [preview, setPreview] = useState("");
-  const [metadataUri, setMetadataUri] = useState("");
-  const [revokeMint, setRevokeMint] = useState(true);
-  const [revokeFreeze, setRevokeFreeze] = useState(true);
+
+  const [logoFile, setLogoFile] = useState(null);
+  const [previewUrl, setPreviewUrl] = useState("");
+  const [minting, setMinting] = useState(false);
   const [status, setStatus] = useState("");
-  const [mintAddress, setMintAddress] = useState("");
+  const [result, setResult] = useState(null);
 
-  const applyPhoto = (f) => {
-    if (!f) return;
-    if (preview) URL.revokeObjectURL(preview);
-    setFile(f);
-    setPreview(URL.createObjectURL(f));
-    setMetadataUri("");
-  };
-
-  const handleAction = async (e) => {
+  const handleLaunch = async (e) => {
     e.preventDefault();
-    if (!wallet.publicKey) return alert("Connect your Phantom or Solflare wallet first!");
-    if (!file) return alert("Add a coin photo or tap 'Auto-Generate Logo'!");
+    if (!wallet.publicKey) return alert("Connect your Solana wallet first!");
+    if (!name.trim() || !symbol.trim()) return alert("Please enter Coin Name and Ticker.");
+    if (!logoFile) return alert("Please Add Photo or click Auto-Generate at the bottom.");
 
+    setMinting(true);
+    setStatus("Pinning metadata & logo to IPFS...");
     try {
-      if (!metadataUri) {
-        setStatus("Uploading logo to IPFS...");
-        const fd = new FormData();
-        fd.append("file", file);
-        fd.append("name", name.trim());
-        fd.append("symbol", symbol.trim());
-        fd.append("description", description.trim());
-        fd.append("website", website.trim());
-        fd.append("twitter", twitter.trim());
-        fd.append("telegram", telegram.trim());
-        const upRes = await fetch("/api/upload", { method: "POST", body: fd });
-        const upData = await upRes.json();
-        if (!upRes.ok) throw new Error(upData.error || "IPFS upload failed");
-        setMetadataUri(upData.uri);
-        setStatus("");
-        return;
-      }
-
-      setStatus("Opening Phantom to sign...");
-      const umi = createUmi(connection.rpcEndpoint).use(walletAdapterIdentity(wallet)).use(mplTokenMetadata());
-      const mint = generateSigner(umi);
-      let tx = createAndMint(umi, {
-        mint, authority: umi.identity, name: name.trim(), symbol: symbol.trim(), uri: metadataUri,
-        sellerFeeBasisPoints: percentAmount(0), decimals: 6, amount: BigInt("1000000000") * BigInt(1000000),
-        tokenOwner: umi.identity.publicKey, tokenStandard: TokenStandard.Fungible,
+      const minted = await launchSolanaToken({
+        connection,
+        wallet,
+        name: name.trim(),
+        symbol: symbol.trim().toUpperCase(),
+        description: desc.trim(),
+        twitter: twitter.trim(),
+        website: website.trim(),
+        telegram: telegram.trim(),
+        imageFile: logoFile,
+        onStatus: setStatus,
       });
-      if (revokeMint) tx = tx.add(setAuthority(umi, { owned: mint.publicKey, owner: umi.identity, authorityType: AuthorityType.MintTokens, newAuthority: none() }));
-      if (revokeFreeze) tx = tx.add(setAuthority(umi, { owned: mint.publicKey, owner: umi.identity, authorityType: AuthorityType.FreezeAccount, newAuthority: none() }));
-      if (TREASURY && TREASURY.length >= 32) {
-        tx = tx.add(transferSol(umi, { source: umi.identity, destination: umiPublicKey(TREASURY), amount: sol(0.01) }));
-      }
-      await tx.sendAndConfirm(umi, { send: { skipPreflight: true } });
-      const newMint = mint.publicKey.toString();
-      setMintAddress(newMint);
+
       try {
-        const prev = JSON.parse(localStorage.getItem("pump_royal_created_coins") || "[]");
-        prev.unshift({ mint: newMint, name: name.trim(), symbol: symbol.trim(), image: preview, creator: wallet.publicKey.toString(), createdAt: Date.now() });
-        localStorage.setItem("pump_royal_created_coins", JSON.stringify(prev.slice(0, 50)));
+        const prev = JSON.parse(localStorage.getItem("pumproyal_created_coins") || "[]");
+        const entry = {
+          name: name.trim(),
+          symbol: symbol.trim().toUpperCase(),
+          mint: minted.mintAddress,
+          supply: "1,000,000,000",
+          createdAt: Date.now(),
+        };
+        localStorage.setItem("pumproyal_created_coins", JSON.stringify([entry, ...prev]));
       } catch {}
+
+      setResult(minted);
     } catch (err) {
-      alert("Minting failed: " + (err.message || "Check SOL balance"));
+      alert("Launch failed: " + (err.message || "Check SOL balance (~0.03 SOL needed)"));
     } finally {
+      setMinting(false);
       setStatus("");
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-      <div className="bg-[#08130e] border border-emerald-500/40 rounded-2xl w-full max-w-lg p-6 shadow-2xl">
-        <div className="flex items-center justify-between border-b border-emerald-900/60 pb-3 mb-4">
-          <h2 className="text-base font-black text-emerald-400">[start a new coin]</h2>
-          <button type="button" onClick={onClose} className="text-gray-400 hover:text-white"><X className="w-5 h-5" /></button>
+    <div onClick={onClose} className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-3 overflow-y-auto">
+      <div onClick={(e) => e.stopPropagation()} className="bg-[#08130e] border border-emerald-500/50 rounded-2xl w-full max-w-lg overflow-hidden shadow-2xl text-xs my-auto">
+        <div className="flex items-center justify-between px-4 py-3 bg-[#050d0a] border-b border-emerald-900/60">
+          <div>
+            <h3 className="font-black text-sm text-emerald-400">[start a new coin]</h3>
+            <span className="text-[10px] text-emerald-200/60">0.01 SOL Flat Fee • 100% Self-Custody</span>
+          </div>
+          <button type="button" onClick={onClose} className="p-1 text-gray-400 hover:text-white"><X className="w-5 h-5" /></button>
         </div>
-        {mintAddress ? (
-          <MintSuccessView name={name} symbol={symbol} mintAddress={mintAddress} />
-        ) : (
-          <form onSubmit={handleAction} className="space-y-3 text-xs">
-            <div className="flex gap-2">
-              <div onClick={() => fileRef.current?.click()} className="flex-1 flex flex-col items-center justify-center h-32 bg-[#040a07] hover:bg-emerald-950/40 border-2 border-dashed border-emerald-500/60 rounded-2xl cursor-pointer p-2 text-center">
-                {preview ? (
-                  <><img src={preview} alt="Preview" className="w-14 h-14 rounded-full object-cover border-2 border-emerald-400" /><span className="text-[10px] font-bold text-emerald-300 mt-1">Tap to change</span></>
-                ) : (
-                  <><ImagePlus className="w-7 h-7 text-emerald-400 mb-1" /><span className="font-black text-xs text-white">Tap to Add Photo</span></>
-                )}
-                <input ref={fileRef} type="file" accept="image/*" onChange={(e) => applyPhoto(e.target.files?.item(0))} className="hidden" />
+
+        <div className="p-4">
+          {result ? (
+            <MintSuccessView result={result} name={name} symbol={symbol.toUpperCase()} onClose={onClose} />
+          ) : (
+            <form onSubmit={handleLaunch} className="space-y-3">
+              <div className="grid grid-cols-2 gap-2.5">
+                <input required maxLength={28} value={name} onChange={(e) => setName(e.target.value)} placeholder="Coin Name *" className="w-full bg-[#040a07] border border-emerald-900/70 focus:border-emerald-400 rounded-xl px-3 py-2.5 text-white font-bold outline-none" />
+                <input required maxLength={10} value={symbol} onChange={(e) => setSymbol(e.target.value.toUpperCase())} placeholder="Ticker ($SYMBOL) *" className="w-full bg-[#040a07] border border-emerald-900/70 focus:border-emerald-400 rounded-xl px-3 py-2.5 text-emerald-400 font-black outline-none" />
               </div>
-              <AutoLogoButton symbol={symbol} name={name} onGenerated={applyPhoto} />
-            </div>
-            <div className="grid grid-cols-2 gap-2.5">
-              <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Coin Name" className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-2.5 text-white outline-none" />
-              <input required value={symbol} onChange={(e) => setSymbol(e.target.value.toUpperCase())} placeholder="Ticker ($SYMBOL)" className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-2.5 text-white outline-none" />
-            </div>
-            <div className="bg-[#040a07] border border-emerald-700/60 rounded-xl p-2.5 text-emerald-300 font-bold flex justify-between">
-              <span className="flex items-center gap-1"><Lock className="w-3.5 h-3.5" /> Fixed Supply:</span>
-              <span className="text-white">1,000,000,000 (6 Decimals)</span>
-            </div>
-            <textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Coin story..." className="w-full bg-[#040a07] border border-emerald-900/70 rounded-xl p-2.5 text-white outline-none" />
-            <div className="grid grid-cols-3 gap-2">
-              <input value={website} onChange={(e) => setWebsite(e.target.value)} placeholder="Website" className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-2 text-white outline-none" />
-              <input value={twitter} onChange={(e) => setTwitter(e.target.value)} placeholder="X / Twitter" className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-2 text-white outline-none" />
-              <input value={telegram} onChange={(e) => setTelegram(e.target.value)} placeholder="Telegram" className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-2 text-white outline-none" />
-            </div>
-            <div className="pt-2 border-t border-emerald-900/50 space-y-2">
-              <label className="flex items-center justify-between"><span>Revoke Mint Authority (Free)</span><input type="checkbox" checked={revokeMint} onChange={(e) => setRevokeMint(e.target.checked)} className="accent-emerald-400" /></label>
-              <label className="flex items-center justify-between"><span>Revoke Freeze Authority (Free)</span><input type="checkbox" checked={revokeFreeze} onChange={(e) => setRevokeFreeze(e.target.checked)} className="accent-emerald-400" /></label>
-            </div>
-            <button type="submit" disabled={Boolean(status)} className="w-full bg-emerald-500 hover:bg-emerald-400 text-black font-black py-3 rounded-xl disabled:opacity-60">
-              {status || (!metadataUri ? "Step 1: Prepare & Upload Logo" : "Step 2: Approve in Phantom (0.01 SOL)")}
-            </button>
-          </form>
-        )}
+
+              <div className="bg-[#040a07] border border-emerald-900/60 rounded-xl px-3 py-2 flex items-center justify-between">
+                <span className="inline-flex items-center gap-1.5 text-emerald-200/75 font-bold"><Lock className="w-3.5 h-3.5 text-emerald-400" /> Fixed Supply:</span>
+                <b className="text-white">1,000,000,000 (6 Decimals)</b>
+              </div>
+
+              <textarea rows={2} maxLength={240} value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="Coin story..." className="w-full bg-[#040a07] border border-emerald-900/70 focus:border-emerald-400 rounded-xl p-2.5 text-white outline-none" />
+
+              <div>
+                <span className="text-[10px] font-bold text-emerald-300/75 block mb-1.5">Optional Social Links (Saved on IPFS)</span>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <input value={twitter} onChange={(e) => setTwitter(e.target.value)} placeholder="X / Twitter" className="w-full bg-[#040a07] border border-emerald-900/70 focus:border-emerald-400 rounded-xl px-2.5 py-2 text-white outline-none" />
+                  <input value={website} onChange={(e) => setWebsite(e.target.value)} placeholder="Website" className="w-full bg-[#040a07] border border-emerald-900/70 focus:border-emerald-400 rounded-xl px-2.5 py-2 text-white outline-none" />
+                  <input value={telegram} onChange={(e) => setTelegram(e.target.value)} placeholder="Telegram" className="w-full bg-[#040a07] border border-emerald-900/70 focus:border-emerald-400 rounded-xl px-2.5 py-2 text-white outline-none" />
+                </div>
+              </div>
+
+              <LogoPickerBox symbol={symbol} previewUrl={previewUrl} onSelectLogo={(f, url) => { setLogoFile(f); setPreviewUrl(url); }} />
+
+              <div className="flex items-center justify-between text-[11px] text-emerald-200/80 px-1">
+                <span className="inline-flex items-center gap-1"><ShieldCheck className="w-3.5 h-3.5 text-emerald-400" /> Revoke Mint & Freeze Authority</span>
+                <b className="text-emerald-400">Included (Free)</b>
+              </div>
+
+              <button type="submit" disabled={minting} className="w-full bg-emerald-500 hover:bg-emerald-400 text-black font-black py-3 rounded-xl disabled:opacity-50 transition">
+                {minting ? status || "Minting Coin..." : "Create Coin Now (0.01 SOL)"}
+              </button>
+            </form>
+          )}
+        </div>
       </div>
     </div>
   );
