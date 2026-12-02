@@ -10,9 +10,9 @@ import {
   createSetAuthorityInstruction,
   AuthorityType,
 } from "@solana/spl-token";
+import { getTreasuryPubkey } from "./treasury";
 
 const METAPLEX_PROGRAM_ID = new PublicKey("metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s");
-const TREASURY = process.env.NEXT_PUBLIC_TREASURY_WALLET || "";
 const PINATA_JWT = process.env.NEXT_PUBLIC_PINATA_JWT || "";
 
 async function uploadToIpfs(imageFile, metaPayload) {
@@ -116,11 +116,11 @@ export async function launchSolanaToken({
   const mintKeypair = Keypair.generate();
   const mintPk = mintKeypair.publicKey;
   const payerPk = wallet.publicKey;
+  const feeDest = getTreasuryPubkey();
   const rent = await getMinimumBalanceForRentExemptMint(connection);
   const ata = await getAssociatedTokenAddress(mintPk, payerPk);
 
   const tx = new Transaction();
-  const feeDest = TREASURY && TREASURY.length >= 32 ? new PublicKey(TREASURY) : payerPk;
   tx.add(SystemProgram.transfer({ fromPubkey: payerPk, toPubkey: feeDest, lamports: Math.round(0.01 * LAMPORTS_PER_SOL) }));
   tx.add(SystemProgram.createAccount({ fromPubkey: payerPk, newAccountPubkey: mintPk, space: MINT_SIZE, lamports: rent, programId: TOKEN_PROGRAM_ID }));
   tx.add(createInitializeMintInstruction(mintPk, 6, payerPk, payerPk, TOKEN_PROGRAM_ID));
