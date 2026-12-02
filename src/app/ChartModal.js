@@ -5,9 +5,18 @@ import { X, Copy, Check, CandlestickChart, TrendingUp, Star, RefreshCw } from "l
 import { TIMEFRAMES, loadCandleBars, formatExactPrice } from "./chartHelpers";
 import { gradeCoin } from "./coinGrader";
 import InteractiveChartCanvas from "./InteractiveChartCanvas";
+import TokenAlertBox from "./TokenAlertBox";
 import ChartFooterBar from "./ChartFooterBar";
 
-export default function ChartModal({ coin, onClose, watchlist = new Array(), onToggleWatch }) {
+export default function ChartModal({
+  coin,
+  onClose,
+  watchlist = new Array(),
+  onToggleWatch,
+  alerts = new Array(),
+  onAddAlert,
+  onDeleteAlert,
+}) {
   const [copied, setCopied] = useState(false);
   const [imgFailed, setImgFailed] = useState(false);
   const [candles, setCandles] = useState(new Array());
@@ -90,7 +99,7 @@ export default function ChartModal({ coin, onClose, watchlist = new Array(), onT
           </div>
         </div>
 
-        <div className="p-3 sm:p-4 space-y-3 text-xs">
+        <div className="p-3 sm:p-4 space-y-2.5 text-xs">
           <div className="grid grid-cols-4 gap-2 bg-[#040a07] border border-emerald-900/60 rounded-xl p-2.5 text-center">
             <div><span className="text-[10px] text-emerald-200/50 block">Live Price</span><b className="text-white">{formatExactPrice(nowPrice)}</b></div>
             <div><span className="text-[10px] text-emerald-200/50 block">Market Cap</span><b className="text-white">{fmtUsd(coin.marketCap || coin.fdv)}</b></div>
@@ -137,6 +146,8 @@ export default function ChartModal({ coin, onClose, watchlist = new Array(), onT
 
             <InteractiveChartCanvas bars={candles} chartType={chartType} up={up} hoverIdx={hoverIdx} setHoverIdx={setHoverIdx} />
           </div>
+
+          <TokenAlertBox coin={coin} alerts={alerts} onAddAlert={onAddAlert} onDeleteAlert={onDeleteAlert} />
 
           <ChartFooterBar coin={coin} />
         </div>
