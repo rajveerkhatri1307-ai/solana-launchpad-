@@ -57,7 +57,7 @@ export default function HomePage() {
     try {
       const list = await fetchSolanaCoins();
       if (Array.isArray(list) && list.length > 0) {
-        const sliced = list.slice(0, 1000);
+        const sliced = list.slice(0, 2500);
         setAllCoins(sliced);
         setAlerts((prev) =>
           prev.map((a) => {
@@ -86,7 +86,7 @@ export default function HomePage() {
   const triggeredCount = alerts.filter((a) => a.triggered).length;
 
   return (
-    <div className="min-h-screen bg-[#040a07] text-white flex flex-col justify-between pb-16 md:pb-0">
+    <div className="min-h-screen w-full overflow-x-hidden bg-[#040a07] text-white flex flex-col justify-between pb-16 md:pb-0">
       <div>
         <LiveTicker coins={hotCoins} onSelectCoin={setChartCoin} />
         <Navbar section={section} setSection={setSection} />
@@ -120,7 +120,7 @@ export default function HomePage() {
       <HowItWorksModal open={showHow} onClose={() => setShowHow(false)} onOpenCreate={() => setShowCreate(true)} />
       <TokenomicsModal open={showTok} onClose={() => setShowTok(false)} onOpenCreate={() => setShowCreate(true)} />
       <PriceAlertModal open={showAlerts} onClose={() => setShowAlerts(false)} coins={allCoins} alerts={alerts} onAddAlert={addAlert} onDeleteAlert={deleteAlert} />
-      <ChartModal coin={chartCoin} onClose={() => setChartCoin(null)} />
+      <ChartModal coin={chartCoin} onClose={() => setChartCoin(null)} watchlist={watchlist} onToggleWatch={toggleWatch} />
       <LaunchCopilot onOpenCreate={() => setShowCreate(true)} />
     </div>
   );
