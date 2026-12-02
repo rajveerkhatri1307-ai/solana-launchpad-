@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { X, Copy, Check, CandlestickChart, TrendingUp, Star } from "lucide-react";
 import { TIMEFRAMES, loadCandleBars, formatExactPrice } from "./chartHelpers";
+import { gradeCoin } from "./coinGrader";
 import InteractiveChartCanvas from "./InteractiveChartCanvas";
 import TradingViewBox from "./TradingViewBox";
 import ChartFooterBar from "./ChartFooterBar";
@@ -47,6 +48,7 @@ export default function ChartModal({ coin, onClose, watchlist = new Array(), onT
   const nowPrice = Number(coin.priceUsd || 0);
   const c24 = Number(coin.priceChange?.h24 || 0);
   const up = c24 >= 0;
+  const rating = gradeCoin(coin);
 
   const fmtUsd = (n) =>
     !n ? "—" : n >= 1e6 ? "$" + (n / 1e6).toFixed(2) + "M" : n >= 1e3 ? "$" + (n / 1e3).toFixed(1) + "K" : "$" + Number(n).toFixed(0);
@@ -66,10 +68,13 @@ export default function ChartModal({ coin, onClose, watchlist = new Array(), onT
               </div>
             )}
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <h3 className="font-black text-sm text-white truncate">{name} <span className="text-emerald-400">(${symbol})</span></h3>
                 <span className={`text-[11px] font-black px-1.5 py-0.5 rounded shrink-0 ${up ? "bg-emerald-500/15 text-emerald-400" : "bg-red-500/15 text-red-400"}`}>
                   {up ? "+" + c24.toFixed(1) + "%" : c24.toFixed(1) + "%"}
+                </span>
+                <span className={`text-[10px] font-black px-1.5 py-0.5 rounded border shrink-0 ${rating.cls}`}>
+                  {rating.grade} • {rating.label}
                 </span>
               </div>
               <button type="button" onClick={() => { navigator.clipboard.writeText(mint); setCopied(true); setTimeout(() => setCopied(false), 1800); }} className="inline-flex items-center gap-1 text-[10px] text-emerald-300/80 hover:text-emerald-300 mt-0.5">
