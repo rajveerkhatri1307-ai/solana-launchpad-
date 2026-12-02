@@ -1,4 +1,5 @@
 import "./globals.css";
+import AmbientGlow from "./AmbientGlow";
 import WalletContextProvider from "./WalletContextProvider";
 
 export const metadata = {
@@ -58,8 +59,11 @@ export default function RootLayout({ children }) {
           dangerouslySetInnerHTML={{ __html: SCHEMA_JSON }}
         />
       </head>
-      <body className="bg-[#040a07] text-white antialiased selection:bg-emerald-500 selection:text-black">
-        <WalletContextProvider>{children}</WalletContextProvider>
+      <body className="bg-[#040a07] text-white antialiased selection:bg-emerald-500 selection:text-black relative">
+        <AmbientGlow />
+        <div className="relative z-10">
+          <WalletContextProvider>{children}</WalletContextProvider>
+        </div>
       </body>
     </html>
   );
