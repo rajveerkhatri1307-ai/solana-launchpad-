@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { fetchSolanaCoins } from "./fetchSolanaCoins";
 import Navbar from "./Navbar";
 import LiveTicker from "./LiveTicker";
+import HeroBanner from "./HeroBanner";
 import MarketTerminal from "./MarketTerminal";
 import CalloutsPage from "./CalloutsPage";
 import ToolsTab from "./ToolsTab";
@@ -94,19 +95,22 @@ export default function HomePage() {
 
       <main className="max-w-7xl w-full mx-auto px-3 py-3 flex-1">
         {section === "market" && (
-          <MarketTerminal
-            allCoins={allCoins}
-            loading={loading}
-            refreshing={refreshing}
-            onRefresh={() => loadCoins(true)}
-            onChart={setChartCoin}
-            watchlist={watchlist}
-            onToggleWatch={toggleWatch}
-            triggeredCount={triggeredCount}
-            onOpenAlerts={() => setShowAlerts(true)}
-            onOpenTok={() => setShowTok(true)}
-            onOpenHow={() => setShowHow(true)}
-          />
+          <>
+            <HeroBanner onOpenCreate={() => setShowCreate(true)} totalCoins={allCoins.length} />
+            <MarketTerminal
+              allCoins={allCoins}
+              loading={loading}
+              refreshing={refreshing}
+              onRefresh={() => loadCoins(true)}
+              onChart={setChartCoin}
+              watchlist={watchlist}
+              onToggleWatch={toggleWatch}
+              triggeredCount={triggeredCount}
+              onOpenAlerts={() => setShowAlerts(true)}
+              onOpenTok={() => setShowTok(true)}
+              onOpenHow={() => setShowHow(true)}
+            />
+          </>
         )}
         {section === "callouts" && <CalloutsPage allCoins={allCoins} onChart={setChartCoin} />}
         {section === "tools" && <ToolsTab />}
