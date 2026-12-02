@@ -7,15 +7,16 @@ import { gradeCoin } from "./coinGrader";
 
 function JaggedSparkline({ coin, isUp }) {
   const now = Number(coin.priceUsd || 1);
-  let pts = Array.isArray(coin.sparkline) && coin.sparkline.length >= 6 ? [...coin.sparkline, now] : null;
+  let pts = Array.isArray(coin.sparkline) && coin.sparkline.length >= 12 ? [...coin.sparkline, now] : null;
 
   if (!pts) {
     const sym = coin.baseToken?.symbol || "SOL";
-    const seed = sym.split("").reduce((a, c, i) => a + c.charCodeAt(0) * (i + 3), 13);
+    const seed = sym.split("").reduce((a, c, i) => a + c.charCodeAt(0) * (i + 7), 31);
     const c24 = Number(coin.priceChange?.h24 || 0);
-    const c6 = Number(coin.priceChange?.h6 || c24 * 0.55);
-    const c1 = Number(coin.priceChange?.h1 || c24 * 0.2);
+    const c6 = Number(coin.priceChange?.h6 || c24 * 0.52);
+    const c1 = Number(coin.priceChange?.h1 || c24 * 0.18);
     const c5m = Number(coin.priceChange?.m5 || 0);
+
     const anchors = [
       now / (1 + c24 / 100 || 1),
       now / (1 + c6 / 100 || 1),
@@ -23,16 +24,21 @@ function JaggedSparkline({ coin, isUp }) {
       now / (1 + c5m / 100 || 1),
       now,
     ];
-    const spanRef = Math.abs(Math.max(...anchors) - Math.min(...anchors)) || now * 0.04;
-    pts = Array.from({ length: 24 }, (_, i) => {
+    const spanRef = Math.abs(Math.max(...anchors) - Math.min(...anchors)) || now * 0.05;
+
+    const total = 42;
+    let walk = 0;
+    pts = Array.from({ length: total }, (_, i) => {
       if (i === 0) return anchors.at(0);
-      if (i === 23) return now;
-      const t = i / 23;
+      if (i === total - 1) return now;
+      const t = i / (total - 1);
       const seg = Math.min(3, Math.floor(t * 4));
       const local = t * 4 - seg;
       const base = anchors.at(seg) + (anchors.at(seg + 1) - anchors.at(seg)) * local;
-      const tick = (Math.sin(seed + i * 2.9) * 0.6 + Math.cos(seed * 0.7 + i * 5.3) * 0.4) * spanRef * 0.14;
-      return Math.max(0.000000001, base + tick);
+      const step = Math.sin(seed * 1.3 + i * 3.7) * 0.55 + Math.cos(seed * 0.5 + i * 6.1) * 0.45;
+      walk = walk * 0.55 + step * 0.45;
+      const env = Math.sin(t * Math.PI);
+      return Math.max(0.000000001, base + walk * spanRef * 0.32 * env);
     });
   }
 
@@ -45,7 +51,7 @@ function JaggedSparkline({ coin, isUp }) {
 
   return (
     <svg viewBox="0 0 100 32" className="w-24 h-8 overflow-visible">
-      <polyline fill="none" stroke={isUp ? "#10b981" : "#f87171"} strokeWidth="1.35" strokeLinecap="round" strokeLinejoin="round" points={coords} />
+      <polyline fill="none" stroke={isUp ? "#10b981" : "#f87171"} strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round" points={coords} />
     </svg>
   );
 }
@@ -80,7 +86,6 @@ export default function CoinTable({ list, formatMoney, onChart, watchlist = new 
             style={{ contentVisibility: "auto", containIntrinsicSize: "60px" }}
             className="hover:bg-emerald-950/40 active:bg-emerald-950/60 cursor-pointer transition"
           >
-            {/* Zero-Collision Mobile Layout */}
             <div className="flex md:hidden items-center justify-between gap-2 px-3 py-2.5">
               <div className="flex items-center gap-2 min-w-0 flex-1">
                 {onToggleWatch && (
@@ -109,7 +114,6 @@ export default function CoinTable({ list, formatMoney, onChart, watchlist = new 
               </div>
             </div>
 
-            {/* Desktop 7-Column Pump.fun Layout */}
             <div className="hidden md:grid md:grid-cols-12 items-center px-3 py-2.5 text-xs">
               <div className="col-span-4 flex items-center gap-2.5 min-w-0 pr-2">
                 {onToggleWatch && (
