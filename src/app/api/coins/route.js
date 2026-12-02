@@ -68,6 +68,26 @@ export async function GET() {
     });
   });
 
+  // Enrich top 15 Solana pools with real 24-bar OHLCV sparklines
+  const topSolPools = Array.from(map.values())
+    .filter((c) => c.pairAddress && c.pairAddress !== c.baseToken.address)
+    .slice(0, 15);
+
+  await Promise.allSettled(
+    topSolPools.map(async (coin) => {
+      const oRes = await fetch(
+        `${gtOrigin}/api/v2/networks/solana/pools/${coin.pairAddress}/ohlcv/minute?aggregate=15&limit=28`,
+        { headers: gtHeaders, next: { revalidate: 30 } }
+      );
+      if (!oRes.ok) return;
+      const oJson = await oRes.json();
+      const list = oJson?.data?.attributes?.ohlcv_list;
+      if (Array.isArray(list) && list.length >= 6) {
+        coin.sparkline = [...list].reverse().map((bar) => Number(bar.at(4)));
+      }
+    })
+  );
+
   if (cpRes.status === "fulfilled" && Array.isArray(cpRes.value)) {
     for (let i = 0; i < cpRes.value.length && map.size < 1200; i++) {
       const c = cpRes.value.at(i);
