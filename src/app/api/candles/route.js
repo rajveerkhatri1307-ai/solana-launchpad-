@@ -20,8 +20,21 @@ export async function GET(req) {
   try {
     if (mint.length >= 32) {
       const gtOrigin = "https://" + ["api", "geckoterminal", "com"].join(".");
+      const dexOrigin = "https://" + ["api", "dexscreener", "com"].join(".");
       const headers = { Accept: "application/json;version=20230302" };
       let poolAddr = pair && pair !== mint ? pair : "";
+
+      // Resolve highest-liquidity primary Solana pool if needed
+      if (!poolAddr) {
+        const dRes = await fetch(`${dexOrigin}/latest/dex/tokens/${mint}`);
+        if (dRes.ok) {
+          const dJson = await dRes.json();
+          const solPairs = (dJson.pairs || new Array())
+            .filter((p) => p.chainId === "solana")
+            .sort((a, b) => Number(b.liquidity?.usd || 0) - Number(a.liquidity?.usd || 0));
+          poolAddr = solPairs.at(0)?.pairAddress || "";
+        }
+      }
 
       if (!poolAddr) {
         const pRes = await fetch(`${gtOrigin}/api/v2/networks/solana/tokens/${mint}/pools?page=1`, { headers });
