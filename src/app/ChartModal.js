@@ -56,6 +56,10 @@ export default function ChartModal({ coin, onClose, watchlist = new Array(), onT
 
   const activeCandle = hoverIdx >= 0 && candles.at(hoverIdx) ? candles.at(hoverIdx) : candles.at(-1) || null;
   const barPct = activeCandle && activeCandle.o > 0 ? (((activeCandle.c - activeCandle.o) / activeCandle.o) * 100).toFixed(2) : "0.00";
+  const barTime =
+    activeCandle && activeCandle.t > 1000000000
+      ? new Date(activeCandle.t > 1e12 ? activeCandle.t : activeCandle.t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+      : "";
 
   return (
     <div onClick={onClose} className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
@@ -109,21 +113,21 @@ export default function ChartModal({ coin, onClose, watchlist = new Array(), onT
           ) : (
             <div className="bg-[#040a07] border border-emerald-900/60 rounded-xl p-3">
               <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
-                <div className="flex items-center gap-1">
+                <div className="flex items-center gap-1.5">
                   {TIMEFRAMES.map((t) => (
-                    <button key={t.id} type="button" onClick={() => setTf(t.id)} className={`px-2 py-1 rounded text-[10px] font-black transition ${tf === t.id ? "bg-emerald-500 text-black" : "bg-[#08130e] text-emerald-200/70 hover:text-white"}`}>
+                    <button key={t.id} type="button" onClick={() => setTf(t.id)} className={`px-3 py-1 rounded-md text-[11px] font-black transition ${tf === t.id ? "bg-emerald-500 text-black" : "bg-[#08130e] text-emerald-200/70 hover:text-white"}`}>
                       {t.label}
                     </button>
                   ))}
-                  <button type="button" onClick={() => setReloadTick((n) => n + 1)} title="Refresh candles" className="p-1.5 rounded bg-[#08130e] text-emerald-300 hover:text-white">
-                    <RefreshCw className={`w-3 h-3 ${loadingChart ? "animate-spin" : ""}`} />
+                  <button type="button" onClick={() => setReloadTick((n) => n + 1)} title="Refresh candles" className="p-1.5 rounded-md bg-[#08130e] text-emerald-300 hover:text-white">
+                    <RefreshCw className={`w-3.5 h-3.5 ${loadingChart ? "animate-spin" : ""}`} />
                   </button>
                 </div>
                 <div className="flex items-center gap-1 bg-[#08130e] p-0.5 rounded-lg border border-emerald-900/60">
-                  <button type="button" onClick={() => setChartType("candles")} className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold ${chartType === "candles" ? "bg-emerald-500/20 text-emerald-300" : "text-gray-400"}`}>
+                  <button type="button" onClick={() => setChartType("candles")} className={`inline-flex items-center gap-1 px-2.5 py-1 rounded text-[10px] font-bold ${chartType === "candles" ? "bg-emerald-500/20 text-emerald-300" : "text-gray-400"}`}>
                     <CandlestickChart className="w-3 h-3" /> Candles
                   </button>
-                  <button type="button" onClick={() => setChartType("line")} className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold ${chartType === "line" ? "bg-emerald-500/20 text-emerald-300" : "text-gray-400"}`}>
+                  <button type="button" onClick={() => setChartType("line")} className={`inline-flex items-center gap-1 px-2.5 py-1 rounded text-[10px] font-bold ${chartType === "line" ? "bg-emerald-500/20 text-emerald-300" : "text-gray-400"}`}>
                     <TrendingUp className="w-3 h-3" /> Area
                   </button>
                 </div>
@@ -132,6 +136,7 @@ export default function ChartModal({ coin, onClose, watchlist = new Array(), onT
               <div className="text-[10px] font-mono mb-1.5 flex flex-wrap items-center gap-2 min-h-[16px]">
                 {activeCandle ? (
                   <>
+                    {barTime && <span className="text-emerald-400 font-bold">{barTime}</span>}
                     <span className="text-emerald-200/70">O <b className="text-white">{formatExactPrice(activeCandle.o)}</b></span>
                     <span className="text-emerald-200/70">H <b className="text-white">{formatExactPrice(activeCandle.h)}</b></span>
                     <span className="text-emerald-200/70">L <b className="text-white">{formatExactPrice(activeCandle.l)}</b></span>
