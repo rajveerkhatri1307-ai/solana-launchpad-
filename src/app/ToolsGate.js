@@ -2,10 +2,9 @@
 
 import React, { useEffect, useState } from "react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
-import { PublicKey, SystemProgram, Transaction, LAMPORTS_PER_SOL } from "@solana/web3.js";
+import { SystemProgram, Transaction, LAMPORTS_PER_SOL } from "@solana/web3.js";
 import { Lock, Unlock, Sparkles, Clock } from "lucide-react";
-
-const TREASURY = process.env.NEXT_PUBLIC_TREASURY_WALLET || "";
+import { getTreasuryPubkey } from "./treasury";
 
 const PLANS = [
   { id: "6m", label: "6 Months Pass", sol: 0.015, days: 180, badge: "" },
@@ -48,7 +47,7 @@ export default function ToolsGate({ children }) {
     }
     setPaying(true);
     try {
-      const dest = TREASURY && TREASURY.length >= 32 ? new PublicKey(TREASURY) : wallet.publicKey;
+      const dest = getTreasuryPubkey();
       const tx = new Transaction().add(
         SystemProgram.transfer({
           fromPubkey: wallet.publicKey,
