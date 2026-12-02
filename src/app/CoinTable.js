@@ -3,6 +3,7 @@
 import React from "react";
 import { Star, LineChart } from "lucide-react";
 import { formatExactPrice } from "./chartHelpers";
+import { gradeCoin } from "./coinGrader";
 
 function JaggedSparkline({ coin, isUp }) {
   const sym = coin.baseToken?.symbol || "SOL";
@@ -43,7 +44,7 @@ export default function CoinTable({ list, formatMoney, onChart, watchlist = new 
   return (
     <div className="bg-[#08130e] border border-emerald-900/60 rounded-xl divide-y divide-emerald-950/80 overflow-hidden w-full">
       <div className="hidden md:grid md:grid-cols-12 items-center px-3 py-2.5 bg-[#050d0a] text-[11px] font-bold text-emerald-200/50">
-        <div className="col-span-4">Coin</div>
+        <div className="col-span-4">Coin & Grade</div>
         <div className="col-span-2">Last 24h</div>
         <div className="col-span-1 text-right">Market cap</div>
         <div className="col-span-2 text-right">Change 24h</div>
@@ -58,6 +59,7 @@ export default function CoinTable({ list, formatMoney, onChart, watchlist = new 
         const chg = Number(coin.priceChange?.[tf] ?? coin.priceChange?.h24 ?? 0);
         const isUp = chg >= 0;
         const starred = watchSet.has(addr);
+        const rating = gradeCoin(coin);
 
         return (
           <div
@@ -81,7 +83,10 @@ export default function CoinTable({ list, formatMoney, onChart, watchlist = new 
                   </div>
                 )}
                 <div className="min-w-0">
-                  <p className="font-black text-xs text-white truncate">{coin.baseToken.name}</p>
+                  <div className="flex items-center gap-1.5">
+                    <p className="font-black text-xs text-white truncate">{coin.baseToken.name}</p>
+                    <span className={`text-[9px] font-black px-1.5 py-0.2 rounded border shrink-0 ${rating.cls}`}>{rating.grade}</span>
+                  </div>
                   <p className="text-[10px] text-emerald-300/80 font-mono truncate">${sym} • {formatExactPrice(coin.priceUsd)}</p>
                 </div>
               </div>
@@ -106,7 +111,10 @@ export default function CoinTable({ list, formatMoney, onChart, watchlist = new 
                   </div>
                 )}
                 <div className="min-w-0">
-                  <p className="font-black text-white truncate">{coin.baseToken.name}</p>
+                  <div className="flex items-center gap-1.5">
+                    <p className="font-black text-white truncate">{coin.baseToken.name}</p>
+                    <span className={`text-[9px] font-black px-1.5 py-0.2 rounded border shrink-0 ${rating.cls}`}>{rating.grade}</span>
+                  </div>
                   <p className="text-[11px] text-emerald-200/60 font-mono truncate">${sym} • <span className="text-emerald-300/90">{formatExactPrice(coin.priceUsd)}</span></p>
                 </div>
               </div>
