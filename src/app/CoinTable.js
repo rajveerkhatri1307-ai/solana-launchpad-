@@ -6,34 +6,31 @@ import { formatExactPrice } from "./chartHelpers";
 import { gradeCoin } from "./coinGrader";
 
 function JaggedSparkline({ coin, isUp }) {
-  const sym = coin.baseToken?.symbol || "SOL";
-  const seed = sym.split("").reduce((acc, ch, idx) => acc + ch.charCodeAt(0) * (idx + 3), 17);
   const now = Number(coin.priceUsd || 1);
-  const c24 = Number(coin.priceChange?.h24 || 0);
-  const p24 = now / (1 + c24 / 100 || 1);
-  const diff = now - p24;
-  const amp = Math.abs(diff) * 0.28 || now * 0.04;
+  let pts = Array.isArray(coin.sparkline) && coin.sparkline.length >= 6 ? [...coin.sparkline, now] : null;
 
-  const steps = 22;
-  const pts = Array.from({ length: steps }, (_, i) => {
-    if (i === 0) return p24;
-    if (i === steps - 1) return now;
-    const t = i / (steps - 1);
-    const trend = p24 + diff * Math.pow(t, 0.85);
-    const jag = Math.sin(seed * 0.7 + i * 2.3) * amp + Math.cos(seed + i * 4.1) * amp * 0.55;
-    return Math.max(0.000000001, trend + jag);
-  });
+  if (!pts) {
+    const c24 = Number(coin.priceChange?.h24 || 0);
+    const c6 = Number(coin.priceChange?.h6 || c24 * 0.55);
+    const c1 = Number(coin.priceChange?.h1 || c24 * 0.2);
+    const c5m = Number(coin.priceChange?.m5 || 0);
+    const p24 = now / (1 + c24 / 100 || 1);
+    const p6 = now / (1 + c6 / 100 || 1);
+    const p1 = now / (1 + c1 / 100 || 1);
+    const p5 = now / (1 + c5m / 100 || 1);
+    pts = [p24, (p24 + p6) / 2, p6, (p6 + p1) / 2, p1, p5, now];
+  }
 
   const max = Math.max(...pts);
   const min = Math.min(...pts);
-  const span = max - min || now * 0.02 || 1;
+  const span = max - min || now * 0.01 || 1;
   const coords = pts
-    .map((v, i) => `${Math.round((i / (steps - 1)) * 96 + 2)},${Math.round(28 - ((v - min) / span) * 24)}`)
+    .map((v, i) => `${Math.round((i / (pts.length - 1)) * 96 + 2)},${Math.round(28 - ((v - min) / span) * 24)}`)
     .join(" ");
 
   return (
     <svg viewBox="0 0 100 32" className="w-24 h-8 overflow-visible">
-      <polyline fill="none" stroke={isUp ? "#10b981" : "#f87171"} strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" points={coords} />
+      <polyline fill="none" stroke={isUp ? "#10b981" : "#f87171"} strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" points={coords} />
     </svg>
   );
 }
