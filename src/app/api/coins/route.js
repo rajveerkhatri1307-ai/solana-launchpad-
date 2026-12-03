@@ -16,7 +16,6 @@ export async function GET(request) {
   const dexOrigin = "https://" + ["api", "dexscreener", "com"].join(".");
 
   if (pageNum === 1) {
-    // Fetch Top 1,000 CoinGecko Global Coins (4 pages x 250) + Live DexScreener Solana Pairs
     const cgUrls = [1, 2, 3, 4].map(
       (p) =>
         `${cgOrigin}/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&page=${p}&sparkline=true&price_change_percentage=1h,24h`
@@ -32,7 +31,8 @@ export async function GET(request) {
         const mint = p.baseToken?.address;
         const vol = Number(p.volume?.h24 || 0);
         const liq = Number(p.liquidity?.usd || 0);
-        if (!mint || p.chainId !== "solana" || vol < 500 || liq < 300 || map.has(mint)) return;
+        const price = Number(p.priceUsd || 0);
+        if (!mint || p.chainId !== "solana" || !price || vol < 500 || liq < 300 || map.has(mint)) return;
         map.set(mint, {
           pairAddress: p.pairAddress || mint,
           baseToken: {
@@ -41,7 +41,7 @@ export async function GET(request) {
             symbol: (p.baseToken?.symbol || "SOL").slice(0, 12),
           },
           info: { imageUrl: p.info?.imageUrl || "" },
-          priceUsd: Number(p.priceUsd || 0),
+          priceUsd: price,
           priceChange: {
             m5: Number(p.priceChange?.m5 || 0),
             h1: Number(p.priceChange?.h1 || 0),
@@ -58,10 +58,13 @@ export async function GET(request) {
     cgResults.forEach((res) => {
       if (res.status !== "fulfilled" || !Array.isArray(res.value)) return;
       res.value.forEach((c) => {
-        const cgId = c.id || "";
+        const cgId = c?.id || "";
+        const price = Number(c?.current_price || 0);
+        if (!cgId || !price || !Number.isFinite(price) || map.has(cgId)) return;
         const sym = (c.symbol || "CRYPTO").toUpperCase();
-        if (!cgId || map.has(cgId)) return;
         const vol = Number(c.total_volume || 0);
+        const h1 = Number(c.price_change_percentage_1h_in_currency || 0);
+        const h24 = Number(c.price_change_percentage_24h_in_currency || 0);
         const rawSpark = c.sparkline_in_7d?.price;
         map.set(cgId, {
           cgId,
@@ -72,13 +75,13 @@ export async function GET(request) {
             symbol: sym.slice(0, 12),
           },
           info: { imageUrl: c.image || "" },
-          priceUsd: Number(c.current_price || 0),
-          sparkline: Array.isArray(rawSpark) && rawSpark.length >= 16 ? rawSpark.slice(-48) : null,
+          priceUsd: price,
+          sparkline: Array.isArray(rawSpark) && rawSpark.length >= 16 ? rawSpark.filter((v) => Number.isFinite(Number(v))).slice(-48) : null,
           priceChange: {
-            m5: Number((c.price_change_percentage_1h_in_currency || 0) * 0.2),
-            h1: Number(c.price_change_percentage_1h_in_currency || 0),
-            h6: Number((c.price_change_percentage_24h_in_currency || 0) * 0.4),
-            h24: Number(c.price_change_percentage_24h_in_currency || 0),
+            m5: Number((h1 * 0.2).toFixed(2)),
+            h1: Number(h1.toFixed(2)),
+            h6: Number((h24 * 0.4).toFixed(2)),
+            h24: Number(h24.toFixed(2)),
           },
           volume: { h24: vol },
           liquidity: { usd: Math.round(vol * 0.35) },
