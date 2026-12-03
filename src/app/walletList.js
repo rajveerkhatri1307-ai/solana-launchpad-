@@ -5,8 +5,8 @@ export const ELIGIBLE_WALLETS = [
     tag: "Recommended",
     bg: "#ab9ff2",
     badge: "👻",
-    installUrl: "https://phantom.app",
-    deepLink: (origin) => `https://phantom.app{encodeURIComponent(origin)}?ref=${encodeURIComponent(origin)}`,
+    installUrl: "https://google.com",
+    nativeUri: (origin) => `phantom://browse/${encodeURIComponent(origin)}?ref=${encodeURIComponent(origin)}`,
   },
   {
     name: "Solflare",
@@ -14,8 +14,8 @@ export const ELIGIBLE_WALLETS = [
     tag: "Solana Native",
     bg: "#fc7227",
     badge: "★",
-    installUrl: "https://solflare.com",
-    deepLink: (origin) => `https://solflare.com{encodeURIComponent(origin)}?ref=${encodeURIComponent(origin)}`,
+    installUrl: "https://google.com",
+    nativeUri: (origin) => `solflare://ul/v1/browse/${encodeURIComponent(origin)}?ref=${encodeURIComponent(origin)}`,
   },
   {
     name: "Backpack",
@@ -23,8 +23,8 @@ export const ELIGIBLE_WALLETS = [
     tag: "xNFT Wallet",
     bg: "#e33e3f",
     badge: "🎒",
-    installUrl: "https://backpack.app",
-    deepLink: (origin) => `https://backpack.app{encodeURIComponent(origin)}`,
+    installUrl: "https://google.com",
+    nativeUri: (origin) => `backpack://browse/${encodeURIComponent(origin)}`,
   },
   {
     name: "Coinbase Wallet",
@@ -32,8 +32,8 @@ export const ELIGIBLE_WALLETS = [
     tag: "Multi-Chain",
     bg: "#0052ff",
     badge: "◎",
-    installUrl: "https://coinbase.com",
-    deepLink: (origin) => `https://cb-w.com{encodeURIComponent(origin)}`,
+    installUrl: "https://google.com",
+    nativeUri: (origin) => `cbwallet://dapp?url=${encodeURIComponent(origin)}`,
   },
   {
     name: "Trust Wallet",
@@ -41,7 +41,7 @@ export const ELIGIBLE_WALLETS = [
     tag: "Mobile & Web",
     bg: "#0500ff",
     badge: "🛡️",
-    installUrl: "https://trustwallet.com",
-    deepLink: (origin) => `https://trustwallet.com{encodeURIComponent(origin)}`,
+    installUrl: "https://google.com",
+    nativeUri: (origin) => `trust://open_url?coin_id=501&url=${encodeURIComponent(origin)}`,
   },
 ];
