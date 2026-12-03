@@ -1,155 +1,143 @@
 "use client";
 
-import React from "react";
-import { Star, LineChart } from "lucide-react";
-import { formatExactPrice } from "./chartHelpers";
+import React, { useState } from "react";
+import { Star, BarChart2 } from "lucide-react";
 import { gradeCoin } from "./coinGrader";
+import PumpMiniChart from "./PumpMiniChart";
 
-function JaggedSparkline({ coin, isUp }) {
-  const now = Number(coin.priceUsd || 1);
-  let pts = Array.isArray(coin.sparkline) && coin.sparkline.length >= 12 ? [...coin.sparkline, now] : null;
-
-  if (!pts) {
-    const sym = coin.baseToken?.symbol || "SOL";
-    const seed = sym.split("").reduce((a, c, i) => a + c.charCodeAt(0) * (i + 7), 31);
-    const c24 = Number(coin.priceChange?.h24 || 0);
-    const c6 = Number(coin.priceChange?.h6 || c24 * 0.52);
-    const c1 = Number(coin.priceChange?.h1 || c24 * 0.18);
-    const c5m = Number(coin.priceChange?.m5 || 0);
-
-    const anchors = [
-      now / (1 + c24 / 100 || 1),
-      now / (1 + c6 / 100 || 1),
-      now / (1 + c1 / 100 || 1),
-      now / (1 + c5m / 100 || 1),
-      now,
-    ];
-    const spanRef = Math.abs(Math.max(...anchors) - Math.min(...anchors)) || now * 0.05;
-
-    const total = 42;
-    let walk = 0;
-    pts = Array.from({ length: total }, (_, i) => {
-      if (i === 0) return anchors.at(0);
-      if (i === total - 1) return now;
-      const t = i / (total - 1);
-      const seg = Math.min(3, Math.floor(t * 4));
-      const local = t * 4 - seg;
-      const base = anchors.at(seg) + (anchors.at(seg + 1) - anchors.at(seg)) * local;
-      const step = Math.sin(seed * 1.3 + i * 3.7) * 0.55 + Math.cos(seed * 0.5 + i * 6.1) * 0.45;
-      walk = walk * 0.55 + step * 0.45;
-      const env = Math.sin(t * Math.PI);
-      return Math.max(0.000000001, base + walk * spanRef * 0.32 * env);
-    });
+function TokenAvatar({ imgUrl, symbol }) {
+  const [failed, setFailed] = useState(false);
+  if (imgUrl && !failed) {
+    return (
+      <img
+        src={imgUrl}
+        alt={symbol}
+        loading="lazy"
+        onError={() => setFailed(true)}
+        className="w-8 h-8 rounded-lg object-cover border border-emerald-800/70 shrink-0"
+      />
+    );
   }
-
-  const max = Math.max(...pts);
-  const min = Math.min(...pts);
-  const span = max - min || now * 0.01 || 1;
-  const coords = pts
-    .map((v, i) => `${((i / (pts.length - 1)) * 96 + 2).toFixed(1)},${(28 - ((v - min) / span) * 24).toFixed(1)}`)
-    .join(" ");
-
   return (
-    <svg viewBox="0 0 100 32" className="w-24 h-8 overflow-visible">
-      <polyline fill="none" stroke={isUp ? "#10b981" : "#f87171"} strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round" points={coords} />
-    </svg>
+    <div className="w-8 h-8 rounded-lg bg-emerald-500/15 border border-emerald-500/40 flex items-center justify-center font-black text-emerald-400 text-xs shrink-0">
+      {(symbol || "SO").slice(0, 2).toUpperCase()}
+    </div>
   );
 }
 
-export default function CoinTable({ list, formatMoney, onChart, watchlist = new Array(), onToggleWatch, tf = "h24" }) {
+export default function CoinTable({ list, formatMoney, onChart, watchlist = [], onToggleWatch }) {
   const watchSet = new Set(watchlist);
 
+  const fmtPrice = (p) => {
+    const n = Number(p || 0);
+    if (!n) return "$0.00";
+    if (n >= 1) return "$" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    if (n >= 0.01) return "$" + n.toFixed(4);
+    return "$" + n.toFixed(8);
+  };
+
   return (
-    <div className="bg-[#08130e] border border-emerald-900/60 rounded-xl divide-y divide-emerald-950/80 overflow-hidden w-full">
-      <div className="hidden md:grid md:grid-cols-12 items-center px-3 py-2.5 bg-[#050d0a] text-[11px] font-bold text-emerald-200/50">
-        <div className="col-span-4">Coin & Grade</div>
-        <div className="col-span-2">Last 24h</div>
-        <div className="col-span-1 text-right">Market cap</div>
-        <div className="col-span-2 text-right">Change 24h</div>
-        <div className="col-span-1 text-right">Volume 24h</div>
-        <div className="col-span-1 text-right">Liquidity</div>
-        <div className="col-span-1 text-right">Chart</div>
+    <div className="bg-[#08130e] border border-emerald-900/60 rounded-xl overflow-hidden shadow-xl">
+      <div className="md:hidden divide-y divide-emerald-950/80">
+        {list.map((c, idx) => {
+          const mint = c.baseToken?.address || String(idx);
+          const sym = c.baseToken?.symbol || "SOL";
+          const name = c.baseToken?.name || sym;
+          const c24 = Number(c.priceChange?.h24 || 0);
+          const up = c24 >= 0;
+          const rating = gradeCoin(c);
+          const starred = watchSet.has(mint);
+
+          return (
+            <div key={mint} onClick={() => onChart(c)} className="p-3 flex items-center justify-between gap-2 active:bg-emerald-950/40 cursor-pointer">
+              <div className="flex items-center gap-2 min-w-0">
+                {onToggleWatch && (
+                  <button type="button" onClick={(e) => { e.stopPropagation(); onToggleWatch(mint); }} className="text-gray-500 hover:text-yellow-400 shrink-0">
+                    <Star className={`w-3.5 h-3.5 ${starred ? "fill-yellow-400 text-yellow-400" : ""}`} />
+                  </button>
+                )}
+                <TokenAvatar imgUrl={c.info?.imageUrl} symbol={sym} />
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1">
+                    <span className="font-black text-xs text-white truncate">{name}</span>
+                    <span className={`text-[9px] font-black px-1 rounded border shrink-0 ${rating.cls}`}>{rating.grade}</span>
+                  </div>
+                  <div className="text-[10px] text-emerald-200/60 truncate">${sym} • MCap {formatMoney(c.marketCap || c.fdv)}</div>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <div className="w-[74px] overflow-hidden"><PumpMiniChart coin={c} up={up} /></div>
+                <div className="text-right min-w-[68px]">
+                  <span className={`font-black text-xs block ${up ? "text-emerald-400" : "text-red-400"}`}>{up ? "+" : ""}{c24.toFixed(1)}%</span>
+                  <span className="text-[10px] text-emerald-200/60 font-mono">{fmtPrice(c.priceUsd)}</span>
+                </div>
+              </div>
+            </div>
+          );
+        })}
       </div>
 
-      {list.map((coin) => {
-        const addr = coin.baseToken.address;
-        const sym = coin.baseToken?.symbol || "COIN";
-        const chg = Number(coin.priceChange?.[tf] ?? coin.priceChange?.h24 ?? 0);
-        const isUp = chg >= 0;
-        const starred = watchSet.has(addr);
-        const rating = gradeCoin(coin);
+      <div className="hidden md:block overflow-x-auto">
+        <table className="w-full text-left border-collapse text-xs">
+          <thead>
+            <tr className="bg-[#050d0a] border-b border-emerald-900/60 text-[11px] font-bold text-emerald-200/60">
+              <th className="py-2.5 pl-4 pr-2">Coin &amp; Grade</th>
+              <th className="py-2.5 px-2 text-center">Last 24h</th>
+              <th className="py-2.5 px-2 text-right">Market cap</th>
+              <th className="py-2.5 px-2 text-right">Change 24h</th>
+              <th className="py-2.5 px-2 text-right">Volume 24h</th>
+              <th className="py-2.5 px-2 text-right">Liquidity</th>
+              <th className="py-2.5 pl-2 pr-4 text-right">Chart</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-emerald-950/70">
+            {list.map((c, idx) => {
+              const mint = c.baseToken?.address || String(idx);
+              const sym = c.baseToken?.symbol || "SOL";
+              const name = c.baseToken?.name || sym;
+              const c24 = Number(c.priceChange?.h24 || 0);
+              const up = c24 >= 0;
+              const rating = gradeCoin(c);
+              const starred = watchSet.has(mint);
 
-        return (
-          <div
-            key={addr}
-            onClick={() => onChart && onChart(coin)}
-            style={{ contentVisibility: "auto", containIntrinsicSize: "60px" }}
-            className="hover:bg-emerald-950/40 active:bg-emerald-950/60 cursor-pointer transition"
-          >
-            <div className="flex md:hidden items-center justify-between gap-2 px-3 py-2.5">
-              <div className="flex items-center gap-2 min-w-0 flex-1">
-                {onToggleWatch && (
-                  <button type="button" onClick={(e) => { e.stopPropagation(); onToggleWatch(addr); }} className="p-0.5 text-gray-500 hover:text-yellow-400 shrink-0">
-                    <Star className={`w-3.5 h-3.5 ${starred ? "fill-yellow-400 text-yellow-400" : ""}`} />
-                  </button>
-                )}
-                {coin.info?.imageUrl ? (
-                  <img src={coin.info.imageUrl} alt={sym} loading="lazy" decoding="async" onError={(e) => { e.currentTarget.style.display = "none"; }} className="w-9 h-9 rounded-lg object-cover border border-emerald-500/30 shrink-0" />
-                ) : (
-                  <div className="w-9 h-9 rounded-lg bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center font-black text-emerald-400 text-xs shrink-0">
-                    {sym.slice(0, 2).toUpperCase()}
-                  </div>
-                )}
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <p className="font-black text-xs text-white truncate">{coin.baseToken.name}</p>
-                    <span className={`text-[9px] font-black px-1.5 py-0.2 rounded border shrink-0 ${rating.cls}`}>{rating.grade}</span>
-                  </div>
-                  <p className="text-[10px] text-emerald-300/80 font-mono truncate">${sym} • {formatExactPrice(coin.priceUsd)}</p>
-                </div>
-              </div>
-              <div className="text-right shrink-0">
-                <p className="font-black text-xs text-white">{formatMoney(coin.marketCap || coin.fdv)}</p>
-                <p className={`font-black text-[11px] ${isUp ? "text-emerald-400" : "text-red-400"}`}>{isUp ? "+" : ""}{chg.toLocaleString("en-US", { maximumFractionDigits: 1 })}%</p>
-              </div>
-            </div>
-
-            <div className="hidden md:grid md:grid-cols-12 items-center px-3 py-2.5 text-xs">
-              <div className="col-span-4 flex items-center gap-2.5 min-w-0 pr-2">
-                {onToggleWatch && (
-                  <button type="button" onClick={(e) => { e.stopPropagation(); onToggleWatch(addr); }} className="p-0.5 text-gray-500 hover:text-yellow-400 shrink-0">
-                    <Star className={`w-3.5 h-3.5 ${starred ? "fill-yellow-400 text-yellow-400" : ""}`} />
-                  </button>
-                )}
-                {coin.info?.imageUrl ? (
-                  <img src={coin.info.imageUrl} alt={sym} loading="lazy" decoding="async" onError={(e) => { e.currentTarget.style.display = "none"; }} className="w-10 h-10 rounded-lg object-cover border border-emerald-500/30 shrink-0" />
-                ) : (
-                  <div className="w-10 h-10 rounded-lg bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center font-black text-emerald-400 text-xs shrink-0">
-                    {sym.slice(0, 2).toUpperCase()}
-                  </div>
-                )}
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <p className="font-black text-white truncate">{coin.baseToken.name}</p>
-                    <span className={`text-[9px] font-black px-1.5 py-0.2 rounded border shrink-0 ${rating.cls}`}>{rating.grade}</span>
-                  </div>
-                  <p className="text-[11px] text-emerald-200/60 font-mono truncate">${sym} • <span className="text-emerald-300/90">{formatExactPrice(coin.priceUsd)}</span></p>
-                </div>
-              </div>
-              <div className="col-span-2"><JaggedSparkline coin={coin} isUp={isUp} /></div>
-              <div className="col-span-1 text-right font-black text-white">{formatMoney(coin.marketCap || coin.fdv)}</div>
-              <div className={`col-span-2 text-right font-black ${isUp ? "text-emerald-400" : "text-red-400"}`}>{isUp ? "+" : ""}{chg.toLocaleString("en-US", { maximumFractionDigits: 1 })}%</div>
-              <div className="col-span-1 text-right font-bold text-emerald-100/90">{formatMoney(coin.volume?.h24)}</div>
-              <div className="col-span-1 text-right font-bold text-emerald-100/70">{formatMoney(coin.liquidity?.usd)}</div>
-              <div className="col-span-1 text-right">
-                <button type="button" onClick={(e) => { e.stopPropagation(); onChart && onChart(coin); }} className="inline-flex items-center gap-1 bg-emerald-500/15 hover:bg-emerald-500 text-emerald-300 hover:text-black border border-emerald-500/40 font-black text-[10px] px-2.5 py-1.5 rounded-lg transition">
-                  <LineChart className="w-3 h-3" /> Chart
-                </button>
-              </div>
-            </div>
-          </div>
-        );
-      })}
+              return (
+                <tr key={mint} onClick={() => onChart(c)} className="hover:bg-emerald-950/35 transition cursor-pointer">
+                  <td className="py-2.5 pl-4 pr-2">
+                    <div className="flex items-center gap-2.5">
+                      {onToggleWatch && (
+                        <button type="button" onClick={(e) => { e.stopPropagation(); onToggleWatch(mint); }} className="text-gray-500 hover:text-yellow-400">
+                          <Star className={`w-3.5 h-3.5 ${starred ? "fill-yellow-400 text-yellow-400" : ""}`} />
+                        </button>
+                      )}
+                      <TokenAvatar imgUrl={c.info?.imageUrl} symbol={sym} />
+                      <div>
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-black text-white">{name}</span>
+                          <span className={`text-[9px] font-black px-1.5 py-0.2 rounded border ${rating.cls}`}>{rating.grade}</span>
+                        </div>
+                        <span className="text-[10px] text-emerald-200/60 font-mono">${sym} • {fmtPrice(c.priceUsd)}</span>
+                      </div>
+                    </div>
+                  </td>
+                  <td className="py-2 px-2 text-center"><PumpMiniChart coin={c} up={up} /></td>
+                  <td className="py-2.5 px-2 text-right font-black text-white">{formatMoney(c.marketCap || c.fdv)}</td>
+                  <td className={`py-2.5 px-2 text-right font-black ${up ? "text-emerald-400" : "text-red-400"}`}>
+                    {up ? "+" : ""}{c24.toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%
+                  </td>
+                  <td className="py-2.5 px-2 text-right font-bold text-emerald-100/85">{formatMoney(c.volume?.h24)}</td>
+                  <td className="py-2.5 px-2 text-right font-bold text-emerald-200/75">{formatMoney(c.liquidity?.usd)}</td>
+                  <td className="py-2.5 pl-2 pr-4 text-right">
+                    <button type="button" onClick={(e) => { e.stopPropagation(); onChart(c); }} className="inline-flex items-center gap-1 bg-emerald-500/15 hover:bg-emerald-500 border border-emerald-500/40 text-emerald-300 hover:text-black font-black text-[10px] px-2.5 py-1 rounded-lg transition">
+                      <BarChart2 className="w-3 h-3" /> Chart
+                    </button>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
