@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { Calculator, Coins } from "lucide-react";
+import FaqAndWhySection from "./FaqAndWhySection";
 
 export default function CalculatorsTab() {
   const [buySol, setBuySol] = useState("2");
@@ -15,7 +16,7 @@ export default function CalculatorsTab() {
   const netProfit = payoutUsd - investedUsd;
 
   return (
-    <div className="space-y-3 text-xs">
+    <div className="space-y-4 text-xs">
       <div className="bg-[#08130e] border border-emerald-900/60 rounded-2xl p-4 space-y-3">
         <h2 className="font-black text-sm text-white flex items-center gap-1.5">
           <Calculator className="w-4 h-4 text-emerald-400" /> Trade ROI &amp; Profit Simulator
@@ -60,8 +61,10 @@ export default function CalculatorsTab() {
 
       <div className="bg-[#08130e] border border-emerald-900/60 rounded-xl p-3.5 flex items-center gap-2 text-emerald-200/80">
         <Coins className="w-4 h-4 text-emerald-400 shrink-0" />
-        <span><b>MCap Multiplier</b> &amp; <b>Liquidity-to-MCap Health</b> have been upgraded into your <b>24 Pro Tools</b> suite.</span>
+        <span><b>MCap Multiplier</b> &amp; <b>Liquidity-to-MCap Health</b> are now inside your <b>24 Pro Tools</b> suite.</span>
       </div>
+
+      <FaqAndWhySection />
     </div>
   );
 }
