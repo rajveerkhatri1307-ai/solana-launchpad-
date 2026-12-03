@@ -1,95 +1,146 @@
-import { NextResponse } from "next/server";
-import { fetchSolanaFirehose } from "./solanaFeeds";
+"use client";
 
-export const revalidate = 60;
+import React, { useState } from "react";
+import { Star, BarChart2 } from "lucide-react";
+import { gradeCoin } from "./coinGrader";
+import PumpMiniChart from "./PumpMiniChart";
 
-export async function GET(request) {
-  const { searchParams } = new URL(request.url);
-  const pageNum = Math.max(1, Number(searchParams.get("page") || 1));
-
-  let map = new Map();
-  try {
-    map = await fetchSolanaFirehose(pageNum);
-  } catch {}
-
-  const cgOrigin = "https://" + ["api", "coingecko", "com"].join(".");
-  const dexOrigin = "https://" + ["api", "dexscreener", "com"].join(".");
-
-  if (pageNum === 1) {
-    const cgUrls = [1, 2, 3, 4].map(
-      (p) =>
-        `${cgOrigin}/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&page=${p}&sparkline=true&price_change_percentage=1h,24h`
+function TokenAvatar({ imgUrl, symbol }) {
+  const [failed, setFailed] = useState(false);
+  if (imgUrl && !failed) {
+    return (
+      <img
+        src={imgUrl}
+        alt={symbol}
+        loading="lazy"
+        onError={() => setFailed(true)}
+        className="w-8 h-8 rounded-lg object-cover border border-emerald-800/70 shrink-0"
+      />
     );
-
-    const [dexSolRes, ...cgResults] = await Promise.allSettled([
-      fetch(`${dexOrigin}/latest/dex/search?q=SOL`, { next: { revalidate: 30 } }).then((r) => r.json()),
-      ...cgUrls.map((u) => fetch(u, { next: { revalidate: 60 } }).then((r) => r.json())),
-    ]);
-
-    if (dexSolRes.status === "fulfilled" && Array.isArray(dexSolRes.value?.pairs)) {
-      dexSolRes.value.pairs.forEach((p) => {
-        const mint = p.baseToken?.address;
-        const vol = Number(p.volume?.h24 || 0);
-        const liq = Number(p.liquidity?.usd || 0);
-        const price = Number(p.priceUsd || 0);
-        if (!mint || p.chainId !== "solana" || !price || vol < 500 || liq < 300 || map.has(mint)) return;
-        map.set(mint, {
-          pairAddress: p.pairAddress || mint,
-          baseToken: {
-            address: mint,
-            name: (p.baseToken?.name || "Token").slice(0, 28),
-            symbol: (p.baseToken?.symbol || "SOL").slice(0, 12),
-          },
-          info: { imageUrl: p.info?.imageUrl || "" },
-          priceUsd: price,
-          priceChange: {
-            m5: Number(p.priceChange?.m5 || 0),
-            h1: Number(p.priceChange?.h1 || 0),
-            h6: Number(p.priceChange?.h6 || 0),
-            h24: Number(p.priceChange?.h24 || 0),
-          },
-          volume: { h24: vol },
-          liquidity: { usd: liq },
-          marketCap: Number(p.marketCap || p.fdv || 0),
-        });
-      });
-    }
-
-    cgResults.forEach((res) => {
-      if (res.status !== "fulfilled" || !Array.isArray(res.value)) return;
-      res.value.forEach((c) => {
-        const cgId = c?.id || "";
-        const price = Number(c?.current_price || 0);
-        if (!cgId || !price || !Number.isFinite(price) || map.has(cgId)) return;
-        const sym = (c.symbol || "CRYPTO").toUpperCase();
-        const vol = Number(c.total_volume || 0);
-        const h1 = Number(c.price_change_percentage_1h_in_currency || 0);
-        const h24 = Number(c.price_change_percentage_24h_in_currency || 0);
-        const rawSpark = c.sparkline_in_7d?.price;
-        map.set(cgId, {
-          cgId,
-          pairAddress: sym + "USDT",
-          baseToken: {
-            address: cgId,
-            name: (c.name || sym).slice(0, 28),
-            symbol: sym.slice(0, 12),
-          },
-          info: { imageUrl: c.image || "" },
-          priceUsd: price,
-          sparkline: Array.isArray(rawSpark) && rawSpark.length >= 16 ? rawSpark.filter((v) => Number.isFinite(Number(v))).slice(-48) : null,
-          priceChange: {
-            m5: Number((h1 * 0.2).toFixed(2)),
-            h1: Number(h1.toFixed(2)),
-            h6: Number((h24 * 0.4).toFixed(2)),
-            h24: Number(h24.toFixed(2)),
-          },
-          volume: { h24: vol },
-          liquidity: { usd: Math.round(vol * 0.35) },
-          marketCap: Number(c.market_cap || 0),
-        });
-      });
-    });
   }
+  return (
+    <div className="w-8 h-8 rounded-lg bg-emerald-500/15 border border-emerald-500/40 flex items-center justify-center font-black text-emerald-400 text-xs shrink-0">
+      {(symbol || "SO").slice(0, 2).toUpperCase()}
+    </div>
+  );
+}
 
-  return NextResponse.json({ coins: Array.from(map.values()), page: pageNum });
+export default function CoinTable({ list = [], formatMoney, onChart, watchlist = [], onToggleWatch }) {
+  const watchSet = new Set(Array.isArray(watchlist) ? watchlist : []);
+  const safeList = Array.isArray(list) ? list.filter((c) => c && c.baseToken) : [];
+
+  const fmtPrice = (p) => {
+    const n = Number(p || 0);
+    if (!n || !Number.isFinite(n)) return "$0.00";
+    if (n >= 1) return "$" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    if (n >= 0.01) return "$" + n.toFixed(4);
+    return "$" + n.toFixed(8);
+  };
+
+  return (
+    <div className="bg-[#08130e] border border-emerald-900/60 rounded-xl overflow-hidden shadow-xl">
+      <div className="md:hidden divide-y divide-emerald-950/80">
+        {safeList.map((c, idx) => {
+          const mint = c.baseToken?.address || String(idx);
+          const sym = c.baseToken?.symbol || "SOL";
+          const name = c.baseToken?.name || sym;
+          const rawC24 = Number(c.priceChange?.h24 || 0);
+          const c24 = Number.isFinite(rawC24) ? rawC24 : 0;
+          const up = c24 >= 0;
+          const rating = gradeCoin(c);
+          const starred = watchSet.has(mint);
+
+          return (
+            <div key={mint} onClick={() => onChart(c)} className="p-3 flex items-center justify-between gap-2 active:bg-emerald-950/40 cursor-pointer">
+              <div className="flex items-center gap-2 min-w-0">
+                {onToggleWatch && (
+                  <button type="button" onClick={(e) => { e.stopPropagation(); onToggleWatch(mint); }} className="text-gray-500 hover:text-yellow-400 shrink-0">
+                    <Star className={`w-3.5 h-3.5 ${starred ? "fill-yellow-400 text-yellow-400" : ""}`} />
+                  </button>
+                )}
+                <TokenAvatar imgUrl={c.info?.imageUrl} symbol={sym} />
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1">
+                    <span className="font-black text-xs text-white truncate">{name}</span>
+                    <span className={`text-[9px] font-black px-1 rounded border shrink-0 ${rating.cls}`}>{rating.grade}</span>
+                  </div>
+                  <div className="text-[10px] text-emerald-200/60 truncate">${sym} • MCap {formatMoney(c.marketCap || c.fdv)}</div>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <div className="w-[74px] overflow-hidden"><PumpMiniChart coin={c} up={up} /></div>
+                <div className="text-right min-w-[68px]">
+                  <span className={`font-black text-xs block ${up ? "text-emerald-400" : "text-red-400"}`}>{up ? "+" : ""}{c24.toFixed(1)}%</span>
+                  <span className="text-[10px] text-emerald-200/60 font-mono">{fmtPrice(c.priceUsd)}</span>
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="hidden md:block overflow-x-auto">
+        <table className="w-full text-left border-collapse text-xs">
+          <thead>
+            <tr className="bg-[#050d0a] border-b border-emerald-900/60 text-[11px] font-bold text-emerald-200/60">
+              <th className="py-2.5 pl-4 pr-2">Coin &amp; Grade</th>
+              <th className="py-2.5 px-2 text-center">Last 24h</th>
+              <th className="py-2.5 px-2 text-right">Market cap</th>
+              <th className="py-2.5 px-2 text-right">Change 24h</th>
+              <th className="py-2.5 px-2 text-right">Volume 24h</th>
+              <th className="py-2.5 px-2 text-right">Liquidity</th>
+              <th className="py-2.5 pl-2 pr-4 text-right">Chart</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-emerald-950/70">
+            {safeList.map((c, idx) => {
+              const mint = c.baseToken?.address || String(idx);
+              const sym = c.baseToken?.symbol || "SOL";
+              const name = c.baseToken?.name || sym;
+              const rawC24 = Number(c.priceChange?.h24 || 0);
+              const c24 = Number.isFinite(rawC24) ? rawC24 : 0;
+              const up = c24 >= 0;
+              const rating = gradeCoin(c);
+              const starred = watchSet.has(mint);
+
+              return (
+                <tr key={mint} onClick={() => onChart(c)} className="hover:bg-emerald-950/35 transition cursor-pointer">
+                  <td className="py-2.5 pl-4 pr-2">
+                    <div className="flex items-center gap-2.5">
+                      {onToggleWatch && (
+                        <button type="button" onClick={(e) => { e.stopPropagation(); onToggleWatch(mint); }} className="text-gray-500 hover:text-yellow-400">
+                          <Star className={`w-3.5 h-3.5 ${starred ? "fill-yellow-400 text-yellow-400" : ""}`} />
+                        </button>
+                      )}
+                      <TokenAvatar imgUrl={c.info?.imageUrl} symbol={sym} />
+                      <div>
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-black text-white">{name}</span>
+                          <span className={`text-[9px] font-black px-1.5 py-0.2 rounded border ${rating.cls}`}>{rating.grade}</span>
+                        </div>
+                        <span className="text-[10px] text-emerald-200/60 font-mono">${sym} • {fmtPrice(c.priceUsd)}</span>
+                      </div>
+                    </div>
+                  </td>
+                  <td className="py-2 px-2 text-center"><PumpMiniChart coin={c} up={up} /></td>
+                  <td className="py-2.5 px-2 text-right font-black text-white">{formatMoney(c.marketCap || c.fdv)}</td>
+                  <td className={`py-2.5 px-2 text-right font-black ${up ? "text-emerald-400" : "text-red-400"}`}>
+                    {up ? "+" : ""}{c24.toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%
+                  </td>
+                  <td className="py-2.5 px-2 text-right font-bold text-emerald-100/85">{formatMoney(c.volume?.h24)}</td>
+                  <td className="py-2.5 px-2 text-right font-bold text-emerald-200/75">{formatMoney(c.liquidity?.usd)}</td>
+                  <td className="py-2.5 pl-2 pr-4 text-right">
+                    <button type="button" onClick={(e) => { e.stopPropagation(); onChart(c); }} className="inline-flex items-center gap-1 bg-emerald-500/15 hover:bg-emerald-500 border border-emerald-500/40 text-emerald-300 hover:text-black font-black text-[10px] px-2.5 py-1 rounded-lg transition">
+                      <BarChart2 className="w-3 h-3" /> Chart
+                    </button>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
 }
