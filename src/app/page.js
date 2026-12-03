@@ -35,6 +35,13 @@ export default function HomePage() {
     } catch {}
   }, new Array());
 
+  // Automatically jump to the top of the viewport whenever switching tabs on mobile/desktop
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+    }
+  }, [section]);
+
   const saveList = (key, setter, fn) => {
     setter((prev) => {
       const next = fn(prev);
