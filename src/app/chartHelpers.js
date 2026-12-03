@@ -27,15 +27,23 @@ function pinLastBar(bars, nowPrice) {
 export async function loadCandleBars(coin, tf = "1d") {
   if (!coin) return [];
   const mint = coin.baseToken?.address || "";
+  const cgId = coin.cgId || "";
   const pair = coin.pairAddress || "";
   const symbol = (coin.baseToken?.symbol || "").toUpperCase();
   const nowPrice = Number(coin.priceUsd || 0);
 
-  // 1. Try server /api/candles first (with 4-second timeout so it NEVER hangs)
+  // 1. Server /api/candles (CoinGecko OHLC, GeckoTerminal, Pump.fun, CryptoCompare)
   try {
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 4000);
-    const qs = new URLSearchParams({ mint, pair, symbol, tf, price: String(nowPrice) });
+    const timer = setTimeout(() => ctrl.abort(), 4500);
+    const qs = new URLSearchParams({
+      mint,
+      cgId,
+      pair,
+      symbol,
+      tf,
+      price: String(nowPrice),
+    });
     const res = await fetch(`/api/candles?${qs.toString()}`, { cache: "no-store", signal: ctrl.signal });
     clearTimeout(timer);
     if (res.ok) {
@@ -46,7 +54,7 @@ export async function loadCandleBars(coin, tf = "1d") {
     }
   } catch {}
 
-  // 2. Direct Browser Fetch -> DexScreener Top Pool -> GeckoTerminal Real On-Chain OHLCV
+  // 2. Direct Browser Fallback -> DexScreener + GeckoTerminal On-Chain OHLCV
   if (mint && mint.length >= 32) {
     try {
       const dexOrigin = "https://" + ["api", "dexscreener", "com"].join(".");
@@ -85,7 +93,7 @@ export async function loadCandleBars(coin, tf = "1d") {
     } catch {}
   }
 
-  // 3. Direct Browser Fetch -> CryptoCompare Real Exchange OHLCV (BTC, ETH, SOL, etc.)
+  // 3. Direct Browser Fallback -> CryptoCompare Real Exchange OHLCV
   if (symbol) {
     try {
       const ccOrigin = "https://" + ["min-api", "cryptocompare", "com"].join(".");
@@ -107,7 +115,7 @@ export async function loadCandleBars(coin, tf = "1d") {
     } catch {}
   }
 
-  // 4. Instant Anchored Intraday Bars from Real m5/1h/6h/24h DEX Change (so brand-new tokens never spin forever)
+  // 4. Instant Anchored Fallback for Brand-New Tokens
   if (nowPrice > 0) {
     const c24 = Number(coin.priceChange?.h24 || 0);
     const c6 = Number(coin.priceChange?.h6 || c24 * 0.4);
