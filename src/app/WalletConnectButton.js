@@ -19,33 +19,83 @@ export default function WalletConnectButton() {
     if (typeof window !== "undefined") setSiteOrigin(window.location.origin);
   }, new Array());
 
-  const hasProvider = () => typeof window !== "undefined" && Boolean(window.phantom?.solana || window.solflare || window.backpack || window.solana);
-
+  // Direct Auto-Connect for Phantom/Solflare In-App Browser & Desktop Extensions
   useEffect(() => {
     if (publicKey || connecting || autoTriedRef.current) return;
     if (typeof window !== "undefined" && localStorage.getItem("pumproyal_manual_disconnect") === "1") return;
+
     const timer = setTimeout(async () => {
-      if (autoTriedRef.current) return;
-      const match = (wallets || new Array()).find((w) => w.readyState === "Installed" || w.readyState === "Loadable");
-      if (match && hasProvider()) {
+      if (autoTriedRef.current || typeof window === "undefined") return;
+      const phantomObj = window.phantom?.solana || (window.solana?.isPhantom ? window.solana : null);
+      const solflareObj = window.solflare?.isSolflare ? window.solflare : null;
+
+      if (phantomObj) {
         autoTriedRef.current = true;
-        try { select(match.adapter.name); await match.adapter.connect(); } catch { try { await connect(); } catch {} }
+        try {
+          await phantomObj.connect();
+          select("Phantom");
+          await connect();
+        } catch {}
+        return;
       }
-    }, 450);
+
+      if (solflareObj) {
+        autoTriedRef.current = true;
+        try {
+          await solflareObj.connect();
+          select("Solflare");
+          await connect();
+        } catch {}
+        return;
+      }
+
+      const installed = (wallets || new Array()).find((w) => w.readyState === "Installed");
+      if (installed) {
+        autoTriedRef.current = true;
+        try {
+          select(installed.adapter.name);
+          await installed.adapter.connect();
+        } catch {}
+      }
+    }, 600);
+
     return () => clearTimeout(timer);
   }, [publicKey, connecting, wallets, select, connect]);
 
   const handleWalletChoice = async (item) => {
     if (typeof window !== "undefined") localStorage.removeItem("pumproyal_manual_disconnect");
     const isMobile = typeof navigator !== "undefined" && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-    const match = (wallets || new Array()).find((w) => w.adapter.name.toLowerCase() === item.adapterName.toLowerCase());
 
-    if (match && (match.readyState === "Installed" || hasProvider())) {
-      try { select(match.adapter.name); setOpen(false); await match.adapter.connect(); return; } catch {
-        try { if (item.adapterName === "Phantom" && window.phantom?.solana) { await window.phantom.solana.connect(); select(match.adapter.name); setOpen(false); return; } } catch {}
-      }
+    // 1. Direct provider connection if inside wallet browser or extension is installed
+    if (item.adapterName === "Phantom" && typeof window !== "undefined" && (window.phantom?.solana || window.solana?.isPhantom)) {
+      try {
+        const p = window.phantom?.solana || window.solana;
+        await p.connect();
+        select("Phantom");
+        setOpen(false);
+        await connect();
+        return;
+      } catch {}
     }
-    if (isMobile) { setOpen(false); window.location.assign(item.deepLink(siteOrigin)); return; }
+
+    const match = (wallets || new Array()).find((w) => w.adapter.name.toLowerCase() === item.adapterName.toLowerCase());
+    if (match && match.readyState === "Installed") {
+      try {
+        select(match.adapter.name);
+        setOpen(false);
+        await match.adapter.connect();
+        return;
+      } catch {}
+    }
+
+    // 2. Native App URI scheme on mobile (bypasses ISP DNS blocks on phantom.app)
+    if (isMobile) {
+      setOpen(false);
+      window.location.href = item.nativeUri(siteOrigin);
+      return;
+    }
+
+    // 3. Desktop store fallback
     window.open(item.installUrl, "_blank", "noopener,noreferrer");
     setOpen(false);
   };
@@ -88,13 +138,13 @@ export default function WalletConnectButton() {
                         <div style={{ backgroundColor: w.bg }} className="w-8 h-8 rounded-lg flex items-center justify-center text-white font-black text-sm shrink-0">{w.badge}</div>
                         <div><p className="font-black text-white text-xs">{w.name}</p><span className="text-[10px] text-emerald-200/60 block">{installed ? "Detected • Ready to Connect" : w.tag}</span></div>
                       </div>
-                      <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-300 shrink-0"><span>{installed ? "Connect" : "Open / Install"}</span><ExternalLink className="w-3 h-3" /></span>
+                      <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-300 shrink-0"><span>{installed ? "Connect" : "Open App"}</span><ExternalLink className="w-3 h-3" /></span>
                     </button>
                   );
                 })}
               </div>
               <div className="bg-[#040a07] border border-emerald-900/60 rounded-xl p-2.5 flex items-center justify-between gap-2">
-                <span className="text-[10px] text-emerald-200/70">On phone &amp; link blocked? Copy URL and paste inside Phantom&apos;s browser tab:</span>
+                <span className="text-[10px] text-emerald-200/70">Or copy URL &amp; open inside Phantom&apos;s 🌐 browser tab:</span>
                 <button type="button" onClick={() => { navigator.clipboard.writeText(siteOrigin); setCopiedUrl(true); setTimeout(() => setCopiedUrl(false), 2000); }} className="inline-flex items-center gap-1 bg-emerald-500/20 border border-emerald-500/50 text-emerald-300 font-black text-[10px] px-2.5 py-1.5 rounded-lg shrink-0">
                   {copiedUrl ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}<span>{copiedUrl ? "Copied!" : "Copy URL"}</span>
                 </button>
