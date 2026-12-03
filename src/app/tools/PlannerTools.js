@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { Droplets, PieChart, Activity, DollarSign, Fuel } from "lucide-react";
-import McapHealthTools from "./McapHealthTools";
+import McapHealthTools from "../McapHealthTools";
 
 export default function PlannerTools() {
   const [lpSol, setLpSol] = useState("10");
