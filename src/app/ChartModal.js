@@ -21,7 +21,7 @@ export default function ChartModal({
   const [imgFailed, setImgFailed] = useState(false);
   const [candles, setCandles] = useState(new Array());
   const [loadingChart, setLoadingChart] = useState(false);
-  const [tf, setTf] = useState("15m");
+  const [tf, setTf] = useState("1d");
   const [chartType, setChartType] = useState("candles");
   const [hoverIdx, setHoverIdx] = useState(-1);
   const [reloadTick, setReloadTick] = useState(0);
