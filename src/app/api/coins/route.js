@@ -1,59 +1,151 @@
 import { NextResponse } from "next/server";
-import { fetchSolanaFirehose } from "./solanaFeeds";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request) {
   const { searchParams } = new URL(request.url);
-  const pageNum = Math.max(1, Number(searchParams.get("page") || 1));
+  const mint = (searchParams.get("mint") || "").trim();
+  const pair = (searchParams.get("pair") || "").trim();
+  const sym = (searchParams.get("symbol") || "").trim().toUpperCase();
+  const tf = (searchParams.get("tf") || "1d").toLowerCase();
+  const nowPrice = Number(searchParams.get("price") || 0);
 
-  const map = await fetchSolanaFirehose(pageNum);
+  const pfV3 = "https://" + ["frontend-api-v3", "pump", "fun"].join(".");
+  const pfV1 = "https://" + ["frontend-api", "pump", "fun"].join(".");
+  const dexOrigin = "https://" + ["api", "dexscreener", "com"].join(".");
+  const gtOrigin = "https://" + ["api", "geckoterminal", "com"].join(".");
+  const ccOrigin = "https://" + ["min-api", "cryptocompare", "com"].join(".");
 
-  if (pageNum === 1) {
-    const cpUrl = "https://" + ["api", "coinpaprika", "com"].join(".") + "/v1/tickers?quotes=USD";
-    const cgUrl = "https://" + ["api", "coingecko", "com"].join(".") + "/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=100&page=1&sparkline=true&price_change_percentage=1h,24h";
-    const imgHost = "https://" + ["static", "coinpaprika", "com"].join(".");
-
-    const [cgRes, cpRes] = await Promise.allSettled([
-      fetch(cgUrl, { next: { revalidate: 30 } }).then((r) => r.json()),
-      fetch(cpUrl, { next: { revalidate: 30 } }).then((r) => r.json()),
-    ]);
-
-    const sparkBySym = new Map();
-    if (cgRes.status === "fulfilled" && Array.isArray(cgRes.value)) {
-      cgRes.value.forEach((c) => {
-        const sym = (c.symbol || "").toUpperCase();
-        if (sym && Array.isArray(c.sparkline_in_7d?.price)) sparkBySym.set(sym, c.sparkline_in_7d.price.slice(-24));
-      });
+  const normalizeLast = (bars) => {
+    if (!Array.isArray(bars) || bars.length === 0) return [];
+    const sorted = [...bars].filter((b) => b.t > 0 && b.c > 0).sort((a, b) => a.t - b.t);
+    if (sorted.length > 0 && nowPrice > 0) {
+      const last = sorted.at(-1);
+      last.c = nowPrice;
+      last.h = Math.max(last.h, nowPrice);
+      last.l = Math.min(last.l, nowPrice);
     }
+    return sorted;
+  };
 
-    if (cpRes.status === "fulfilled" && Array.isArray(cpRes.value)) {
-      for (let i = 0; i < cpRes.value.length && map.size < 5000; i++) {
-        const c = cpRes.value.at(i);
-        const q = c?.quotes?.USD || {};
-        const vol = Number(q.volume_24h || 0);
-        const h24 = Number(q.percent_change_24h || 0);
-        // Filter out broken CoinPaprika tickers with fake +500,000% spikes or low volume
-        if (vol < 25000 || Math.abs(h24) > 2500) continue;
+  const fetchGtPoolOhlcv = async (poolAddr) => {
+    if (!poolAddr || poolAddr.length < 32) return [];
+    // On 1D view for new coins, fetch 15-minute bars (96 bars = full 24h) so real intraday structure appears
+    const gtTf = tf === "15m" ? "minute" : tf === "1h" ? "minute" : "minute";
+    const agg = tf === "15m" ? 5 : tf === "1h" ? 15 : 15;
+    const url = `${gtOrigin}/api/v2/networks/solana/pools/${encodeURIComponent(poolAddr)}/ohlcv/${gtTf}?aggregate=${agg}&limit=120`;
+    const res = await fetch(url, {
+      headers: { Accept: "application/json;version=20230302" },
+      cache: "no-store",
+    });
+    if (!res.ok) return [];
+    const json = await res.json();
+    const list = json?.data?.attributes?.ohlcv_list || [];
+    return list.map(([t, o, h, l, c, v]) => ({
+      t: Number(t),
+      o: Number(o),
+      h: Number(h),
+      l: Number(l),
+      c: Number(c),
+      v: Number(v || 0),
+    }));
+  };
 
-        const key = c.id || c.symbol;
-        const sym = (c.symbol || "CRYPTO").toUpperCase();
-        if (!map.has(key)) {
-          map.set(key, {
-            pairAddress: sym + "USDT",
-            baseToken: { address: key, name: (c.name || sym).slice(0, 28), symbol: sym.slice(0, 12) },
-            info: { imageUrl: `${imgHost}/coin/${c.id}/logo.png` },
-            priceUsd: Number(q.price || 0),
-            sparkline: sparkBySym.get(sym) || null,
-            priceChange: { m5: Number((q.percent_change_1h || 0) * 0.2), h1: Number(q.percent_change_1h || 0), h6: Number(q.percent_change_6h || 0), h24 },
-            volume: { h24: vol },
-            liquidity: { usd: Math.round(vol * 0.35) },
-            marketCap: Number(q.market_cap || 0),
-          });
+  // 1. Direct GeckoTerminal On-Chain Pool OHLCV (if pairAddress is already known)
+  if (pair && pair.length >= 32) {
+    try {
+      const bars = await fetchGtPoolOhlcv(pair);
+      if (bars.length >= 2) {
+        return NextResponse.json({ bars: normalizeLast(bars), source: "geckoterminal" });
+      }
+    } catch {}
+  }
+
+  // 2. Resolve top Solana pool via DexScreener -> GeckoTerminal Real OHLCV
+  if (mint && mint.length >= 32) {
+    try {
+      const dexRes = await fetch(`${dexOrigin}/latest/dex/tokens/${encodeURIComponent(mint)}`, { cache: "no-store" });
+      if (dexRes.ok) {
+        const dexJson = await dexRes.json();
+        const solPairs = (dexJson.pairs || []).filter((p) => p.chainId === "solana");
+        solPairs.sort((a, b) => Number(b.liquidity?.usd || 0) - Number(a.liquidity?.usd || 0));
+        const topPair = solPairs.at(0)?.pairAddress;
+        if (topPair) {
+          const bars = await fetchGtPoolOhlcv(topPair);
+          if (bars.length >= 2) {
+            return NextResponse.json({ bars: normalizeLast(bars), source: "dexscreener-gt" });
+          }
         }
       }
+    } catch {}
+
+    // 3. Direct Pump.fun Real Trade Candlesticks (for ungraduated bonding-curve tokens)
+    const pfSec = tf === "15m" ? 300 : 900;
+    for (const host of [pfV3, pfV1]) {
+      try {
+        const res = await fetch(`${host}/candlesticks/${encodeURIComponent(mint)}?offset=0&limit=120&timeframe=${pfSec}`, {
+          headers: { Accept: "application/json", "User-Agent": "Mozilla/5.0" },
+          cache: "no-store",
+        });
+        if (res.ok) {
+          const list = await res.json();
+          if (Array.isArray(list) && list.length >= 2) {
+            const raw = list
+              .map((b) => ({
+                t: Number(b.timestamp || b.time || 0),
+                o: Number(b.open || 0),
+                h: Number(b.high || 0),
+                l: Number(b.low || 0),
+                c: Number(b.close || 0),
+                v: Number(b.volume || 0),
+              }))
+              .filter((b) => b.t > 0 && b.c > 0)
+              .sort((a, b) => a.t - b.t);
+            if (raw.length >= 2) {
+              const lastC = raw.at(-1).c;
+              const scale = nowPrice > 0 && lastC > 0 ? nowPrice / lastC : 1;
+              const scaled = raw.map((b) => ({
+                t: b.t,
+                o: b.o * scale,
+                h: b.h * scale,
+                l: b.l * scale,
+                c: b.c * scale,
+                v: b.v,
+              }));
+              return NextResponse.json({ bars: normalizeLast(scaled), source: "pumpfun" });
+            }
+          }
+        }
+      } catch {}
     }
   }
 
-  return NextResponse.json({ coins: Array.from(map.values()), page: pageNum });
+  // 4. Major Global Coins (BTC, ETH, SOL, etc.) -> Real CryptoCompare Exchange OHLCV (CoinGecko/CoinDCX grade)
+  if (sym) {
+    try {
+      const endpoint = tf === "15m" ? "histominute?aggregate=15" : tf === "1h" ? "histohour?aggregate=1" : "histoday?aggregate=1";
+      const ccRes = await fetch(`${ccOrigin}/data/v2/${endpoint}&fsym=${encodeURIComponent(sym)}&tsym=USD&limit=100`, {
+        cache: "no-store",
+      });
+      if (ccRes.ok) {
+        const ccJson = await ccRes.json();
+        const rows = ccJson?.Data?.Data || [];
+        const bars = rows
+          .map((r) => ({
+            t: Number(r.time || 0),
+            o: Number(r.open || 0),
+            h: Number(r.high || 0),
+            l: Number(r.low || 0),
+            c: Number(r.close || 0),
+            v: Number(r.volumeto || 0),
+          }))
+          .filter((b) => b.t > 0 && b.c > 0);
+        if (bars.length >= 2) {
+          return NextResponse.json({ bars: normalizeLast(bars), source: "cryptocompare" });
+        }
+      }
+    } catch {}
+  }
+
+  return NextResponse.json({ bars: [], source: "empty" });
 }
