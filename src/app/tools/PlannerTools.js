@@ -2,15 +2,14 @@
 
 import React, { useState } from "react";
 import { Droplets, PieChart, Activity, DollarSign, Fuel } from "lucide-react";
+import McapHealthTools from "./McapHealthTools";
 
 export default function PlannerTools() {
   const [lpSol, setLpSol] = useState("10");
   const [lpTokensPct, setLpTokensPct] = useState("80");
   const [solPrice, setSolPrice] = useState("75");
-
   const [poolUsd, setPoolUsd] = useState("15000");
   const [buyUsd, setBuyUsd] = useState("1000");
-
   const [airdropCount, setAirdropCount] = useState("250");
 
   const totalSupply = 1000000000;
@@ -28,10 +27,11 @@ export default function PlannerTools() {
 
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
-      {/* 13. Raydium / Meteora Initial LP Price Simulator */}
+      <McapHealthTools />
+
       <div className="bg-[#08130e] border border-emerald-900/60 rounded-xl p-3.5 space-y-2">
         <h3 className="font-black text-white flex items-center gap-1.5">
-          <Droplets className="w-4 h-4 text-emerald-400" /> 13. Initial LP & MCap Simulator
+          <Droplets className="w-4 h-4 text-emerald-400" /> 15. Initial LP &amp; MCap Simulator
         </h3>
         <div className="grid grid-cols-3 gap-1.5">
           <div>
@@ -53,10 +53,9 @@ export default function PlannerTools() {
         </div>
       </div>
 
-      {/* 14. AMM Slippage & Price Impact Estimator */}
       <div className="bg-[#08130e] border border-emerald-900/60 rounded-xl p-3.5 space-y-2">
         <h3 className="font-black text-white flex items-center gap-1.5">
-          <Activity className="w-4 h-4 text-yellow-400" /> 14. AMM Price Impact Estimator
+          <Activity className="w-4 h-4 text-yellow-400" /> 16. AMM Price Impact Estimator
         </h3>
         <div className="grid grid-cols-2 gap-2">
           <div>
@@ -73,10 +72,9 @@ export default function PlannerTools() {
         </div>
       </div>
 
-      {/* 15. Airdrop Gas & ATA Rent Budgeter */}
       <div className="bg-[#08130e] border border-emerald-900/60 rounded-xl p-3.5 space-y-2">
         <h3 className="font-black text-white flex items-center gap-1.5">
-          <Fuel className="w-4 h-4 text-emerald-400" /> 15. Airdrop Rent & Gas Budgeter
+          <Fuel className="w-4 h-4 text-emerald-400" /> 17. Airdrop Rent &amp; Gas Budgeter
         </h3>
         <div>
           <span className="text-[10px] text-emerald-200/60">Target Recipient Wallets</span>
@@ -87,21 +85,19 @@ export default function PlannerTools() {
         </div>
       </div>
 
-      {/* 16. Recommended 1B Tokenomics Split */}
       <div className="bg-[#08130e] border border-emerald-900/60 rounded-xl p-3.5 space-y-1.5">
         <h3 className="font-black text-white flex items-center gap-1.5">
-          <PieChart className="w-4 h-4 text-emerald-400" /> 16. Fair-Launch 1B Allocation
+          <PieChart className="w-4 h-4 text-emerald-400" /> 18. Fair-Launch 1B Allocation
         </h3>
         <div className="bg-[#040a07] rounded-lg p-2 text-[11px] space-y-1">
           <p>• Liquidity Pool (Burned): <b className="text-emerald-400">{lpTokens.toLocaleString("en-US")} ({lpTokensPct}%)</b></p>
-          <p>• Marketing & Airdrops: <b className="text-white">{(totalSupply - lpTokens).toLocaleString("en-US")} ({Math.max(0, 100 - Number(lpTokensPct))}%)</b></p>
+          <p>• Marketing &amp; Airdrops: <b className="text-white">{(totalSupply - lpTokens).toLocaleString("en-US")} ({Math.max(0, 100 - Number(lpTokensPct))}%)</b></p>
         </div>
       </div>
 
-      {/* 17. Creator Launch Cost & Break-Even Summary */}
       <div className="bg-[#08130e] border border-emerald-900/60 rounded-xl p-3.5 space-y-1.5">
         <h3 className="font-black text-white flex items-center gap-1.5">
-          <DollarSign className="w-4 h-4 text-emerald-400" /> 17. Total Launch Budget Check
+          <DollarSign className="w-4 h-4 text-emerald-400" /> 19. Total Launch Budget Check
         </h3>
         <div className="bg-[#040a07] rounded-lg p-2 text-[11px] space-y-1">
           <p>• pump.royal Mint Fee: <b className="text-emerald-400">0.010 SOL</b></p>
