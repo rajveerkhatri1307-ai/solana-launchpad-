@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { Wallet, ExternalLink, LogOut, X } from "lucide-react";
 
@@ -55,14 +56,15 @@ const ELIGIBLE_WALLETS = [
 export default function WalletConnectButton() {
   const { publicKey, disconnect, connecting, wallets, select, connect } = useWallet();
   const [open, setOpen] = useState(false);
+  const [mounted, setMounted] = useState(false);
   const [siteUrl, setSiteUrl] = useState("https://pump.royal");
   const autoTriedRef = useRef(false);
 
   useEffect(() => {
+    setMounted(true);
     if (typeof window !== "undefined") setSiteUrl(window.location.href);
   }, new Array());
 
-  // Smart Auto-Connect: automatically selects & connects any installed/injected Solana wallet
   useEffect(() => {
     if (publicKey || connecting || autoTriedRef.current) return;
     if (typeof window !== "undefined" && localStorage.getItem("pumproyal_manual_disconnect") === "1") return;
@@ -127,6 +129,80 @@ export default function WalletConnectButton() {
     );
   }
 
+  const modalNode =
+    open && mounted
+      ? createPortal(
+          <div
+            onClick={() => setOpen(false)}
+            className="fixed inset-0 z-[999] bg-black/85 flex items-center justify-center p-4 overflow-y-auto"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="bg-[#08130e] border border-emerald-500/40 rounded-2xl w-full max-w-md overflow-hidden shadow-2xl text-xs my-auto"
+            >
+              <div className="flex items-center justify-between px-4 py-3.5 bg-[#050d0a] border-b border-emerald-900/60">
+                <div className="flex items-center gap-2">
+                  <Wallet className="w-4 h-4 text-emerald-400" />
+                  <h3 className="font-black text-sm text-white">Eligible Solana Wallets</h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setOpen(false)}
+                  className="p-1 text-gray-400 hover:text-white"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="p-4 space-y-2.5">
+                <p className="text-[11px] text-emerald-200/70">
+                  Choose an eligible wallet to connect with <b className="text-white">pump.royal</b>:
+                </p>
+
+                <div className="space-y-2">
+                  {ELIGIBLE_WALLETS.map((w) => {
+                    const installed = (wallets || new Array()).some(
+                      (ad) =>
+                        ad.adapter.name.toLowerCase() === w.adapterName.toLowerCase() &&
+                        ad.readyState === "Installed"
+                    );
+                    return (
+                      <button
+                        key={w.name}
+                        type="button"
+                        onClick={() => handleWalletChoice(w)}
+                        className="w-full bg-[#040a07] hover:bg-emerald-950/50 border border-emerald-800/70 hover:border-emerald-400/70 rounded-xl px-3 py-2.5 flex items-center justify-between gap-2 text-left transition"
+                      >
+                        <div className="flex items-center gap-3">
+                          <div
+                            style={{ backgroundColor: w.bg }}
+                            className="w-8 h-8 rounded-lg flex items-center justify-center text-white font-black text-sm shrink-0 shadow-sm"
+                          >
+                            {w.badge}
+                          </div>
+                          <div>
+                            <p className="font-black text-white text-xs">{w.name}</p>
+                            <span className="text-[10px] text-emerald-200/60 block">
+                              {installed ? "Detected • Ready to Connect" : w.tag}
+                            </span>
+                          </div>
+                        </div>
+
+                        <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-300 shrink-0">
+                          <span>{installed ? "Connect" : "Connect / Install"}</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )
+      : null;
+
   return (
     <>
       <button
@@ -137,74 +213,7 @@ export default function WalletConnectButton() {
         <Wallet className="w-3.5 h-3.5" />
         <span>{connecting ? "Connecting..." : "Connect Wallet"}</span>
       </button>
-
-      {open && (
-        <div
-          onClick={() => setOpen(false)}
-          className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-3"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="bg-[#08130e] border border-emerald-500/40 rounded-2xl w-full max-w-md overflow-hidden shadow-2xl text-xs"
-          >
-            <div className="flex items-center justify-between px-4 py-3.5 bg-[#050d0a] border-b border-emerald-900/60">
-              <div className="flex items-center gap-2">
-                <Wallet className="w-4 h-4 text-emerald-400" />
-                <h3 className="font-black text-sm text-white">Eligible Solana Wallets</h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setOpen(false)}
-                className="p-1 text-gray-400 hover:text-white"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="p-4 space-y-2.5">
-              <p className="text-[11px] text-emerald-200/70">
-                Choose an eligible wallet to connect with <b className="text-white">pump.royal</b>:
-              </p>
-
-              <div className="space-y-2">
-                {ELIGIBLE_WALLETS.map((w) => {
-                  const installed = (wallets || new Array()).some(
-                    (ad) => ad.adapter.name.toLowerCase() === w.adapterName.toLowerCase() && ad.readyState === "Installed"
-                  );
-                  return (
-                    <button
-                      key={w.name}
-                      type="button"
-                      onClick={() => handleWalletChoice(w)}
-                      className="w-full bg-[#040a07] hover:bg-emerald-950/50 border border-emerald-800/70 hover:border-emerald-400/70 rounded-xl px-3 py-2.5 flex items-center justify-between gap-2 text-left transition"
-                    >
-                      <div className="flex items-center gap-3">
-                        <div
-                          style={{ backgroundColor: w.bg }}
-                          className="w-8 h-8 rounded-lg flex items-center justify-center text-white font-black text-sm shrink-0 shadow-sm"
-                        >
-                          {w.badge}
-                        </div>
-                        <div>
-                          <p className="font-black text-white text-xs">{w.name}</p>
-                          <span className="text-[10px] text-emerald-200/60 block">
-                            {installed ? "Detected • Ready to Connect" : w.tag}
-                          </span>
-                        </div>
-                      </div>
-
-                      <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-300 shrink-0">
-                        <span>{installed ? "Connect" : "Connect / Install"}</span>
-                        <ExternalLink className="w-3 h-3" />
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      {modalNode}
     </>
   );
 }
