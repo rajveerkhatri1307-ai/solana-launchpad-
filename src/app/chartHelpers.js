@@ -20,6 +20,7 @@ export async function loadCandleBars(coin, tf = "1d") {
       mint: coin.baseToken?.address || "",
       cgId: coin.cgId || "",
       pair: coin.pairAddress || "",
+      symbol: coin.baseToken?.symbol || "",
       tf,
       price: String(Number(coin.priceUsd || 0)),
     });
