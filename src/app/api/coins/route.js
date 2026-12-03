@@ -14,17 +14,21 @@ export async function GET() {
   const dexOrigin = "https://" + ["api", "dexscreener", "com"].join(".");
   const gtHeaders = { Accept: "application/json;version=20230302" };
 
-  const [cgRes, cpRes, gtT1, gtT2, gtT3, gtN1, gtN2, gtN3, dexBoosts, dexProfiles] = await Promise.allSettled([
+  const gtUrls = [
+    ...[1, 2, 3, 4, 5, 6].map((p) => `${gtOrigin}/api/v2/networks/solana/trending_pools?include=base_token&page=${p}`),
+    ...[1, 2, 3, 4, 5, 6].map((p) => `${gtOrigin}/api/v2/networks/solana/new_pools?include=base_token&page=${p}`),
+    ...[1, 2, 3].map((p) => `${gtOrigin}/api/v2/networks/solana/dexes/pump-fun/pools?include=base_token&page=${p}`),
+    ...[1, 2, 3].map((p) => `${gtOrigin}/api/v2/networks/solana/dexes/raydium/pools?include=base_token&page=${p}`),
+    `${gtOrigin}/api/v2/networks/solana/dexes/meteora/pools?include=base_token&page=1`,
+  ];
+
+  const [cgRes, cpRes, dexBoosts, dexLatestBoosts, dexProfiles, ...gtResults] = await Promise.allSettled([
     fetch(cgUrl, { next: { revalidate: 30 } }).then((r) => r.json()),
     fetch(cpUrl, { next: { revalidate: 30 } }).then((r) => r.json()),
-    fetch(`${gtOrigin}/api/v2/networks/solana/trending_pools?include=base_token&page=1`, { headers: gtHeaders, next: { revalidate: 30 } }).then((r) => r.json()),
-    fetch(`${gtOrigin}/api/v2/networks/solana/trending_pools?include=base_token&page=2`, { headers: gtHeaders, next: { revalidate: 30 } }).then((r) => r.json()),
-    fetch(`${gtOrigin}/api/v2/networks/solana/trending_pools?include=base_token&page=3`, { headers: gtHeaders, next: { revalidate: 30 } }).then((r) => r.json()),
-    fetch(`${gtOrigin}/api/v2/networks/solana/new_pools?include=base_token&page=1`, { headers: gtHeaders, next: { revalidate: 30 } }).then((r) => r.json()),
-    fetch(`${gtOrigin}/api/v2/networks/solana/new_pools?include=base_token&page=2`, { headers: gtHeaders, next: { revalidate: 30 } }).then((r) => r.json()),
-    fetch(`${gtOrigin}/api/v2/networks/solana/new_pools?include=base_token&page=3`, { headers: gtHeaders, next: { revalidate: 30 } }).then((r) => r.json()),
     fetch(`${dexOrigin}/token-boosts/top/v1`, { next: { revalidate: 30 } }).then((r) => r.json()),
+    fetch(`${dexOrigin}/token-boosts/latest/v1`, { next: { revalidate: 30 } }).then((r) => r.json()),
     fetch(`${dexOrigin}/token-profiles/latest/v1`, { next: { revalidate: 30 } }).then((r) => r.json()),
+    ...gtUrls.map((u) => fetch(u, { headers: gtHeaders, next: { revalidate: 30 } }).then((r) => r.json())),
   ]);
 
   const sparkBySym = new Map();
@@ -38,8 +42,7 @@ export async function GET() {
     });
   }
 
-  // 1. Ingest all 6 GeckoTerminal Solana DEX pages (~120 active pools)
-  [gtT1, gtT2, gtT3, gtN1, gtN2, gtN3].forEach((res) => {
+  gtResults.forEach((res) => {
     if (res.status !== "fulfilled" || !Array.isArray(res.value?.data)) return;
     const tokenMeta = new Map();
     (res.value.included || new Array()).forEach((item) => {
@@ -51,33 +54,35 @@ export async function GET() {
     res.value.data.forEach((pool) => {
       const attr = pool.attributes || {};
       const vol = Number(attr.volume_usd?.h24 || 0);
-      if (vol < 200) return;
+      if (vol < 20) return;
       const baseId = pool.relationships?.base_token?.data?.id || "";
       const mint = baseId.replace("solana_", "");
       if (!mint || mint.length < 32) return;
       const meta = tokenMeta.get(baseId);
       const symbol = (attr.name || "TOKEN").split("/").at(0)?.trim() || "TOKEN";
-      map.set(mint, {
-        pairAddress: attr.address || mint,
-        baseToken: { address: mint, name: (meta?.name || symbol).slice(0, 28), symbol: symbol.slice(0, 12) },
-        info: { imageUrl: meta?.img || "" },
-        priceUsd: Number(attr.base_token_price_usd || 0),
-        priceChange: {
-          m5: Number(attr.price_change_percentage?.m5 || 0),
-          h1: Number(attr.price_change_percentage?.h1 || 0),
-          h6: Number(attr.price_change_percentage?.h6 || 0),
-          h24: Number(attr.price_change_percentage?.h24 || 0),
-        },
-        volume: { h24: vol },
-        liquidity: { usd: Number(attr.reserve_in_usd || 0) },
-        marketCap: Number(attr.market_cap_usd || attr.fdv_usd || 0),
-      });
+      const existing = map.get(mint);
+      if (!existing || vol > Number(existing.volume?.h24 || 0)) {
+        map.set(mint, {
+          pairAddress: attr.address || mint,
+          baseToken: { address: mint, name: (meta?.name || symbol).slice(0, 28), symbol: symbol.slice(0, 12) },
+          info: { imageUrl: meta?.img || "" },
+          priceUsd: Number(attr.base_token_price_usd || 0),
+          priceChange: {
+            m5: Number(attr.price_change_percentage?.m5 || 0),
+            h1: Number(attr.price_change_percentage?.h1 || 0),
+            h6: Number(attr.price_change_percentage?.h6 || 0),
+            h24: Number(attr.price_change_percentage?.h24 || 0),
+          },
+          volume: { h24: vol },
+          liquidity: { usd: Number(attr.reserve_in_usd || 0) },
+          marketCap: Number(attr.market_cap_usd || attr.fdv_usd || 0),
+        });
+      }
     });
   });
 
-  // 2. Batch-resolve up to 30 active DexScreener Solana runners in 1 call
   const dexMints = new Set();
-  [dexBoosts, dexProfiles].forEach((r) => {
+  [dexBoosts, dexLatestBoosts, dexProfiles].forEach((r) => {
     if (r.status === "fulfilled" && Array.isArray(r.value)) {
       r.value.forEach((item) => {
         if (item.chainId === "solana" && item.tokenAddress && !map.has(item.tokenAddress)) {
@@ -87,45 +92,44 @@ export async function GET() {
     }
   });
 
-  const extraAddrs = Array.from(dexMints).slice(0, 30);
-  if (extraAddrs.length > 0) {
-    try {
-      const pRes = await fetch(`${dexOrigin}/latest/dex/tokens/${extraAddrs.join(",")}`, { next: { revalidate: 30 } });
-      if (pRes.ok) {
-        const pJson = await pRes.json();
-        (pJson.pairs || new Array()).forEach((p) => {
-          const mint = p.baseToken?.address;
-          if (!mint || p.chainId !== "solana") return;
-          const existing = map.get(mint);
-          if (!existing || Number(p.volume?.h24 || 0) > Number(existing.volume?.h24 || 0)) {
-            map.set(mint, {
-              pairAddress: p.pairAddress || mint,
-              baseToken: { address: mint, name: (p.baseToken?.name || "Token").slice(0, 28), symbol: (p.baseToken?.symbol || "SOL").slice(0, 12) },
-              info: { imageUrl: p.info?.imageUrl || "" },
-              priceUsd: Number(p.priceUsd || 0),
-              priceChange: {
-                m5: Number(p.priceChange?.m5 || 0),
-                h1: Number(p.priceChange?.h1 || 0),
-                h6: Number(p.priceChange?.h6 || 0),
-                h24: Number(p.priceChange?.h24 || 0),
-              },
-              volume: { h24: Number(p.volume?.h24 || 0) },
-              liquidity: { usd: Number(p.liquidity?.usd || 0) },
-              marketCap: Number(p.marketCap || p.fdv || 0),
-            });
-          }
-        });
-      }
-    } catch {}
-  }
+  const extraList = Array.from(dexMints).slice(0, 90);
+  const chunks = [extraList.slice(0, 30), extraList.slice(30, 60), extraList.slice(60, 90)].filter((c) => c.length > 0);
+  await Promise.allSettled(
+    chunks.map(async (chunk) => {
+      const pRes = await fetch(`${dexOrigin}/latest/dex/tokens/${chunk.join(",")}`, { next: { revalidate: 30 } });
+      if (!pRes.ok) return;
+      const pJson = await pRes.json();
+      (pJson.pairs || new Array()).forEach((p) => {
+        const mint = p.baseToken?.address;
+        if (!mint || p.chainId !== "solana") return;
+        const existing = map.get(mint);
+        if (!existing || Number(p.volume?.h24 || 0) > Number(existing.volume?.h24 || 0)) {
+          map.set(mint, {
+            pairAddress: p.pairAddress || mint,
+            baseToken: { address: mint, name: (p.baseToken?.name || "Token").slice(0, 28), symbol: (p.baseToken?.symbol || "SOL").slice(0, 12) },
+            info: { imageUrl: p.info?.imageUrl || "" },
+            priceUsd: Number(p.priceUsd || 0),
+            priceChange: {
+              m5: Number(p.priceChange?.m5 || 0),
+              h1: Number(p.priceChange?.h1 || 0),
+              h6: Number(p.priceChange?.h6 || 0),
+              h24: Number(p.priceChange?.h24 || 0),
+            },
+            volume: { h24: Number(p.volume?.h24 || 0) },
+            liquidity: { usd: Number(p.liquidity?.usd || 0) },
+            marketCap: Number(p.marketCap || p.fdv || 0),
+          });
+        }
+      });
+    })
+  );
 
-  // 3. Fill up to 2,500 total markets with global CoinPaprika tickers
   if (cpRes.status === "fulfilled" && Array.isArray(cpRes.value)) {
-    for (let i = 0; i < cpRes.value.length && map.size < 2500; i++) {
+    for (let i = 0; i < cpRes.value.length && map.size < 5000; i++) {
       const c = cpRes.value.at(i);
       const q = c?.quotes?.USD || {};
       const vol = Number(q.volume_24h || 0);
-      if (vol < 150) continue;
+      if (vol < 10) continue;
       const key = c.id || c.symbol;
       const sym = (c.symbol || "CRYPTO").toUpperCase();
       if (!map.has(key)) {
