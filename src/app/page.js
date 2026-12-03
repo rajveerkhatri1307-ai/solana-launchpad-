@@ -35,7 +35,6 @@ export default function HomePage() {
     } catch {}
   }, new Array());
 
-  // Automatically jump to the top of the viewport whenever switching tabs on mobile/desktop
   useEffect(() => {
     if (typeof window !== "undefined") {
       window.scrollTo({ top: 0, left: 0, behavior: "instant" });
@@ -59,7 +58,7 @@ export default function HomePage() {
     try {
       const list = await fetchSolanaCoins();
       if (Array.isArray(list) && list.length > 0) {
-        const sliced = list.slice(0, 5000);
+        const sliced = list.slice(0, 10000);
         setAllCoins(sliced);
         setAlerts((prev) =>
           prev.map((a) => {
