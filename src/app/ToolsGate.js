@@ -42,7 +42,7 @@ export default function ToolsGate({ children }) {
 
   const unlockTools = async () => {
     if (!wallet.publicKey) {
-      alert("Connect your Solana wallet first to unlock the Pro Tools Suite!");
+      alert("Connect your Solana wallet first to unlock the 20+ Pro Tools Suite!");
       return;
     }
     setPaying(true);
@@ -90,7 +90,7 @@ export default function ToolsGate({ children }) {
       <div className="space-y-3">
         <div className="bg-emerald-500/15 border border-emerald-500/40 rounded-xl px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
           <span className="inline-flex items-center gap-1.5 text-emerald-300 font-black">
-            <Unlock className="w-3.5 h-3.5 text-emerald-400" /> {passInfo.plan} Active
+            <Unlock className="w-3.5 h-3.5 text-emerald-400" /> {passInfo.plan} Active (24 Pro Tools Unlocked)
           </span>
           <span className="inline-flex items-center gap-1 text-[11px] text-emerald-200/80 font-bold">
             <Clock className="w-3 h-3 text-emerald-400" /> Valid until {expiryDate}
@@ -106,13 +106,13 @@ export default function ToolsGate({ children }) {
       <div className="bg-gradient-to-r from-[#0a1f15] via-[#08130e] to-[#050d0a] border border-emerald-500/50 rounded-2xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-xl">
         <div className="space-y-1.5">
           <span className="inline-flex items-center gap-1 bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 font-black text-[10px] px-2 py-0.5 rounded-md">
-            <Sparkles className="w-3 h-3" /> CREATOR PRO SUITE
+            <Sparkles className="w-3 h-3" /> CREATOR PRO SUITE (24 TOOLS)
           </span>
           <h2 className="font-black text-base text-white flex items-center gap-1.5">
-            <Lock className="w-4 h-4 text-emerald-400" /> Preview & Unlock All 4 Solana Creator Tools
+            <Lock className="w-4 h-4 text-emerald-400" /> Preview &amp; Unlock 20+ Pro Solana Creator Tools
           </h2>
           <p className="text-xs text-emerald-100/75 max-w-xl">
-            Inspect the full toolkit below. Choose a flat software pass to unlock unlimited Token Safety Scans, Supply Burns, Bulk Airdrops, and SOL Rent Reclaims.
+            Inspect the full 24-tool toolkit below. Choose a flat software pass to unlock unlimited Token Safety Scans, Whale Concentration Audits, Supply Burns, Batch Airdrops, LP Simulators, and SOL Rent Reclaims.
           </p>
         </div>
 
@@ -152,7 +152,7 @@ export default function ToolsGate({ children }) {
             className="inline-flex items-center justify-center gap-1.5 bg-emerald-500 hover:bg-emerald-400 text-black font-black text-xs px-4 py-3 rounded-xl shadow-lg shadow-emerald-500/25 disabled:opacity-50 transition"
           >
             <Unlock className="w-4 h-4" />
-            {paying ? "Confirming..." : `Unlock (${activePlan.sol} SOL)`}
+            {paying ? "Confirming..." : `Unlock 20+ Tools (${activePlan.sol} SOL)`}
           </button>
         </div>
       </div>
@@ -165,10 +165,10 @@ export default function ToolsGate({ children }) {
         >
           <div className="bg-[#08130e] border border-emerald-500/60 rounded-2xl px-5 py-3.5 text-center shadow-2xl space-y-1">
             <p className="font-black text-xs text-white flex items-center justify-center gap-1.5">
-              <Lock className="w-3.5 h-3.5 text-emerald-400" /> Tools Preview Mode
+              <Lock className="w-3.5 h-3.5 text-emerald-400" /> 20+ Pro Tools Preview Mode
             </p>
             <p className="text-[11px] text-emerald-200/80">
-              Tap to unlock with your selected <b>{activePlan.label} ({activePlan.sol} SOL)</b>
+              Tap to unlock all 24 tools with your selected <b>{activePlan.label} ({activePlan.sol} SOL)</b>
             </p>
           </div>
         </div>
