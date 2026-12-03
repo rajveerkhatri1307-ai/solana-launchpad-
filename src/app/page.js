@@ -80,7 +80,7 @@ export default function HomePage() {
   const hotCoins = useMemo(() => [...allCoins].sort((a, b) => (b.priceChange?.h24 || -999) - (a.priceChange?.h24 || -999)).slice(0, 12), [allCoins]);
 
   return (
-    <div className="min-h-screen w-full overflow-x-hidden bg-[#040a07] text-white flex flex-col justify-between pb-16 md:pb-0">
+    <div className="min-h-screen w-full overflow-x-hidden bg-transparent text-white flex flex-col justify-between pb-16 md:pb-0">
       <div>
         <LiveTicker coins={hotCoins} onSelectCoin={setChartCoin} />
         <Navbar section={section} setSection={setSection} />
