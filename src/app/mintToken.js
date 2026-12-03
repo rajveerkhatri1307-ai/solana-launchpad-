@@ -17,7 +17,7 @@ const PINATA_JWT = process.env.NEXT_PUBLIC_PINATA_JWT || "";
 
 async function uploadToIpfs(imageFile, metaPayload) {
   if (!PINATA_JWT) {
-    return "https://pump.royal";
+    return { uri: "https://pump.royal", imageUrl: "" };
   }
 
   const fd = new FormData();
@@ -39,7 +39,8 @@ async function uploadToIpfs(imageFile, metaPayload) {
     body: JSON.stringify({ ...metaPayload, image: imageUrl }),
   });
   const jsonOut = await jsonRes.json();
-  return jsonOut.IpfsHash ? `https://pinata.cloud{jsonOut.IpfsHash}` : "https://pump.royal";
+  const uri = jsonOut.IpfsHash ? `https://pinata.cloud{jsonOut.IpfsHash}` : "https://pump.royal";
+  return { uri, imageUrl };
 }
 
 function buildMetadataIx(mintPk, payerPk, name, symbol, uri) {
@@ -98,10 +99,11 @@ export async function launchSolanaToken({
   website,
   telegram,
   imageFile,
+  claimKing = false,
   onStatus,
 }) {
   if (onStatus) onStatus("Uploading logo & socials to IPFS...");
-  const uri = await uploadToIpfs(imageFile, {
+  const { uri, imageUrl } = await uploadToIpfs(imageFile, {
     name,
     symbol,
     description: description || `${name} ($${symbol}) minted on pump.royal`,
@@ -112,7 +114,9 @@ export async function launchSolanaToken({
     },
   });
 
-  if (onStatus) onStatus("Approve 0.01 SOL launch in wallet...");
+  const totalFeeSol = claimKing ? 0.26 : 0.01;
+  if (onStatus) onStatus(`Approve ${totalFeeSol} SOL launch in wallet...`);
+
   const mintKeypair = Keypair.generate();
   const mintPk = mintKeypair.publicKey;
   const payerPk = wallet.publicKey;
@@ -121,7 +125,13 @@ export async function launchSolanaToken({
   const ata = await getAssociatedTokenAddress(mintPk, payerPk);
 
   const tx = new Transaction();
-  tx.add(SystemProgram.transfer({ fromPubkey: payerPk, toPubkey: feeDest, lamports: Math.round(0.01 * LAMPORTS_PER_SOL) }));
+  tx.add(
+    SystemProgram.transfer({
+      fromPubkey: payerPk,
+      toPubkey: feeDest,
+      lamports: Math.round(totalFeeSol * LAMPORTS_PER_SOL),
+    })
+  );
   tx.add(SystemProgram.createAccount({ fromPubkey: payerPk, newAccountPubkey: mintPk, space: MINT_SIZE, lamports: rent, programId: TOKEN_PROGRAM_ID }));
   tx.add(createInitializeMintInstruction(mintPk, 6, payerPk, payerPk, TOKEN_PROGRAM_ID));
   tx.add(buildMetadataIx(mintPk, payerPk, name, symbol, uri));
@@ -139,5 +149,5 @@ export async function launchSolanaToken({
   if (onStatus) onStatus("Confirming on Solana Mainnet...");
   await connection.confirmTransaction({ signature, blockhash, lastValidBlockHeight }, "confirmed");
 
-  return { mintAddress: mintPk.toString(), signature };
+  return { mintAddress: mintPk.toString(), signature, imageUrl };
 }
