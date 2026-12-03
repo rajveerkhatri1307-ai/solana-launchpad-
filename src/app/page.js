@@ -52,7 +52,7 @@ export default function HomePage() {
     try {
       const list = await fetchSolanaCoins();
       if (Array.isArray(list) && list.length > 0) {
-        const sliced = list.slice(0, 2500);
+        const sliced = list.slice(0, 5000);
         setAllCoins(sliced);
         setAlerts((prev) =>
           prev.map((a) => {
