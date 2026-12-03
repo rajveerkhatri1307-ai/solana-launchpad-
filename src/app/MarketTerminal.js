@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { RefreshCw, Search, LayoutGrid, List, Star, Flame, TrendingDown, Crown, Zap } from "lucide-react";
+import { RefreshCw, Search, LayoutGrid, List, Star, Flame, TrendingDown, Crown, Zap, PlusCircle } from "lucide-react";
 import MarketPulseBar from "./MarketPulseBar";
 import KingSpotlight from "./KingSpotlight";
 import CoinTable from "./CoinTable";
@@ -20,6 +20,8 @@ export default function MarketTerminal({
   loading,
   refreshing,
   onRefresh,
+  onLoadMore,
+  loadingMore = false,
   onChart,
   watchlist = new Array(),
   onToggleWatch,
@@ -78,7 +80,6 @@ export default function MarketTerminal({
       <MarketPulseBar allCoins={allCoins} />
       <KingSpotlight allCoins={allCoins} onChart={onChart} />
 
-      {/* Clean Filter, View & Search Bar */}
       <div className="bg-[#08130e] border border-emerald-900/60 rounded-xl p-2 flex flex-col lg:flex-row lg:items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1 lg:pb-0">
           {FILTERS.map((f) => {
@@ -153,7 +154,7 @@ export default function MarketTerminal({
 
       {loading ? (
         <div className="bg-[#08130e] border border-emerald-900/60 rounded-xl p-10 text-center text-xs text-emerald-300/70">
-          Syncing live Solana & global markets...
+          Syncing live Pump.fun, Solana &amp; global markets...
         </div>
       ) : visible.length === 0 ? (
         <div className="bg-[#08130e] border border-emerald-900/60 rounded-xl p-8 text-center text-xs text-emerald-200/60">
@@ -165,31 +166,41 @@ export default function MarketTerminal({
         <CoinTable list={visible} formatMoney={formatMoney} onChart={onChart} watchlist={watchlist} onToggleWatch={onToggleWatch} />
       )}
 
-      {totalPages > 1 && (
-        <div className="flex items-center justify-between bg-[#08130e] border border-emerald-900/60 rounded-xl px-3 py-2 text-xs">
-          <span className="text-emerald-200/70">
-            Page <b className="text-white">{safePage}</b> of <b className="text-white">{totalPages}</b> ({filtered.length} coins)
-          </span>
-          <div className="flex items-center gap-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 bg-[#08130e] border border-emerald-900/60 rounded-xl px-3 py-2.5 text-xs">
+        <span className="text-emerald-200/70">
+          Page <b className="text-white">{safePage}</b> of <b className="text-white">{totalPages}</b> ({filtered.length.toLocaleString("en-US")} live coins)
+        </span>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          {onLoadMore && (
             <button
               type="button"
-              disabled={safePage <= 1}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-              className="px-3 py-1 rounded-lg bg-[#040a07] border border-emerald-900/70 text-emerald-300 font-bold disabled:opacity-40"
+              disabled={loadingMore}
+              onClick={onLoadMore}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/50 text-emerald-300 font-black disabled:opacity-40 transition"
             >
-              Prev
+              <PlusCircle className="w-3.5 h-3.5" />
+              <span>{loadingMore ? "Streaming..." : "Stream More Live Pump.fun Coins"}</span>
             </button>
-            <button
-              type="button"
-              disabled={safePage >= totalPages}
-              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-              className="px-3 py-1 rounded-lg bg-emerald-500 text-black font-black disabled:opacity-40"
-            >
-              Next
-            </button>
-          </div>
+          )}
+          <button
+            type="button"
+            disabled={safePage <= 1}
+            onClick={() => setPage((p) => Math.max(1, p - 1))}
+            className="px-3 py-1.5 rounded-lg bg-[#040a07] border border-emerald-900/70 text-emerald-300 font-bold disabled:opacity-40"
+          >
+            Prev
+          </button>
+          <button
+            type="button"
+            disabled={safePage >= totalPages}
+            onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+            className="px-3 py-1.5 rounded-lg bg-emerald-500 text-black font-black disabled:opacity-40"
+          >
+            Next
+          </button>
         </div>
-      )}
+      </div>
     </div>
   );
 }
