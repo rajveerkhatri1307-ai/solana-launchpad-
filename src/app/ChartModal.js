@@ -28,18 +28,19 @@ export default function ChartModal({
 
   const mint = coin?.baseToken?.address || "";
   const symbol = coin?.baseToken?.symbol || "SOL";
+  const isSolanaMint = mint.length >= 32;
   const starred = Array.isArray(watchlist) && watchlist.includes(mint);
 
   useEffect(() => {
     setImgFailed(false);
     setHoverIdx(-1);
-    if (!coin) return;
+    if (!coin || isSolanaMint) return;
     setLoadingChart(true);
     loadCandleBars(coin, tf)
       .then((bars) => setCandles(bars))
       .catch(() => {})
       .finally(() => setLoadingChart(false));
-  }, [coin, tf, reloadTick]);
+  }, [coin, tf, reloadTick, isSolanaMint]);
 
   if (!coin) return null;
 
@@ -55,10 +56,7 @@ export default function ChartModal({
 
   const activeCandle = hoverIdx >= 0 && candles.at(hoverIdx) ? candles.at(hoverIdx) : candles.at(-1) || null;
   const barPct = activeCandle && activeCandle.o > 0 ? (((activeCandle.c - activeCandle.o) / activeCandle.o) * 100).toFixed(2) : "0.00";
-  const barTime =
-    activeCandle && activeCandle.t > 1000000000
-      ? new Date(activeCandle.t > 1e12 ? activeCandle.t : activeCandle.t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
-      : "";
+  const dexEmbedUrl = `https://dexscreener.com{encodeURIComponent(mint)}?embed=1&loadChartSettings=0&trades=0&tabs=0&info=0&chartLeftToolbar=0&chartDefaultOnMobile=1&chartTheme=dark&theme=dark&chartStyle=1&chartType=usd&interval=15`;
 
   return (
     <div onClick={onClose} className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
@@ -107,45 +105,55 @@ export default function ChartModal({
             <div><span className="text-[10px] text-emerald-200/50 block">Liquidity</span><b className="text-white">{fmtUsd(coin.liquidity?.usd)}</b></div>
           </div>
 
-          <div className="bg-[#040a07] border border-emerald-900/60 rounded-xl p-3">
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
-              <div className="flex items-center gap-1.5">
-                {TIMEFRAMES.map((t) => (
-                  <button key={t.id} type="button" onClick={() => setTf(t.id)} className={`px-3 py-1 rounded-md text-[11px] font-black transition ${tf === t.id ? "bg-emerald-500 text-black" : "bg-[#08130e] text-emerald-200/70 hover:text-white"}`}>
-                    {t.label}
+          {isSolanaMint ? (
+            <div className="bg-[#040a07] border border-emerald-900/60 rounded-xl overflow-hidden h-[320px] sm:h-[360px] w-full">
+              <iframe
+                key={`${mint}-${reloadTick}`}
+                src={dexEmbedUrl}
+                title={`${symbol} Live Chart`}
+                className="w-full h-full border-0"
+                allow="clipboard-write"
+              />
+            </div>
+          ) : (
+            <div className="bg-[#040a07] border border-emerald-900/60 rounded-xl p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                <div className="flex items-center gap-1.5">
+                  {TIMEFRAMES.map((t) => (
+                    <button key={t.id} type="button" onClick={() => setTf(t.id)} className={`px-3 py-1 rounded-md text-[11px] font-black transition ${tf === t.id ? "bg-emerald-500 text-black" : "bg-[#08130e] text-emerald-200/70 hover:text-white"}`}>
+                      {t.label}
+                    </button>
+                  ))}
+                  <button type="button" onClick={() => setReloadTick((n) => n + 1)} className="p-1.5 rounded-md bg-[#08130e] text-emerald-300 hover:text-white">
+                    <RefreshCw className={`w-3.5 h-3.5 ${loadingChart ? "animate-spin" : ""}`} />
                   </button>
-                ))}
-                <button type="button" onClick={() => setReloadTick((n) => n + 1)} title="Refresh candles" className="p-1.5 rounded-md bg-[#08130e] text-emerald-300 hover:text-white">
-                  <RefreshCw className={`w-3.5 h-3.5 ${loadingChart ? "animate-spin" : ""}`} />
-                </button>
+                </div>
+                <div className="flex items-center gap-1 bg-[#08130e] p-0.5 rounded-lg border border-emerald-900/60">
+                  <button type="button" onClick={() => setChartType("candles")} className={`inline-flex items-center gap-1 px-2.5 py-1 rounded text-[10px] font-bold ${chartType === "candles" ? "bg-emerald-500/20 text-emerald-300" : "text-gray-400"}`}>
+                    <CandlestickChart className="w-3 h-3" /> Candles
+                  </button>
+                  <button type="button" onClick={() => setChartType("line")} className={`inline-flex items-center gap-1 px-2.5 py-1 rounded text-[10px] font-bold ${chartType === "line" ? "bg-emerald-500/20 text-emerald-300" : "text-gray-400"}`}>
+                    <TrendingUp className="w-3 h-3" /> Area
+                  </button>
+                </div>
               </div>
-              <div className="flex items-center gap-1 bg-[#08130e] p-0.5 rounded-lg border border-emerald-900/60">
-                <button type="button" onClick={() => setChartType("candles")} className={`inline-flex items-center gap-1 px-2.5 py-1 rounded text-[10px] font-bold ${chartType === "candles" ? "bg-emerald-500/20 text-emerald-300" : "text-gray-400"}`}>
-                  <CandlestickChart className="w-3 h-3" /> Candles
-                </button>
-                <button type="button" onClick={() => setChartType("line")} className={`inline-flex items-center gap-1 px-2.5 py-1 rounded text-[10px] font-bold ${chartType === "line" ? "bg-emerald-500/20 text-emerald-300" : "text-gray-400"}`}>
-                  <TrendingUp className="w-3 h-3" /> Area
-                </button>
+
+              <div className="text-[10px] font-mono mb-1.5 flex flex-wrap items-center gap-2 min-h-[16px]">
+                {activeCandle ? (
+                  <>
+                    <span className="text-emerald-200/70">O <b className="text-white">{formatExactPrice(activeCandle.o)}</b></span>
+                    <span className="text-emerald-200/70">H <b className="text-white">{formatExactPrice(activeCandle.h)}</b></span>
+                    <span className="text-emerald-200/70">L <b className="text-white">{formatExactPrice(activeCandle.l)}</b></span>
+                    <span className="text-emerald-200/70">C <b className={Number(barPct) >= 0 ? "text-emerald-400" : "text-red-400"}>{formatExactPrice(activeCandle.c)} ({Number(barPct) >= 0 ? "+" : ""}{barPct}%)</b></span>
+                  </>
+                ) : (
+                  <span className="text-emerald-300/80">Syncing live {tf.toUpperCase()} candles...</span>
+                )}
               </div>
-            </div>
 
-            <div className="text-[10px] font-mono mb-1.5 flex flex-wrap items-center gap-2 min-h-[16px]">
-              {activeCandle ? (
-                <>
-                  {barTime && <span className="text-emerald-400 font-bold">{barTime}</span>}
-                  <span className="text-emerald-200/70">O <b className="text-white">{formatExactPrice(activeCandle.o)}</b></span>
-                  <span className="text-emerald-200/70">H <b className="text-white">{formatExactPrice(activeCandle.h)}</b></span>
-                  <span className="text-emerald-200/70">L <b className="text-white">{formatExactPrice(activeCandle.l)}</b></span>
-                  <span className="text-emerald-200/70">C <b className={Number(barPct) >= 0 ? "text-emerald-400" : "text-red-400"}>{formatExactPrice(activeCandle.c)} ({Number(barPct) >= 0 ? "+" : ""}{barPct}%)</b></span>
-                  {Number(activeCandle.v || 0) > 0 && <span className="text-emerald-300/80">Vol <b>{fmtUsd(activeCandle.v)}</b></span>}
-                </>
-              ) : (
-                <span className="text-emerald-300/80">Syncing live {tf.toUpperCase()} candles...</span>
-              )}
+              <InteractiveChartCanvas bars={candles} chartType={chartType} up={up} hoverIdx={hoverIdx} setHoverIdx={setHoverIdx} />
             </div>
-
-            <InteractiveChartCanvas bars={candles} chartType={chartType} up={up} hoverIdx={hoverIdx} setHoverIdx={setHoverIdx} />
-          </div>
+          )}
 
           <TokenAlertBox coin={coin} alerts={alerts} onAddAlert={onAddAlert} onDeleteAlert={onDeleteAlert} />
 
