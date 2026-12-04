@@ -1,17 +1,58 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
-import { Flame, TrendingDown, Search, BarChart2, RefreshCw } from "lucide-react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Flame, TrendingDown, Search, BarChart2, RefreshCw, Radio } from "lucide-react";
+import { useLiveExchangeStream } from "./useLiveExchangeStream";
 
 export default function LiveTopGainersAndLosers({ onChart }) {
   const [tickers, setTickers] = useState([]);
+  const [flashes, setFlashes] = useState({});
   const [searchResults, setSearchResults] = useState([]);
   const [searchingAll, setSearchingAll] = useState(false);
   const [tab, setTab] = useState("gainers");
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
+  const flashTimerRef = useRef(null);
   const perPage = 48;
+
+  // Apply sub-second WebSocket ticks & trigger green/red flashes like Pump.fun
+  const handleLiveTicks = useCallback((updates) => {
+    setTickers((prev) => {
+      if (prev.length === 0) return prev;
+      const nextFlashes = {};
+      let anyFlash = false;
+
+      const updated = prev.map((coin) => {
+        const sym = coin.baseToken?.symbol;
+        const tick = sym ? updates[sym] : null;
+        if (!tick || tick.price === coin.priceUsd) return coin;
+
+        nextFlashes[sym] = tick.price > coin.priceUsd ? "up" : "down";
+        anyFlash = true;
+
+        return {
+          ...coin,
+          priceUsd: tick.price,
+          priceChange: {
+            ...coin.priceChange,
+            h24: Number(tick.pct24.toFixed(2)),
+          },
+          volume: { h24: Math.round(tick.vol) },
+        };
+      });
+
+      if (anyFlash) {
+        setFlashes((old) => ({ ...old, ...nextFlashes }));
+        if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
+        flashTimerRef.current = setTimeout(() => setFlashes({}), 550);
+      }
+
+      return updated;
+    });
+  }, []);
+
+  const wsConnected = useLiveExchangeStream(handleLiveTicks);
 
   const loadAllExchanges = async () => {
     try {
@@ -80,13 +121,8 @@ export default function LiveTopGainersAndLosers({ onChart }) {
 
   useEffect(() => {
     loadAllExchanges();
-    const id = setInterval(() => {
-      if (typeof document !== "undefined" && document.visibilityState === "visible") loadAllExchanges();
-    }, 12000);
-    return () => clearInterval(id);
   }, []);
 
-  // Searches EVERY single coin on Solana (Jupiter + DexScreener + RPC) & Global CoinGecko on demand
   useEffect(() => {
     const q = query.trim();
     if (q.length < 2) {
@@ -185,6 +221,11 @@ export default function LiveTopGainersAndLosers({ onChart }) {
           <button type="button" onClick={loadAllExchanges} className="p-1.5 rounded-lg bg-[#040a07] border border-emerald-900/70 text-emerald-400">
             <RefreshCw className="w-3.5 h-3.5" />
           </button>
+          {wsConnected && (
+            <span className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 font-black text-[9px]">
+              <Radio className="w-3 h-3 text-emerald-400 animate-pulse" /> LIVE WS
+            </span>
+          )}
         </div>
 
         <div className="relative w-full sm:w-72">
@@ -200,28 +241,44 @@ export default function LiveTopGainersAndLosers({ onChart }) {
 
       {loading || searchingAll ? (
         <div className="py-8 text-center text-emerald-300/70">
-          {searchingAll ? "Searching every Solana SPL token & global exchange..." : "Syncing all live spot & on-chain markets..."}
+          {searchingAll ? "Searching every Solana SPL token & global exchange..." : "Connecting 1-second live WebSocket markets..."}
         </div>
       ) : (
         <>
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2">
             {visible.map((coin) => {
+              const sym = coin.baseToken?.symbol || "";
               const h24 = Number(coin.priceChange?.h24 || 0);
               const up = h24 >= 0;
+              const tick = flashes[sym];
+
+              const cardStyle =
+                tick === "up"
+                  ? "bg-emerald-500/25 border-emerald-400 shadow-md shadow-emerald-500/20"
+                  : tick === "down"
+                  ? "bg-red-500/25 border-red-400 shadow-md shadow-red-500/20"
+                  : "bg-[#040a07] hover:bg-emerald-950/40 border-emerald-900/70 hover:border-emerald-500/50";
+
               return (
                 <button
                   key={coin.baseToken?.address || coin.pairAddress}
                   type="button"
                   onClick={() => onChart && onChart(coin)}
-                  className="bg-[#040a07] hover:bg-emerald-950/40 border border-emerald-900/70 hover:border-emerald-500/50 rounded-xl p-2.5 text-left transition space-y-1"
+                  className={`border rounded-xl p-2.5 text-left transition-colors duration-300 space-y-1 ${cardStyle}`}
                 >
                   <div className="flex items-center justify-between gap-1">
-                    <span className="font-black text-white text-xs truncate">{coin.baseToken?.symbol}</span>
+                    <span className="font-black text-white text-xs truncate">{sym}</span>
                     <span className={`font-black text-[11px] shrink-0 ${up ? "text-emerald-400" : "text-red-400"}`}>
                       {up ? "+" : ""}{h24.toFixed(2)}%
                     </span>
                   </div>
-                  <div className="font-mono font-bold text-[11px] text-emerald-100">{fmtPrice(coin.priceUsd)}</div>
+                  <div
+                    className={`font-mono font-bold text-[11px] transition-colors ${
+                      tick === "up" ? "text-emerald-300" : tick === "down" ? "text-red-300" : "text-emerald-100"
+                    }`}
+                  >
+                    {fmtPrice(coin.priceUsd)}
+                  </div>
                   <div className="flex items-center justify-between text-[9px] text-emerald-200/55">
                     <span>Vol {fmtVol(coin.volume?.h24)}</span>
                     <span className="inline-flex items-center gap-0.5 text-emerald-400 font-bold">
@@ -235,7 +292,7 @@ export default function LiveTopGainersAndLosers({ onChart }) {
 
           <div className="flex items-center justify-between pt-2 border-t border-emerald-900/60 text-[11px]">
             <span className="text-emerald-200/70">
-              Page <b className="text-white">{safePage}</b> of <b className="text-white">{totalPages}</b> ({sorted.length.toLocaleString("en-US")} active • <b>All 1,000,000+ coins</b> searchable)
+              Page <b className="text-white">{safePage}</b> of <b className="text-white">{totalPages}</b> ({sorted.length.toLocaleString("en-US")} live • <b>All 1,000,000+ coins</b> searchable)
             </span>
             <div className="flex items-center gap-1.5">
               <button
