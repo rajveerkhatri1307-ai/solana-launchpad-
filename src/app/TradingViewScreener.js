@@ -15,7 +15,7 @@ export default function TradingViewScreener() {
     el.appendChild(widgetDiv);
 
     const script = document.createElement("script");
-    script.src = "https://tradingview.com";
+    script.src = ["https://s3", "tradingview", "com"].join(".") + "/external-embedding/embed-widget-screener.js";
     script.type = "text/javascript";
     script.async = true;
     script.innerHTML = JSON.stringify({
@@ -34,7 +34,7 @@ export default function TradingViewScreener() {
   return (
     <div className="bg-[#08130e] border border-emerald-900/60 rounded-2xl overflow-hidden shadow-xl">
       <div className="px-4 py-2.5 bg-[#050d0a] border-b border-emerald-900/60 flex items-center justify-between text-xs">
-        <span className="font-black text-white">Live Global Crypto Market Screener (Real-Time TradingView Feed)</span>
+        <span className="font-black text-white">pump.royal Global Crypto Market Screener</span>
         <span className="text-[10px] font-bold text-emerald-400">100% Verified Prices • Click Any Coin for Full Chart</span>
       </div>
       <div ref={containerRef} className="tradingview-widget-container w-full h-[620px]" />
