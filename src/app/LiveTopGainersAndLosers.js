@@ -16,7 +16,6 @@ export default function LiveTopGainersAndLosers({ onChart }) {
   const flashTimerRef = useRef(null);
   const perPage = 48;
 
-  // Apply sub-second WebSocket ticks & trigger green/red flashes like Pump.fun
   const handleLiveTicks = useCallback((updates) => {
     setTickers((prev) => {
       if (prev.length === 0) return prev;
@@ -54,7 +53,7 @@ export default function LiveTopGainersAndLosers({ onChart }) {
 
   const wsConnected = useLiveExchangeStream(handleLiveTicks);
 
-  const loadAllExchanges = async () => {
+  const loadAllMarkets = async () => {
     try {
       const bnUrl = ["https://api", "binance", "com"].join(".") + "/api/v3/ticker/24hr";
       const bybitUrl = ["https://api", "bybit", "com"].join(".") + "/v5/market/tickers?category=spot";
@@ -67,7 +66,7 @@ export default function LiveTopGainersAndLosers({ onChart }) {
       ]);
 
       const map = new Map();
-      const addPair = (rawSym, price, pct24, volUsd, exchange) => {
+      const addPair = (rawSym, price, pct24, volUsd) => {
         const sym = rawSym.replace(/[^A-Z0-9]/g, "");
         if (!sym || sym.length < 2 || sym.length > 12) return;
         if (sym.endsWith("UP") || sym.endsWith("DOWN") || sym.endsWith("3L") || sym.endsWith("3S")) return;
@@ -79,7 +78,6 @@ export default function LiveTopGainersAndLosers({ onChart }) {
         if (!old || volUsd > old.volume.h24) {
           map.set(sym, {
             pairAddress: `${sym}USDT`,
-            exchange,
             baseToken: { address: sym, name: sym, symbol: sym },
             info: { imageUrl: "" },
             priceUsd: price,
@@ -98,18 +96,18 @@ export default function LiveTopGainersAndLosers({ onChart }) {
 
       if (bnRes.status === "fulfilled" && Array.isArray(bnRes.value)) {
         bnRes.value.forEach((t) => {
-          if (t.symbol?.endsWith("USDT")) addPair(t.symbol.slice(0, -4), Number(t.lastPrice), Number(t.priceChangePercent), Number(t.quoteVolume), "BINANCE");
+          if (t.symbol?.endsWith("USDT")) addPair(t.symbol.slice(0, -4), Number(t.lastPrice), Number(t.priceChangePercent), Number(t.quoteVolume));
         });
       }
       const byList = byRes.status === "fulfilled" ? byRes.value?.result?.list || [] : [];
       if (Array.isArray(byList)) {
         byList.forEach((t) => {
-          if (t.symbol?.endsWith("USDT")) addPair(t.symbol.slice(0, -4), Number(t.lastPrice), Number(t.price24hPcnt || 0) * 100, Number(t.turnover24h), "BYBIT");
+          if (t.symbol?.endsWith("USDT")) addPair(t.symbol.slice(0, -4), Number(t.lastPrice), Number(t.price24hPcnt || 0) * 100, Number(t.turnover24h));
         });
       }
       if (gtRes.status === "fulfilled" && Array.isArray(gtRes.value)) {
         gtRes.value.forEach((t) => {
-          if (t.currency_pair?.endsWith("_USDT")) addPair(t.currency_pair.slice(0, -5), Number(t.last), Number(t.change_percentage), Number(t.quote_volume), "GATEIO");
+          if (t.currency_pair?.endsWith("_USDT")) addPair(t.currency_pair.slice(0, -5), Number(t.last), Number(t.change_percentage), Number(t.quote_volume));
         });
       }
 
@@ -120,7 +118,7 @@ export default function LiveTopGainersAndLosers({ onChart }) {
   };
 
   useEffect(() => {
-    loadAllExchanges();
+    loadAllMarkets();
   }, []);
 
   useEffect(() => {
@@ -218,12 +216,12 @@ export default function LiveTopGainersAndLosers({ onChart }) {
           >
             High Volume
           </button>
-          <button type="button" onClick={loadAllExchanges} className="p-1.5 rounded-lg bg-[#040a07] border border-emerald-900/70 text-emerald-400">
+          <button type="button" onClick={loadAllMarkets} className="p-1.5 rounded-lg bg-[#040a07] border border-emerald-900/70 text-emerald-400">
             <RefreshCw className="w-3.5 h-3.5" />
           </button>
           {wsConnected && (
             <span className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 font-black text-[9px]">
-              <Radio className="w-3 h-3 text-emerald-400 animate-pulse" /> LIVE WS
+              <Radio className="w-3 h-3 text-emerald-400 animate-pulse" /> LIVE FEED
             </span>
           )}
         </div>
@@ -241,7 +239,7 @@ export default function LiveTopGainersAndLosers({ onChart }) {
 
       {loading || searchingAll ? (
         <div className="py-8 text-center text-emerald-300/70">
-          {searchingAll ? "Searching every Solana SPL token & global exchange..." : "Connecting 1-second live WebSocket markets..."}
+          {searchingAll ? "Searching every Solana SPL token & global market..." : "Syncing all live spot & on-chain markets..."}
         </div>
       ) : (
         <>
