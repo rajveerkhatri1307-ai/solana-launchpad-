@@ -48,7 +48,7 @@ export default function SolanaMoonshotRunners({ onChart }) {
           if (!mint || mint.length < 32) return;
 
           const meta = metaMap.get(baseId);
-          const sym = (attr.name || "PUMP").split("/").at(0)?.trim() || "PUMP";
+          const sym = (attr.name || "SOL").split("/").at(0)?.trim() || "SOL";
           const old = map.get(mint);
 
           if (!old || h24 > old.priceChange.h24) {
@@ -115,7 +115,7 @@ export default function SolanaMoonshotRunners({ onChart }) {
       </div>
 
       {loading ? (
-        <div className="py-6 text-center text-emerald-300/70">Scanning PumpSwap &amp; Solana small-cap runners...</div>
+        <div className="py-6 text-center text-emerald-300/70">Scanning live Solana small-cap runners...</div>
       ) : runners.length === 0 ? (
         <div className="py-4 text-center text-emerald-200/60">Syncing live Solana small-cap pools...</div>
       ) : (
