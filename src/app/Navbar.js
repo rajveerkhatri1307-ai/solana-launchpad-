@@ -5,8 +5,8 @@ import { Home, BarChart2, Radio, Wrench, Calculator, Coins, Crown } from "lucide
 import WalletConnectButton from "./WalletConnectButton";
 
 const NAV_TABS = [
-  { id: "home", label: "Home", icon: Home },
-  { id: "market", label: "Market", icon: BarChart2 },
+  { id: "market", label: "Home", icon: Home },
+  { id: "home", label: "Pro Hub", icon: BarChart2 },
   { id: "callouts", label: "Callouts", icon: Radio },
   { id: "tools", label: "Tools", icon: Wrench },
   { id: "calculators", label: "Simulators", icon: Calculator },
@@ -17,10 +17,9 @@ export default function Navbar({ section, setSection }) {
   return (
     <header className="sticky top-0 z-40 bg-[#050d0a]/95 backdrop-blur-md border-b border-emerald-900/60">
       <div className="max-w-7xl mx-auto px-3 py-2.5 flex items-center justify-between gap-2">
-        {/* Brand Logo */}
         <button
           type="button"
-          onClick={() => setSection("home")}
+          onClick={() => setSection("market")}
           className="flex items-center gap-2 text-left shrink-0 group"
         >
           <div className="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-400/50 flex items-center justify-center text-emerald-400 group-hover:bg-emerald-500 group-hover:text-black transition">
@@ -36,7 +35,6 @@ export default function Navbar({ section, setSection }) {
           </div>
         </button>
 
-        {/* Desktop Center Navigation (Home + Market + Callouts + Tools + Simulators + My Coins) */}
         <nav className="hidden md:flex items-center gap-1 bg-[#08130e] border border-emerald-900/60 rounded-xl p-1">
           {NAV_TABS.map((t) => {
             const Icon = t.icon;
@@ -59,7 +57,6 @@ export default function Navbar({ section, setSection }) {
           })}
         </nav>
 
-        {/* Wallet Connect */}
         <div className="shrink-0">
           <WalletConnectButton />
         </div>
