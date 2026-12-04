@@ -23,6 +23,17 @@ export async function GET(request) {
       fetch(cpUrl, { next: { revalidate: 60 } }).then((r) => r.json()),
     ]);
 
+    // Map exact launch dates (first_data_at) by symbol from CoinPaprika
+    const launchBySym = new Map();
+    if (cpRes.status === "fulfilled" && Array.isArray(cpRes.value)) {
+      cpRes.value.forEach((c) => {
+        const sym = (c?.symbol || "").toUpperCase();
+        if (sym && c?.first_data_at && !launchBySym.has(sym)) {
+          launchBySym.set(sym, c.first_data_at);
+        }
+      });
+    }
+
     const sparkBySym = new Map();
     [cg1, cg2].forEach((res) => {
       if (res.status !== "fulfilled" || !Array.isArray(res.value)) return;
@@ -41,6 +52,7 @@ export async function GET(request) {
         map.set(cgId, {
           cgId,
           pairAddress: sym + "USDT",
+          createdAt: launchBySym.get(sym) || c.atl_date || null,
           baseToken: { address: cgId, name: (c.name || sym).slice(0, 28), symbol: sym.slice(0, 12) },
           info: { imageUrl: c.image || "" },
           priceUsd: price,
@@ -67,6 +79,7 @@ export async function GET(request) {
         if (!map.has(key)) {
           map.set(key, {
             pairAddress: sym + "USDT",
+            createdAt: c.first_data_at || null,
             baseToken: { address: key, name: (c.name || sym).slice(0, 28), symbol: sym.slice(0, 12) },
             info: { imageUrl: `${imgHost}/coin/${c.id}/logo.png` },
             priceUsd: price,
