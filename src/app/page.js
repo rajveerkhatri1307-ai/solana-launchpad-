@@ -5,6 +5,7 @@ import { fetchSolanaCoins } from "./fetchSolanaCoins";
 import Navbar from "./Navbar";
 import LiveTicker from "./LiveTicker";
 import HeroBanner from "./HeroBanner";
+import HomeHubPage from "./HomeHubPage";
 import MarketTerminal from "./MarketTerminal";
 import CalloutsPage from "./CalloutsPage";
 import ToolsTab from "./ToolsTab";
@@ -18,7 +19,7 @@ import LaunchCopilot from "./LaunchCopilot";
 
 export default function HomePage() {
   const [allCoins, setAllCoins] = useState([]);
-  const [section, setSection] = useState("market");
+  const [section, setSection] = useState("home");
   const [watchlist, setWatchlist] = useState([]);
   const [alerts, setAlerts] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -93,20 +94,30 @@ export default function HomePage() {
       </div>
 
       <main className="max-w-7xl w-full mx-auto px-3 py-3 flex-1">
-        {section === "market" && (
-          <>
-            <HeroBanner onOpenCreate={() => setShowCreate(true)} totalCoins={allCoins.length} />
-            <MarketTerminal
-              allCoins={allCoins}
-              loading={loading}
-              refreshing={refreshing}
-              onRefresh={() => loadCoins(true)}
-              onChart={setChartCoin}
-              watchlist={watchlist}
-              onToggleWatch={toggleWatch}
-            />
-          </>
+        {(section === "home" || section === "market") && (
+          <HeroBanner onOpenCreate={() => setShowCreate(true)} totalCoins={allCoins.length} />
         )}
+
+        {section === "home" && (
+          <HomeHubPage
+            allCoins={allCoins}
+            onChart={setChartCoin}
+            onGoToTable={() => setSection("market")}
+          />
+        )}
+
+        {section === "market" && (
+          <MarketTerminal
+            allCoins={allCoins}
+            loading={loading}
+            refreshing={refreshing}
+            onRefresh={() => loadCoins(true)}
+            onChart={setChartCoin}
+            watchlist={watchlist}
+            onToggleWatch={toggleWatch}
+          />
+        )}
+
         {section === "callouts" && <CalloutsPage allCoins={allCoins} onChart={setChartCoin} />}
         {section === "tools" && <ToolsTab />}
         {section === "calculators" && <CalculatorsTab />}
