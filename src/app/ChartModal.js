@@ -74,9 +74,10 @@ export default function ChartModal({
 }) {
   const [copied, setCopied] = useState(false);
   const [imgFailed, setImgFailed] = useState(false);
+  const [checkingPair, setCheckingPair] = useState(true);
   const [hasBinancePair, setHasBinancePair] = useState(false);
   const [candles, setCandles] = useState([]);
-  const [loadingChart, setLoadingChart] = useState(false);
+  const [loadingChart, setLoadingChart] = useState(true);
   const [tf, setTf] = useState("15m");
   const [chartType, setChartType] = useState("candles");
   const [hoverIdx, setHoverIdx] = useState(-1);
@@ -91,13 +92,16 @@ export default function ChartModal({
   useEffect(() => {
     setImgFailed(false);
     setHoverIdx(-1);
+    setCandles([]);
     setHasBinancePair(false);
+    setCheckingPair(true);
+    setLoadingChart(true);
+
     if (!coin) return;
 
     let cancelled = false;
 
     const initChart = async () => {
-      // Only use Binance TradingView embed if the USDT spot pair actually exists on Binance
       if (!isSolana && /^[A-Z0-9]{2,10}$/.test(symbol)) {
         try {
           const bnCheck = await fetch(
@@ -105,13 +109,16 @@ export default function ChartModal({
           );
           if (bnCheck.ok && !cancelled) {
             setHasBinancePair(true);
+            setCheckingPair(false);
+            setLoadingChart(false);
             return;
           }
         } catch {}
       }
 
       if (cancelled) return;
-      setLoadingChart(true);
+      setCheckingPair(false);
+
       try {
         const bars = await loadCandleBars(coin, tf);
         if (!cancelled) setCandles(bars);
@@ -212,9 +219,14 @@ export default function ChartModal({
             <div><span className="text-[10px] text-emerald-200/50 block">Liquidity</span><b className="text-white">{fmtUsd(coin.liquidity?.usd)}</b></div>
           </div>
 
-          {hasBinancePair ? (
+          {checkingPair ? (
+            <div className="bg-[#040a07] border border-emerald-900/60 rounded-xl h-[360px] flex flex-col items-center justify-center gap-2 text-emerald-300/80">
+              <RefreshCw className="w-6 h-6 animate-spin text-emerald-400" />
+              <span className="font-bold text-xs">Loading {symbol} live chart...</span>
+            </div>
+          ) : hasBinancePair ? (
             <div className="bg-[#040a07] border border-emerald-900/60 rounded-xl overflow-hidden h-[360px] w-full">
-              <GlobalTradingViewWidget symbol={symbol} />
+              <GlobalTradingViewWidget key={symbol} symbol={symbol} />
             </div>
           ) : (
             <div className="bg-[#040a07] border border-emerald-900/60 rounded-xl p-3">
@@ -247,7 +259,7 @@ export default function ChartModal({
               </div>
 
               <div className="text-[10px] font-mono mb-1.5 flex flex-wrap items-center gap-2 min-h-[16px]">
-                {activeCandle ? (
+                {activeCandle && !loadingChart ? (
                   <>
                     <span className="text-emerald-200/70">O <b className="text-white">{formatExactPrice(activeCandle.o)}</b></span>
                     <span className="text-emerald-200/70">H <b className="text-white">{formatExactPrice(activeCandle.h)}</b></span>
@@ -255,11 +267,18 @@ export default function ChartModal({
                     <span className="text-emerald-200/70">C <b className={Number(barPct) >= 0 ? "text-emerald-400" : "text-red-400"}>{formatExactPrice(activeCandle.c)} ({Number(barPct) >= 0 ? "+" : ""}{barPct}%)</b></span>
                   </>
                 ) : (
-                  <span className="text-emerald-300/80">Syncing live {tf.toUpperCase()} candles...</span>
+                  <span className="text-emerald-300/80">Loading {symbol} {tf.toUpperCase()} candles...</span>
                 )}
               </div>
 
-              <InteractiveChartCanvas bars={liveBars} chartType={chartType} up={up} hoverIdx={hoverIdx} setHoverIdx={setHoverIdx} />
+              {loadingChart ? (
+                <div className="h-[310px] flex flex-col items-center justify-center gap-2 text-emerald-300/80">
+                  <RefreshCw className="w-6 h-6 animate-spin text-emerald-400" />
+                  <span className="font-bold text-xs">Loading {symbol} candlesticks...</span>
+                </div>
+              ) : (
+                <InteractiveChartCanvas key={`${mint}-${tf}`} bars={liveBars} chartType={chartType} up={up} hoverIdx={hoverIdx} setHoverIdx={setHoverIdx} />
+              )}
 
               <div className="mt-2 pt-2 border-t border-emerald-900/50 flex items-center justify-between gap-2">
                 <span className="text-[10px] font-bold text-emerald-200/60">Intraday Scalping:</span>
