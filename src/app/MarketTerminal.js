@@ -140,10 +140,22 @@ export default function MarketTerminal({
     return () => clearTimeout(id);
   }, [query]);
 
+  // Deduplicate global coins by uppercase symbol (keeping higher volume/sparkline entry) & Solana tokens by mint address
   const combinedCoins = useMemo(() => {
     const map = new Map();
-    extraCoins.forEach((c) => { if (c.baseToken?.address) map.set(c.baseToken.address, c); });
-    allCoins.forEach((c) => { if (c.baseToken?.address) map.set(c.baseToken.address, c); });
+    const upsert = (c) => {
+      const addr = c?.baseToken?.address || "";
+      const sym = (c?.baseToken?.symbol || "").toUpperCase();
+      if (!addr) return;
+      const dedupeKey = addr.length >= 32 ? addr : `GLOBAL_${sym || addr}`;
+      const existing = map.get(dedupeKey);
+      if (!existing || (c.sparkline && !existing.sparkline) || Number(c.marketCap || 0) > Number(existing.marketCap || 0)) {
+        map.set(dedupeKey, existing ? { ...existing, ...c, info: { imageUrl: c.info?.imageUrl || existing.info?.imageUrl || "" }, sparkline: c.sparkline || existing.sparkline } : c);
+      }
+    };
+
+    extraCoins.forEach(upsert);
+    allCoins.forEach(upsert);
 
     return Array.from(map.values()).map((c) => {
       const sym = (c.baseToken?.symbol || "").toUpperCase();
