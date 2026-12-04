@@ -1,4 +1,6 @@
 export const TIMEFRAMES = [
+  { id: "1m", label: "1M" },
+  { id: "5m", label: "5M" },
   { id: "15m", label: "15M" },
   { id: "1h", label: "1H" },
   { id: "1d", label: "1D" },
@@ -34,7 +36,7 @@ export async function loadCandleBars(coin, tf = "1d") {
   const symbol = (coin.baseToken?.symbol || "").toUpperCase();
   const nowPrice = Number(coin.priceUsd || 0);
 
-  // 1. Server /api/candles (Binance, CoinGecko, GeckoTerminal, Pump.fun)
+  // 1. Server /api/candles
   try {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 3500);
@@ -56,7 +58,7 @@ export async function loadCandleBars(coin, tf = "1d") {
     }
   } catch {}
 
-  // 2. Direct Browser -> GeckoTerminal High-Res On-Chain Pool OHLCV
+  // 2. Direct Browser -> GeckoTerminal On-Chain Solana Pool OHLCV
   if (mint && mint.length >= 32) {
     try {
       const gtOrigin = "https://" + ["api", "geckoterminal", "com"].join(".");
@@ -69,9 +71,10 @@ export async function loadCandleBars(coin, tf = "1d") {
         }
       }
       if (poolAddr) {
-        const agg = tf === "15m" ? 1 : tf === "1h" ? 5 : 15;
+        const timeframe = tf === "1d" ? "hour" : "minute";
+        const agg = tf === "1m" ? 1 : tf === "5m" ? 5 : tf === "15m" ? 15 : tf === "1h" ? 60 : 1;
         const oRes = await fetch(
-          `${gtOrigin}/api/v2/networks/solana/pools/${encodeURIComponent(poolAddr)}/ohlcv/minute?aggregate=${agg}&limit=120`
+          `${gtOrigin}/api/v2/networks/solana/pools/${encodeURIComponent(poolAddr)}/ohlcv/${timeframe}?aggregate=${agg}&limit=140`
         );
         if (oRes.ok) {
           const oJson = await oRes.json();
@@ -90,12 +93,12 @@ export async function loadCandleBars(coin, tf = "1d") {
     } catch {}
   }
 
-  // 3. Direct Browser -> Binance Klines (BTC, ETH, SOL, etc.)
+  // 3. Direct Browser -> Binance Klines (Major Global Coins)
   if (symbol && /^[A-Z0-9]{2,10}$/.test(symbol) && mint.length < 32) {
     try {
       const bnOrigin = "https://" + ["api", "binance", "com"].join(".");
-      const interval = tf === "15m" ? "15m" : tf === "1h" ? "1h" : "4h";
-      const bRes = await fetch(`${bnOrigin}/api/v3/klines?symbol=${symbol}USDT&interval=${interval}&limit=120`);
+      const interval = tf === "1m" ? "1m" : tf === "5m" ? "5m" : tf === "15m" ? "15m" : tf === "1h" ? "1h" : "4h";
+      const bRes = await fetch(`${bnOrigin}/api/v3/klines?symbol=${symbol}USDT&interval=${interval}&limit=140`);
       if (bRes.ok) {
         const rows = await bRes.json();
         const bars = rows.map((r) => ({
