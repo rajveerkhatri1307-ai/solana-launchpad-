@@ -18,28 +18,26 @@ export function useLiveChartTick(coin) {
       if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
       try {
         if (isSolana) {
-          const dexUrl = "https://" + ["api", "dexscreener", "com"].join(".") + `/latest/dex/tokens/${encodeURIComponent(mint)}`;
-          const res = await fetch(dexUrl, { cache: "no-store" });
+          const jupUrl = "https://" + ["api", "jup", "ag"].join(".") + `/price/v2?ids=${encodeURIComponent(mint)}`;
+          const res = await fetch(jupUrl, { cache: "no-store" });
           if (res.ok) {
             const json = await res.json();
-            const pairs = (json.pairs || []).filter((p) => p.chainId === "solana");
-            pairs.sort((a, b) => Number(b.liquidity?.usd || 0) - Number(a.liquidity?.usd || 0));
-            const p = Number(pairs.at(0)?.priceUsd || 0);
-            if (p > 0) setLivePrice(p);
+            const p = Number(json?.data?.[mint]?.price || 0);
+            if (p > 0 && Number.isFinite(p)) setLivePrice(p);
           }
         } else if (sym && /^[A-Z0-9]{2,10}$/.test(sym)) {
           const bnUrl = "https://" + ["api", "binance", "com"].join(".") + `/api/v3/ticker/price?symbol=${sym}USDT`;
           const res = await fetch(bnUrl, { cache: "no-store" });
           if (res.ok) {
             const json = await res.json();
-            const p = Number(json.price || 0);
-            if (p > 0) setLivePrice(p);
+            const p = Number(json?.price || 0);
+            if (p > 0 && Number.isFinite(p)) setLivePrice(p);
           }
         }
       } catch {}
     };
 
-    const id = setInterval(fetchTick, 6000);
+    const id = setInterval(fetchTick, 5000);
     return () => clearInterval(id);
   }, [coin]);
 
