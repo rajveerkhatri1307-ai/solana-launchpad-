@@ -1,8 +1,19 @@
 "use client";
 
 import React, { useEffect, useRef } from "react";
-import { createChart, ColorType } from "lightweight-charts";
+import { createChart, ColorType, LineStyle } from "lightweight-charts";
 import { formatExactPrice } from "./chartHelpers";
+
+function calcEma(values, period) {
+  const k = 2 / (period + 1);
+  const out = [];
+  let prev = values[0];
+  for (let i = 0; i < values.length; i++) {
+    prev = i === 0 ? values[0] : values[i] * k + prev * (1 - k);
+    out.push(prev);
+  }
+  return out;
+}
 
 export default function InteractiveChartCanvas({ bars, chartType, up, setHoverIdx }) {
   const containerRef = useRef(null);
@@ -13,15 +24,15 @@ export default function InteractiveChartCanvas({ bars, chartType, up, setHoverId
 
     const chart = createChart(el, {
       width: el.clientWidth || 600,
-      height: 290,
+      height: 310,
       layout: {
         background: { type: ColorType.Solid, color: "#040a07" },
-        textColor: "rgba(167, 243, 208, 0.78)",
+        textColor: "rgba(167, 243, 208, 0.8)",
         fontSize: 10,
       },
       grid: {
-        vertLines: { color: "rgba(16, 185, 129, 0.08)" },
-        horzLines: { color: "rgba(16, 185, 129, 0.08)" },
+        vertLines: { color: "rgba(16, 185, 129, 0.07)" },
+        horzLines: { color: "rgba(16, 185, 129, 0.07)" },
       },
       rightPriceScale: {
         borderColor: "rgba(16, 185, 129, 0.25)",
@@ -33,8 +44,8 @@ export default function InteractiveChartCanvas({ bars, chartType, up, setHoverId
         secondsVisible: false,
       },
       crosshair: {
-        vertLine: { color: "rgba(52, 211, 153, 0.45)", labelBackgroundColor: "#064e3b" },
-        horzLine: { color: "rgba(52, 211, 153, 0.45)", labelBackgroundColor: "#064e3b" },
+        vertLine: { color: "rgba(52, 211, 153, 0.5)", labelBackgroundColor: "#064e3b" },
+        horzLine: { color: "rgba(52, 211, 153, 0.5)", labelBackgroundColor: "#064e3b" },
       },
       localization: {
         priceFormatter: (p) => formatExactPrice(p),
@@ -44,7 +55,7 @@ export default function InteractiveChartCanvas({ bars, chartType, up, setHoverId
     const unique = [];
     let lastT = 0;
     bars.forEach((b, i) => {
-      const rawT = b.t > 1e12 ? Math.floor(b.t / 1000) : b.t > 1e9 ? Math.floor(b.t) : 1700000000 + i * 900;
+      const rawT = b.t > 1e12 ? Math.floor(b.t / 1000) : b.t > 1e9 ? Math.floor(b.t) : 1700000000 + i * 300;
       const t = rawT <= lastT ? lastT + 60 : rawT;
       lastT = t;
       unique.push({
@@ -79,14 +90,46 @@ export default function InteractiveChartCanvas({ bars, chartType, up, setHoverId
       chartType === "line" ? unique.map((u) => ({ time: u.time, value: u.close })) : unique
     );
 
+    // High / Low Reference Price Lines
+    const periodHigh = Math.max(...unique.map((u) => u.high));
+    const periodLow = Math.min(...unique.map((u) => u.low));
+    mainSeries.createPriceLine({
+      price: periodHigh,
+      color: "rgba(52, 211, 153, 0.45)",
+      lineWidth: 1,
+      lineStyle: LineStyle.Dashed,
+      axisLabelVisible: true,
+      title: "HIGH",
+    });
+    mainSeries.createPriceLine({
+      price: periodLow,
+      color: "rgba(248, 113, 113, 0.45)",
+      lineWidth: 1,
+      lineStyle: LineStyle.Dashed,
+      axisLabelVisible: true,
+      title: "LOW",
+    });
+
+    // EMA 9 (Gold) & EMA 21 (Cyan) Trend Lines
+    if (unique.length >= 10) {
+      const closes = unique.map((u) => u.close);
+      const ema9 = calcEma(closes, 9);
+      const ema21 = calcEma(closes, 21);
+
+      const s9 = chart.addLineSeries({ color: "#facc15", lineWidth: 1.3, priceLineVisible: false, lastValueVisible: false });
+      const s21 = chart.addLineSeries({ color: "#38bdf8", lineWidth: 1.3, priceLineVisible: false, lastValueVisible: false });
+
+      s9.setData(unique.map((u, idx) => ({ time: u.time, value: ema9[idx] })));
+      s21.setData(unique.map((u, idx) => ({ time: u.time, value: ema21[idx] })));
+    }
+
+    // Dedicated Bottom Volume Histogram
     if (unique.some((u) => u.volume > 0)) {
       const volSeries = chart.addHistogramSeries({
         priceFormat: { type: "volume" },
         priceScaleId: "",
       });
-      volSeries.priceScale().applyOptions({
-        scaleMargins: { top: 0.8, bottom: 0 },
-      });
+      volSeries.priceScale().applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
       volSeries.setData(
         unique.map((u) => ({
           time: u.time,
@@ -117,11 +160,11 @@ export default function InteractiveChartCanvas({ bars, chartType, up, setHoverId
 
   if (!Array.isArray(bars) || bars.length === 0) {
     return (
-      <div className="h-[290px] flex items-center justify-center text-[11px] text-emerald-300/75">
-        Loading live candlesticks...
+      <div className="h-[310px] flex items-center justify-center text-[11px] text-emerald-300/75">
+        Syncing live on-chain candlesticks...
       </div>
     );
   }
 
-  return <div ref={containerRef} className="w-full h-[290px]" />;
+  return <div ref={containerRef} className="w-full h-[310px]" />;
 }
