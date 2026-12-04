@@ -17,7 +17,7 @@ import {
 } from "@solana/spl-token";
 import LogoPickerBox from "./LogoPickerBox";
 
-const TREASURY_WALLET = "6h18oT2y311f21A910d0f3A8245B559887C1D7D12345"; // Uses env NEXT_PUBLIC_TREASURY_WALLET if set
+const TREASURY_WALLET = "6h18oT2y311f21A910d0f3A8245B559887C1D7D12345";
 
 export default function CreateModal({ onClose }) {
   const { connection } = useConnection();
@@ -88,7 +88,6 @@ export default function CreateModal({ onClose }) {
       const treasuryAddr = process.env.NEXT_PUBLIC_TREASURY_WALLET || TREASURY_WALLET;
       const tx = new Transaction();
 
-      // 1. 0.01 SOL Launchpad Platform Fee
       try {
         const treasuryPubkey = new PublicKey(treasuryAddr);
         tx.add(
@@ -100,7 +99,6 @@ export default function CreateModal({ onClose }) {
         );
       } catch {}
 
-      // 2. Create & Initialize SPL Mint Account
       tx.add(
         SystemProgram.createAccount({
           fromPubkey: publicKey,
@@ -114,7 +112,6 @@ export default function CreateModal({ onClose }) {
         createMintToInstruction(mintPubkey, userAta, publicKey, rawAmount)
       );
 
-      // 3. Optional Mint & Freeze Authority Revokes for A+ Safety Score
       if (revokeMint) {
         tx.add(createSetAuthorityInstruction(mintPubkey, publicKey, AuthorityType.MintTokens, null));
       }
@@ -142,7 +139,6 @@ export default function CreateModal({ onClose }) {
         createdAt: Date.now(),
       };
 
-      // Save immediately to My Coins (localStorage)
       try {
         const existing = JSON.parse(localStorage.getItem("pumproyal_created_coins") || "[]");
         const nextList = [createdRecord, ...(Array.isArray(existing) ? existing : [])];
@@ -205,7 +201,6 @@ export default function CreateModal({ onClose }) {
               </button>
             </div>
 
-            {/* Only External Link Allowed: ~0.02 SOL Meteora Pool Creation */}
             <div className="bg-emerald-950/35 border border-emerald-500/40 rounded-xl p-3.5 space-y-2 text-left">
               <div className="flex items-center gap-2">
                 <Droplets className="w-4 h-4 text-emerald-400 shrink-0" />
@@ -255,15 +250,6 @@ export default function CreateModal({ onClose }) {
                 />
               </div>
             </div>
-
-            <LogoPickerBox
-              symbol={symbol}
-              previewUrl={logoPreview}
-              onSelectFile={(file, url) => {
-                setLogoFile(file);
-                setLogoPreview(url);
-              }}
-            />
 
             <div>
               <label className="text-[10px] font-bold text-emerald-200/80 block mb-1">Description</label>
@@ -316,6 +302,16 @@ export default function CreateModal({ onClose }) {
                 </div>
               </label>
             </div>
+
+            {/* Coin Logo Studio positioned cleanly at the end */}
+            <LogoPickerBox
+              symbol={symbol}
+              previewUrl={logoPreview}
+              onSelectFile={(file, url) => {
+                setLogoFile(file);
+                setLogoPreview(url);
+              }}
+            />
 
             <button
               type="submit"
