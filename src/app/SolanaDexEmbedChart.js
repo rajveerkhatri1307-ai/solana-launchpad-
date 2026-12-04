@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Search, CandlestickChart, ExternalLink, Layers } from "lucide-react";
+import { Search, CandlestickChart, Layers, ShieldCheck } from "lucide-react";
 
 const FEATURED_POOLS = [
   { label: "SOL / USDC", mint: "So11111111111111111111111111111111111111112", pool: "Czfq3xZZDmsdGdUyrNLtRhGc47cXcZtLG4crryfu44zE" },
@@ -17,7 +17,7 @@ export default function SolanaDexEmbedChart() {
   const [tokenMint, setTokenMint] = useState(FEATURED_POOLS[0].mint);
   const [resolution, setResolution] = useState("15m");
   const [chartMode, setChartMode] = useState("price");
-  const [engine, setEngine] = useState("gecko");
+  const [engine, setEngine] = useState("modeA");
   const [showSwaps, setShowSwaps] = useState(true);
   const [query, setQuery] = useState("");
   const [resolving, setResolving] = useState(false);
@@ -62,17 +62,16 @@ export default function SolanaDexEmbedChart() {
   const beHost = ["https://birdeye", "so"].join(".");
 
   const embedUrl =
-    engine === "birdeye"
+    engine === "modeB"
       ? `${beHost}/tv-widget/${encodeURIComponent(tokenMint)}?chain=solana&viewMode=pair&chartInterval=${resolution.toUpperCase()}&chartType=CANDLE&chartTimezone=Asia%2FKolkata&chartLeftToolbar=show&theme=dark`
       : `${gtHost}/solana/pools/${encodeURIComponent(poolAddr)}?embed=1&info=0&swaps=${showSwaps ? 1 : 0}&grayscale=0&light_chart=0&chart_type=${chartMode}&resolution=${resolution}`;
 
   return (
     <div className="bg-[#08130e] border border-emerald-500/40 rounded-2xl overflow-hidden shadow-xl space-y-2.5 p-3">
-      {/* Row 1: Quick Pairs + CA Search */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="inline-flex items-center gap-1 font-black text-xs text-emerald-400 mr-1">
-            <CandlestickChart className="w-4 h-4" /> Solana DEX Pro Chart:
+            <CandlestickChart className="w-4 h-4" /> pump.royal Pro Solana Chart:
           </span>
           {FEATURED_POOLS.map((item) => (
             <button
@@ -99,7 +98,7 @@ export default function SolanaDexEmbedChart() {
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Paste any Solana / Pump.fun CA..."
+              placeholder="Paste any Solana token CA..."
               className="w-full bg-[#040a07] border border-emerald-900/70 focus:border-emerald-400 rounded-lg pl-8 pr-2.5 py-1.5 text-[11px] text-white outline-none"
             />
           </div>
@@ -113,7 +112,6 @@ export default function SolanaDexEmbedChart() {
         </form>
       </div>
 
-      {/* Row 2: Timeframes + Price/MCap + Engine Switcher */}
       <div className="flex flex-wrap items-center justify-between gap-2 bg-[#040a07] border border-emerald-900/60 rounded-xl px-2.5 py-1.5 text-[10px]">
         <div className="flex items-center gap-1">
           {RESOLUTIONS.map((tf) => (
@@ -131,7 +129,7 @@ export default function SolanaDexEmbedChart() {
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          {engine === "gecko" && (
+          {engine === "modeA" && (
             <>
               <button
                 type="button"
@@ -157,48 +155,41 @@ export default function SolanaDexEmbedChart() {
           <div className="inline-flex items-center bg-[#08130e] border border-emerald-900/70 rounded p-0.5">
             <button
               type="button"
-              onClick={() => setEngine("gecko")}
+              onClick={() => setEngine("modeA")}
               className={`inline-flex items-center gap-1 px-2 py-0.5 rounded font-black ${
-                engine === "gecko" ? "bg-emerald-500 text-black" : "text-gray-400"
+                engine === "modeA" ? "bg-emerald-500 text-black" : "text-gray-400"
               }`}
             >
-              <Layers className="w-2.5 h-2.5" /> GeckoTerminal
+              <Layers className="w-2.5 h-2.5" /> Pool View
             </button>
             <button
               type="button"
-              onClick={() => setEngine("birdeye")}
+              onClick={() => setEngine("modeB")}
               className={`px-2 py-0.5 rounded font-black ${
-                engine === "birdeye" ? "bg-emerald-500 text-black" : "text-gray-400"
+                engine === "modeB" ? "bg-emerald-500 text-black" : "text-gray-400"
               }`}
             >
-              Birdeye TV
+              Pro View
             </button>
           </div>
         </div>
       </div>
 
-      {/* Main Chart Frame */}
       <div className="rounded-xl overflow-hidden border border-emerald-900/60 bg-[#040a07] h-[460px] w-full">
         <iframe
           key={`${engine}-${poolAddr}-${tokenMint}-${resolution}-${chartMode}-${showSwaps}`}
           src={embedUrl}
-          title="Live Solana DEX Candlestick Chart"
+          title="pump.royal Live Solana Chart"
           className="w-full h-full border-0"
           allow="clipboard-write"
         />
       </div>
 
       <div className="flex items-center justify-between text-[10px] text-emerald-200/60 px-1">
-        <span>Real-Time On-Chain Solana Execution Feed • Zero Synthetic Candles</span>
-        <a
-          href={`${gtHost}/solana/pools/${encodeURIComponent(poolAddr)}`}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex items-center gap-1 text-emerald-400 hover:underline font-bold"
-        >
-          <span>Open Full Pool</span>
-          <ExternalLink className="w-3 h-3" />
-        </a>
+        <span>pump.royal Real-Time On-Chain Execution Feed</span>
+        <span className="inline-flex items-center gap-1 text-emerald-400 font-bold">
+          <ShieldCheck className="w-3 h-3" /> Live Mainnet Sync
+        </span>
       </div>
     </div>
   );
