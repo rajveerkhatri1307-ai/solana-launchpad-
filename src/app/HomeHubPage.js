@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import LiveOraclePulseBar from "./LiveOraclePulseBar";
 import LiveTradeTapeAndMovers from "./LiveTradeTapeAndMovers";
 import SolanaMoonshotRunners from "./SolanaMoonshotRunners";
@@ -13,18 +13,35 @@ import TradingViewTechnicalWidget from "./TradingViewTechnicalWidget";
 import TradingViewScreener from "./TradingViewScreener";
 
 export default function HomeHubPage({ allCoins = [], onChart, onGoToTable }) {
+  const [showProCharts, setShowProCharts] = useState(false);
+
+  // Defer heavy chart & screener scripts by 900ms so Pro Hub opens instantaneously
+  useEffect(() => {
+    const t = setTimeout(() => setShowProCharts(true), 900);
+    return () => clearTimeout(t);
+  }, []);
+
   return (
     <div className="space-y-4">
       <LiveOraclePulseBar />
       <LiveTradeTapeAndMovers onChart={onChart} />
+      <KingSpotlight allCoins={allCoins} onChart={onChart} />
       <SolanaMoonshotRunners onChart={onChart} />
       <SolanaLiveDiscoveryFeed onChart={onChart} />
-      <KingSpotlight allCoins={allCoins} onChart={onChart} />
       <LiveTopGainersAndLosers onChart={onChart} />
-      <SolanaDexEmbedChart />
-      <CryptoHeatmapAndCompare />
-      <TradingViewTechnicalWidget />
-      <TradingViewScreener />
+
+      {showProCharts ? (
+        <>
+          <SolanaDexEmbedChart />
+          <CryptoHeatmapAndCompare />
+          <TradingViewTechnicalWidget />
+          <TradingViewScreener />
+        </>
+      ) : (
+        <div className="bg-[#08130e] border border-emerald-900/60 rounded-2xl p-6 text-center text-xs text-emerald-300/75">
+          Initializing Pro Charts &amp; Global Screener...
+        </div>
+      )}
 
       {onGoToTable && (
         <div className="text-center pt-1">
