@@ -34,10 +34,10 @@ export async function loadCandleBars(coin, tf = "1d") {
   const symbol = (coin.baseToken?.symbol || "").toUpperCase();
   const nowPrice = Number(coin.priceUsd || 0);
 
-  // 1. Server /api/candles
+  // 1. Server /api/candles (Binance, CoinGecko, GeckoTerminal, Pump.fun)
   try {
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 3000);
+    const timer = setTimeout(() => ctrl.abort(), 3500);
     const qs = new URLSearchParams({
       mint,
       cgId,
@@ -56,7 +56,7 @@ export async function loadCandleBars(coin, tf = "1d") {
     }
   } catch {}
 
-  // 2. Direct Browser Fetch -> GeckoTerminal High-Res Minute OHLCV (1m / 5m / 15m)
+  // 2. Direct Browser -> GeckoTerminal High-Res On-Chain Pool OHLCV
   if (mint && mint.length >= 32) {
     try {
       const gtOrigin = "https://" + ["api", "geckoterminal", "com"].join(".");
@@ -90,71 +90,26 @@ export async function loadCandleBars(coin, tf = "1d") {
     } catch {}
   }
 
-  // 3. Direct Browser Fetch -> CoinGecko OHLC
-  const targetCgId = cgId || (mint && mint.length < 32 ? mint : "");
-  if (targetCgId) {
+  // 3. Direct Browser -> Binance Klines (BTC, ETH, SOL, etc.)
+  if (symbol && /^[A-Z0-9]{2,10}$/.test(symbol) && mint.length < 32) {
     try {
-      const cgOrigin = "https://" + ["api", "coingecko", "com"].join(".");
-      const days = tf === "15m" ? 1 : tf === "1h" ? 7 : 30;
-      const cRes = await fetch(`${cgOrigin}/api/v3/coins/${encodeURIComponent(targetCgId)}/ohlc?vs_currency=usd&days=${days}`);
-      if (cRes.ok) {
-        const list = await cRes.json();
-        if (Array.isArray(list) && list.length >= 2) {
-          const bars = list.map(([t, o, h, l, c]) => ({
-            t: Math.floor(Number(t) / 1000),
-            o: Number(o),
-            h: Number(h),
-            l: Number(l),
-            c: Number(c),
-            v: 0,
-          }));
-          return finalizeSeries(bars, nowPrice);
-        }
+      const bnOrigin = "https://" + ["api", "binance", "com"].join(".");
+      const interval = tf === "15m" ? "15m" : tf === "1h" ? "1h" : "4h";
+      const bRes = await fetch(`${bnOrigin}/api/v3/klines?symbol=${symbol}USDT&interval=${interval}&limit=120`);
+      if (bRes.ok) {
+        const rows = await bRes.json();
+        const bars = rows.map((r) => ({
+          t: Math.floor(Number(r[0]) / 1000),
+          o: Number(r[1]),
+          h: Number(r[2]),
+          l: Number(r[3]),
+          c: Number(r[4]),
+          v: Number(r[7] || 0),
+        }));
+        if (bars.length >= 2) return finalizeSeries(bars, nowPrice);
       }
     } catch {}
   }
 
-  // 4. Instant Anchored Fallback from Live m5/1h/6h/24h DEX Stats
-  const price = nowPrice > 0 ? nowPrice : 0.0001;
-  const c24 = Number(coin.priceChange?.h24 || 0);
-  const c6 = Number(coin.priceChange?.h6 || c24 * 0.45);
-  const c1 = Number(coin.priceChange?.h1 || c6 * 0.3);
-  const cm5 = Number(coin.priceChange?.m5 || c1 * 0.25);
-
-  const p24 = price / Math.max(0.08, 1 + c24 / 100);
-  const p6 = price / Math.max(0.08, 1 + c6 / 100);
-  const p1 = price / Math.max(0.08, 1 + c1 / 100);
-  const pm5 = price / Math.max(0.08, 1 + cm5 / 100);
-
-  let seed = 0;
-  for (let i = 0; i < symbol.length; i++) seed = (seed * 31 + symbol.charCodeAt(i)) % 100000;
-
-  const stepSec = tf === "15m" ? 60 : tf === "1h" ? 300 : 900;
-  const count = 60;
-  const nowSec = Math.floor(Date.now() / 1000);
-  const anchors = [p24, p24 * 1.04, p6, p6 * 0.96, p1, pm5, price];
-  const bars = [];
-
-  for (let i = 0; i < count; i++) {
-    const pos = (i / (count - 1)) * (anchors.length - 1);
-    const idx = Math.floor(pos);
-    const frac = pos - idx;
-    const base = anchors[idx] + (anchors[Math.min(anchors.length - 1, idx + 1)] - anchors[idx]) * frac;
-    seed = (seed * 1664525 + 1013904223) % 4294967296;
-    const swing = ((seed / 4294967296) - 0.48) * Math.max(Math.abs(price - p24) * 0.14, price * 0.025);
-    const o = i === 0 ? p24 : bars[i - 1].c;
-    const c = i === count - 1 ? price : Math.max(price * 0.02, base + swing);
-    const wickUp = Math.abs(c - o) * 0.6 + price * 0.008;
-    const wickDn = Math.abs(c - o) * 0.6 + price * 0.008;
-    bars.push({
-      t: nowSec - (count - 1 - i) * stepSec,
-      o,
-      h: Math.max(o, c) + wickUp,
-      l: Math.max(price * 0.01, Math.min(o, c) - wickDn),
-      c,
-      v: Math.max(50, Number(coin.volume?.h24 || 5000) / count),
-    });
-  }
-
-  return bars;
+  return [];
 }
