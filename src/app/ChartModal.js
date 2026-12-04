@@ -20,6 +20,14 @@ const SCALP_TFS = [
   { id: "15m", label: "15M" },
 ];
 
+const TF_SECONDS = {
+  "1m": 60,
+  "5m": 300,
+  "15m": 900,
+  "1h": 3600,
+  "1d": 86400,
+};
+
 export default function ChartModal({
   coin,
   onClose,
@@ -54,16 +62,31 @@ export default function ChartModal({
       .finally(() => setLoadingChart(false));
   }, [coin, tf, reloadTick]);
 
+  // Updates active candle tick-by-tick AND spawns a fresh candle when a new timeframe bucket begins
   const liveBars = useMemo(() => {
     if (!Array.isArray(candles) || candles.length === 0 || !livePrice) return candles;
     const copy = [...candles];
     const last = { ...copy.at(-1) };
-    last.c = livePrice;
-    last.h = Math.max(Number(last.h || livePrice), livePrice);
-    last.l = Math.min(Number(last.l || livePrice), livePrice);
-    copy[copy.length - 1] = last;
+    const step = TF_SECONDS[tf] || 900;
+    const nowBucket = Math.floor(Date.now() / 1000 / step) * step;
+
+    if (nowBucket > Number(last.t || 0)) {
+      copy.push({
+        t: nowBucket,
+        o: last.c,
+        h: Math.max(last.c, livePrice),
+        l: Math.min(last.c, livePrice),
+        c: livePrice,
+        v: 0,
+      });
+    } else {
+      last.c = livePrice;
+      last.h = Math.max(Number(last.h || livePrice), livePrice);
+      last.l = Math.min(Number(last.l || livePrice), livePrice);
+      copy[copy.length - 1] = last;
+    }
     return copy;
-  }, [candles, livePrice]);
+  }, [candles, livePrice, tf]);
 
   if (!coin) return null;
 
@@ -127,7 +150,6 @@ export default function ChartModal({
           </div>
 
           <div className="bg-[#040a07] border border-emerald-900/60 rounded-xl p-3">
-            {/* Top Bar Above Chart: 1H & 1D */}
             <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
               <div className="flex items-center gap-1.5">
                 {TOP_TFS.map((t) => (
@@ -171,7 +193,6 @@ export default function ChartModal({
 
             <InteractiveChartCanvas bars={liveBars} chartType={chartType} up={up} hoverIdx={hoverIdx} setHoverIdx={setHoverIdx} />
 
-            {/* Bottom Scalping Bar Below Chart: 1M, 5M, 15M */}
             <div className="mt-2 pt-2 border-t border-emerald-900/50 flex items-center justify-between gap-2">
               <span className="text-[10px] font-bold text-emerald-200/60">Intraday Scalping:</span>
               <div className="flex items-center gap-1.5">
