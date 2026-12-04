@@ -17,12 +17,10 @@ import ChartModal from "./ChartModal";
 import LaunchCopilot from "./LaunchCopilot";
 
 export default function HomePage() {
-  const [allCoins, setAllCoins] = useState(new Array());
-  const [streamPage, setStreamPage] = useState(1);
-  const [loadingMore, setLoadingMore] = useState(false);
+  const [allCoins, setAllCoins] = useState([]);
   const [section, setSection] = useState("market");
-  const [watchlist, setWatchlist] = useState(new Array());
-  const [alerts, setAlerts] = useState(new Array());
+  const [watchlist, setWatchlist] = useState([]);
+  const [alerts, setAlerts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
@@ -35,7 +33,7 @@ export default function HomePage() {
       const a = JSON.parse(localStorage.getItem("pumproyal_alerts") || "[]");
       if (Array.isArray(a)) setAlerts(a);
     } catch {}
-  }, new Array());
+  }, []);
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -55,36 +53,21 @@ export default function HomePage() {
   const addAlert = (item) => saveList("pumproyal_alerts", setAlerts, (p) => [item, ...p]);
   const deleteAlert = (id) => saveList("pumproyal_alerts", setAlerts, (p) => p.filter((a) => a.id !== id));
 
-  const mergeCoins = (existing, incoming) => {
-    const map = new Map();
-    existing.forEach((c) => {
-      const k = c.baseToken?.address;
-      if (k) map.set(k, c);
-    });
-    incoming.forEach((c) => {
-      const k = c.baseToken?.address;
-      if (k) map.set(k, c);
-    });
-    return Array.from(map.values());
-  };
-
   const loadCoins = async (manual = false) => {
     if (manual) setRefreshing(true);
     try {
       const list = await fetchSolanaCoins(1);
       if (Array.isArray(list) && list.length > 0) {
-        setAllCoins((prev) => {
-          const merged = prev.length > 0 ? mergeCoins(prev, list) : list;
-          setAlerts((oldAlerts) =>
-            oldAlerts.map((a) => {
-              const c = merged.find((x) => x.baseToken?.address === a.addr);
-              if (!c) return a;
-              const hit = a.direction === "above" ? Number(c.priceUsd || 0) >= a.target : Number(c.priceUsd || 0) <= a.target;
-              return hit ? { ...a, triggered: true } : a;
-            })
-          );
-          return merged;
-        });
+        const sliced = list.slice(0, 10000);
+        setAllCoins(sliced);
+        setAlerts((prev) =>
+          prev.map((a) => {
+            const c = sliced.find((x) => x.baseToken?.address === a.addr);
+            if (!c) return a;
+            const hit = a.direction === "above" ? Number(c.priceUsd || 0) >= a.target : Number(c.priceUsd || 0) <= a.target;
+            return hit ? { ...a, triggered: true } : a;
+          })
+        );
       }
     } catch {} finally {
       setLoading(false);
@@ -92,26 +75,11 @@ export default function HomePage() {
     }
   };
 
-  const loadMoreCoins = async () => {
-    if (loadingMore) return;
-    setLoadingMore(true);
-    try {
-      const nextPage = streamPage + 1;
-      const more = await fetchSolanaCoins(nextPage);
-      if (Array.isArray(more) && more.length > 0) {
-        setAllCoins((prev) => mergeCoins(prev, more));
-        setStreamPage(nextPage);
-      }
-    } catch {} finally {
-      setLoadingMore(false);
-    }
-  };
-
   useEffect(() => {
     loadCoins();
     const id = setInterval(() => {
       if (!showCreate && !chartCoin && document.visibilityState === "visible") loadCoins(false);
-    }, 30000);
+    }, 8000);
     return () => clearInterval(id);
   }, [showCreate, chartCoin]);
 
@@ -133,8 +101,6 @@ export default function HomePage() {
               loading={loading}
               refreshing={refreshing}
               onRefresh={() => loadCoins(true)}
-              onLoadMore={loadMoreCoins}
-              loadingMore={loadingMore}
               onChart={setChartCoin}
               watchlist={watchlist}
               onToggleWatch={toggleWatch}
