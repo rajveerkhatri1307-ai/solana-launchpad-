@@ -6,7 +6,6 @@ export async function fetchSolanaFirehose(pageNum = 1) {
   const gtHeaders = { Accept: "application/json;version=20230302" };
   const pfHeaders = { Accept: "application/json", "User-Agent": "Mozilla/5.0" };
 
-  // 1. Collect live Solana mints from Pump.fun + DexScreener Boosts
   const mintSet = new Set();
   if (pageNum === 1) {
     const [pfLive, pfTop, dTop, dNew] = await Promise.allSettled([
@@ -28,7 +27,6 @@ export async function fetchSolanaFirehose(pageNum = 1) {
     });
   }
 
-  // 2. Batch-resolve EVERY collected mint through DexScreener for 100% real USD price, 24h %, volume & liquidity
   const mintList = Array.from(mintSet).slice(0, 120);
   const chunks = [mintList.slice(0, 30), mintList.slice(30, 60), mintList.slice(60, 90), mintList.slice(90, 120)].filter((c) => c.length > 0);
 
@@ -49,6 +47,7 @@ export async function fetchSolanaFirehose(pageNum = 1) {
           if (!old || liq > Number(old.liquidity?.usd || 0)) {
             map.set(mint, {
               pairAddress: p.pairAddress || mint,
+              createdAt: p.pairCreatedAt || old?.createdAt || null,
               baseToken: {
                 address: mint,
                 name: (p.baseToken?.name || "Solana Token").slice(0, 28),
@@ -72,7 +71,6 @@ export async function fetchSolanaFirehose(pageNum = 1) {
     })
   );
 
-  // 3. Add verified GeckoTerminal PumpSwap, Pump.fun & Trending Solana pools (real on-chain prices only)
   const baseGt = (pageNum - 1) * 3 + 1;
   const gtPages = [baseGt, baseGt + 1, baseGt + 2];
   const gtUrls = [
@@ -107,6 +105,7 @@ export async function fetchSolanaFirehose(pageNum = 1) {
       if (!old || liq > Number(old.liquidity?.usd || 0)) {
         map.set(mint, {
           pairAddress: attr.address || mint,
+          createdAt: attr.pool_created_at || old?.createdAt || null,
           baseToken: { address: mint, name: (meta?.name || sym).slice(0, 28), symbol: sym.slice(0, 12) },
           info: { imageUrl: meta?.image_url || old?.info?.imageUrl || "" },
           priceUsd: price,
