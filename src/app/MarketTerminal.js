@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { RefreshCw, Search, LayoutGrid, List, Star, Flame, TrendingDown, Crown, Zap } from "lucide-react";
+import { RefreshCw, Search, LayoutGrid, List, Star, Flame, Crown, Zap } from "lucide-react";
 import { useLiveExchangeStream } from "./useLiveExchangeStream";
 import MarketPulseBar from "./MarketPulseBar";
 import KingSpotlight from "./KingSpotlight";
@@ -9,8 +9,7 @@ import CoinTable from "./CoinTable";
 import CoinGrid from "./CoinGrid";
 
 const FILTERS = [
-  { id: "gainers", label: "Top Gainers", icon: Flame },
-  { id: "losers", label: "Top Losers", icon: TrendingDown },
+  { id: "trending", label: "Trending", icon: Flame },
   { id: "mcap", label: "Big Market Cap", icon: Crown },
   { id: "movers", label: "Movers (1H)", icon: Zap },
   { id: "watchlist", label: "Watchlist", icon: Star },
@@ -25,7 +24,7 @@ export default function MarketTerminal({
   watchlist = [],
   onToggleWatch,
 }) {
-  const [filter, setFilter] = useState("gainers");
+  const [filter, setFilter] = useState("trending");
   const [view, setView] = useState("table");
   const [query, setQuery] = useState("");
   const [liveMap, setLiveMap] = useState({});
@@ -140,7 +139,6 @@ export default function MarketTerminal({
     return () => clearTimeout(id);
   }, [query]);
 
-  // Deduplicate global coins by uppercase symbol (keeping higher volume/sparkline entry) & Solana tokens by mint address
   const combinedCoins = useMemo(() => {
     const map = new Map();
     const upsert = (c) => {
@@ -206,10 +204,8 @@ export default function MarketTerminal({
 
     if (filter === "watchlist") {
       list = list.filter((c) => watchSet.has(c.baseToken?.address));
-    } else if (filter === "gainers") {
+    } else if (filter === "trending") {
       list.sort((a, b) => Number(b.priceChange?.h24 || -999) - Number(a.priceChange?.h24 || -999));
-    } else if (filter === "losers") {
-      list.sort((a, b) => Number(a.priceChange?.h24 || 999) - Number(b.priceChange?.h24 || 999));
     } else if (filter === "mcap") {
       list.sort((a, b) => Number(b.marketCap || b.fdv || 0) - Number(a.marketCap || a.fdv || 0));
     } else if (filter === "movers") {
