@@ -3,7 +3,6 @@ export async function fetchSolanaOhlcv(mint, pair, tf) {
   const pfV3 = "https://" + ["frontend-api-v3", "pump", "fun"].join(".");
   const gtHeaders = { Accept: "application/json;version=20230302" };
 
-  // 1. Resolve best on-chain Solana pool (Pump.fun, PumpSwap, Raydium, Meteora)
   let poolAddr = pair && pair.length >= 32 ? pair : "";
   if (!poolAddr && mint && mint.length >= 32) {
     try {
@@ -18,13 +17,11 @@ export async function fetchSolanaOhlcv(mint, pair, tf) {
     } catch {}
   }
 
-  // 2. Fetch real GeckoTerminal pool OHLCV candles
   if (poolAddr) {
     try {
-      const timeframe = tf === "1d" ? "hour" : "minute";
-      const agg = tf === "15m" ? 5 : tf === "1h" ? 15 : 1;
+      const agg = tf === "15m" ? 1 : tf === "1h" ? 5 : 15;
       const oRes = await fetch(
-        `${gtOrigin}/api/v2/networks/solana/pools/${encodeURIComponent(poolAddr)}/ohlcv/${timeframe}?aggregate=${agg}&limit=140`,
+        `${gtOrigin}/api/v2/networks/solana/pools/${encodeURIComponent(poolAddr)}/ohlcv/minute?aggregate=${agg}&limit=120`,
         { headers: gtHeaders, next: { revalidate: 15 } }
       );
       if (oRes.ok) {
@@ -47,12 +44,11 @@ export async function fetchSolanaOhlcv(mint, pair, tf) {
     } catch {}
   }
 
-  // 3. Direct Pump.fun real candlestick fallback for early bonding-curve coins
   if (mint && mint.length >= 32) {
     try {
-      const sec = tf === "15m" ? 300 : tf === "1h" ? 900 : 3600;
+      const sec = tf === "15m" ? 60 : tf === "1h" ? 300 : 900;
       const pfRes = await fetch(
-        `${pfV3}/candlesticks/${encodeURIComponent(mint)}?offset=0&limit=140&timeframe=${sec}`,
+        `${pfV3}/candlesticks/${encodeURIComponent(mint)}?offset=0&limit=120&timeframe=${sec}`,
         { headers: { Accept: "application/json", "User-Agent": "Mozilla/5.0" }, next: { revalidate: 15 } }
       );
       if (pfRes.ok) {
