@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef } from "react";
-import { createChart, CandlestickSeries, AreaSeries, HistogramSeries, ColorType } from "lightweight-charts";
+import { createChart, ColorType } from "lightweight-charts";
 import { formatExactPrice } from "./chartHelpers";
 
 export default function InteractiveChartCanvas({ bars, chartType, up, setHoverIdx }) {
@@ -60,13 +60,13 @@ export default function InteractiveChartCanvas({ bars, chartType, up, setHoverId
     const lineColor = up ? "#22c55e" : "#ef4444";
     const mainSeries =
       chartType === "line"
-        ? chart.addSeries(AreaSeries, {
+        ? chart.addAreaSeries({
             lineColor,
             topColor: up ? "rgba(34, 197, 94, 0.34)" : "rgba(239, 68, 68, 0.34)",
             bottomColor: "rgba(4, 10, 7, 0.0)",
             lineWidth: 2,
           })
-        : chart.addSeries(CandlestickSeries, {
+        : chart.addCandlestickSeries({
             upColor: "#22c55e",
             downColor: "#ef4444",
             borderUpColor: "#22c55e",
@@ -80,7 +80,7 @@ export default function InteractiveChartCanvas({ bars, chartType, up, setHoverId
     );
 
     if (unique.some((u) => u.volume > 0)) {
-      const volSeries = chart.addSeries(HistogramSeries, {
+      const volSeries = chart.addHistogramSeries({
         priceFormat: { type: "volume" },
         priceScaleId: "",
       });
@@ -117,9 +117,8 @@ export default function InteractiveChartCanvas({ bars, chartType, up, setHoverId
 
   if (!Array.isArray(bars) || bars.length === 0) {
     return (
-      <div className="h-[290px] flex flex-col items-center justify-center text-center px-4 text-[11px] text-emerald-300/75">
-        <p className="font-bold">Waiting for on-chain OHLCV trade bars...</p>
-        <p className="text-[10px] text-emerald-200/50 mt-1">Brand-new mints display live candles automatically as soon as trades execute.</p>
+      <div className="h-[290px] flex items-center justify-center text-[11px] text-emerald-300/75">
+        Loading live candlesticks...
       </div>
     );
   }
