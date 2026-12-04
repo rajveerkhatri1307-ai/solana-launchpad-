@@ -53,9 +53,8 @@ export async function GET(request) {
       });
     });
 
-    // Add 5,000+ active global coins from CoinPaprika in one fast call
     if (cpRes.status === "fulfilled" && Array.isArray(cpRes.value)) {
-      for (let i = 0; i < cpRes.value.length && map.size < 5500; i++) {
+      for (let i = 0; i < cpRes.value.length; i++) {
         const c = cpRes.value.at(i);
         const q = c?.quotes?.USD || {};
         const price = Number(q.price || 0);
