@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Star, BarChart2 } from "lucide-react";
 import { gradeCoin } from "./coinGrader";
 import PumpMiniChart from "./PumpMiniChart";
@@ -29,6 +29,32 @@ export default function CoinTable({ list = [], formatMoney, onChart, watchlist =
   const watchSet = new Set(Array.isArray(watchlist) ? watchlist : []);
   const safeList = Array.isArray(list) ? list.filter((c) => c && c.baseToken) : [];
 
+  const prevPricesRef = useRef({});
+  const [flashes, setFlashes] = useState({});
+
+  useEffect(() => {
+    const nextFlashes = {};
+    let changed = false;
+
+    safeList.forEach((c) => {
+      const id = c.baseToken?.address;
+      const p = Number(c.priceUsd || 0);
+      if (!id || !p) return;
+      const prev = prevPricesRef.current[id];
+      if (prev !== undefined && prev !== p) {
+        nextFlashes[id] = p > prev ? "up" : "down";
+        changed = true;
+      }
+      prevPricesRef.current[id] = p;
+    });
+
+    if (changed) {
+      setFlashes(nextFlashes);
+      const t = setTimeout(() => setFlashes({}), 700);
+      return () => clearTimeout(t);
+    }
+  }, [list]);
+
   const fmtPrice = (p) => {
     const n = Number(p || 0);
     if (!n || !Number.isFinite(n)) return "$0.00";
@@ -39,6 +65,7 @@ export default function CoinTable({ list = [], formatMoney, onChart, watchlist =
 
   return (
     <div className="bg-[#08130e] border border-emerald-900/60 rounded-xl overflow-hidden shadow-xl">
+      {/* Mobile Card List with Live Green/Red Tick Flash */}
       <div className="md:hidden divide-y divide-emerald-950/80">
         {safeList.map((c, idx) => {
           const mint = c.baseToken?.address || String(idx);
@@ -49,9 +76,21 @@ export default function CoinTable({ list = [], formatMoney, onChart, watchlist =
           const up = c24 >= 0;
           const rating = gradeCoin(c);
           const starred = watchSet.has(mint);
+          const tick = flashes[mint];
+
+          const rowBg =
+            tick === "up"
+              ? "bg-emerald-500/20"
+              : tick === "down"
+              ? "bg-red-500/20"
+              : "";
 
           return (
-            <div key={mint} onClick={() => onChart(c)} className="p-3 flex items-center justify-between gap-2 active:bg-emerald-950/40 cursor-pointer">
+            <div
+              key={mint}
+              onClick={() => onChart(c)}
+              className={`p-3 flex items-center justify-between gap-2 active:bg-emerald-950/40 cursor-pointer transition-colors duration-500 ${rowBg}`}
+            >
               <div className="flex items-center gap-2 min-w-0">
                 {onToggleWatch && (
                   <button type="button" onClick={(e) => { e.stopPropagation(); onToggleWatch(mint); }} className="text-gray-500 hover:text-yellow-400 shrink-0">
@@ -72,7 +111,9 @@ export default function CoinTable({ list = [], formatMoney, onChart, watchlist =
                 <div className="w-[74px] overflow-hidden"><PumpMiniChart coin={c} up={up} /></div>
                 <div className="text-right min-w-[68px]">
                   <span className={`font-black text-xs block ${up ? "text-emerald-400" : "text-red-400"}`}>{up ? "+" : ""}{c24.toFixed(1)}%</span>
-                  <span className="text-[10px] text-emerald-200/60 font-mono">{fmtPrice(c.priceUsd)}</span>
+                  <span className={`text-[10px] font-mono transition-colors ${tick === "up" ? "text-emerald-300 font-black" : tick === "down" ? "text-red-300 font-black" : "text-emerald-200/60"}`}>
+                    {fmtPrice(c.priceUsd)}
+                  </span>
                 </div>
               </div>
             </div>
@@ -80,6 +121,7 @@ export default function CoinTable({ list = [], formatMoney, onChart, watchlist =
         })}
       </div>
 
+      {/* Desktop Table with Live Green/Red Tick Flash */}
       <div className="hidden md:block overflow-x-auto">
         <table className="w-full text-left border-collapse text-xs">
           <thead>
@@ -103,9 +145,17 @@ export default function CoinTable({ list = [], formatMoney, onChart, watchlist =
               const up = c24 >= 0;
               const rating = gradeCoin(c);
               const starred = watchSet.has(mint);
+              const tick = flashes[mint];
+
+              const rowBg =
+                tick === "up"
+                  ? "bg-emerald-500/20"
+                  : tick === "down"
+                  ? "bg-red-500/20"
+                  : "hover:bg-emerald-950/35";
 
               return (
-                <tr key={mint} onClick={() => onChart(c)} className="hover:bg-emerald-950/35 transition cursor-pointer">
+                <tr key={mint} onClick={() => onChart(c)} className={`transition-colors duration-500 cursor-pointer ${rowBg}`}>
                   <td className="py-2.5 pl-4 pr-2">
                     <div className="flex items-center gap-2.5">
                       {onToggleWatch && (
@@ -119,12 +169,16 @@ export default function CoinTable({ list = [], formatMoney, onChart, watchlist =
                           <span className="font-black text-white">{name}</span>
                           <span className={`text-[9px] font-black px-1.5 py-0.2 rounded border ${rating.cls}`}>{rating.grade}</span>
                         </div>
-                        <span className="text-[10px] text-emerald-200/60 font-mono">${sym} • {fmtPrice(c.priceUsd)}</span>
+                        <span className={`text-[10px] font-mono transition-colors ${tick === "up" ? "text-emerald-300 font-black" : tick === "down" ? "text-red-300 font-black" : "text-emerald-200/60"}`}>
+                          ${sym} • {fmtPrice(c.priceUsd)}
+                        </span>
                       </div>
                     </div>
                   </td>
                   <td className="py-2 px-2 text-center"><PumpMiniChart coin={c} up={up} /></td>
-                  <td className="py-2.5 px-2 text-right font-black text-white">{formatMoney(c.marketCap || c.fdv)}</td>
+                  <td className={`py-2.5 px-2 text-right font-black transition-colors ${tick === "up" ? "text-emerald-300" : tick === "down" ? "text-red-300" : "text-white"}`}>
+                    {formatMoney(c.marketCap || c.fdv)}
+                  </td>
                   <td className={`py-2.5 px-2 text-right font-black ${up ? "text-emerald-400" : "text-red-400"}`}>
                     {up ? "+" : ""}{c24.toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%
                   </td>
