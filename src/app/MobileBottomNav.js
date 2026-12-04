@@ -4,8 +4,8 @@ import React from "react";
 import { Home, BarChart2, PlusCircle, Radio, Wrench, Coins } from "lucide-react";
 
 const MOBILE_TABS = [
-  { id: "home", label: "Home", icon: Home },
-  { id: "market", label: "Market", icon: BarChart2 },
+  { id: "market", label: "Home", icon: Home },
+  { id: "home", label: "Pro Hub", icon: BarChart2 },
   { id: "create", label: "Create", icon: PlusCircle, isCreate: true },
   { id: "callouts", label: "Callouts", icon: Radio },
   { id: "tools", label: "Tools", icon: Wrench },
