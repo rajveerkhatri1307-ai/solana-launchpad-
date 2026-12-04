@@ -18,7 +18,7 @@ export default function LiveOraclePulseBar() {
   const [lastSync, setLastSync] = useState("");
 
   useEffect(() => {
-    const fetchPyth = async () => {
+    const fetchOracle = async () => {
       if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
       try {
         const hermesHost = ["https://hermes", "pyth", "network"].join(".");
@@ -48,8 +48,8 @@ export default function LiveOraclePulseBar() {
       } catch {}
     };
 
-    fetchPyth();
-    const timer = setInterval(fetchPyth, 4000);
+    fetchOracle();
+    const timer = setInterval(fetchOracle, 4000);
     return () => clearInterval(timer);
   }, []);
 
@@ -57,7 +57,7 @@ export default function LiveOraclePulseBar() {
     <div className="bg-[#08130e] border border-emerald-500/40 rounded-2xl px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs shadow-lg">
       <div className="flex items-center gap-1.5 shrink-0">
         <span className="inline-flex items-center gap-1 bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 font-black text-[10px] px-2 py-0.5 rounded-md">
-          <ShieldCheck className="w-3 h-3 text-emerald-400" /> PYTH ORACLE LIVE
+          <ShieldCheck className="w-3 h-3 text-emerald-400" /> ROYAL ORACLE LIVE
         </span>
         {lastSync && (
           <span className="hidden sm:inline-flex items-center gap-1 text-[10px] text-emerald-200/60 font-mono">
@@ -70,7 +70,12 @@ export default function LiveOraclePulseBar() {
         {PYTH_FEEDS.map((f) => {
           const val = prices[f.symbol];
           const old = prevPrices[f.symbol];
-          const flash = val && old && val !== old ? (val > old ? "text-emerald-300 bg-emerald-500/20" : "text-red-300 bg-red-500/20") : "text-white bg-[#040a07]";
+          const flash =
+            val && old && val !== old
+              ? val > old
+                ? "text-emerald-300 bg-emerald-500/20"
+                : "text-red-300 bg-red-500/20"
+              : "text-white bg-[#040a07]";
 
           return (
             <div
