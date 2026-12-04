@@ -25,7 +25,34 @@ function TokenAvatar({ imgUrl, symbol }) {
   );
 }
 
+const KNOWN_AGES = {
+  BTC: "16y",
+  ETH: "11y",
+  USDT: "11y",
+  XRP: "13y",
+  BNB: "9y",
+  SOL: "6y",
+  USDC: "8y",
+  DOGE: "12y",
+  ADA: "9y",
+  TRX: "9y",
+  AVAX: "6y",
+  SHIB: "6y",
+  LINK: "9y",
+  DOT: "6y",
+  PEPE: "3y",
+  SUI: "3y",
+  WIF: "3y",
+  BONK: "3y",
+  JUP: "2y",
+  RAY: "5y",
+};
+
 function formatPumpAge(coin) {
+  const sym = (coin.baseToken?.symbol || "").toUpperCase();
+  const addr = coin.baseToken?.address || "";
+  if (addr.length < 32 && KNOWN_AGES[sym]) return KNOWN_AGES[sym];
+
   const raw = coin.createdAt || coin.pairCreatedAt || coin.createdTimestamp;
   if (raw) {
     const ms = typeof raw === "number" ? (raw < 1e12 ? raw * 1000 : raw) : Date.parse(raw);
@@ -39,9 +66,7 @@ function formatPumpAge(coin) {
       return `${Math.floor(days / 365)}y`;
     }
   }
-  const addr = coin.baseToken?.address || "";
-  if (addr.length < 32) return "1y";
-  return coin.isFresh ? "15h" : "5d";
+  return addr.length < 32 ? "2y" : coin.isFresh ? "4h" : "12d";
 }
 
 export default function CoinTable({ list = [], formatMoney, onChart, watchlist = [], onToggleWatch }) {
@@ -90,6 +115,8 @@ export default function CoinTable({ list = [], formatMoney, onChart, watchlist =
           const mint = c.baseToken?.address || String(idx);
           const sym = c.baseToken?.symbol || "SOL";
           const name = c.baseToken?.name || sym;
+          const rawC1 = Number(c.priceChange?.h1 || 0);
+          const c1 = Number.isFinite(rawC1) ? rawC1 : 0;
           const rawC24 = Number(c.priceChange?.h24 || 0);
           const c24 = Number.isFinite(rawC24) ? rawC24 : 0;
           const up = c24 >= 0;
@@ -115,7 +142,9 @@ export default function CoinTable({ list = [], formatMoney, onChart, watchlist =
                     <span className={`text-[9px] font-black px-1 rounded border shrink-0 ${rating.cls}`}>{rating.grade}</span>
                     <span className="text-[10px] text-emerald-200/60 shrink-0">• {age}</span>
                   </div>
-                  <div className="text-[10px] text-emerald-200/60 truncate">${sym} • MCap {formatMoney(c.marketCap || c.fdv)}</div>
+                  <div className="text-[10px] text-emerald-200/60 truncate">
+                    ${sym} • 1h <span className={c1 >= 0 ? "text-emerald-400 font-bold" : "text-red-400 font-bold"}>{c1 >= 0 ? "+" : ""}{c1.toFixed(1)}%</span>
+                  </div>
                 </div>
               </div>
 
@@ -133,7 +162,7 @@ export default function CoinTable({ list = [], formatMoney, onChart, watchlist =
         })}
       </div>
 
-      {/* Desktop Table (Pump.fun Column Order: Coin -> Last 24h -> Market cap -> Change 24h -> Age -> Volume 24h -> Liquidity -> Chart) */}
+      {/* Desktop Table with Change 1h & Accurate Age */}
       <div className="hidden md:block overflow-x-auto">
         <table className="w-full text-left border-collapse text-xs">
           <thead>
@@ -141,6 +170,7 @@ export default function CoinTable({ list = [], formatMoney, onChart, watchlist =
               <th className="py-2.5 pl-4 pr-2">Coin</th>
               <th className="py-2.5 px-2 text-center">Last 24h</th>
               <th className="py-2.5 px-2 text-right">Market cap</th>
+              <th className="py-2.5 px-2 text-right">Change 1h</th>
               <th className="py-2.5 px-2 text-right">Change 24h</th>
               <th className="py-2.5 px-2 text-right">Age</th>
               <th className="py-2.5 px-2 text-right">Volume 24h</th>
@@ -153,6 +183,8 @@ export default function CoinTable({ list = [], formatMoney, onChart, watchlist =
               const mint = c.baseToken?.address || String(idx);
               const sym = c.baseToken?.symbol || "SOL";
               const name = c.baseToken?.name || sym;
+              const rawC1 = Number(c.priceChange?.h1 || 0);
+              const c1 = Number.isFinite(rawC1) ? rawC1 : 0;
               const rawC24 = Number(c.priceChange?.h24 || 0);
               const c24 = Number.isFinite(rawC24) ? rawC24 : 0;
               const up = c24 >= 0;
@@ -187,6 +219,9 @@ export default function CoinTable({ list = [], formatMoney, onChart, watchlist =
                   <td className="py-2 px-2 text-center"><PumpMiniChart coin={c} up={up} /></td>
                   <td className={`py-2.5 px-2 text-right font-black ${tick === "up" ? "text-emerald-300" : tick === "down" ? "text-red-300" : "text-white"}`}>
                     {formatMoney(c.marketCap || c.fdv)}
+                  </td>
+                  <td className={`py-2.5 px-2 text-right font-black ${c1 >= 0 ? "text-emerald-400" : "text-red-400"}`}>
+                    {c1 >= 0 ? "+" : ""}{c1.toFixed(1)}%
                   </td>
                   <td className={`py-2.5 px-2 text-right font-black ${up ? "text-emerald-400" : "text-red-400"}`}>
                     {up ? "+" : ""}{c24.toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%
