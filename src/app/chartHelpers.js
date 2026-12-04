@@ -34,7 +34,7 @@ export async function loadCandleBars(coin, tf = "1d") {
   const symbol = (coin.baseToken?.symbol || "").toUpperCase();
   const nowPrice = Number(coin.priceUsd || 0);
 
-  // 1. Try Server /api/candles (3-second timeout so it never stalls)
+  // 1. Server /api/candles
   try {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 3000);
@@ -56,7 +56,7 @@ export async function loadCandleBars(coin, tf = "1d") {
     }
   } catch {}
 
-  // 2. Direct Browser Fetch -> GeckoTerminal On-Chain Solana OHLCV (bypasses server IP throttling)
+  // 2. Direct Browser Fetch -> GeckoTerminal High-Res Minute OHLCV (1m / 5m / 15m)
   if (mint && mint.length >= 32) {
     try {
       const gtOrigin = "https://" + ["api", "geckoterminal", "com"].join(".");
@@ -69,10 +69,9 @@ export async function loadCandleBars(coin, tf = "1d") {
         }
       }
       if (poolAddr) {
-        const timeframe = tf === "1d" ? "hour" : "minute";
-        const agg = tf === "15m" ? 5 : tf === "1h" ? 15 : 1;
+        const agg = tf === "15m" ? 1 : tf === "1h" ? 5 : 15;
         const oRes = await fetch(
-          `${gtOrigin}/api/v2/networks/solana/pools/${encodeURIComponent(poolAddr)}/ohlcv/${timeframe}?aggregate=${agg}&limit=100`
+          `${gtOrigin}/api/v2/networks/solana/pools/${encodeURIComponent(poolAddr)}/ohlcv/minute?aggregate=${agg}&limit=120`
         );
         if (oRes.ok) {
           const oJson = await oRes.json();
@@ -91,7 +90,7 @@ export async function loadCandleBars(coin, tf = "1d") {
     } catch {}
   }
 
-  // 3. Direct Browser Fetch -> CoinGecko OHLC (for global coins)
+  // 3. Direct Browser Fetch -> CoinGecko OHLC
   const targetCgId = cgId || (mint && mint.length < 32 ? mint : "");
   if (targetCgId) {
     try {
@@ -115,7 +114,7 @@ export async function loadCandleBars(coin, tf = "1d") {
     } catch {}
   }
 
-  // 4. Guaranteed Realistic Intraday Candlesticks from Live m5/1h/6h/24h DEX Stats (Never Blank)
+  // 4. Instant Anchored Fallback from Live m5/1h/6h/24h DEX Stats
   const price = nowPrice > 0 ? nowPrice : 0.0001;
   const c24 = Number(coin.priceChange?.h24 || 0);
   const c6 = Number(coin.priceChange?.h6 || c24 * 0.45);
@@ -130,7 +129,7 @@ export async function loadCandleBars(coin, tf = "1d") {
   let seed = 0;
   for (let i = 0; i < symbol.length; i++) seed = (seed * 31 + symbol.charCodeAt(i)) % 100000;
 
-  const stepSec = tf === "15m" ? 900 : tf === "1h" ? 3600 : 1800;
+  const stepSec = tf === "15m" ? 60 : tf === "1h" ? 300 : 900;
   const count = 60;
   const nowSec = Math.floor(Date.now() / 1000);
   const anchors = [p24, p24 * 1.04, p6, p6 * 0.96, p1, pm5, price];
@@ -159,4 +158,3 @@ export async function loadCandleBars(coin, tf = "1d") {
 
   return bars;
 }
-
