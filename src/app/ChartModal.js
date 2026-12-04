@@ -2,12 +2,23 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import { X, Copy, Check, CandlestickChart, TrendingUp, Star, RefreshCw } from "lucide-react";
-import { TIMEFRAMES, loadCandleBars, formatExactPrice } from "./chartHelpers";
+import { loadCandleBars, formatExactPrice } from "./chartHelpers";
 import { useLiveChartTick } from "./useLiveChartTick";
 import { gradeCoin } from "./coinGrader";
 import InteractiveChartCanvas from "./InteractiveChartCanvas";
 import TokenAlertBox from "./TokenAlertBox";
 import ChartFooterBar from "./ChartFooterBar";
+
+const TOP_TFS = [
+  { id: "1h", label: "1H" },
+  { id: "1d", label: "1D" },
+];
+
+const SCALP_TFS = [
+  { id: "1m", label: "1M" },
+  { id: "5m", label: "5M" },
+  { id: "15m", label: "15M" },
+];
 
 export default function ChartModal({
   coin,
@@ -43,7 +54,6 @@ export default function ChartModal({
       .finally(() => setLoadingChart(false));
   }, [coin, tf, reloadTick]);
 
-  // Continuously update the active last candle as live 6s ticks arrive
   const liveBars = useMemo(() => {
     if (!Array.isArray(candles) || candles.length === 0 || !livePrice) return candles;
     const copy = [...candles];
@@ -117,10 +127,18 @@ export default function ChartModal({
           </div>
 
           <div className="bg-[#040a07] border border-emerald-900/60 rounded-xl p-3">
+            {/* Top Bar Above Chart: 1H & 1D */}
             <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
               <div className="flex items-center gap-1.5">
-                {TIMEFRAMES.map((t) => (
-                  <button key={t.id} type="button" onClick={() => setTf(t.id)} className={`px-3 py-1 rounded-md text-[11px] font-black transition ${tf === t.id ? "bg-emerald-500 text-black" : "bg-[#08130e] text-emerald-200/70 hover:text-white"}`}>
+                {TOP_TFS.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setTf(t.id)}
+                    className={`px-3 py-1 rounded-md text-[11px] font-black transition ${
+                      tf === t.id ? "bg-emerald-500 text-black" : "bg-[#08130e] text-emerald-200/70 hover:text-white"
+                    }`}
+                  >
                     {t.label}
                   </button>
                 ))}
@@ -152,6 +170,27 @@ export default function ChartModal({
             </div>
 
             <InteractiveChartCanvas bars={liveBars} chartType={chartType} up={up} hoverIdx={hoverIdx} setHoverIdx={setHoverIdx} />
+
+            {/* Bottom Scalping Bar Below Chart: 1M, 5M, 15M */}
+            <div className="mt-2 pt-2 border-t border-emerald-900/50 flex items-center justify-between gap-2">
+              <span className="text-[10px] font-bold text-emerald-200/60">Intraday Scalping:</span>
+              <div className="flex items-center gap-1.5">
+                {SCALP_TFS.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setTf(t.id)}
+                    className={`px-3 py-1 rounded-md text-[11px] font-black transition ${
+                      tf === t.id
+                        ? "bg-emerald-500 text-black shadow-sm shadow-emerald-500/30"
+                        : "bg-[#08130e] border border-emerald-900/70 text-emerald-200/75 hover:text-white"
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
 
           <TokenAlertBox coin={{ ...coin, priceUsd: livePrice }} alerts={alerts} onAddAlert={onAddAlert} onDeleteAlert={onDeleteAlert} />
