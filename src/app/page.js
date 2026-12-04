@@ -19,7 +19,7 @@ import LaunchCopilot from "./LaunchCopilot";
 
 export default function HomePage() {
   const [allCoins, setAllCoins] = useState([]);
-  const [section, setSection] = useState("home");
+  const [section, setSection] = useState("market");
   const [watchlist, setWatchlist] = useState([]);
   const [alerts, setAlerts] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -98,14 +98,6 @@ export default function HomePage() {
           <HeroBanner onOpenCreate={() => setShowCreate(true)} totalCoins={allCoins.length} />
         )}
 
-        {section === "home" && (
-          <HomeHubPage
-            allCoins={allCoins}
-            onChart={setChartCoin}
-            onGoToTable={() => setSection("market")}
-          />
-        )}
-
         {section === "market" && (
           <MarketTerminal
             allCoins={allCoins}
@@ -115,6 +107,14 @@ export default function HomePage() {
             onChart={setChartCoin}
             watchlist={watchlist}
             onToggleWatch={toggleWatch}
+          />
+        )}
+
+        {section === "home" && (
+          <HomeHubPage
+            allCoins={allCoins}
+            onChart={setChartCoin}
+            onGoToTable={() => setSection("market")}
           />
         )}
 
