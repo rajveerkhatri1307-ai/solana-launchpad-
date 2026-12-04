@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { X, Copy, Check, CandlestickChart, TrendingUp, Star, RefreshCw } from "lucide-react";
 import { TIMEFRAMES, loadCandleBars, formatExactPrice } from "./chartHelpers";
+import { useLiveChartTick } from "./useLiveChartTick";
 import { gradeCoin } from "./coinGrader";
 import InteractiveChartCanvas from "./InteractiveChartCanvas";
 import TokenAlertBox from "./TokenAlertBox";
@@ -11,21 +12,22 @@ import ChartFooterBar from "./ChartFooterBar";
 export default function ChartModal({
   coin,
   onClose,
-  watchlist = new Array(),
+  watchlist = [],
   onToggleWatch,
-  alerts = new Array(),
+  alerts = [],
   onAddAlert,
   onDeleteAlert,
 }) {
   const [copied, setCopied] = useState(false);
   const [imgFailed, setImgFailed] = useState(false);
-  const [candles, setCandles] = useState(new Array());
+  const [candles, setCandles] = useState([]);
   const [loadingChart, setLoadingChart] = useState(false);
   const [tf, setTf] = useState("1d");
   const [chartType, setChartType] = useState("candles");
   const [hoverIdx, setHoverIdx] = useState(-1);
   const [reloadTick, setReloadTick] = useState(0);
 
+  const livePrice = useLiveChartTick(coin);
   const mint = coin?.baseToken?.address || "";
   const symbol = coin?.baseToken?.symbol || "SOL";
   const starred = Array.isArray(watchlist) && watchlist.includes(mint);
@@ -41,11 +43,22 @@ export default function ChartModal({
       .finally(() => setLoadingChart(false));
   }, [coin, tf, reloadTick]);
 
+  // Continuously update the active last candle as live 6s ticks arrive
+  const liveBars = useMemo(() => {
+    if (!Array.isArray(candles) || candles.length === 0 || !livePrice) return candles;
+    const copy = [...candles];
+    const last = { ...copy.at(-1) };
+    last.c = livePrice;
+    last.h = Math.max(Number(last.h || livePrice), livePrice);
+    last.l = Math.min(Number(last.l || livePrice), livePrice);
+    copy[copy.length - 1] = last;
+    return copy;
+  }, [candles, livePrice]);
+
   if (!coin) return null;
 
   const name = coin.baseToken?.name || symbol;
   const imgUrl = coin.info?.imageUrl || "";
-  const nowPrice = Number(coin.priceUsd || 0);
   const c24 = Number(coin.priceChange?.h24 || 0);
   const up = c24 >= 0;
   const rating = gradeCoin(coin);
@@ -53,7 +66,7 @@ export default function ChartModal({
   const fmtUsd = (n) =>
     !n ? "—" : n >= 1e6 ? "$" + (n / 1e6).toFixed(2) + "M" : n >= 1e3 ? "$" + (n / 1e3).toFixed(1) + "K" : "$" + Number(n).toFixed(0);
 
-  const activeCandle = hoverIdx >= 0 && candles.at(hoverIdx) ? candles.at(hoverIdx) : candles.at(-1) || null;
+  const activeCandle = hoverIdx >= 0 && liveBars.at(hoverIdx) ? liveBars.at(hoverIdx) : liveBars.at(-1) || null;
   const barPct = activeCandle && activeCandle.o > 0 ? (((activeCandle.c - activeCandle.o) / activeCandle.o) * 100).toFixed(2) : "0.00";
 
   return (
@@ -97,7 +110,7 @@ export default function ChartModal({
 
         <div className="p-3 sm:p-4 space-y-2.5 text-xs">
           <div className="grid grid-cols-4 gap-2 bg-[#040a07] border border-emerald-900/60 rounded-xl p-2.5 text-center">
-            <div><span className="text-[10px] text-emerald-200/50 block">Live Price</span><b className="text-white">{formatExactPrice(nowPrice)}</b></div>
+            <div><span className="text-[10px] text-emerald-200/50 block">Live Price</span><b className="text-white">{formatExactPrice(livePrice)}</b></div>
             <div><span className="text-[10px] text-emerald-200/50 block">Market Cap</span><b className="text-white">{fmtUsd(coin.marketCap || coin.fdv)}</b></div>
             <div><span className="text-[10px] text-emerald-200/50 block">24h Vol</span><b className="text-emerald-300">{fmtUsd(coin.volume?.h24)}</b></div>
             <div><span className="text-[10px] text-emerald-200/50 block">Liquidity</span><b className="text-white">{fmtUsd(coin.liquidity?.usd)}</b></div>
@@ -138,10 +151,10 @@ export default function ChartModal({
               )}
             </div>
 
-            <InteractiveChartCanvas bars={candles} chartType={chartType} up={up} hoverIdx={hoverIdx} setHoverIdx={setHoverIdx} />
+            <InteractiveChartCanvas bars={liveBars} chartType={chartType} up={up} hoverIdx={hoverIdx} setHoverIdx={setHoverIdx} />
           </div>
 
-          <TokenAlertBox coin={coin} alerts={alerts} onAddAlert={onAddAlert} onDeleteAlert={onDeleteAlert} />
+          <TokenAlertBox coin={{ ...coin, priceUsd: livePrice }} alerts={alerts} onAddAlert={onAddAlert} onDeleteAlert={onDeleteAlert} />
 
           <ChartFooterBar coin={coin} />
         </div>
