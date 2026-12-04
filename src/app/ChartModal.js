@@ -74,6 +74,7 @@ export default function ChartModal({
 }) {
   const [copied, setCopied] = useState(false);
   const [imgFailed, setImgFailed] = useState(false);
+  const [hasBinancePair, setHasBinancePair] = useState(false);
   const [candles, setCandles] = useState([]);
   const [loadingChart, setLoadingChart] = useState(false);
   const [tf, setTf] = useState("15m");
@@ -83,20 +84,47 @@ export default function ChartModal({
 
   const livePrice = useLiveChartTick(coin);
   const mint = coin?.baseToken?.address || "";
-  const symbol = coin?.baseToken?.symbol || "SOL";
+  const symbol = (coin?.baseToken?.symbol || "SOL").toUpperCase();
   const isSolana = mint.length >= 32;
   const starred = Array.isArray(watchlist) && watchlist.includes(mint);
 
   useEffect(() => {
     setImgFailed(false);
     setHoverIdx(-1);
-    if (!coin || !isSolana) return;
-    setLoadingChart(true);
-    loadCandleBars(coin, tf)
-      .then((bars) => setCandles(bars))
-      .catch(() => {})
-      .finally(() => setLoadingChart(false));
-  }, [coin, tf, reloadTick, isSolana]);
+    setHasBinancePair(false);
+    if (!coin) return;
+
+    let cancelled = false;
+
+    const initChart = async () => {
+      // Only use Binance TradingView embed if the USDT spot pair actually exists on Binance
+      if (!isSolana && /^[A-Z0-9]{2,10}$/.test(symbol)) {
+        try {
+          const bnCheck = await fetch(
+            "https://" + ["api", "binance", "com"].join(".") + `/api/v3/ticker/price?symbol=${symbol}USDT`
+          );
+          if (bnCheck.ok && !cancelled) {
+            setHasBinancePair(true);
+            return;
+          }
+        } catch {}
+      }
+
+      if (cancelled) return;
+      setLoadingChart(true);
+      try {
+        const bars = await loadCandleBars(coin, tf);
+        if (!cancelled) setCandles(bars);
+      } catch {} finally {
+        if (!cancelled) setLoadingChart(false);
+      }
+    };
+
+    initChart();
+    return () => {
+      cancelled = true;
+    };
+  }, [coin, tf, reloadTick, isSolana, symbol]);
 
   const liveBars = useMemo(() => {
     if (!Array.isArray(candles) || candles.length === 0 || !livePrice) return candles;
@@ -184,7 +212,11 @@ export default function ChartModal({
             <div><span className="text-[10px] text-emerald-200/50 block">Liquidity</span><b className="text-white">{fmtUsd(coin.liquidity?.usd)}</b></div>
           </div>
 
-          {isSolana ? (
+          {hasBinancePair ? (
+            <div className="bg-[#040a07] border border-emerald-900/60 rounded-xl overflow-hidden h-[360px] w-full">
+              <GlobalTradingViewWidget symbol={symbol} />
+            </div>
+          ) : (
             <div className="bg-[#040a07] border border-emerald-900/60 rounded-xl p-3">
               <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
                 <div className="flex items-center gap-1.5">
@@ -248,10 +280,6 @@ export default function ChartModal({
                   ))}
                 </div>
               </div>
-            </div>
-          ) : (
-            <div className="bg-[#040a07] border border-emerald-900/60 rounded-xl overflow-hidden h-[360px] w-full">
-              <GlobalTradingViewWidget symbol={symbol} />
             </div>
           )}
 
