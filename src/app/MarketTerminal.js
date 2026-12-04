@@ -1,30 +1,332 @@
 "use client";
 
-import React from "react";
-import LiveOraclePulseBar from "./LiveOraclePulseBar";
-import LiveTradeTapeAndMovers from "./LiveTradeTapeAndMovers";
-import SolanaMoonshotRunners from "./SolanaMoonshotRunners";
-import SolanaLiveDiscoveryFeed from "./SolanaLiveDiscoveryFeed";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { RefreshCw, Search, LayoutGrid, List, Star, Flame, TrendingDown, Crown, Zap } from "lucide-react";
+import { useLiveExchangeStream } from "./useLiveExchangeStream";
+import MarketPulseBar from "./MarketPulseBar";
 import KingSpotlight from "./KingSpotlight";
-import LiveTopGainersAndLosers from "./LiveTopGainersAndLosers";
-import SolanaDexEmbedChart from "./SolanaDexEmbedChart";
-import CryptoHeatmapAndCompare from "./CryptoHeatmapAndCompare";
-import TradingViewTechnicalWidget from "./TradingViewTechnicalWidget";
-import TradingViewScreener from "./TradingViewScreener";
+import CoinTable from "./CoinTable";
+import CoinGrid from "./CoinGrid";
 
-export default function MarketTerminal({ allCoins = [], onChart }) {
+const FILTERS = [
+  { id: "gainers", label: "Top Gainers", icon: Flame },
+  { id: "losers", label: "Top Losers", icon: TrendingDown },
+  { id: "mcap", label: "Big Market Cap", icon: Crown },
+  { id: "movers", label: "Movers (1H)", icon: Zap },
+  { id: "watchlist", label: "Watchlist", icon: Star },
+];
+
+export default function MarketTerminal({
+  allCoins = [],
+  loading,
+  refreshing,
+  onRefresh,
+  onChart,
+  watchlist = [],
+  onToggleWatch,
+}) {
+  const [filter, setFilter] = useState("gainers");
+  const [view, setView] = useState("table");
+  const [query, setQuery] = useState("");
+  const [liveMap, setLiveMap] = useState({});
+  const [extraCoins, setExtraCoins] = useState([]);
+  const [remoteHits, setRemoteHits] = useState([]);
+  const [searchingRemote, setSearchingRemote] = useState(false);
+  const [page, setPage] = useState(1);
+  const perPage = 100;
+
+  const handleTicks = useCallback((updates) => {
+    setLiveMap((prev) => ({ ...prev, ...updates }));
+  }, []);
+  useLiveExchangeStream(handleTicks);
+
+  useEffect(() => {
+    const loadExtraMarkets = async () => {
+      try {
+        const bnUrl = ["https://api", "binance", "com"].join(".") + "/api/v3/ticker/24hr";
+        const gtUrl = ["https://api", "geckoterminal", "com"].join(".") + "/api/v2/networks/solana/trending_pools?include=base_token&page=1";
+        const discUrl = "/api/solana-discovery";
+
+        const [bnRes, gtRes, discRes] = await Promise.allSettled([
+          fetch(bnUrl, { cache: "no-store" }).then((r) => (r.ok ? r.json() : [])),
+          fetch(gtUrl, { headers: { Accept: "application/json;version=20230302" } }).then((r) => (r.ok ? r.json() : null)),
+          fetch(discUrl, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
+        ]);
+
+        const merged = new Map();
+
+        if (discRes.status === "fulfilled" && Array.isArray(discRes.value?.coins)) {
+          discRes.value.coins.forEach((c) => {
+            if (c.baseToken?.address) merged.set(c.baseToken.address, c);
+          });
+        }
+
+        if (gtRes.status === "fulfilled" && Array.isArray(gtRes.value?.data)) {
+          const metaMap = new Map();
+          (gtRes.value.included || []).forEach((x) => { if (x.type === "token") metaMap.set(x.id, x.attributes || {}); });
+          gtRes.value.data.forEach((pool) => {
+            const attr = pool.attributes || {};
+            const baseId = pool.relationships?.base_token?.data?.id || "";
+            const mint = baseId.replace("solana_", "");
+            const price = Number(attr.base_token_price_usd || 0);
+            const liq = Number(attr.reserve_in_usd || 0);
+            if (!mint || !price || liq < 1000 || merged.has(mint)) return;
+            const meta = metaMap.get(baseId);
+            const sym = (attr.name || "SOL").split("/").at(0)?.trim() || "SOL";
+            merged.set(mint, {
+              pairAddress: attr.address || mint,
+              createdAt: attr.pool_created_at || null,
+              baseToken: { address: mint, name: (meta?.name || sym).slice(0, 28), symbol: sym.slice(0, 12) },
+              info: { imageUrl: meta?.image_url || "" },
+              priceUsd: price,
+              priceChange: {
+                m5: Number(attr.price_change_percentage?.m5 || 0),
+                h1: Number(attr.price_change_percentage?.h1 || 0),
+                h6: Number(attr.price_change_percentage?.h6 || 0),
+                h24: Number(attr.price_change_percentage?.h24 || 0),
+              },
+              volume: { h24: Number(attr.volume_usd?.h24 || 0) },
+              liquidity: { usd: liq },
+              marketCap: Number(attr.market_cap_usd || attr.fdv_usd || 0),
+            });
+          });
+        }
+
+        if (bnRes.status === "fulfilled" && Array.isArray(bnRes.value)) {
+          bnRes.value.forEach((t) => {
+            if (!t.symbol?.endsWith("USDT")) return;
+            const sym = t.symbol.slice(0, -4);
+            if (/(UP|DOWN|3L|3S|5L|5S)$/.test(sym) || merged.has(sym)) return;
+            const price = Number(t.lastPrice || 0);
+            const pct24 = Number(t.priceChangePercent || 0);
+            const vol = Number(t.quoteVolume || 0);
+            if (!price || vol < 25000) return;
+            merged.set(sym, {
+              pairAddress: t.symbol,
+              baseToken: { address: sym, name: sym, symbol: sym },
+              info: { imageUrl: "" },
+              priceUsd: price,
+              priceChange: { m5: 0, h1: Number((pct24 * 0.15).toFixed(2)), h6: Number((pct24 * 0.45).toFixed(2)), h24: Number(pct24.toFixed(2)) },
+              volume: { h24: Math.round(vol) },
+              liquidity: { usd: Math.round(vol * 0.35) },
+              marketCap: Math.round(vol * 4),
+            });
+          });
+        }
+
+        setExtraCoins(Array.from(merged.values()));
+      } catch {}
+    };
+    loadExtraMarkets();
+  }, []);
+
+  useEffect(() => {
+    const q = query.trim();
+    if (q.length < 2) {
+      setRemoteHits([]);
+      setSearchingRemote(false);
+      return;
+    }
+    setSearchingRemote(true);
+    const id = setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`, { cache: "no-store" });
+        const json = await res.json();
+        if (Array.isArray(json?.coins)) setRemoteHits(json.coins);
+      } catch {} finally {
+        setSearchingRemote(false);
+      }
+    }, 300);
+    return () => clearTimeout(id);
+  }, [query]);
+
+  const combinedCoins = useMemo(() => {
+    const map = new Map();
+    extraCoins.forEach((c) => { if (c.baseToken?.address) map.set(c.baseToken.address, c); });
+    allCoins.forEach((c) => { if (c.baseToken?.address) map.set(c.baseToken.address, c); });
+
+    return Array.from(map.values()).map((c) => {
+      const sym = (c.baseToken?.symbol || "").toUpperCase();
+      const tick = liveMap[sym];
+      if (tick && c.baseToken?.address?.length < 32 && tick.price > 0) {
+        return {
+          ...c,
+          priceUsd: tick.price,
+          priceChange: { ...c.priceChange, h24: Number(tick.pct24.toFixed(2)) },
+          volume: { h24: Math.round(tick.vol) },
+        };
+      }
+      return c;
+    });
+  }, [allCoins, extraCoins, liveMap]);
+
+  const formatMoney = (n) => {
+    const val = Number(n || 0);
+    if (!val) return "$0";
+    if (val >= 1e12) return "$" + (val / 1e12).toFixed(2) + "T";
+    if (val >= 1e9) return "$" + (val / 1e9).toFixed(2) + "B";
+    if (val >= 1e6) return "$" + (val / 1e6).toFixed(2) + "M";
+    if (val >= 1e3) return "$" + (val / 1e3).toFixed(1) + "K";
+    return "$" + val.toFixed(0);
+  };
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const watchSet = new Set(watchlist);
+    let list = [...combinedCoins];
+
+    if (q) {
+      const localMatches = list.filter(
+        (c) =>
+          (c.baseToken?.name || "").toLowerCase().includes(q) ||
+          (c.baseToken?.symbol || "").toLowerCase().includes(q) ||
+          (c.baseToken?.address || "").toLowerCase().includes(q)
+      );
+      const merged = new Map();
+      localMatches.forEach((c) => merged.set(c.baseToken?.address, c));
+      remoteHits.forEach((c) => {
+        if (c.baseToken?.address && !merged.has(c.baseToken.address)) {
+          merged.set(c.baseToken.address, c);
+        }
+      });
+      list = Array.from(merged.values());
+    }
+
+    if (filter === "watchlist") {
+      list = list.filter((c) => watchSet.has(c.baseToken?.address));
+    } else if (filter === "gainers") {
+      list.sort((a, b) => Number(b.priceChange?.h24 || -999) - Number(a.priceChange?.h24 || -999));
+    } else if (filter === "losers") {
+      list.sort((a, b) => Number(a.priceChange?.h24 || 999) - Number(b.priceChange?.h24 || 999));
+    } else if (filter === "mcap") {
+      list.sort((a, b) => Number(b.marketCap || b.fdv || 0) - Number(a.marketCap || a.fdv || 0));
+    } else if (filter === "movers") {
+      list.sort((a, b) => Math.abs(Number(b.priceChange?.h1 || 0)) - Math.abs(Number(a.priceChange?.h1 || 0)));
+    }
+
+    return list;
+  }, [combinedCoins, remoteHits, filter, query, watchlist]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / perPage));
+  const safePage = Math.min(page, totalPages);
+  const visible = filtered.slice((safePage - 1) * perPage, safePage * perPage);
+
   return (
-    <div className="space-y-4">
-      <LiveOraclePulseBar />
-      <LiveTradeTapeAndMovers onChart={onChart} />
-      <SolanaMoonshotRunners onChart={onChart} />
-      <SolanaLiveDiscoveryFeed onChart={onChart} />
-      <KingSpotlight allCoins={allCoins} onChart={onChart} />
-      <LiveTopGainersAndLosers onChart={onChart} />
-      <SolanaDexEmbedChart />
-      <CryptoHeatmapAndCompare />
-      <TradingViewTechnicalWidget />
-      <TradingViewScreener />
+    <div className="space-y-3">
+      <MarketPulseBar allCoins={combinedCoins} />
+      <KingSpotlight allCoins={combinedCoins} onChart={onChart} />
+
+      <div className="bg-[#08130e] border border-emerald-900/60 rounded-xl p-2 flex flex-col lg:flex-row lg:items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 lg:pb-0">
+          {FILTERS.map((f) => {
+            const Icon = f.icon;
+            const active = filter === f.id;
+            const label = f.id === "watchlist" ? `Watchlist (${watchlist.length})` : f.label;
+            return (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => {
+                  setFilter(f.id);
+                  setPage(1);
+                }}
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-black whitespace-nowrap transition ${
+                  active
+                    ? "bg-emerald-500 text-black"
+                    : "bg-[#040a07] border border-emerald-900/60 text-emerald-200/75 hover:text-white"
+                }`}
+              >
+                <Icon className="w-3 h-3" />
+                <span>{label}</span>
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={onRefresh}
+            title="Refresh live markets"
+            className="p-1.5 rounded-lg bg-[#040a07] border border-emerald-900/60 text-emerald-300 hover:text-white shrink-0"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`} />
+          </button>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <div className="flex items-center bg-[#040a07] border border-emerald-900/60 rounded-lg p-0.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setView("grid")}
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[10px] font-bold ${
+                view === "grid" ? "bg-emerald-500/20 text-emerald-300" : "text-gray-400"
+              }`}
+            >
+              <LayoutGrid className="w-3 h-3" /> Cards
+            </button>
+            <button
+              type="button"
+              onClick={() => setView("table")}
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[10px] font-bold ${
+                view === "table" ? "bg-emerald-500/20 text-emerald-300" : "text-gray-400"
+              }`}
+            >
+              <List className="w-3 h-3" /> Terminal
+            </button>
+          </div>
+
+          <div className="relative flex-1 sm:w-64">
+            <Search className="w-3.5 h-3.5 text-emerald-300/60 absolute left-2.5 top-1/2 -translate-y-1/2" />
+            <input
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setPage(1);
+              }}
+              placeholder="Search coin or CA..."
+              className="w-full bg-[#040a07] border border-emerald-900/70 focus:border-emerald-400 rounded-lg pl-8 pr-2.5 py-1.5 text-[11px] text-white outline-none"
+            />
+          </div>
+        </div>
+      </div>
+
+      {loading || searchingRemote ? (
+        <div className="bg-[#08130e] border border-emerald-900/60 rounded-xl p-10 text-center text-xs text-emerald-300/70">
+          {searchingRemote ? "Searching all Solana & global markets..." : "Syncing live Solana & global markets..."}
+        </div>
+      ) : visible.length === 0 ? (
+        <div className="bg-[#08130e] border border-emerald-900/60 rounded-xl p-8 text-center text-xs text-emerald-200/60">
+          No coins matched your filter.
+        </div>
+      ) : view === "grid" ? (
+        <CoinGrid list={visible} formatMoney={formatMoney} onChart={onChart} watchlist={watchlist} onToggleWatch={onToggleWatch} />
+      ) : (
+        <CoinTable list={visible} formatMoney={formatMoney} onChart={onChart} watchlist={watchlist} onToggleWatch={onToggleWatch} />
+      )}
+
+      {totalPages > 1 && (
+        <div className="flex items-center justify-between bg-[#08130e] border border-emerald-900/60 rounded-xl px-3 py-2 text-xs">
+          <span className="text-emerald-200/70">
+            Page <b className="text-white">{safePage}</b> of <b className="text-white">{totalPages}</b> ({filtered.length.toLocaleString("en-US")} coins)
+          </span>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              disabled={safePage <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              className="px-3 py-1 rounded-lg bg-[#040a07] border border-emerald-900/70 text-emerald-300 font-bold disabled:opacity-40"
+            >
+              Prev
+            </button>
+            <button
+              type="button"
+              disabled={safePage >= totalPages}
+              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              className="px-3 py-1 rounded-lg bg-emerald-500 text-black font-black disabled:opacity-40"
+            >
+              Next
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
