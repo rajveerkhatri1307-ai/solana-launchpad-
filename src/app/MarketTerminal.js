@@ -2,6 +2,7 @@
 
 import React from "react";
 import LiveOraclePulseBar from "./LiveOraclePulseBar";
+import LiveTradeTapeAndMovers from "./LiveTradeTapeAndMovers";
 import KingSpotlight from "./KingSpotlight";
 import LiveTopGainersAndLosers from "./LiveTopGainersAndLosers";
 import SolanaDexEmbedChart from "./SolanaDexEmbedChart";
@@ -13,6 +14,7 @@ export default function MarketTerminal({ allCoins = [], onChart }) {
   return (
     <div className="space-y-4">
       <LiveOraclePulseBar />
+      <LiveTradeTapeAndMovers onChart={onChart} />
       <KingSpotlight allCoins={allCoins} onChart={onChart} />
       <LiveTopGainersAndLosers onChart={onChart} />
       <SolanaDexEmbedChart />
