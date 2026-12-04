@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
-import { X, Rocket, ShieldCheck, CheckCircle2, Copy, Check, Droplets, ExternalLink, AlertCircle, Sparkles, Megaphone } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { X, Rocket, ShieldCheck, CheckCircle2, Copy, Check, Droplets, ExternalLink, AlertCircle, Sparkles, Megaphone, Users } from "lucide-react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { Keypair, PublicKey, SystemProgram, Transaction, LAMPORTS_PER_SOL } from "@solana/web3.js";
 import {
@@ -33,6 +33,7 @@ export default function CreateModal({ onClose }) {
   const [vanitySuffix, setVanitySuffix] = useState("");
   const [customKeypair, setCustomKeypair] = useState(null);
   const [grinding, setGrinding] = useState(false);
+  const [refWallet, setRefWallet] = useState("");
 
   const [logoFile, setLogoFile] = useState(null);
   const [logoPreview, setLogoPreview] = useState("");
@@ -43,8 +44,23 @@ export default function CreateModal({ onClose }) {
   const [mintedCoin, setMintedCoin] = useState(null);
   const [copiedMint, setCopiedMint] = useState(false);
   const [copiedShill, setCopiedShill] = useState(false);
+  const [copiedRef, setCopiedRef] = useState(false);
 
-  // Fast browser vanity address grinder (up to 3 base58 characters)
+  // Capture ?ref=WALLET from URL or localStorage
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const qRef = params.get("ref") || "";
+      if (/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(qRef)) {
+        localStorage.setItem("pumproyal_referrer", qRef);
+        setRefWallet(qRef);
+      } else {
+        const savedRef = localStorage.getItem("pumproyal_referrer") || "";
+        if (/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(savedRef)) setRefWallet(savedRef);
+      }
+    } catch {}
+  }, []);
+
   const grindVanityAddress = () => {
     const clean = vanitySuffix.replace(/[^1-9A-HJ-NP-Za-km-z]/g, "").slice(0, 3);
     if (!clean) {
@@ -120,17 +136,41 @@ export default function CreateModal({ onClose }) {
       const treasuryAddr = process.env.NEXT_PUBLIC_TREASURY_WALLET || TREASURY_WALLET;
       const tx = new Transaction();
 
+      // 1. 0.01 SOL Fee (Automatic 50/50 Split if a valid ?ref= promoter wallet is present)
       try {
         const treasuryPubkey = new PublicKey(treasuryAddr);
-        tx.add(
-          SystemProgram.transfer({
-            fromPubkey: publicKey,
-            toPubkey: treasuryPubkey,
-            lamports: Math.round(0.01 * LAMPORTS_PER_SOL),
-          })
-        );
+        const validRef =
+          refWallet &&
+          refWallet !== publicKey.toBase58() &&
+          /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(refWallet)
+            ? new PublicKey(refWallet)
+            : null;
+
+        if (validRef) {
+          tx.add(
+            SystemProgram.transfer({
+              fromPubkey: publicKey,
+              toPubkey: treasuryPubkey,
+              lamports: Math.round(0.005 * LAMPORTS_PER_SOL),
+            }),
+            SystemProgram.transfer({
+              fromPubkey: publicKey,
+              toPubkey: validRef,
+              lamports: Math.round(0.005 * LAMPORTS_PER_SOL),
+            })
+          );
+        } else {
+          tx.add(
+            SystemProgram.transfer({
+              fromPubkey: publicKey,
+              toPubkey: treasuryPubkey,
+              lamports: Math.round(0.01 * LAMPORTS_PER_SOL),
+            })
+          );
+        }
       } catch {}
 
+      // 2. Create & Initialize SPL Mint Account
       tx.add(
         SystemProgram.createAccount({
           fromPubkey: publicKey,
@@ -166,6 +206,7 @@ export default function CreateModal({ onClose }) {
         symbol: symbol.trim().toUpperCase(),
         mint: mintAddress,
         supply: cleanSupply,
+        decimals: Number(decimals),
         logoUrl: uploadedImgUrl,
         metadataUri,
         createdAt: Date.now(),
@@ -189,6 +230,11 @@ export default function CreateModal({ onClose }) {
   const meteoraUrl = mintedCoin
     ? `https://meteora.ag{encodeURIComponent(mintedCoin.mint)}&tokenB=So11111111111111111111111111111111111111112`
     : "";
+
+  const myReferralLink =
+    typeof window !== "undefined" && publicKey
+      ? `${window.location.origin}/?ref=${publicKey.toBase58()}`
+      : "";
 
   const shillPackText = mintedCoin
     ? `🚀 ${mintedCoin.name} ($${mintedCoin.symbol}) IS LIVE ON SOLANA!\n\n✅ 100% Fair Supply (${Number(mintedCoin.supply).toLocaleString("en-US")})\n✅ Mint & Freeze Authorities Revoked (A+ Safe)\n✅ Zero Bonding Curve Lock\n\n📄 CA: ${mintedCoin.mint}\n👑 Track & Trade Live on pump.royal`
@@ -237,7 +283,6 @@ export default function CreateModal({ onClose }) {
               </button>
             </div>
 
-            {/* Viral Launch Shill Kit */}
             <div className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-3 text-left space-y-2">
               <div className="flex items-center justify-between">
                 <span className="inline-flex items-center gap-1 font-black text-[11px] text-emerald-300">
@@ -260,7 +305,6 @@ export default function CreateModal({ onClose }) {
               </pre>
             </div>
 
-            {/* ~0.02 SOL Meteora Pool Creation */}
             <div className="bg-emerald-950/35 border border-emerald-500/40 rounded-xl p-3.5 space-y-2 text-left">
               <div className="flex items-center gap-2">
                 <Droplets className="w-4 h-4 text-emerald-400 shrink-0" />
@@ -345,7 +389,6 @@ export default function CreateModal({ onClose }) {
               </div>
             </div>
 
-            {/* Exclusive Feature: Free Custom Vanity CA Suffix Generator */}
             <div className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-2.5 space-y-1.5">
               <div className="flex items-center justify-between">
                 <span className="text-[10px] font-bold text-emerald-200/80">Custom Vanity Contract Ending (Free Bonus)</span>
@@ -396,7 +439,28 @@ export default function CreateModal({ onClose }) {
               </label>
             </div>
 
-            {/* Coin Logo Studio at the end */}
+            {myReferralLink && (
+              <div className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-2.5 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <Users className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <span className="text-[10px] text-emerald-200/80 truncate">
+                    Earn <b>0.005 SOL (50%)</b> per friend launch
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard.writeText(myReferralLink);
+                    setCopiedRef(true);
+                    setTimeout(() => setCopiedRef(false), 1800);
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-300 font-black text-[10px] shrink-0"
+                >
+                  {copiedRef ? "Copied Link!" : "Copy Ref Link"}
+                </button>
+              </div>
+            )}
+
             <LogoPickerBox
               symbol={symbol}
               previewUrl={logoPreview}
