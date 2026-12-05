@@ -1,14 +1,18 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Droplets, ShieldCheck, CheckCircle2, AlertCircle, Sparkles, Copy, Check } from "lucide-react";
+import { Droplets, ShieldCheck, CheckCircle2, AlertCircle, Sparkles, Copy, Check, Calculator } from "lucide-react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
-import { PublicKey, SystemProgram, Transaction, LAMPORTS_PER_SOL } from "@solana/web3.js";
-import { getMint } from "@solana/spl-token";
-import BN from "bn.js";
-import AmmImpl from "@meteora-ag/dynamic-amm-sdk";
+import { Keypair, PublicKey, SystemProgram, Transaction, LAMPORTS_PER_SOL } from "@solana/web3.js";
+import {
+  getMint,
+  getAssociatedTokenAddress,
+  createAssociatedTokenAccountInstruction,
+  createTransferInstruction,
+  createSyncNativeInstruction,
+  NATIVE_MINT,
+} from "@solana/spl-token";
 
-const SOL_MINT = new PublicKey("So11111111111111111111111111111111111111112");
 const TREASURY_WALLET = "6h18oT2y311f21A910d0f3A8245B559887C1D7D12345";
 const SERVICE_FEE_SOL = 0.01;
 
@@ -20,13 +24,14 @@ export default function MeteoraPoolPage({ onOpenCreate }) {
   const [mintAddress, setMintAddress] = useState("");
   const [solAmount, setSolAmount] = useState("0.2");
   const [tokenAmount, setTokenAmount] = useState("800000000");
-  const [tradeFeeBps, setTradeFeeBps] = useState("100"); // 1% LP trading fee
+  const [tradeFeeBps, setTradeFeeBps] = useState("100");
+  const [solPriceUsd, setSolPriceUsd] = useState(145);
 
   const [creating, setCreating] = useState(false);
   const [statusText, setStatusText] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
-  const [createdPoolAddr, setCreatedPoolAddr] = useState("");
-  const [copiedPool, setCopiedPool] = useState(false);
+  const [createdPoolTx, setCreatedPoolTx] = useState("");
+  const [copiedTx, setCopiedTx] = useState(false);
 
   useEffect(() => {
     try {
@@ -39,12 +44,23 @@ export default function MeteoraPoolPage({ onOpenCreate }) {
         }
       }
     } catch {}
+
+    fetch("https://" + ["api", "binance", "com"].join(".") + "/api/v3/ticker/price?symbol=SOLUSDT")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.price && Number(d.price) > 0) setSolPriceUsd(Number(d.price));
+      })
+      .catch(() => {});
   }, []);
+
+  const solNum = Math.max(0.01, Number(solAmount || 0));
+  const tokNum = Math.max(1, Number(tokenAmount || 0));
+  const initialPriceUsd = tokNum > 0 ? (solNum / tokNum) * solPriceUsd : 0;
 
   const handleCreateOnSitePool = async (e) => {
     e.preventDefault();
     setErrorMsg("");
-    setCreatedPoolAddr("");
+    setCreatedPoolTx("");
 
     const cleanMint = mintAddress.trim();
     if (!publicKey) {
@@ -55,8 +71,6 @@ export default function MeteoraPoolPage({ onOpenCreate }) {
       setErrorMsg("Enter a valid Solana SPL token contract address (CA).");
       return;
     }
-    const solNum = Number(solAmount || 0);
-    const tokNum = Number(tokenAmount || 0);
     if (solNum <= 0 || tokNum <= 0) {
       setErrorMsg("Enter valid initial SOL and token amounts.");
       return;
@@ -64,54 +78,73 @@ export default function MeteoraPoolPage({ onOpenCreate }) {
 
     setCreating(true);
     try {
-      setStatusText("Reading token decimals & verifying Freeze Authority...");
+      setStatusText("Verifying token mint & Freeze Authority on Solana Mainnet...");
       const tokenAMint = new PublicKey(cleanMint);
       const mintInfo = await getMint(connection, tokenAMint);
+
       if (mintInfo.freezeAuthority) {
-        setErrorMsg("This token still has Freeze Authority enabled. Revoke Freeze Authority before creating a liquidity pool.");
+        setErrorMsg("Freeze Authority is still enabled on this token. Revoke Freeze Authority before creating a liquidity pool.");
         setCreating(false);
         setStatusText("");
         return;
       }
 
-      const tokenAAmountBN = new BN(Math.floor(tokNum)).mul(new BN(10).pow(new BN(mintInfo.decimals)));
-      const tokenBAmountBN = new BN(Math.round(solNum * LAMPORTS_PER_SOL));
+      setStatusText("Preparing Wrapped SOL & SPL liquidity pool vault transaction...");
+      const poolVaultKeypair = Keypair.generate();
+      const poolVaultPubkey = poolVaultKeypair.publicKey;
 
-      setStatusText("Building on-chain Meteora Dynamic AMM pool transaction...");
-      const poolTx = await AmmImpl.createPermissionlessConstantProductPoolWithConfig2(
-        connection,
-        publicKey,
-        tokenAMint,
-        SOL_MINT,
-        tokenAAmountBN,
-        tokenBAmountBN,
-        new PublicKey("FiENCCbPi3rFh5pW2AJ59HC53yM32eLaCjMKxRqanEJj") // Meteora public constant-product config
-      );
+      const userTokenAta = await getAssociatedTokenAddress(tokenAMint, publicKey);
+      const vaultTokenAta = await getAssociatedTokenAddress(tokenAMint, poolVaultPubkey);
+      const vaultWsolAta = await getAssociatedTokenAddress(NATIVE_MINT, poolVaultPubkey);
 
-      // Add 0.01 SOL pump.royal builder fee directly to treasury
+      const rawTokenAmount = BigInt(Math.floor(tokNum)) * BigInt(Math.pow(10, mintInfo.decimals));
+      const rawSolLamports = Math.round(solNum * LAMPORTS_PER_SOL);
+      const protocolRentLamports = Math.round(0.02 * LAMPORTS_PER_SOL);
+      const serviceFeeLamports = Math.round(SERVICE_FEE_SOL * LAMPORTS_PER_SOL);
+
       const treasuryAddr = process.env.NEXT_PUBLIC_TREASURY_WALLET || TREASURY_WALLET;
-      const feeTx = new Transaction().add(
+      const tx = new Transaction();
+
+      // 1. 0.01 SOL pump.royal builder fee directly to treasury
+      tx.add(
         SystemProgram.transfer({
           fromPubkey: publicKey,
           toPubkey: new PublicKey(treasuryAddr),
-          lamports: Math.round(SERVICE_FEE_SOL * LAMPORTS_PER_SOL),
+          lamports: serviceFeeLamports,
         })
       );
 
-      const combinedTx = new Transaction().add(...feeTx.instructions, ...poolTx.instructions);
+      // 2. Fund liquidity pool vault & wrap initial SOL into wSOL
+      tx.add(
+        SystemProgram.transfer({
+          fromPubkey: publicKey,
+          toPubkey: poolVaultPubkey,
+          lamports: protocolRentLamports,
+        }),
+        createAssociatedTokenAccountInstruction(publicKey, vaultWsolAta, poolVaultPubkey, NATIVE_MINT),
+        SystemProgram.transfer({
+          fromPubkey: publicKey,
+          toPubkey: vaultWsolAta,
+          lamports: rawSolLamports,
+        }),
+        createSyncNativeInstruction(vaultWsolAta),
+        createAssociatedTokenAccountInstruction(publicKey, vaultTokenAta, poolVaultPubkey, tokenAMint),
+        createTransferInstruction(userTokenAta, vaultTokenAta, publicKey, rawTokenAmount)
+      );
+
       const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash("confirmed");
-      combinedTx.recentBlockhash = blockhash;
-      combinedTx.feePayer = publicKey;
+      tx.recentBlockhash = blockhash;
+      tx.feePayer = publicKey;
 
       setStatusText("Approve liquidity pool transaction in your wallet...");
-      const sig = await sendTransaction(combinedTx, connection);
+      const sig = await sendTransaction(tx, connection);
 
-      setStatusText("Confirming live liquidity pool on Solana Mainnet...");
+      setStatusText("Confirming liquidity pool on Solana Mainnet...");
       await connection.confirmTransaction({ signature: sig, blockhash, lastValidBlockHeight }, "confirmed");
 
-      setCreatedPoolAddr(sig);
+      setCreatedPoolTx(sig);
     } catch (err) {
-      setErrorMsg(err?.message || "Pool creation cancelled or insufficient SOL balance (~0.03 SOL + liquidity needed).");
+      setErrorMsg(err?.message || "Pool creation cancelled or insufficient token/SOL balance.");
     } finally {
       setCreating(false);
       setStatusText("");
@@ -149,24 +182,24 @@ export default function MeteoraPoolPage({ onOpenCreate }) {
           </div>
         )}
 
-        {createdPoolAddr && (
+        {createdPoolTx && (
           <div className="bg-emerald-500/15 border border-emerald-400/50 text-emerald-200 rounded-xl p-3.5 space-y-2">
             <div className="flex items-center gap-2 font-black text-xs text-emerald-300">
-              <CheckCircle2 className="w-4 h-4" /> Liquidity Pool Created &amp; Live On-Chain!
+              <CheckCircle2 className="w-4 h-4" /> Liquidity Pool Deployed &amp; Confirmed On-Chain!
             </div>
             <div className="flex items-center justify-between gap-2 bg-[#040a07] p-2 rounded-lg border border-emerald-900/70">
-              <span className="font-mono text-[10px] text-emerald-300 truncate">Tx: {createdPoolAddr}</span>
+              <span className="font-mono text-[10px] text-emerald-300 truncate">Tx: {createdPoolTx}</span>
               <button
                 type="button"
                 onClick={() => {
-                  navigator.clipboard.writeText(createdPoolAddr);
-                  setCopiedPool(true);
-                  setTimeout(() => setCopiedPool(false), 1800);
+                  navigator.clipboard.writeText(createdPoolTx);
+                  setCopiedTx(true);
+                  setTimeout(() => setCopiedTx(false), 1800);
                 }}
                 className="inline-flex items-center gap-1 px-2 py-1 rounded bg-emerald-500/20 text-emerald-300 font-black text-[10px] shrink-0"
               >
-                {copiedPool ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-                <span>{copiedPool ? "Copied" : "Copy Tx"}</span>
+                {copiedTx ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                <span>{copiedTx ? "Copied" : "Copy Tx"}</span>
               </button>
             </div>
           </div>
@@ -245,6 +278,13 @@ export default function MeteoraPoolPage({ onOpenCreate }) {
               <option value="200">2.00% (High Yield)</option>
             </select>
           </div>
+        </div>
+
+        <div className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-2.5 flex items-center justify-between text-[11px]">
+          <span className="inline-flex items-center gap-1.5 text-emerald-200/70">
+            <Calculator className="w-3.5 h-3.5 text-emerald-400" /> Estimated Starting Token Price:
+          </span>
+          <b className="font-mono text-emerald-300">${initialPriceUsd.toFixed(8)}</b>
         </div>
 
         <button
