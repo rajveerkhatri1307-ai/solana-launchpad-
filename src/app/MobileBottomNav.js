@@ -1,13 +1,13 @@
 "use client";
 
 import React from "react";
-import { Home, BarChart2, PlusCircle, Radio, Wrench, Coins } from "lucide-react";
+import { Home, BarChart2, Droplets, PlusCircle, Wrench, Coins } from "lucide-react";
 
 const MOBILE_TABS = [
   { id: "market", label: "Home", icon: Home },
   { id: "home", label: "Pro Hub", icon: BarChart2 },
   { id: "create", label: "Create", icon: PlusCircle, isCreate: true },
-  { id: "callouts", label: "Callouts", icon: Radio },
+  { id: "pool", label: "Pool", icon: Droplets },
   { id: "tools", label: "Tools", icon: Wrench },
   { id: "portfolio", label: "My Coins", icon: Coins },
 ];
