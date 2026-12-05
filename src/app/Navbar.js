@@ -1,12 +1,13 @@
 "use client";
 
 import React from "react";
-import { Home, BarChart2, Radio, Wrench, Calculator, Coins, Crown } from "lucide-react";
+import { Home, BarChart2, Droplets, Radio, Wrench, Calculator, Coins, Crown } from "lucide-react";
 import WalletConnectButton from "./WalletConnectButton";
 
 const NAV_TABS = [
   { id: "market", label: "Home", icon: Home },
   { id: "home", label: "Pro Hub", icon: BarChart2 },
+  { id: "pool", label: "Liquidity Pool", icon: Droplets },
   { id: "callouts", label: "Callouts", icon: Radio },
   { id: "tools", label: "Tools", icon: Wrench },
   { id: "calculators", label: "Simulators", icon: Calculator },
@@ -44,7 +45,7 @@ export default function Navbar({ section, setSection }) {
                 key={t.id}
                 type="button"
                 onClick={() => setSection(t.id)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-black transition ${
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-black transition ${
                   active
                     ? "bg-emerald-500 text-black shadow-sm shadow-emerald-500/30"
                     : "text-emerald-200/75 hover:text-white hover:bg-emerald-950/50"
