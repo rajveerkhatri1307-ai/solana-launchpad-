@@ -123,7 +123,12 @@ export default function HomePage() {
         {section === "callouts" && <CalloutsPage allCoins={allCoins} onChart={setChartCoin} />}
         {section === "tools" && <ToolsTab />}
         {section === "calculators" && <CalculatorsTab />}
-        {section === "portfolio" && <CreatedCoinsPage onOpenCreate={() => setShowCreate(true)} />}
+        {section === "portfolio" && (
+          <CreatedCoinsPage
+            onOpenCreate={() => setShowCreate(true)}
+            onOpenPool={() => setSection("pool")}
+          />
+        )}
       </main>
 
       <ComplianceFooter />
