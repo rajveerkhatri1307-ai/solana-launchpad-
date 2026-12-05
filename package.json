@@ -8,7 +8,6 @@
     "start": "next start"
   },
   "dependencies": {
-    "@meteora-ag/dynamic-amm-sdk": "^1.4.2",
     "@solana/spl-token": "^0.4.6",
     "@solana/wallet-adapter-base": "^0.9.23",
     "@solana/wallet-adapter-phantom": "^0.9.24",
