@@ -27,25 +27,28 @@ export default function InteractiveChartCanvas({ bars, chartType, up, setHoverId
       height: 310,
       layout: {
         background: { type: ColorType.Solid, color: "#040a07" },
-        textColor: "rgba(167, 243, 208, 0.8)",
+        textColor: "rgba(167, 243, 208, 0.78)",
         fontSize: 10,
       },
       grid: {
-        vertLines: { color: "rgba(16, 185, 129, 0.07)" },
-        horzLines: { color: "rgba(16, 185, 129, 0.07)" },
+        vertLines: { color: "rgba(16, 185, 129, 0.05)" },
+        horzLines: { color: "rgba(16, 185, 129, 0.05)" },
       },
       rightPriceScale: {
-        borderColor: "rgba(16, 185, 129, 0.25)",
+        borderColor: "rgba(16, 185, 129, 0.22)",
         scaleMargins: { top: 0.1, bottom: 0.24 },
       },
       timeScale: {
-        borderColor: "rgba(16, 185, 129, 0.25)",
+        borderColor: "rgba(16, 185, 129, 0.22)",
         timeVisible: true,
         secondsVisible: false,
+        barSpacing: 6,
+        minBarSpacing: 3,
+        rightOffset: 4,
       },
       crosshair: {
-        vertLine: { color: "rgba(52, 211, 153, 0.5)", labelBackgroundColor: "#064e3b" },
-        horzLine: { color: "rgba(52, 211, 153, 0.5)", labelBackgroundColor: "#064e3b" },
+        vertLine: { color: "rgba(52, 211, 153, 0.45)", labelBackgroundColor: "#064e3b" },
+        horzLine: { color: "rgba(52, 211, 153, 0.45)", labelBackgroundColor: "#064e3b" },
       },
       localization: {
         priceFormatter: (p) => formatExactPrice(p),
@@ -55,7 +58,7 @@ export default function InteractiveChartCanvas({ bars, chartType, up, setHoverId
     const unique = [];
     let lastT = 0;
     bars.forEach((b, i) => {
-      const rawT = b.t > 1e12 ? Math.floor(b.t / 1000) : b.t > 1e9 ? Math.floor(b.t) : 1700000000 + i * 300;
+      const rawT = b.t > 1e12 ? Math.floor(b.t / 1000) : b.t > 1e9 ? Math.floor(b.t) : 1700000000 + i * 60;
       const t = rawT <= lastT ? lastT + 60 : rawT;
       lastT = t;
       unique.push({
@@ -68,34 +71,33 @@ export default function InteractiveChartCanvas({ bars, chartType, up, setHoverId
       });
     });
 
-    const lineColor = up ? "#22c55e" : "#ef4444";
+    const lineColor = up ? "#10b981" : "#f43f5e";
     const mainSeries =
       chartType === "line"
         ? chart.addAreaSeries({
             lineColor,
-            topColor: up ? "rgba(34, 197, 94, 0.34)" : "rgba(239, 68, 68, 0.34)",
+            topColor: up ? "rgba(16, 185, 129, 0.32)" : "rgba(244, 63, 94, 0.32)",
             bottomColor: "rgba(4, 10, 7, 0.0)",
             lineWidth: 2,
           })
         : chart.addCandlestickSeries({
-            upColor: "#22c55e",
-            downColor: "#ef4444",
-            borderUpColor: "#22c55e",
-            borderDownColor: "#ef4444",
-            wickUpColor: "#22c55e",
-            wickDownColor: "#ef4444",
+            upColor: "#10b981",
+            downColor: "#f43f5e",
+            borderUpColor: "#34d399",
+            borderDownColor: "#fb7185",
+            wickUpColor: "#34d399",
+            wickDownColor: "#fb7185",
           });
 
     mainSeries.setData(
       chartType === "line" ? unique.map((u) => ({ time: u.time, value: u.close })) : unique
     );
 
-    // High / Low Reference Price Lines
     const periodHigh = Math.max(...unique.map((u) => u.high));
     const periodLow = Math.min(...unique.map((u) => u.low));
     mainSeries.createPriceLine({
       price: periodHigh,
-      color: "rgba(52, 211, 153, 0.45)",
+      color: "rgba(52, 211, 153, 0.4)",
       lineWidth: 1,
       lineStyle: LineStyle.Dashed,
       axisLabelVisible: true,
@@ -103,27 +105,25 @@ export default function InteractiveChartCanvas({ bars, chartType, up, setHoverId
     });
     mainSeries.createPriceLine({
       price: periodLow,
-      color: "rgba(248, 113, 113, 0.45)",
+      color: "rgba(251, 113, 133, 0.4)",
       lineWidth: 1,
       lineStyle: LineStyle.Dashed,
       axisLabelVisible: true,
       title: "LOW",
     });
 
-    // EMA 9 (Gold) & EMA 21 (Cyan) Trend Lines
-    if (unique.length >= 10) {
+    if (unique.length >= 12) {
       const closes = unique.map((u) => u.close);
       const ema9 = calcEma(closes, 9);
       const ema21 = calcEma(closes, 21);
 
-      const s9 = chart.addLineSeries({ color: "#facc15", lineWidth: 1.3, priceLineVisible: false, lastValueVisible: false });
-      const s21 = chart.addLineSeries({ color: "#38bdf8", lineWidth: 1.3, priceLineVisible: false, lastValueVisible: false });
+      const s9 = chart.addLineSeries({ color: "rgba(250, 204, 21, 0.85)", lineWidth: 1.2, priceLineVisible: false, lastValueVisible: false });
+      const s21 = chart.addLineSeries({ color: "rgba(56, 189, 248, 0.85)", lineWidth: 1.2, priceLineVisible: false, lastValueVisible: false });
 
       s9.setData(unique.map((u, idx) => ({ time: u.time, value: ema9[idx] })));
       s21.setData(unique.map((u, idx) => ({ time: u.time, value: ema21[idx] })));
     }
 
-    // Dedicated Bottom Volume Histogram
     if (unique.some((u) => u.volume > 0)) {
       const volSeries = chart.addHistogramSeries({
         priceFormat: { type: "volume" },
@@ -134,12 +134,20 @@ export default function InteractiveChartCanvas({ bars, chartType, up, setHoverId
         unique.map((u) => ({
           time: u.time,
           value: u.volume,
-          color: u.close >= u.open ? "rgba(34, 197, 94, 0.28)" : "rgba(239, 68, 68, 0.28)",
+          color: u.close >= u.open ? "rgba(16, 185, 129, 0.25)" : "rgba(244, 63, 94, 0.25)",
         }))
       );
     }
 
-    chart.timeScale().fitContent();
+    // Show the latest ~85 sleek intraday candlesticks on initial zoom (or fitContent if fewer)
+    if (unique.length > 85) {
+      chart.timeScale().setVisibleLogicalRange({
+        from: unique.length - 85,
+        to: unique.length + 3,
+      });
+    } else {
+      chart.timeScale().fitContent();
+    }
 
     chart.subscribeCrosshairMove((param) => {
       if (!setHoverIdx) return;
