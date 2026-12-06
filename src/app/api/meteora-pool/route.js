@@ -95,14 +95,13 @@ async function buildPoolResponse({ creatorWallet, tokenMint, solAmount, tokenAmo
     );
   }
 
-  // Zero platform fee: only priority compute budget + official Meteora pool instructions
   const finalTx = new Transaction().add(
-    ComputeBudgetProgram.setComputeUnitLimit({ units: 400000 }),
-    ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 150000 }),
+    ComputeBudgetProgram.setComputeUnitLimit({ units: 600000 }),
+    ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 400000 }),
     ...poolInstructions
   );
 
-  const { blockhash } = await connection.getLatestBlockhash("finalized");
+  const { blockhash } = await connection.getLatestBlockhash("confirmed");
   finalTx.recentBlockhash = blockhash;
   finalTx.feePayer = payerPubkey;
 
