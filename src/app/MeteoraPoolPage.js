@@ -23,7 +23,6 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
   const [statusText, setStatusText] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
 
-  // Post-Pool Live Coin Dashboard State
   const [livePoolDashboard, setLivePoolDashboard] = useState(null);
   const [holdersList, setHoldersList] = useState([]);
   const [copiedKey, setCopiedKey] = useState("");
@@ -56,7 +55,6 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
   const startingMarketCapUsd = initialPriceUsd * supplyNum;
   const startingLiquidityUsd = solNum * solPriceUsd * 2;
 
-  // Fetch real on-chain top holders from Solana Mainnet
   const loadOnChainHolders = async (mintStr, supplyTotal) => {
     try {
       const mintPk = new PublicKey(mintStr);
@@ -139,13 +137,11 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
         if (info?.confirmationStatus === "confirmed" || info?.confirmationStatus === "finalized") break;
       }
 
-      // 1. Resolve token name/symbol/logo from savedCoins or fallback
       const matched = savedCoins.find((c) => c.mint === cleanMint);
       const tokenName = matched?.name || `Royal Token (${cleanMint.slice(0, 4)}...)`;
       const tokenSymbol = matched?.symbol || cleanMint.slice(0, 5).toUpperCase();
       const logoUrl = matched?.logoUrl || "";
 
-      // 2. Build initial intraday opening candlesticks anchored to exact starting price
       const nowSec = Math.floor(Date.now() / 1000 / 60) * 60;
       const p0 = initialPriceUsd || 0.00000002;
       const initBars = Array.from({ length: 24 }, (_, idx) => {
@@ -162,7 +158,6 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
         };
       });
 
-      // 3. Auto-list coin on pump.royal Market Terminal (localStorage)
       const listedEntry = {
         pairAddress: cleanMint,
         createdAt: new Date().toISOString(),
@@ -185,7 +180,6 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
         localStorage.setItem("pumproyal_listed_pools", JSON.stringify([listedEntry, ...filtered]));
       } catch {}
 
-      // 4. Open the Post-Pool Live Coin Dashboard immediately
       setLivePoolDashboard({
         txSig: sig,
         coin: listedEntry,
@@ -197,7 +191,7 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
 
       loadOnChainHolders(cleanMint, supplyNum);
     } catch (err) {
-      setErrorMsg(err?.message || "Pool creation cancelled or insufficient SOL balance (~0.03 SOL + liquidity required).");
+      setErrorMsg(err?.message || "Pool creation cancelled or insufficient SOL balance (~0.025 SOL + liquidity required).");
     } finally {
       setCreating(false);
       setStatusText("");
@@ -210,14 +204,12 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
     setTimeout(() => setCopiedKey(""), 1800);
   };
 
-  // POST-POOL LAUNCHED COIN DASHBOARD (Chart + Market Cap + Holders + Listed on pump.royal)
   if (livePoolDashboard) {
     const { txSig, coin, bars, solDeposited, tokensDeposited, supply } = livePoolDashboard;
     const mint = coin.baseToken.address;
 
     return (
       <div className="space-y-4 text-xs">
-        {/* Live Listed Success Banner */}
         <div className="bg-gradient-to-r from-[#0a2419] via-[#0d2e20] to-[#08130e] border border-emerald-400/60 rounded-2xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-3 shadow-2xl">
           <div className="flex items-center gap-3">
             {coin.info?.imageUrl ? (
@@ -281,7 +273,6 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
           </div>
         </div>
 
-        {/* Key Token Metrics Row */}
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
           <div className="bg-[#08130e] border border-emerald-900/60 rounded-xl p-3">
             <span className="text-[10px] text-emerald-200/60 block">Live Token Price</span>
@@ -305,7 +296,6 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
           </div>
         </div>
 
-        {/* Live Chart + On-Chain Top Holders Breakdown */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
           <div className="lg:col-span-2 bg-[#08130e] border border-emerald-900/60 rounded-2xl p-3.5 space-y-2 shadow-xl">
             <div className="flex items-center justify-between">
@@ -319,7 +309,6 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
             </div>
           </div>
 
-          {/* On-Chain Holders Distribution Card */}
           <div className="bg-[#08130e] border border-emerald-900/60 rounded-2xl p-3.5 space-y-2.5 shadow-xl">
             <div className="flex items-center justify-between">
               <span className="font-black text-xs text-white flex items-center gap-1.5">
@@ -364,10 +353,10 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
       <div className="bg-[#08130e] border border-emerald-500/40 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xl">
         <div>
           <h2 className="font-black text-base text-white flex items-center gap-2">
-            <Droplets className="w-5 h-5 text-emerald-400" /> Official On-Site Meteora Liquidity Pool Creator
+            <Droplets className="w-5 h-5 text-emerald-400" /> Official On-Site Meteora Liquidity Pool Creator (0 SOL Platform Fee)
           </h2>
           <p className="text-[11px] text-emerald-200/70 mt-0.5">
-            Create your live, tradable Meteora liquidity pool directly inside <b>pump.royal</b> without ever leaving this page (~0.022 SOL Meteora rent + 0.004 SOL fee).
+            Create your live, tradable Meteora liquidity pool directly inside <b>pump.royal</b> with <b>0 SOL platform fee</b> (pay only ~0.022 SOL Solana network rent + your initial liquidity).
           </p>
         </div>
 
@@ -491,7 +480,7 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
             className="w-full bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-black font-black text-xs py-3 rounded-xl transition flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/20"
           >
             <ShieldCheck className="w-4 h-4" />
-            <span>{creating ? statusText || "Creating Official Meteora Pool..." : "Create Official Meteora Pool On-Site (~0.026 SOL Total)"}</span>
+            <span>{creating ? statusText || "Creating Official Meteora Pool..." : "Create Official Meteora Pool On-Site (0 SOL Fee)"}</span>
           </button>
         </form>
 
@@ -504,13 +493,13 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
             <li className="flex items-start gap-2">
               <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
               <span>
-                <b>Auto-Listed on pump.royal:</b> Immediately opens your live coin chart, market cap, and top holders page and lists it on the homepage.
+                <b>0 SOL Platform Fee:</b> We charge zero pool creation fees—you pay only standard Solana/Meteora network rent (~0.022 SOL).
               </span>
             </li>
             <li className="flex items-start gap-2">
               <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
               <span>
-                <b>~0.022 SOL Network Rent + 0.004 SOL Fee:</b> Keep at least <b>0.035 SOL</b> extra in your wallet alongside your initial SOL deposit.
+                <b>Auto-Listed on pump.royal:</b> Immediately opens your live coin chart, market cap, and top holders page and lists it on the homepage.
               </span>
             </li>
             <li className="flex items-start gap-2">
