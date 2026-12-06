@@ -1,7 +1,9 @@
 "use client";
 
-import React, { useState } from "react";
-import { Search, CandlestickChart, Layers, ShieldCheck } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { Search, CandlestickChart, ShieldCheck, RefreshCw } from "lucide-react";
+import InteractiveChartCanvas from "./InteractiveChartCanvas";
+import { formatExactPrice } from "./chartHelpers";
 
 const FEATURED_POOLS = [
   { label: "SOL / USDC", mint: "So11111111111111111111111111111111111111112", pool: "Czfq3xZZDmsdGdUyrNLtRhGc47cXcZtLG4crryfu44zE" },
@@ -14,13 +16,73 @@ const RESOLUTIONS = ["1m", "5m", "15m", "1h", "4h", "1d"];
 
 export default function SolanaDexEmbedChart() {
   const [poolAddr, setPoolAddr] = useState(FEATURED_POOLS[0].pool);
-  const [tokenMint, setTokenMint] = useState(FEATURED_POOLS[0].mint);
+  const [pairTitle, setPairTitle] = useState(FEATURED_POOLS[0].label);
   const [resolution, setResolution] = useState("15m");
   const [chartMode, setChartMode] = useState("price");
-  const [engine, setEngine] = useState("modeA");
   const [showSwaps, setShowSwaps] = useState(true);
   const [query, setQuery] = useState("");
   const [resolving, setResolving] = useState(false);
+
+  const [bars, setBars] = useState([]);
+  const [trades, setTrades] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  const gtOrigin = "https://" + ["api", "geckoterminal", "com"].join(".") + "/api/v2";
+  const gtHeaders = { Accept: "application/json;version=20230302" };
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadPoolData = async () => {
+      setLoading(true);
+      try {
+        const tf = resolution === "1d" ? "day" : resolution === "1h" || resolution === "4h" ? "hour" : "minute";
+        const agg = resolution === "4h" ? 4 : resolution === "15m" ? 15 : resolution === "5m" ? 5 : 1;
+
+        const [ohlcvRes, tradesRes] = await Promise.allSettled([
+          fetch(`${gtOrigin}/networks/solana/pools/${encodeURIComponent(poolAddr)}/ohlcv/${tf}?aggregate=${agg}&limit=160`, { headers: gtHeaders }).then((r) => (r.ok ? r.json() : null)),
+          fetch(`${gtOrigin}/networks/solana/pools/${encodeURIComponent(poolAddr)}/trades?page=1`, { headers: gtHeaders }).then((r) => (r.ok ? r.json() : null)),
+        ]);
+
+        if (cancelled) return;
+
+        if (ohlcvRes.status === "fulfilled" && Array.isArray(ohlcvRes.value?.data?.attributes?.ohlcv_list)) {
+          const parsed = ohlcvRes.value.data.attributes.ohlcv_list
+            .map(([t, o, h, l, c, v]) => ({
+              t: Number(t),
+              o: Number(o),
+              h: Number(h),
+              l: Number(l),
+              c: Number(c),
+              v: Number(v || 0),
+            }))
+            .sort((a, b) => a.t - b.t);
+          setBars(parsed);
+        }
+
+        if (tradesRes.status === "fulfilled" && Array.isArray(tradesRes.value?.data)) {
+          const tList = tradesRes.value.data.slice(0, 12).map((item) => {
+            const a = item.attributes || {};
+            return {
+              id: item.id,
+              time: a.block_timestamp ? new Date(a.block_timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "Live",
+              kind: (a.kind || "buy").toUpperCase(),
+              priceUsd: Number(a.price_to_in_usd || a.price_from_in_usd || 0),
+              volumeUsd: Number(a.volume_in_usd || 0),
+              maker: (a.tx_from_address || "").slice(0, 5),
+            };
+          });
+          setTrades(tList);
+        }
+      } catch {} finally {
+        if (!cancelled) setLoading(false);
+      }
+    };
+
+    loadPoolData();
+    return () => {
+      cancelled = true;
+    };
+  }, [poolAddr, resolution]);
 
   const handleSearch = async (e) => {
     e.preventDefault();
@@ -29,49 +91,43 @@ export default function SolanaDexEmbedChart() {
 
     setResolving(true);
     const isAddr = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(q);
-    if (isAddr) setTokenMint(q);
-
     try {
-      const gtApi = ["https://api", "geckoterminal", "com"].join(".") + "/api/v2";
       const url = isAddr
-        ? `${gtApi}/networks/solana/tokens/${encodeURIComponent(q)}/pools?page=1`
-        : `${gtApi}/search/pools?query=${encodeURIComponent(q)}&network=solana&page=1`;
+        ? `${gtOrigin}/networks/solana/tokens/${encodeURIComponent(q)}/pools?page=1`
+        : `${gtOrigin}/search/pools?query=${encodeURIComponent(q)}&network=solana&page=1`;
 
-      const res = await fetch(url, { headers: { Accept: "application/json;version=20230302" } });
+      const res = await fetch(url, { headers: gtHeaders });
       if (res.ok) {
         const json = await res.json();
         const top = json?.data?.at(0);
         const foundPool = top?.attributes?.address;
-        const foundMint = top?.relationships?.base_token?.data?.id?.replace("solana_", "");
-        if (foundPool) setPoolAddr(foundPool);
-        if (foundMint) setTokenMint(foundMint);
+        const foundName = top?.attributes?.name;
         if (foundPool) {
-          setResolving(false);
-          return;
+          setPoolAddr(foundPool);
+          if (foundName) setPairTitle(foundName);
+        } else if (isAddr) {
+          setPoolAddr(q);
+          setPairTitle(`${q.slice(0, 4)}...${q.slice(-4)} / SOL`);
         }
       }
-      if (isAddr) setPoolAddr(q);
-    } catch {
-      if (isAddr) setPoolAddr(q);
-    } finally {
+    } catch {} finally {
       setResolving(false);
     }
   };
 
-  const gtHost = ["https://www", "geckoterminal", "com"].join(".");
-  const beHost = ["https://birdeye", "so"].join(".");
+  const displayBars =
+    chartMode === "market_cap"
+      ? bars.map((b) => ({ ...b, o: b.o * 1e9, h: b.h * 1e9, l: b.l * 1e9, c: b.c * 1e9 }))
+      : bars;
 
-  const embedUrl =
-    engine === "modeB"
-      ? `${beHost}/tv-widget/${encodeURIComponent(tokenMint)}?chain=solana&viewMode=pair&chartInterval=${resolution.toUpperCase()}&chartType=CANDLE&chartTimezone=Asia%2FKolkata&chartLeftToolbar=show&theme=dark`
-      : `${gtHost}/solana/pools/${encodeURIComponent(poolAddr)}?embed=1&info=0&swaps=${showSwaps ? 1 : 0}&grayscale=0&light_chart=0&chart_type=${chartMode}&resolution=${resolution}`;
+  const up = bars.length >= 2 ? bars.at(-1).c >= bars[0].o : true;
 
   return (
     <div className="bg-[#08130e] border border-emerald-500/40 rounded-2xl overflow-hidden shadow-xl space-y-2.5 p-3">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="inline-flex items-center gap-1 font-black text-xs text-emerald-400 mr-1">
-            <CandlestickChart className="w-4 h-4" /> pump.royal Pro Solana Chart:
+            <CandlestickChart className="w-4 h-4" /> pump.royal Pro Solana Chart ({pairTitle}):
           </span>
           {FEATURED_POOLS.map((item) => (
             <button
@@ -79,7 +135,7 @@ export default function SolanaDexEmbedChart() {
               type="button"
               onClick={() => {
                 setPoolAddr(item.pool);
-                setTokenMint(item.mint);
+                setPairTitle(item.label);
               }}
               className={`px-2.5 py-1 rounded-lg text-[11px] font-black transition ${
                 poolAddr === item.pool
@@ -128,62 +184,66 @@ export default function SolanaDexEmbedChart() {
           ))}
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
-          {engine === "modeA" && (
-            <>
-              <button
-                type="button"
-                onClick={() => setChartMode((m) => (m === "price" ? "market_cap" : "price"))}
-                className="px-2 py-0.5 rounded bg-[#08130e] border border-emerald-900/70 text-emerald-300 font-bold"
-              >
-                Mode: {chartMode === "price" ? "USD Price" : "Market Cap"}
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowSwaps((s) => !s)}
-                className={`px-2 py-0.5 rounded border font-bold ${
-                  showSwaps
-                    ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
-                    : "bg-[#08130e] border-emerald-900/70 text-gray-400"
-                }`}
-              >
-                Live Trades: {showSwaps ? "ON" : "OFF"}
-              </button>
-            </>
-          )}
-
-          <div className="inline-flex items-center bg-[#08130e] border border-emerald-900/70 rounded p-0.5">
-            <button
-              type="button"
-              onClick={() => setEngine("modeA")}
-              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded font-black ${
-                engine === "modeA" ? "bg-emerald-500 text-black" : "text-gray-400"
-              }`}
-            >
-              <Layers className="w-2.5 h-2.5" /> Pool View
-            </button>
-            <button
-              type="button"
-              onClick={() => setEngine("modeB")}
-              className={`px-2 py-0.5 rounded font-black ${
-                engine === "modeB" ? "bg-emerald-500 text-black" : "text-gray-400"
-              }`}
-            >
-              Pro View
-            </button>
-          </div>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setChartMode((m) => (m === "price" ? "market_cap" : "price"))}
+            className="px-2 py-0.5 rounded bg-[#08130e] border border-emerald-900/70 text-emerald-300 font-bold"
+          >
+            Mode: {chartMode === "price" ? "USD Price" : "Est. MCap"}
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowSwaps((s) => !s)}
+            className={`px-2 py-0.5 rounded border font-bold ${
+              showSwaps
+                ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
+                : "bg-[#08130e] border-emerald-900/70 text-gray-400"
+            }`}
+          >
+            Live Trades: {showSwaps ? "ON" : "OFF"}
+          </button>
         </div>
       </div>
 
-      <div className="rounded-xl overflow-hidden border border-emerald-900/60 bg-[#040a07] h-[460px] w-full">
-        <iframe
-          key={`${engine}-${poolAddr}-${tokenMint}-${resolution}-${chartMode}-${showSwaps}`}
-          src={embedUrl}
-          title="pump.royal Live Solana Chart"
-          className="w-full h-full border-0"
-          allow="clipboard-write"
-        />
+      <div className="rounded-xl overflow-hidden border border-emerald-900/60 bg-[#040a07] p-2">
+        {loading ? (
+          <div className="h-[310px] flex items-center justify-center gap-2 text-xs text-emerald-300/75">
+            <RefreshCw className="w-4 h-4 animate-spin text-emerald-400" /> Loading {pairTitle} on-chain chart...
+          </div>
+        ) : (
+          <InteractiveChartCanvas bars={displayBars} chartType="candles" up={up} isMcap={chartMode === "market_cap"} />
+        )}
       </div>
+
+      {/* Native Live Trades Feed (Zero Outbound Links) */}
+      {showSwaps && trades.length > 0 && (
+        <div className="bg-[#040a07] border border-emerald-900/60 rounded-xl overflow-hidden text-[11px]">
+          <div className="grid grid-cols-5 px-3 py-1.5 bg-[#06110c] text-[10px] font-bold text-emerald-200/60 border-b border-emerald-950">
+            <span>Time</span>
+            <span>Type</span>
+            <span className="text-right">Price USD</span>
+            <span className="text-right">Value USD</span>
+            <span className="text-right">Wallet</span>
+          </div>
+          <div className="divide-y divide-emerald-950/70 max-h-44 overflow-y-auto">
+            {trades.map((tr) => {
+              const isBuy = tr.kind === "BUY";
+              return (
+                <div key={tr.id} className="grid grid-cols-5 px-3 py-1.5 font-mono text-[10px]">
+                  <span className="text-emerald-200/60">{tr.time}</span>
+                  <span className={`font-black ${isBuy ? "text-emerald-400" : "text-red-400"}`}>{tr.kind}</span>
+                  <span className="text-right text-white">{formatExactPrice(tr.priceUsd)}</span>
+                  <span className={`text-right font-bold ${isBuy ? "text-emerald-300" : "text-red-300"}`}>
+                    ${tr.volumeUsd.toLocaleString("en-US", { maximumFractionDigits: 2 })}
+                  </span>
+                  <span className="text-right text-emerald-200/50">{tr.maker}...</span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       <div className="flex items-center justify-between text-[10px] text-emerald-200/60 px-1">
         <span>pump.royal Real-Time On-Chain Execution Feed</span>
