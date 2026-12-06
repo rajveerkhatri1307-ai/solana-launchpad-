@@ -90,16 +90,30 @@ export default function MeteoraPoolPage({ onOpenCreate }) {
       const rawBytes = Uint8Array.from(atob(json.txBase64), (c) => c.charCodeAt(0));
       const tx = Transaction.from(rawBytes);
 
+      // Stamp a brand-new blockhash right before wallet popup so it never expires on mobile
+      try {
+        const fresh = await connection.getLatestBlockhash("confirmed");
+        tx.recentBlockhash = fresh.blockhash;
+      } catch {}
+
       setStatusText("Approve official Meteora pool in your wallet...");
-      const sig = await sendTransaction(tx, connection);
+      const sig = await sendTransaction(tx, connection, { skipPreflight: false, maxRetries: 4 });
 
       setStatusText("Confirming live Meteora pool on Solana Mainnet...");
-      const latest = await connection.getLatestBlockhash("confirmed");
-      await connection.confirmTransaction(
-        { signature: sig, blockhash: latest.blockhash, lastValidBlockHeight: latest.lastValidBlockHeight },
-        "confirmed"
-      );
+      for (let i = 0; i < 20; i++) {
+        await new Promise((r) => setTimeout(r, 1500));
+        const st = await connection.getSignatureStatuses([sig], { searchTransactionHistory: true });
+        const info = st?.value?.[0];
+        if (info?.err) {
+          throw new Error(`On-chain error: ${JSON.stringify(info.err)}`);
+        }
+        if (info?.confirmationStatus === "confirmed" || info?.confirmationStatus === "finalized") {
+          setCreatedTxSig(sig);
+          return;
+        }
+      }
 
+      // If RPC status check is slow, still show the signature so user can verify it landed
       setCreatedTxSig(sig);
     } catch (err) {
       setErrorMsg(err?.message || "Pool creation cancelled or insufficient SOL balance (~0.03 SOL + liquidity required).");
