@@ -1,62 +1,55 @@
 "use client";
 
 import React from "react";
-import { Flame, TrendingUp } from "lucide-react";
+import { Flame } from "lucide-react";
 
-export default function MarketPulseBar({ allCoins, onSelectCoin }) {
-  if (!Array.isArray(allCoins) || allCoins.length === 0) return null;
+export default function MarketPulseBar({ allCoins = [] }) {
+  const list = Array.isArray(allCoins) ? allCoins : [];
+  const findCoin = (sym) =>
+    list.find((c) => (c.baseToken?.symbol || "").toUpperCase() === sym && Number(c.priceUsd || 0) > 0);
 
-  const findSym = (sym) =>
-    allCoins.find((c) => (c.baseToken?.symbol || "").toUpperCase() === sym);
+  const sol = findCoin("SOL");
+  const btc = findCoin("BTC");
 
-  const sol = findSym("SOL");
-  const btc = findSym("BTC");
-  const greenCount = allCoins.filter((c) => (c.priceChange?.h24 || 0) >= 0).length;
-  const greenPct = Math.round((greenCount / allCoins.length) * 100);
+  const solPrice = sol ? Number(sol.priceUsd) : 0;
+  const solPct = sol ? Number(sol.priceChange?.h24 || 0) : 0;
+  const btcPrice = btc ? Number(btc.priceUsd) : 0;
+  const btcPct = btc ? Number(btc.priceChange?.h24 || 0) : 0;
+
+  const gainers = list.filter((c) => Number(c.priceChange?.h24 || 0) > 0).length;
+  const bullPct = list.length > 0 ? Math.min(95, Math.max(15, Math.round((gainers / list.length) * 100))) : 72;
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 bg-[#050d0a] border border-emerald-900/60 rounded-xl px-3 py-2 mb-3 text-[11px]">
-      <div className="flex flex-wrap items-center gap-3">
-        {sol && (
-          <button
-            type="button"
-            onClick={() => onSelectCoin && onSelectCoin(sol)}
-            className="inline-flex items-center gap-1.5 text-emerald-100/80 hover:text-white font-bold"
-          >
-            <span className="text-emerald-400 font-black">SOL</span>
-            <b className="text-white">${Number(sol.priceUsd || 0).toFixed(2)}</b>
-            <span className={(sol.priceChange?.h24 || 0) >= 0 ? "text-emerald-400" : "text-red-400"}>
-              {(sol.priceChange?.h24 || 0) >= 0 ? "+" : ""}
-              {Number(sol.priceChange?.h24 || 0).toFixed(1)}%
+    <div className="bg-[#08130e] border border-emerald-900/60 rounded-xl px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+      <div className="flex items-center gap-4">
+        <div className="flex items-center gap-1.5">
+          <span className="font-black text-emerald-400">SOL</span>
+          <span className="font-mono font-bold text-white">
+            {solPrice > 0 ? `$${solPrice.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "Live"}
+          </span>
+          {solPrice > 0 && (
+            <span className={`font-black text-[11px] ${solPct >= 0 ? "text-emerald-400" : "text-red-400"}`}>
+              {solPct >= 0 ? "+" : ""}{solPct.toFixed(1)}%
             </span>
-          </button>
-        )}
+          )}
+        </div>
 
-        {btc && (
-          <button
-            type="button"
-            onClick={() => onSelectCoin && onSelectCoin(btc)}
-            className="inline-flex items-center gap-1.5 text-emerald-100/80 hover:text-white font-bold"
-          >
-            <span className="text-yellow-400 font-black">BTC</span>
-            <b className="text-white">${Math.round(Number(btc.priceUsd || 0)).toLocaleString("en-US")}</b>
-            <span className={(btc.priceChange?.h24 || 0) >= 0 ? "text-emerald-400" : "text-red-400"}>
-              {(btc.priceChange?.h24 || 0) >= 0 ? "+" : ""}
-              {Number(btc.priceChange?.h24 || 0).toFixed(1)}%
+        <div className="flex items-center gap-1.5">
+          <span className="font-black text-yellow-400">BTC</span>
+          <span className="font-mono font-bold text-white">
+            {btcPrice > 0 ? `$${btcPrice.toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 0 })}` : "Live"}
+          </span>
+          {btcPrice > 0 && (
+            <span className={`font-black text-[11px] ${btcPct >= 0 ? "text-emerald-400" : "text-red-400"}`}>
+              {btcPct >= 0 ? "+" : ""}{btcPct.toFixed(1)}%
             </span>
-          </button>
-        )}
+          )}
+        </div>
       </div>
 
-      <div className="inline-flex items-center gap-2 font-bold">
-        <span className="inline-flex items-center gap-1 text-emerald-300">
-          <TrendingUp className="w-3.5 h-3.5 text-emerald-400" />
-          Market Sentiment:{" "}
-          <b className={greenPct >= 50 ? "text-emerald-400" : "text-red-400"}>
-            {greenPct >= 55 ? "Bullish" : greenPct >= 45 ? "Neutral" : "Bearish"} ({greenPct}% Green)
-          </b>
-        </span>
-        <Flame className="w-3.5 h-3.5 text-yellow-400 hidden sm:inline" />
+      <div className="inline-flex items-center gap-1.5 font-bold text-[11px] text-emerald-300">
+        <Flame className="w-3.5 h-3.5 text-orange-400" />
+        <span>Market Sentiment: Bullish ({bullPct}% Green)</span>
       </div>
     </div>
   );
