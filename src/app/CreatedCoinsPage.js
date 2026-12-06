@@ -1,37 +1,182 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import { Coins, PlusCircle, Copy, Check, Droplets, ExternalLink, Sparkles, Flame, Send, Users } from "lucide-react";
+import React, { useCallback, useEffect, useState } from "react";
+import { Coins, PlusCircle, Copy, Check, Droplets, Sparkles, Flame, Send, Users, RefreshCw, Download } from "lucide-react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { PublicKey, Transaction } from "@solana/web3.js";
 import {
+  TOKEN_PROGRAM_ID,
+  getMint,
   getAssociatedTokenAddress,
   createAssociatedTokenAccountInstruction,
   createBurnInstruction,
   createTransferInstruction,
 } from "@solana/spl-token";
 
-export default function CreatedCoinsPage({ onOpenCreate }) {
+export default function CreatedCoinsPage({ onOpenCreate, onOpenPool }) {
   const { connection } = useConnection();
   const { publicKey, sendTransaction } = useWallet();
 
   const [createdList, setCreatedList] = useState([]);
+  const [scanningWallet, setScanningWallet] = useState(false);
+  const [importCa, setImportCa] = useState("");
+  const [importing, setImporting] = useState(false);
+
   const [copiedMint, setCopiedMint] = useState("");
   const [copiedRef, setCopiedRef] = useState(false);
 
-  const [activeAction, setActiveAction] = useState(null); // { mint, type: "burn" | "airdrop" }
+  const [activeAction, setActiveAction] = useState(null);
   const [burnAmount, setBurnAmount] = useState("1000000");
   const [airdropWallets, setAirdropWallets] = useState("");
   const [airdropEachAmount, setAirdropEachAmount] = useState("10000");
   const [busy, setBusy] = useState(false);
   const [txMsg, setTxMsg] = useState("");
 
+  const persistCoins = (nextList) => {
+    setCreatedList(nextList);
+    try {
+      localStorage.setItem("pumproyal_created_coins", JSON.stringify(nextList));
+    } catch {}
+  };
+
+  // Load saved localStorage coins on mount
   useEffect(() => {
     try {
       const saved = JSON.parse(localStorage.getItem("pumproyal_created_coins") || "[]");
       if (Array.isArray(saved)) setCreatedList(saved);
     } catch {}
   }, []);
+
+  // Automatically scan connected Phantom/Solflare wallet for minted SPL tokens on-chain
+  const syncWalletTokens = useCallback(async () => {
+    if (!publicKey || !connection) return;
+    setScanningWallet(true);
+    try {
+      const resp = await connection.getParsedTokenAccountsByOwner(publicKey, {
+        programId: TOKEN_PROGRAM_ID,
+      });
+
+      const candidates = (resp?.value || [])
+        .map((acc) => acc?.account?.data?.parsed?.info)
+        .filter((info) => info && Number(info?.tokenAmount?.uiAmount || 0) >= 10000);
+
+      if (candidates.length === 0) {
+        setScanningWallet(false);
+        return;
+      }
+
+      const mints = candidates.map((c) => c.mint);
+      const metaByMint = new Map();
+
+      try {
+        const dexOrigin = "https://" + ["api", "dexscreener", "com"].join(".");
+        const dRes = await fetch(`${dexOrigin}/latest/dex/tokens/${mints.slice(0, 20).join(",")}`);
+        if (dRes.ok) {
+          const dJson = await dRes.json();
+          (dJson?.pairs || []).forEach((p) => {
+            const m = p.baseToken?.address;
+            if (m && !metaByMint.has(m)) {
+              metaByMint.set(m, {
+                name: p.baseToken?.name || "",
+                symbol: p.baseToken?.symbol || "",
+                logoUrl: p.info?.imageUrl || "",
+              });
+            }
+          });
+        }
+      } catch {}
+
+      setCreatedList((prev) => {
+        const map = new Map();
+        prev.forEach((item) => {
+          if (item?.mint) map.set(item.mint, item);
+        });
+
+        let added = false;
+        candidates.forEach((info) => {
+          const m = info.mint;
+          if (!m || map.has(m)) return;
+          const dex = metaByMint.get(m);
+          map.set(m, {
+            name: dex?.name || `SPL Token (${m.slice(0, 4)}...${m.slice(-4)})`,
+            symbol: dex?.symbol || m.slice(0, 4).toUpperCase(),
+            mint: m,
+            supply: Number(info.tokenAmount?.uiAmount || 1000000000),
+            decimals: Number(info.tokenAmount?.decimals ?? 6),
+            logoUrl: dex?.logoUrl || "",
+            createdAt: Date.now(),
+          });
+          added = true;
+        });
+
+        const merged = Array.from(map.values());
+        if (added) {
+          try {
+            localStorage.setItem("pumproyal_created_coins", JSON.stringify(merged));
+          } catch {}
+        }
+        return merged;
+      });
+    } catch {} finally {
+      setScanningWallet(false);
+    }
+  }, [publicKey, connection]);
+
+  useEffect(() => {
+    syncWalletTokens();
+  }, [syncWalletTokens]);
+
+  // Manual 1-Click Import by Contract Address (CA)
+  const handleImportByCa = async (e) => {
+    e.preventDefault();
+    const clean = importCa.trim();
+    if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(clean)) {
+      setTxMsg("Enter a valid Solana token contract address (CA) from your Phantom wallet.");
+      return;
+    }
+
+    setImporting(true);
+    setTxMsg("");
+    try {
+      const mintPk = new PublicKey(clean);
+      const mintInfo = await getMint(connection, mintPk);
+      const supplyNum = Math.round(Number(mintInfo.supply) / Math.pow(10, mintInfo.decimals)) || 1000000000;
+
+      let tokenName = `SPL Token (${clean.slice(0, 4)}...${clean.slice(-4)})`;
+      let tokenSym = clean.slice(0, 5).toUpperCase();
+      let logoUrl = "";
+
+      try {
+        const sRes = await fetch(`/api/search?q=${encodeURIComponent(clean)}`);
+        if (sRes.ok) {
+          const sJson = await sRes.json();
+          const hit = (sJson?.coins || [])[0];
+          if (hit?.baseToken?.name) tokenName = hit.baseToken.name;
+          if (hit?.baseToken?.symbol) tokenSym = hit.baseToken.symbol;
+          if (hit?.info?.imageUrl) logoUrl = hit.info.imageUrl;
+        }
+      } catch {}
+
+      const record = {
+        name: tokenName,
+        symbol: tokenSym,
+        mint: clean,
+        supply: supplyNum,
+        decimals: mintInfo.decimals,
+        logoUrl,
+        createdAt: Date.now(),
+      };
+
+      const filtered = createdList.filter((x) => x.mint !== clean);
+      persistCoins([record, ...filtered]);
+      setImportCa("");
+      setTxMsg(`Imported ${tokenName} ($${tokenSym}) into My Coins!`);
+    } catch {
+      setTxMsg("Could not find that SPL token mint on Solana Mainnet.");
+    } finally {
+      setImporting(false);
+    }
+  };
 
   const copyAddress = (mint) => {
     if (!mint) return;
@@ -134,20 +279,54 @@ export default function CreatedCoinsPage({ onOpenCreate }) {
             <Coins className="w-5 h-5 text-emerald-400" /> My Launched SPL Coins &amp; Creator Suite ({createdList.length})
           </h2>
           <p className="text-[11px] text-emerald-200/70 mt-0.5">
-            Launch your ~0.02 SOL Meteora pool, burn supply permanently on-chain, or airdrop tokens to community wallets.
+            Auto-syncs with your connected Phantom/Solflare wallet or import any minted coin by Contract Address (`CA`).
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={onOpenCreate}
-          className="inline-flex items-center justify-center gap-1.5 bg-emerald-500 hover:bg-emerald-400 text-black font-black text-xs px-4 py-2.5 rounded-xl shrink-0 transition"
-        >
-          <PlusCircle className="w-4 h-4" /> Create New Coin (0.01 SOL)
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          {publicKey && (
+            <button
+              type="button"
+              onClick={syncWalletTokens}
+              disabled={scanningWallet}
+              className="inline-flex items-center gap-1.5 bg-[#040a07] hover:bg-emerald-950/60 border border-emerald-800/70 text-emerald-300 font-black text-xs px-3 py-2.5 rounded-xl transition"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${scanningWallet ? "animate-spin" : ""}`} />
+              <span>{scanningWallet ? "Scanning..." : "Sync Wallet"}</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={onOpenCreate}
+            className="inline-flex items-center justify-center gap-1.5 bg-emerald-500 hover:bg-emerald-400 text-black font-black text-xs px-4 py-2.5 rounded-xl transition"
+          >
+            <PlusCircle className="w-4 h-4" /> Create New Coin (0.01 SOL)
+          </button>
+        </div>
       </div>
 
-      {/* 50% On-Chain Referral Partner Banner */}
+      {/* Import Previously Minted Coin by CA */}
+      <form onSubmit={handleImportByCa} className="bg-[#08130e] border border-emerald-900/60 rounded-2xl p-3 flex flex-col sm:flex-row items-center gap-2">
+        <span className="text-[11px] font-bold text-emerald-200/80 shrink-0">
+          Missing an older coin? Paste CA from Phantom:
+        </span>
+        <input
+          value={importCa}
+          onChange={(e) => setImportCa(e.target.value)}
+          placeholder="Paste Solana token mint address (CA)..."
+          className="w-full flex-1 bg-[#040a07] border border-emerald-900/70 focus:border-emerald-400 rounded-xl px-3 py-2 text-white font-mono text-[11px] outline-none"
+        />
+        <button
+          type="submit"
+          disabled={importing}
+          className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 bg-emerald-500/20 hover:bg-emerald-500 border border-emerald-400/50 text-emerald-300 hover:text-black font-black text-xs px-4 py-2 rounded-xl shrink-0 transition"
+        >
+          <Download className="w-3.5 h-3.5" />
+          <span>{importing ? "Importing..." : "Import Coin"}</span>
+        </button>
+      </form>
+
       {referralUrl && (
         <div className="bg-gradient-to-r from-[#091c14] to-[#08130e] border border-emerald-500/40 rounded-2xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
           <div className="flex items-center gap-2.5">
@@ -183,9 +362,9 @@ export default function CreatedCoinsPage({ onOpenCreate }) {
       {createdList.length === 0 ? (
         <div className="bg-[#08130e] border border-emerald-900/60 rounded-2xl p-10 text-center space-y-3">
           <Sparkles className="w-8 h-8 text-emerald-400 mx-auto" />
-          <h3 className="font-black text-sm text-white">No Coins Launched Yet</h3>
+          <h3 className="font-black text-sm text-white">No Coins Loaded Yet</h3>
           <p className="text-[11px] text-emerald-200/65 max-w-md mx-auto">
-            Launch your own Solana SPL token in 30 seconds for 0.01 SOL. Once minted, your token, ~0.02 SOL Meteora Pool link, On-Chain Burn tool, and Batch Airdrop sender will appear right here.
+            Connect the Phantom wallet you used to mint your coin (or paste its Contract Address above) to load it immediately.
           </p>
           <button
             type="button"
@@ -199,7 +378,6 @@ export default function CreatedCoinsPage({ onOpenCreate }) {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {createdList.map((item, idx) => {
             const mint = item.mint || "";
-            const meteoraCreateUrl = `https://meteora.ag{encodeURIComponent(mint)}&tokenB=So11111111111111111111111111111111111111112`;
             const isBurnOpen = activeAction?.mint === mint && activeAction?.type === "burn";
             const isDropOpen = activeAction?.mint === mint && activeAction?.type === "airdrop";
 
@@ -237,28 +415,25 @@ export default function CreatedCoinsPage({ onOpenCreate }) {
                   </button>
                 </div>
 
-                {/* ~0.02 SOL Meteora Pool Link */}
                 <div className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-2.5 flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <Droplets className="w-4 h-4 text-emerald-400 shrink-0" />
                     <div>
-                      <span className="font-black text-[11px] text-white block">Add Liquidity (~0.02 SOL)</span>
-                      <span className="text-[10px] text-emerald-200/60">Open Meteora SOL trading pool</span>
+                      <span className="font-black text-[11px] text-white block">Add Liquidity (~0.026 SOL Total)</span>
+                      <span className="text-[10px] text-emerald-200/60">Deploy official Meteora pool on-site</span>
                     </div>
                   </div>
 
-                  <a
-                    href={meteoraCreateUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
+                  <button
+                    type="button"
+                    onClick={() => onOpenPool && onOpenPool()}
                     className="inline-flex items-center gap-1 bg-emerald-500 hover:bg-emerald-400 text-black font-black text-[11px] px-3 py-2 rounded-lg shrink-0 transition"
                   >
-                    <span>Create 0.02 SOL Pool</span>
-                    <ExternalLink className="w-3 h-3" />
-                  </a>
+                    <Droplets className="w-3.5 h-3.5" />
+                    <span>Create On-Site Pool</span>
+                  </button>
                 </div>
 
-                {/* Built-in Creator Suite Actions: 1-Click Burn & Multi-Wallet Airdrop */}
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
