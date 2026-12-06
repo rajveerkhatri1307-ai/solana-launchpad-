@@ -2,6 +2,8 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { Star, BarChart2, BadgeCheck } from "lucide-react";
+import { gradeCoin } from "./coinGrader";
+import PumpMiniChart from "./PumpMiniChart";
 
 function TokenAvatar({ imgUrl, symbol }) {
   const [failed, setFailed] = useState(false);
@@ -21,51 +23,6 @@ function TokenAvatar({ imgUrl, symbol }) {
       {(symbol || "SO").slice(0, 2).toUpperCase()}
     </div>
   );
-}
-
-function MiniSparkline({ coin, up }) {
-  const raw = Array.isArray(coin?.sparkline) && coin.sparkline.length >= 4 ? coin.sparkline : null;
-  const c24 = Number(coin?.priceChange?.h24 || 0);
-  const pts = raw || [100, 100 + c24 * 0.25, 100 + c24 * 0.15, 100 + c24 * 0.6, 100 + c24 * 0.45, 100 + c24];
-
-  const min = Math.min(...pts);
-  const max = Math.max(...pts);
-  const span = max - min || 1;
-  const w = 78;
-  const h = 24;
-
-  const poly = pts
-    .map((v, i) => {
-      const x = ((i / (pts.length - 1)) * w).toFixed(1);
-      const y = (h - 3 - ((v - min) / span) * (h - 6)).toFixed(1);
-      return `${x},${y}`;
-    })
-    .join(" ");
-
-  return (
-    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="inline-block overflow-visible">
-      <polyline
-        fill="none"
-        stroke={up ? "#10b981" : "#f43f5e"}
-        strokeWidth="1.7"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        points={poly}
-      />
-    </svg>
-  );
-}
-
-function getSafetyGrade(coin) {
-  const liq = Number(coin?.liquidity?.usd || 0);
-  const vol = Number(coin?.volume?.h24 || 0);
-  if (liq >= 100000 || vol >= 500000) {
-    return { grade: "A+", cls: "bg-emerald-500/15 text-emerald-300 border-emerald-500/40" };
-  }
-  if (liq >= 15000 || vol >= 50000) {
-    return { grade: "A", cls: "bg-emerald-500/10 text-emerald-400 border-emerald-700/50" };
-  }
-  return { grade: "B", cls: "bg-yellow-500/10 text-yellow-300 border-yellow-600/40" };
 }
 
 const KNOWN_AGES = {
@@ -163,7 +120,7 @@ export default function CoinTable({ list = [], formatMoney, onChart, watchlist =
           const rawC24 = Number(c.priceChange?.h24 || 0);
           const c24 = Number.isFinite(rawC24) ? rawC24 : 0;
           const up = c24 >= 0;
-          const rating = getSafetyGrade(c);
+          const rating = gradeCoin(c);
           const starred = watchSet.has(mint);
           const tick = flashes[mint];
           const age = formatPumpAge(c);
@@ -193,7 +150,7 @@ export default function CoinTable({ list = [], formatMoney, onChart, watchlist =
               </div>
 
               <div className="flex items-center gap-2 shrink-0">
-                <MiniSparkline coin={c} up={up} />
+                <div className="w-[74px] overflow-hidden"><PumpMiniChart coin={c} up={up} /></div>
                 <div className="text-right min-w-[68px]">
                   <span className={`font-black text-xs block ${up ? "text-emerald-400" : "text-red-400"}`}>{up ? "+" : ""}{c24.toFixed(1)}%</span>
                   <span className={`text-[10px] font-mono ${tick === "up" ? "text-emerald-300 font-black" : tick === "down" ? "text-red-300 font-black" : "text-emerald-200/60"}`}>
@@ -206,7 +163,7 @@ export default function CoinTable({ list = [], formatMoney, onChart, watchlist =
         })}
       </div>
 
-      {/* Desktop Table */}
+      {/* Desktop Table with Restored Detailed PumpMiniChart */}
       <div className="hidden md:block overflow-x-auto">
         <table className="w-full text-left border-collapse text-xs">
           <thead>
@@ -232,7 +189,7 @@ export default function CoinTable({ list = [], formatMoney, onChart, watchlist =
               const rawC24 = Number(c.priceChange?.h24 || 0);
               const c24 = Number.isFinite(rawC24) ? rawC24 : 0;
               const up = c24 >= 0;
-              const rating = getSafetyGrade(c);
+              const rating = gradeCoin(c);
               const starred = watchSet.has(mint);
               const tick = flashes[mint];
               const age = formatPumpAge(c);
@@ -261,7 +218,7 @@ export default function CoinTable({ list = [], formatMoney, onChart, watchlist =
                       </div>
                     </div>
                   </td>
-                  <td className="py-2 px-2 text-center"><MiniSparkline coin={c} up={up} /></td>
+                  <td className="py-2 px-2 text-center"><PumpMiniChart coin={c} up={up} /></td>
                   <td className={`py-2.5 px-2 text-right font-black ${tick === "up" ? "text-emerald-300" : tick === "down" ? "text-red-300" : "text-white"}`}>
                     {formatMoney ? formatMoney(c.marketCap || c.fdv) : `$${Number(c.marketCap || 0).toLocaleString()}`}
                   </td>
