@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { X, Rocket, ShieldCheck, CheckCircle2, Copy, Check, Droplets, ExternalLink, AlertCircle, Megaphone, Users, BadgeCheck, Crown, Lock } from "lucide-react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
-import { Keypair, PublicKey, SystemProgram, Transaction, LAMPORTS_PER_SOL } from "@solana/web3.js";
+import { Keypair, PublicKey, SystemProgram, Transaction, TransactionInstruction, SYSVAR_RENT_PUBKEY, LAMPORTS_PER_SOL } from "@solana/web3.js";
 import {
   TOKEN_PROGRAM_ID,
   MINT_SIZE,
@@ -18,8 +18,56 @@ import {
 import LogoPickerBox from "./LogoPickerBox";
 
 const TREASURY_WALLET = "6h18oT2y311f21A910d0f3A8245B559887C1D7D12345";
+const TOKEN_METADATA_PROGRAM_ID = new PublicKey("metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s");
 const FIXED_SUPPLY = 1000000000;
 const FIXED_DECIMALS = 6;
+
+// Native Borsh serializer for Metaplex CreateMetadataAccountV3 (zero external SDK conflicts)
+function buildCreateMetadataV3Instruction({ metadataPda, mint, mintAuthority, payer, updateAuthority, name, symbol, uri }) {
+  const enc = new TextEncoder();
+  const strBytes = (s) => {
+    const b = enc.encode(s);
+    const out = new Uint8Array(4 + b.length);
+    new DataView(out.buffer).setUint32(0, b.length, true);
+    out.set(b, 4);
+    return out;
+  };
+
+  const chunks = [
+    new Uint8Array([33]), // CreateMetadataAccountV3 discriminator
+    strBytes(name.slice(0, 32)),
+    strBytes(symbol.slice(0, 10)),
+    strBytes(uri.slice(0, 200)),
+    new Uint8Array([0, 0]), // seller_fee_basis_points = 0
+    new Uint8Array([0]), // creators = None
+    new Uint8Array([0]), // collection = None
+    new Uint8Array([0]), // uses = None
+    new Uint8Array([1]), // is_mutable = true
+    new Uint8Array([0]), // collection_details = None
+  ];
+
+  const totalLen = chunks.reduce((acc, c) => acc + c.length, 0);
+  const data = new Uint8Array(totalLen);
+  let offset = 0;
+  for (const c of chunks) {
+    data.set(c, offset);
+    offset += c.length;
+  }
+
+  return new TransactionInstruction({
+    programId: TOKEN_METADATA_PROGRAM_ID,
+    keys: [
+      { pubkey: metadataPda, isSigner: false, isWritable: true },
+      { pubkey: mint, isSigner: false, isWritable: false },
+      { pubkey: mintAuthority, isSigner: true, isWritable: false },
+      { pubkey: payer, isSigner: true, isWritable: true },
+      { pubkey: updateAuthority, isSigner: false, isWritable: false },
+      { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
+      { pubkey: SYSVAR_RENT_PUBKEY, isSigner: false, isWritable: false },
+    ],
+    data,
+  });
+}
 
 export default function CreateModal({ onClose }) {
   const { connection } = useConnection();
@@ -34,8 +82,8 @@ export default function CreateModal({ onClose }) {
 
   const [revokeMint, setRevokeMint] = useState(true);
   const [revokeFreeze, setRevokeFreeze] = useState(true);
-  const [verifiedBadge, setVerifiedBadge] = useState(false); // Unchecked by default
-  const [kingOfHill, setKingOfHill] = useState(false); // Unchecked by default
+  const [verifiedBadge, setVerifiedBadge] = useState(false);
+  const [kingOfHill, setKingOfHill] = useState(false);
   const [refWallet, setRefWallet] = useState("");
 
   const [logoFile, setLogoFile] = useState(null);
@@ -86,7 +134,7 @@ export default function CreateModal({ onClose }) {
 
     setLaunching(true);
     try {
-      setStatusText("Uploading logo & metadata to decentralized IPFS...");
+      setStatusText("Uploading 3D logo & metadata to decentralized IPFS...");
       let metadataUri = "";
       let uploadedImgUrl = logoPreview;
 
@@ -107,14 +155,18 @@ export default function CreateModal({ onClose }) {
         }
       } catch {}
 
-      setStatusText(`Building Solana SPL token & ${totalSolFee.toFixed(2)} SOL launch transaction...`);
+      setStatusText(`Building Solana SPL token & on-chain metadata (${totalSolFee.toFixed(2)} SOL)...`);
       const mintKeypair = Keypair.generate();
       const mintPubkey = mintKeypair.publicKey;
       const lamports = await getMinimumBalanceForRentExemptMint(connection);
       const userAta = await getAssociatedTokenAddress(mintPubkey, publicKey);
 
-      const rawAmount = BigInt(FIXED_SUPPLY) * BigInt(Math.pow(10, FIXED_DECIMALS));
+      const [metadataPda] = PublicKey.findProgramAddressSync(
+        [new TextEncoder().encode("metadata"), TOKEN_METADATA_PROGRAM_ID.toBuffer(), mintPubkey.toBuffer()],
+        TOKEN_METADATA_PROGRAM_ID
+      );
 
+      const rawAmount = BigInt(FIXED_SUPPLY) * BigInt(Math.pow(10, FIXED_DECIMALS));
       const treasuryAddr = process.env.NEXT_PUBLIC_TREASURY_WALLET || TREASURY_WALLET;
       const tx = new Transaction();
 
@@ -164,6 +216,16 @@ export default function CreateModal({ onClose }) {
           programId: TOKEN_PROGRAM_ID,
         }),
         createInitializeMintInstruction(mintPubkey, FIXED_DECIMALS, publicKey, publicKey, TOKEN_PROGRAM_ID),
+        buildCreateMetadataV3Instruction({
+          metadataPda,
+          mint: mintPubkey,
+          mintAuthority: publicKey,
+          payer: publicKey,
+          updateAuthority: publicKey,
+          name: name.trim(),
+          symbol: symbol.trim().toUpperCase(),
+          uri: metadataUri || "",
+        }),
         createAssociatedTokenAccountInstruction(publicKey, userAta, publicKey, mintPubkey),
         createMintToInstruction(mintPubkey, userAta, publicKey, rawAmount)
       );
@@ -268,7 +330,7 @@ export default function CreateModal({ onClose }) {
                 {mintedCoin.name} (${mintedCoin.symbol}) Minted!
               </h4>
               <p className="text-[11px] text-emerald-200/70 mt-1">
-                1,000,000,000 tokens are now in your wallet and saved under <b>My Coins</b>.
+                1,000,000,000 tokens + on-chain name &amp; 3D logo are now in your wallet and saved under <b>My Coins</b>.
               </p>
             </div>
 
@@ -313,10 +375,10 @@ export default function CreateModal({ onClose }) {
             <div className="bg-emerald-950/35 border border-emerald-500/40 rounded-xl p-3.5 space-y-2 text-left">
               <div className="flex items-center gap-2">
                 <Droplets className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span className="font-black text-xs text-white">Next Step: Create ~0.02 SOL Meteora Liquidity Pool</span>
+                <span className="font-black text-xs text-white">Next Step: Create Meteora Liquidity Pool (0.004 SOL Fee)</span>
               </div>
               <p className="text-[11px] text-emerald-200/75">
-                Pair your new token with SOL on Meteora (~0.02 SOL pool fee) so traders can buy and sell immediately. Also saved inside <b>My Coins</b>.
+                Open your <b>Liquidity Pool</b> tab (or Meteora) to pair your token with SOL so traders can buy and sell immediately.
               </p>
               <a
                 href={meteoraUrl}
@@ -324,7 +386,7 @@ export default function CreateModal({ onClose }) {
                 rel="noopener noreferrer"
                 className="w-full inline-flex items-center justify-center gap-1.5 bg-emerald-500 hover:bg-emerald-400 text-black font-black text-xs py-2.5 rounded-xl transition"
               >
-                <span>Create ~0.02 SOL Meteora Pool</span>
+                <span>Open Meteora Pool Creator</span>
                 <ExternalLink className="w-3.5 h-3.5" />
               </a>
             </div>
@@ -371,7 +433,6 @@ export default function CreateModal({ onClose }) {
               />
             </div>
 
-            {/* Locked 1 Billion Total Supply */}
             <div className="bg-[#040a07] border border-emerald-900/70 rounded-xl px-3 py-2 flex items-center justify-between">
               <span className="text-[10px] font-bold text-emerald-200/80">Total Supply</span>
               <span className="inline-flex items-center gap-1.5 font-mono font-black text-white text-xs">
@@ -379,7 +440,6 @@ export default function CreateModal({ onClose }) {
               </span>
             </div>
 
-            {/* Optional Social Links: Website, X (Twitter), Telegram */}
             <div className="grid grid-cols-3 gap-2">
               <div>
                 <label className="text-[10px] font-bold text-emerald-200/70 block mb-1">Website (Optional)</label>
@@ -410,7 +470,6 @@ export default function CreateModal({ onClose }) {
               </div>
             </div>
 
-            {/* Optional +0.01 SOL Official Verified Checkmark Badge (Unchecked by default) */}
             <label className="flex items-center justify-between gap-2 bg-[#040a07] hover:border-emerald-500/50 border border-emerald-900/70 rounded-xl p-2.5 cursor-pointer transition">
               <div className="flex items-center gap-2">
                 <input
@@ -433,7 +492,6 @@ export default function CreateModal({ onClose }) {
               </span>
             </label>
 
-            {/* Optional +0.4 SOL King of the Hill Spotlight (Unchecked by default) */}
             <label className="flex items-center justify-between gap-2 bg-[#040a07] hover:border-yellow-500/50 border border-emerald-900/70 rounded-xl p-2.5 cursor-pointer transition">
               <div className="flex items-center gap-2">
                 <input
