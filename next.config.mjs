@@ -1,22 +1,12 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  images: {
-    unoptimized: true,
-  },
-  webpack: (config, { isServer }) => {
-    if (!isServer) {
-      config.resolve.fallback = {
-        ...config.resolve.fallback,
-        fs: false,
-        net: false,
-        tls: false,
-        crypto: false,
-        stream: false,
-        path: false,
-        os: false,
-      };
-    }
-    return config;
+  images: { unoptimized: true },
+  experimental: {
+    serverComponentsExternalPackages: [
+      "@mercurial-finance/dynamic-amm-sdk",
+      "@coral-xyz/anchor",
+      "@solana-developers/helpers",
+    ],
   },
 };
 
