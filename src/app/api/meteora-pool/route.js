@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 const SOL_MINT = new PublicKey("So11111111111111111111111111111111111111112");
 const METEORA_PUBLIC_CONFIG = new PublicKey("FiENCCbPi3rFh5pW2AJ59HC53yM32eLaCjMKxRqanEJj");
 const DEFAULT_TREASURY = "6h18oT2y311f21A910d0f3A8245B559887C1D7D12345";
-const SERVICE_FEE_SOL = 0.01;
+const SERVICE_FEE_SOL = 0.004;
 
 export async function POST(request) {
   try {
