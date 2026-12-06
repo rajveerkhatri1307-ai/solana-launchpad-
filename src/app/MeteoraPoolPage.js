@@ -71,20 +71,20 @@ export default function MeteoraPoolPage({ onOpenCreate }) {
     setCreating(true);
     try {
       setStatusText("Building official Meteora Dynamic AMM transaction...");
-      const res = await fetch("/api/meteora-pool", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          creatorWallet: publicKey.toBase58(),
-          tokenMint: cleanMint,
-          solAmount: solNum,
-          tokenAmount: tokensInPool,
-        }),
+      const qs = new URLSearchParams({
+        creatorWallet: publicKey.toBase58(),
+        tokenMint: cleanMint,
+        solAmount: String(solNum),
+        tokenAmount: String(tokensInPool),
       });
 
-      const json = await res.json();
+      const res = await fetch(`/api/meteora-pool?${qs.toString()}`, { cache: "no-store" });
+      const text = await res.text();
+      let json = null;
+      try { json = JSON.parse(text); } catch {}
+
       if (!res.ok || !json?.txBase64) {
-        throw new Error(json?.error || "Could not prepare Meteora pool transaction.");
+        throw new Error(json?.error || `Server error (${res.status}): Could not prepare Meteora pool.`);
       }
 
       const rawBytes = Uint8Array.from(atob(json.txBase64), (c) => c.charCodeAt(0));
@@ -215,7 +215,7 @@ export default function MeteoraPoolPage({ onOpenCreate }) {
               <label className="text-[10px] font-bold text-emerald-200/80 block mb-1">Initial SOL Liquidity</label>
               <input
                 type="number"
-                step="0.05"
+                step="0.01"
                 min="0.01"
                 value={solAmount}
                 onChange={(e) => setSolAmount(e.target.value)}
