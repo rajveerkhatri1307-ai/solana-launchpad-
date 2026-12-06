@@ -76,7 +76,7 @@ async function buildPoolResponse({ creatorWallet, tokenMint, solAmount, tokenAmo
   const tokenAAmountBN = new BN(Math.floor(tokenAmount)).mul(new BN(10).pow(new BN(mintInfo.decimals)));
   const tokenBAmountBN = new BN(Math.round(solAmount * LAMPORTS_PER_SOL));
 
-  const poolTx = await AmmImpl.createPermissionlessConstantProductPoolWithConfig2(
+  const poolResult = await AmmImpl.createPermissionlessConstantProductPoolWithConfig2(
     connection,
     payerPubkey,
     tokenAMint,
@@ -86,6 +86,18 @@ async function buildPoolResponse({ creatorWallet, tokenMint, solAmount, tokenAmo
     METEORA_PUBLIC_CONFIG
   );
 
+  // Meteora SDK returns Transaction[] (array of transactions) or a single Transaction
+  const poolInstructions = Array.isArray(poolResult)
+    ? poolResult.flatMap((t) => t?.instructions || [])
+    : poolResult?.instructions || [];
+
+  if (poolInstructions.length === 0) {
+    return NextResponse.json(
+      { error: "Meteora SDK returned no pool instructions. Please verify your token & SOL amounts." },
+      { status: 400 }
+    );
+  }
+
   const treasuryAddr = process.env.NEXT_PUBLIC_TREASURY_WALLET || DEFAULT_TREASURY;
   const finalTx = new Transaction().add(
     SystemProgram.transfer({
@@ -93,7 +105,7 @@ async function buildPoolResponse({ creatorWallet, tokenMint, solAmount, tokenAmo
       toPubkey: new PublicKey(treasuryAddr),
       lamports: Math.round(SERVICE_FEE_SOL * LAMPORTS_PER_SOL),
     }),
-    ...poolTx.instructions
+    ...poolInstructions
   );
 
   const { blockhash } = await connection.getLatestBlockhash("confirmed");
