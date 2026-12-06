@@ -14,7 +14,7 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
 
   const [savedCoins, setSavedCoins] = useState([]);
   const [mintAddress, setMintAddress] = useState("");
-  const [solAmount, setSolAmount] = useState("0.2");
+  const [solAmount, setSolAmount] = useState("0.001");
   const [tokenPercent, setTokenPercent] = useState("80");
   const [totalSupply, setTotalSupply] = useState("1000000000");
   const [solPriceUsd, setSolPriceUsd] = useState(145);
@@ -45,7 +45,7 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
       .catch(() => {});
   }, []);
 
-  const solNum = Math.max(0.01, Number(solAmount || 0));
+  const solNum = Math.max(0.0005, Number(solAmount || 0));
   const supplyNum = Math.max(1, Number(totalSupply || 1000000000));
   const pctNum = Math.min(100, Math.max(1, Number(tokenPercent || 80)));
 
@@ -143,7 +143,7 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
       const logoUrl = matched?.logoUrl || "";
 
       const nowSec = Math.floor(Date.now() / 1000 / 60) * 60;
-      const p0 = initialPriceUsd || 0.00000002;
+      const p0 = initialPriceUsd || 0.0000000002;
       const initBars = Array.from({ length: 24 }, (_, idx) => {
         const factor = 0.92 + (idx / 23) * 0.08;
         const o = p0 * (factor - 0.01);
@@ -167,9 +167,9 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
         info: { imageUrl: logoUrl },
         priceUsd: p0,
         priceChange: { m5: 0, h1: 0, h6: 0, h24: 0 },
-        volume: { h24: Math.round(startingLiquidityUsd) },
-        liquidity: { usd: Math.round(startingLiquidityUsd) },
-        marketCap: Math.round(startingMarketCapUsd),
+        volume: { h24: Math.max(1, Math.round(startingLiquidityUsd)) },
+        liquidity: { usd: Math.max(1, Math.round(startingLiquidityUsd)) },
+        marketCap: Math.max(1, Math.round(startingMarketCapUsd)),
       };
 
       try {
@@ -191,7 +191,7 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
 
       loadOnChainHolders(cleanMint, supplyNum);
     } catch (err) {
-      setErrorMsg(err?.message || "Pool creation cancelled or insufficient SOL balance (~0.025 SOL + liquidity required).");
+      setErrorMsg(err?.message || "Pool creation cancelled or insufficient SOL balance (~0.023 SOL total needed).");
     } finally {
       setCreating(false);
       setStatusText("");
@@ -428,8 +428,8 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
               <label className="text-[10px] font-bold text-emerald-200/80 block mb-1">Initial SOL Liquidity</label>
               <input
                 type="number"
-                step="0.01"
-                min="0.01"
+                step="0.0005"
+                min="0.0005"
                 value={solAmount}
                 onChange={(e) => setSolAmount(e.target.value)}
                 className="w-full bg-[#040a07] border border-emerald-900/70 focus:border-emerald-400 rounded-xl px-3 py-2 text-white outline-none"
@@ -464,12 +464,12 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
             </div>
             <div>
               <span className="text-[10px] text-emerald-200/55 block">Starting Token Price</span>
-              <b className="text-emerald-300 text-xs">${initialPriceUsd.toFixed(8)}</b>
+              <b className="text-emerald-300 text-xs">${initialPriceUsd.toFixed(9)}</b>
             </div>
             <div>
               <span className="text-[10px] text-emerald-200/55 block">Starting Market Cap</span>
               <b className="text-white text-xs">
-                ${startingMarketCapUsd.toLocaleString("en-US", { maximumFractionDigits: 0 })}
+                ${startingMarketCapUsd.toLocaleString("en-US", { maximumFractionDigits: 2 })}
               </b>
             </div>
           </div>
