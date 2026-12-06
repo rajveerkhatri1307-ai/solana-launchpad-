@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { Connection, PublicKey, SystemProgram, Transaction, LAMPORTS_PER_SOL } from "@solana/web3.js";
+import { Connection, PublicKey, SystemProgram, Transaction, ComputeBudgetProgram, LAMPORTS_PER_SOL } from "@solana/web3.js";
 import { getMint } from "@solana/spl-token";
 import BN from "bn.js";
 import AmmImpl from "@mercurial-finance/dynamic-amm-sdk";
@@ -86,7 +86,6 @@ async function buildPoolResponse({ creatorWallet, tokenMint, solAmount, tokenAmo
     METEORA_PUBLIC_CONFIG
   );
 
-  // Meteora SDK returns Transaction[] (array of transactions) or a single Transaction
   const poolInstructions = Array.isArray(poolResult)
     ? poolResult.flatMap((t) => t?.instructions || [])
     : poolResult?.instructions || [];
@@ -100,6 +99,8 @@ async function buildPoolResponse({ creatorWallet, tokenMint, solAmount, tokenAmo
 
   const treasuryAddr = process.env.NEXT_PUBLIC_TREASURY_WALLET || DEFAULT_TREASURY;
   const finalTx = new Transaction().add(
+    ComputeBudgetProgram.setComputeUnitLimit({ units: 400000 }),
+    ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 150000 }),
     SystemProgram.transfer({
       fromPubkey: payerPubkey,
       toPubkey: new PublicKey(treasuryAddr),
@@ -108,7 +109,7 @@ async function buildPoolResponse({ creatorWallet, tokenMint, solAmount, tokenAmo
     ...poolInstructions
   );
 
-  const { blockhash } = await connection.getLatestBlockhash("confirmed");
+  const { blockhash } = await connection.getLatestBlockhash("finalized");
   finalTx.recentBlockhash = blockhash;
   finalTx.feePayer = payerPubkey;
 
