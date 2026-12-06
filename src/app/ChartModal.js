@@ -80,6 +80,7 @@ export default function ChartModal({
   const [loadingChart, setLoadingChart] = useState(true);
   const [tf, setTf] = useState("15m");
   const [chartType, setChartType] = useState("candles");
+  const [unitMode, setUnitMode] = useState("price"); // "price" | "mcap"
   const [hoverIdx, setHoverIdx] = useState(-1);
   const [reloadTick, setReloadTick] = useState(0);
 
@@ -134,29 +135,44 @@ export default function ChartModal({
   }, [coin, tf, reloadTick, isSolana, symbol]);
 
   const liveBars = useMemo(() => {
-    if (!Array.isArray(candles) || candles.length === 0 || !livePrice) return candles;
+    if (!Array.isArray(candles) || candles.length === 0) return [];
     const copy = [...candles];
-    const last = { ...copy.at(-1) };
-    const step = TF_SECONDS[tf] || 900;
-    const nowBucket = Math.floor(Date.now() / 1000 / step) * step;
+    if (livePrice > 0) {
+      const last = { ...copy.at(-1) };
+      const step = TF_SECONDS[tf] || 900;
+      const nowBucket = Math.floor(Date.now() / 1000 / step) * step;
 
-    if (nowBucket > Number(last.t || 0)) {
-      copy.push({
-        t: nowBucket,
-        o: last.c,
-        h: Math.max(last.c, livePrice),
-        l: Math.min(last.c, livePrice),
-        c: livePrice,
-        v: 0,
-      });
-    } else {
-      last.c = livePrice;
-      last.h = Math.max(Number(last.h || livePrice), livePrice);
-      last.l = Math.min(Number(last.l || livePrice), livePrice);
-      copy[copy.length - 1] = last;
+      if (nowBucket > Number(last.t || 0)) {
+        copy.push({
+          t: nowBucket,
+          o: last.c,
+          h: Math.max(last.c, livePrice),
+          l: Math.min(last.c, livePrice),
+          c: livePrice,
+          v: 0,
+        });
+      } else {
+        last.c = livePrice;
+        last.h = Math.max(Number(last.h || livePrice), livePrice);
+        last.l = Math.min(Number(last.l || livePrice), livePrice);
+        copy[copy.length - 1] = last;
+      }
+    }
+
+    const basePrice = Number(livePrice || coin?.priceUsd || 0);
+    const mcap = Number(coin?.marketCap || coin?.fdv || 0);
+    if (unitMode === "mcap" && basePrice > 0 && mcap > 0) {
+      const supplyMult = mcap / basePrice;
+      return copy.map((b) => ({
+        ...b,
+        o: b.o * supplyMult,
+        h: b.h * supplyMult,
+        l: b.l * supplyMult,
+        c: b.c * supplyMult,
+      }));
     }
     return copy;
-  }, [candles, livePrice, tf]);
+  }, [candles, livePrice, tf, unitMode, coin]);
 
   if (!coin) return null;
 
@@ -168,6 +184,8 @@ export default function ChartModal({
 
   const fmtUsd = (n) =>
     !n ? "—" : n >= 1e6 ? "$" + (n / 1e6).toFixed(2) + "M" : n >= 1e3 ? "$" + (n / 1e3).toFixed(1) + "K" : "$" + Number(n).toFixed(0);
+
+  const fmtVal = (v) => (unitMode === "mcap" ? fmtUsd(v) : formatExactPrice(v));
 
   const activeCandle = hoverIdx >= 0 && liveBars.at(hoverIdx) ? liveBars.at(hoverIdx) : liveBars.at(-1) || null;
   const barPct = activeCandle && activeCandle.o > 0 ? (((activeCandle.c - activeCandle.o) / activeCandle.o) * 100).toFixed(2) : "0.00";
@@ -248,23 +266,47 @@ export default function ChartModal({
                     <RefreshCw className={`w-3.5 h-3.5 ${loadingChart ? "animate-spin" : ""}`} />
                   </button>
                 </div>
-                <div className="flex items-center gap-1 bg-[#08130e] p-0.5 rounded-lg border border-emerald-900/60">
-                  <button type="button" onClick={() => setChartType("candles")} className={`inline-flex items-center gap-1 px-2.5 py-1 rounded text-[10px] font-bold ${chartType === "candles" ? "bg-emerald-500/20 text-emerald-300" : "text-gray-400"}`}>
-                    <CandlestickChart className="w-3 h-3" /> Candles
-                  </button>
-                  <button type="button" onClick={() => setChartType("line")} className={`inline-flex items-center gap-1 px-2.5 py-1 rounded text-[10px] font-bold ${chartType === "line" ? "bg-emerald-500/20 text-emerald-300" : "text-gray-400"}`}>
-                    <TrendingUp className="w-3 h-3" /> Area
-                  </button>
+
+                <div className="flex items-center gap-1.5">
+                  {/* Price / MCap Toggle */}
+                  {Number(coin.marketCap || coin.fdv || 0) > 0 && (
+                    <div className="flex items-center bg-[#08130e] p-0.5 rounded-lg border border-emerald-900/60">
+                      <button
+                        type="button"
+                        onClick={() => setUnitMode("price")}
+                        className={`px-2 py-1 rounded text-[10px] font-bold ${unitMode === "price" ? "bg-emerald-500/20 text-emerald-300" : "text-gray-400"}`}
+                      >
+                        Price
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setUnitMode("mcap")}
+                        className={`px-2 py-1 rounded text-[10px] font-bold ${unitMode === "mcap" ? "bg-emerald-500/20 text-emerald-300" : "text-gray-400"}`}
+                      >
+                        MCap
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Candles / Area Toggle */}
+                  <div className="flex items-center gap-1 bg-[#08130e] p-0.5 rounded-lg border border-emerald-900/60">
+                    <button type="button" onClick={() => setChartType("candles")} className={`inline-flex items-center gap-1 px-2.5 py-1 rounded text-[10px] font-bold ${chartType === "candles" ? "bg-emerald-500/20 text-emerald-300" : "text-gray-400"}`}>
+                      <CandlestickChart className="w-3 h-3" /> Candles
+                    </button>
+                    <button type="button" onClick={() => setChartType("line")} className={`inline-flex items-center gap-1 px-2.5 py-1 rounded text-[10px] font-bold ${chartType === "line" ? "bg-emerald-500/20 text-emerald-300" : "text-gray-400"}`}>
+                      <TrendingUp className="w-3 h-3" /> Area
+                    </button>
+                  </div>
                 </div>
               </div>
 
               <div className="text-[10px] font-mono mb-1.5 flex flex-wrap items-center gap-2 min-h-[16px]">
                 {activeCandle && !loadingChart ? (
                   <>
-                    <span className="text-emerald-200/70">O <b className="text-white">{formatExactPrice(activeCandle.o)}</b></span>
-                    <span className="text-emerald-200/70">H <b className="text-white">{formatExactPrice(activeCandle.h)}</b></span>
-                    <span className="text-emerald-200/70">L <b className="text-white">{formatExactPrice(activeCandle.l)}</b></span>
-                    <span className="text-emerald-200/70">C <b className={Number(barPct) >= 0 ? "text-emerald-400" : "text-red-400"}>{formatExactPrice(activeCandle.c)} ({Number(barPct) >= 0 ? "+" : ""}{barPct}%)</b></span>
+                    <span className="text-emerald-200/70">O <b className="text-white">{fmtVal(activeCandle.o)}</b></span>
+                    <span className="text-emerald-200/70">H <b className="text-white">{fmtVal(activeCandle.h)}</b></span>
+                    <span className="text-emerald-200/70">L <b className="text-white">{fmtVal(activeCandle.l)}</b></span>
+                    <span className="text-emerald-200/70">C <b className={Number(barPct) >= 0 ? "text-emerald-400" : "text-red-400"}>{fmtVal(activeCandle.c)} ({Number(barPct) >= 0 ? "+" : ""}{barPct}%)</b></span>
                   </>
                 ) : (
                   <span className="text-emerald-300/80">Loading {symbol} {tf.toUpperCase()} candles...</span>
@@ -277,10 +319,18 @@ export default function ChartModal({
                   <span className="font-bold text-xs">Loading {symbol} candlesticks...</span>
                 </div>
               ) : (
-                <InteractiveChartCanvas key={`${mint}-${tf}`} bars={liveBars} chartType={chartType} up={up} hoverIdx={hoverIdx} setHoverIdx={setHoverIdx} />
+                <InteractiveChartCanvas
+                  key={`${mint}-${tf}-${unitMode}`}
+                  bars={liveBars}
+                  chartType={chartType}
+                  up={up}
+                  hoverIdx={hoverIdx}
+                  setHoverIdx={setHoverIdx}
+                  isMcap={unitMode === "mcap"}
+                />
               )}
 
-              {/* Intraday Scalping (1M / 5M / 15M) aligned to the LEFT */}
+              {/* Intraday Scalping (1M / 5M / 15M) on the LEFT */}
               <div className="mt-2 pt-2 border-t border-emerald-900/50 flex items-center justify-start gap-2">
                 <div className="flex items-center gap-1.5">
                   {SCALP_TFS.map((t) => (
