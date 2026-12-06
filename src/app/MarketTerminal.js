@@ -28,7 +28,8 @@ export default function MarketTerminal({
   const [view, setView] = useState("table");
   const [query, setQuery] = useState("");
   const [liveMap, setLiveMap] = useState({});
-  const [extraCoins, setExtraCoins] = useState([]);
+  const [browserCoins, setBrowserCoins] = useState([]);
+  const [loadingBrowser, setLoadingBrowser] = useState(true);
   const [remoteHits, setRemoteHits] = useState([]);
   const [searchingRemote, setSearchingRemote] = useState(false);
   const [page, setPage] = useState(1);
@@ -39,85 +40,126 @@ export default function MarketTerminal({
   }, []);
   useLiveExchangeStream(handleTicks);
 
-  useEffect(() => {
-    const loadExtraMarkets = async () => {
-      try {
-        const bnUrl = ["https://api", "binance", "com"].join(".") + "/api/v3/ticker/24hr";
-        const gtUrl = ["https://api", "geckoterminal", "com"].join(".") + "/api/v2/networks/solana/trending_pools?include=base_token&page=1";
-        const discUrl = "/api/solana-discovery";
+  // Direct Browser Fetch (Binance + GeckoTerminal Solana + CoinGecko) -> Never fails even if server API is slow
+  const loadDirectMarkets = useCallback(async () => {
+    try {
+      const bnUrl = "https://" + ["api", "binance", "com"].join(".") + "/api/v3/ticker/24hr";
+      const gtOrigin = "https://" + ["api", "geckoterminal", "com"].join(".") + "/api/v2/networks/solana";
+      const cgUrl = "https://" + ["api", "coingecko", "com"].join(".") + "/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=150&page=1&sparkline=true&price_change_percentage=1h,24h";
+      const gtHeaders = { Accept: "application/json;version=20230302" };
 
-        const [bnRes, gtRes, discRes] = await Promise.allSettled([
-          fetch(bnUrl, { cache: "no-store" }).then((r) => (r.ok ? r.json() : [])),
-          fetch(gtUrl, { headers: { Accept: "application/json;version=20230302" } }).then((r) => (r.ok ? r.json() : null)),
-          fetch(discUrl, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
-        ]);
+      const [bnRes, gtTrend, gtNew, cgRes] = await Promise.allSettled([
+        fetch(bnUrl, { cache: "no-store" }).then((r) => (r.ok ? r.json() : [])),
+        fetch(`${gtOrigin}/trending_pools?include=base_token&page=1`, { headers: gtHeaders }).then((r) => (r.ok ? r.json() : null)),
+        fetch(`${gtOrigin}/new_pools?include=base_token&page=1`, { headers: gtHeaders }).then((r) => (r.ok ? r.json() : null)),
+        fetch(cgUrl).then((r) => (r.ok ? r.json() : [])),
+      ]);
 
-        const merged = new Map();
+      const merged = new Map();
 
-        if (discRes.status === "fulfilled" && Array.isArray(discRes.value?.coins)) {
-          discRes.value.coins.forEach((c) => {
-            if (c.baseToken?.address) merged.set(c.baseToken.address, c);
+      // 1. Solana Trending & New Small-Cap Pools
+      [gtTrend, gtNew].forEach((res, idx) => {
+        if (res.status !== "fulfilled" || !Array.isArray(res.value?.data)) return;
+        const metaMap = new Map();
+        (res.value.included || []).forEach((x) => { if (x.type === "token") metaMap.set(x.id, x.attributes || {}); });
+        res.value.data.forEach((pool) => {
+          const attr = pool.attributes || {};
+          const baseId = pool.relationships?.base_token?.data?.id || "";
+          const mint = baseId.replace("solana_", "");
+          const price = Number(attr.base_token_price_usd || 0);
+          const liq = Number(attr.reserve_in_usd || 0);
+          if (!mint || mint.length < 32 || !price || liq < 500 || merged.has(mint)) return;
+          const meta = metaMap.get(baseId);
+          const sym = (attr.name || "SOL").split("/").at(0)?.trim() || "SOL";
+          merged.set(mint, {
+            pairAddress: attr.address || mint,
+            createdAt: attr.pool_created_at || null,
+            isFresh: idx === 1,
+            baseToken: { address: mint, name: (meta?.name || sym).slice(0, 28), symbol: sym.slice(0, 12) },
+            info: { imageUrl: meta?.image_url || "" },
+            priceUsd: price,
+            priceChange: {
+              m5: Number(attr.price_change_percentage?.m5 || 0),
+              h1: Number(attr.price_change_percentage?.h1 || 0),
+              h6: Number(attr.price_change_percentage?.h6 || 0),
+              h24: Number(attr.price_change_percentage?.h24 || 0),
+            },
+            volume: { h24: Number(attr.volume_usd?.h24 || 0) },
+            liquidity: { usd: liq },
+            marketCap: Number(attr.market_cap_usd || attr.fdv_usd || 0),
           });
-        }
+        });
+      });
 
-        if (gtRes.status === "fulfilled" && Array.isArray(gtRes.value?.data)) {
-          const metaMap = new Map();
-          (gtRes.value.included || []).forEach((x) => { if (x.type === "token") metaMap.set(x.id, x.attributes || {}); });
-          gtRes.value.data.forEach((pool) => {
-            const attr = pool.attributes || {};
-            const baseId = pool.relationships?.base_token?.data?.id || "";
-            const mint = baseId.replace("solana_", "");
-            const price = Number(attr.base_token_price_usd || 0);
-            const liq = Number(attr.reserve_in_usd || 0);
-            if (!mint || !price || liq < 1000 || merged.has(mint)) return;
-            const meta = metaMap.get(baseId);
-            const sym = (attr.name || "SOL").split("/").at(0)?.trim() || "SOL";
-            merged.set(mint, {
-              pairAddress: attr.address || mint,
-              createdAt: attr.pool_created_at || null,
-              baseToken: { address: mint, name: (meta?.name || sym).slice(0, 28), symbol: sym.slice(0, 12) },
-              info: { imageUrl: meta?.image_url || "" },
-              priceUsd: price,
-              priceChange: {
-                m5: Number(attr.price_change_percentage?.m5 || 0),
-                h1: Number(attr.price_change_percentage?.h1 || 0),
-                h6: Number(attr.price_change_percentage?.h6 || 0),
-                h24: Number(attr.price_change_percentage?.h24 || 0),
-              },
-              volume: { h24: Number(attr.volume_usd?.h24 || 0) },
-              liquidity: { usd: liq },
-              marketCap: Number(attr.market_cap_usd || attr.fdv_usd || 0),
-            });
+      // 2. CoinGecko Top 150 (Logos, Market Caps & Sparklines)
+      const cgBySym = new Map();
+      if (cgRes.status === "fulfilled" && Array.isArray(cgRes.value)) {
+        cgRes.value.forEach((c) => {
+          const sym = (c.symbol || "").toUpperCase();
+          if (!sym) return;
+          const spark = Array.isArray(c.sparkline_in_7d?.price) ? c.sparkline_in_7d.price.slice(-48) : null;
+          cgBySym.set(sym, { image: c.image || "", mcap: Number(c.market_cap || 0), name: c.name || sym, spark, h1: Number(c.price_change_percentage_1h_in_currency || 0) });
+          merged.set(`GLOBAL_${sym}`, {
+            pairAddress: `${sym}USDT`,
+            baseToken: { address: c.id || sym, name: (c.name || sym).slice(0, 28), symbol: sym.slice(0, 12) },
+            info: { imageUrl: c.image || "" },
+            priceUsd: Number(c.current_price || 0),
+            sparkline: spark,
+            priceChange: {
+              m5: 0,
+              h1: Number(Number(c.price_change_percentage_1h_in_currency || 0).toFixed(2)),
+              h6: 0,
+              h24: Number(Number(c.price_change_percentage_24h_in_currency || 0).toFixed(2)),
+            },
+            volume: { h24: Number(c.total_volume || 0) },
+            liquidity: { usd: Math.round(Number(c.total_volume || 0) * 0.35) },
+            marketCap: Number(c.market_cap || 0),
           });
-        }
+        });
+      }
 
-        if (bnRes.status === "fulfilled" && Array.isArray(bnRes.value)) {
-          bnRes.value.forEach((t) => {
-            if (!t.symbol?.endsWith("USDT")) return;
-            const sym = t.symbol.slice(0, -4);
-            if (/(UP|DOWN|3L|3S|5L|5S)$/.test(sym) || merged.has(sym)) return;
-            const price = Number(t.lastPrice || 0);
-            const pct24 = Number(t.priceChangePercent || 0);
-            const vol = Number(t.quoteVolume || 0);
-            if (!price || vol < 25000) return;
-            merged.set(sym, {
-              pairAddress: t.symbol,
-              baseToken: { address: sym, name: sym, symbol: sym },
-              info: { imageUrl: "" },
-              priceUsd: price,
-              priceChange: { m5: 0, h1: Number((pct24 * 0.15).toFixed(2)), h6: Number((pct24 * 0.45).toFixed(2)), h24: Number(pct24.toFixed(2)) },
-              volume: { h24: Math.round(vol) },
-              liquidity: { usd: Math.round(vol * 0.35) },
-              marketCap: Math.round(vol * 4),
-            });
+      // 3. Binance Live Spot Tickers (All USDT pairs)
+      if (bnRes.status === "fulfilled" && Array.isArray(bnRes.value)) {
+        bnRes.value.forEach((t) => {
+          if (!t.symbol?.endsWith("USDT")) return;
+          const sym = t.symbol.slice(0, -4);
+          if (/(UP|DOWN|3L|3S|5L|5S)$/.test(sym)) return;
+          const price = Number(t.lastPrice || 0);
+          const pct24 = Number(t.priceChangePercent || 0);
+          const vol = Number(t.quoteVolume || 0);
+          if (!price || vol < 10000) return;
+
+          const extra = cgBySym.get(sym);
+          const key = `GLOBAL_${sym}`;
+          const prev = merged.get(key);
+          merged.set(key, {
+            pairAddress: t.symbol,
+            baseToken: { address: prev?.baseToken?.address || sym, name: extra?.name || sym, symbol: sym },
+            info: { imageUrl: extra?.image || prev?.info?.imageUrl || "" },
+            priceUsd: price,
+            sparkline: extra?.spark || prev?.sparkline || null,
+            priceChange: {
+              m5: 0,
+              h1: extra?.h1 ?? Number((pct24 * 0.15).toFixed(2)),
+              h6: Number((pct24 * 0.45).toFixed(2)),
+              h24: Number(pct24.toFixed(2)),
+            },
+            volume: { h24: Math.round(vol) },
+            liquidity: { usd: Math.round(vol * 0.35) },
+            marketCap: extra?.mcap || Math.round(vol * 4),
           });
-        }
+        });
+      }
 
-        setExtraCoins(Array.from(merged.values()));
-      } catch {}
-    };
-    loadExtraMarkets();
+      if (merged.size > 0) setBrowserCoins(Array.from(merged.values()));
+    } catch {} finally {
+      setLoadingBrowser(false);
+    }
   }, []);
+
+  useEffect(() => {
+    loadDirectMarkets();
+  }, [loadDirectMarkets]);
 
   useEffect(() => {
     const q = query.trim();
@@ -145,15 +187,15 @@ export default function MarketTerminal({
       const addr = c?.baseToken?.address || "";
       const sym = (c?.baseToken?.symbol || "").toUpperCase();
       if (!addr) return;
-      const dedupeKey = addr.length >= 32 ? addr : `GLOBAL_${sym || addr}`;
-      const existing = map.get(dedupeKey);
-      if (!existing || (c.sparkline && !existing.sparkline) || Number(c.marketCap || 0) > Number(existing.marketCap || 0)) {
-        map.set(dedupeKey, existing ? { ...existing, ...c, info: { imageUrl: c.info?.imageUrl || existing.info?.imageUrl || "" }, sparkline: c.sparkline || existing.sparkline } : c);
+      const key = addr.length >= 32 ? addr : `GLOBAL_${sym || addr}`;
+      const existing = map.get(key);
+      if (!existing || Number(c.marketCap || 0) > Number(existing.marketCap || 0)) {
+        map.set(key, existing ? { ...existing, ...c, info: { imageUrl: c.info?.imageUrl || existing.info?.imageUrl || "" }, sparkline: c.sparkline || existing.sparkline } : c);
       }
     };
 
-    extraCoins.forEach(upsert);
     allCoins.forEach(upsert);
+    browserCoins.forEach(upsert);
 
     return Array.from(map.values()).map((c) => {
       const sym = (c.baseToken?.symbol || "").toUpperCase();
@@ -168,7 +210,7 @@ export default function MarketTerminal({
       }
       return c;
     });
-  }, [allCoins, extraCoins, liveMap]);
+  }, [allCoins, browserCoins, liveMap]);
 
   const formatMoney = (n) => {
     const val = Number(n || 0);
@@ -218,6 +260,7 @@ export default function MarketTerminal({
   const totalPages = Math.max(1, Math.ceil(filtered.length / perPage));
   const safePage = Math.min(page, totalPages);
   const visible = filtered.slice((safePage - 1) * perPage, safePage * perPage);
+  const isBusy = (loading && loadingBrowser && combinedCoins.length === 0) || searchingRemote;
 
   return (
     <div className="space-y-3">
@@ -251,7 +294,10 @@ export default function MarketTerminal({
           })}
           <button
             type="button"
-            onClick={onRefresh}
+            onClick={() => {
+              loadDirectMarkets();
+              if (onRefresh) onRefresh();
+            }}
             title="Refresh live markets"
             className="p-1.5 rounded-lg bg-[#040a07] border border-emerald-900/60 text-emerald-300 hover:text-white shrink-0"
           >
@@ -296,7 +342,7 @@ export default function MarketTerminal({
         </div>
       </div>
 
-      {loading || searchingRemote ? (
+      {isBusy ? (
         <div className="bg-[#08130e] border border-emerald-900/60 rounded-xl p-10 text-center text-xs text-emerald-300/70">
           {searchingRemote ? "Searching all Solana & global markets..." : "Syncing live Solana & global markets..."}
         </div>
