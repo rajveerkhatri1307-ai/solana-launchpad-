@@ -19,17 +19,20 @@ async function getWorkingConnection(tokenAMint) {
     "https://drpc.org",
   ].filter((u) => typeof u === "string" && u.startsWith("http"));
 
-  let lastErr = null;
+  let lastMsg = "Could not reach Solana Mainnet RPC.";
   for (const url of candidates) {
     try {
       const conn = new Connection(url, "confirmed");
       const mintInfo = await getMint(conn, tokenAMint);
       return { connection: conn, mintInfo };
     } catch (err) {
-      lastErr = err;
+      const raw = String(err?.message || "");
+      if (!raw.includes("<!DOCTYPE") && !raw.includes("<html")) {
+        lastMsg = raw;
+      }
     }
   }
-  throw lastErr || new Error("Could not verify token mint on Solana Mainnet.");
+  throw new Error(lastMsg);
 }
 
 async function buildPoolResponse({ creatorWallet, tokenMint, solAmount, tokenAmount }) {
@@ -54,7 +57,7 @@ async function buildPoolResponse({ creatorWallet, tokenMint, solAmount, tokenAmo
     mintInfo = resolved.mintInfo;
   } catch (err) {
     return NextResponse.json(
-      { error: `Mint lookup failed (${err?.message || "not found"}). Make sure your wallet & token are on Solana Mainnet.` },
+      { error: `Mint lookup failed: ${err?.message || "Token mint not found on Solana Mainnet."}` },
       { status: 400 }
     );
   }
