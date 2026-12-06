@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { X, Rocket, ShieldCheck, CheckCircle2, Copy, Check, Droplets, ExternalLink, AlertCircle, Sparkles, Megaphone, Users, BadgeCheck } from "lucide-react";
+import { X, Rocket, ShieldCheck, CheckCircle2, Copy, Check, Droplets, ExternalLink, AlertCircle, Megaphone, Users, BadgeCheck, Crown, Lock } from "lucide-react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { Keypair, PublicKey, SystemProgram, Transaction, LAMPORTS_PER_SOL } from "@solana/web3.js";
 import {
@@ -18,6 +18,8 @@ import {
 import LogoPickerBox from "./LogoPickerBox";
 
 const TREASURY_WALLET = "6h18oT2y311f21A910d0f3A8245B559887C1D7D12345";
+const FIXED_SUPPLY = 1000000000;
+const FIXED_DECIMALS = 6;
 
 export default function CreateModal({ onClose }) {
   const { connection } = useConnection();
@@ -29,14 +31,11 @@ export default function CreateModal({ onClose }) {
   const [website, setWebsite] = useState("");
   const [twitter, setTwitter] = useState("");
   const [telegram, setTelegram] = useState("");
-  const [supply, setSupply] = useState("1000000000");
-  const [decimals, setDecimals] = useState(6);
+
   const [revokeMint, setRevokeMint] = useState(true);
   const [revokeFreeze, setRevokeFreeze] = useState(true);
-  const [verifiedBadge, setVerifiedBadge] = useState(true);
-  const [vanitySuffix, setVanitySuffix] = useState("");
-  const [customKeypair, setCustomKeypair] = useState(null);
-  const [grinding, setGrinding] = useState(false);
+  const [verifiedBadge, setVerifiedBadge] = useState(false); // Unchecked by default
+  const [kingOfHill, setKingOfHill] = useState(false); // Unchecked by default
   const [refWallet, setRefWallet] = useState("");
 
   const [logoFile, setLogoFile] = useState(null);
@@ -64,33 +63,9 @@ export default function CreateModal({ onClose }) {
     } catch {}
   }, []);
 
-  const grindVanityAddress = () => {
-    const clean = vanitySuffix.replace(/[^1-9A-HJ-NP-Za-km-z]/g, "").slice(0, 3);
-    if (!clean) {
-      setErrorMsg("Enter 1 to 3 valid characters (e.g. RYL, SOL, WIN) to grind a custom CA.");
-      return;
-    }
-    setErrorMsg("");
-    setGrinding(true);
-    setTimeout(() => {
-      let found = null;
-      for (let i = 0; i < 65000; i++) {
-        const kp = Keypair.generate();
-        if (kp.publicKey.toBase58().endsWith(clean)) {
-          found = kp;
-          break;
-        }
-      }
-      if (found) {
-        setCustomKeypair(found);
-      } else {
-        setErrorMsg(`No match in 65k tries for "${clean}" — try 2 characters (e.g. "RY") for instant match!`);
-      }
-      setGrinding(false);
-    }, 30);
-  };
-
-  const totalSolFee = verifiedBadge ? 0.02 : 0.01;
+  const totalSolFee = Number(
+    (0.01 + (verifiedBadge ? 0.01 : 0) + (kingOfHill ? 0.4 : 0)).toFixed(2)
+  );
 
   const handleLaunch = async (e) => {
     e.preventDefault();
@@ -133,13 +108,12 @@ export default function CreateModal({ onClose }) {
       } catch {}
 
       setStatusText(`Building Solana SPL token & ${totalSolFee.toFixed(2)} SOL launch transaction...`);
-      const mintKeypair = customKeypair || Keypair.generate();
+      const mintKeypair = Keypair.generate();
       const mintPubkey = mintKeypair.publicKey;
       const lamports = await getMinimumBalanceForRentExemptMint(connection);
       const userAta = await getAssociatedTokenAddress(mintPubkey, publicKey);
 
-      const cleanSupply = Math.max(1, Math.floor(Number(supply || 1000000000)));
-      const rawAmount = BigInt(cleanSupply) * BigInt(Math.pow(10, Number(decimals)));
+      const rawAmount = BigInt(FIXED_SUPPLY) * BigInt(Math.pow(10, FIXED_DECIMALS));
 
       const treasuryAddr = process.env.NEXT_PUBLIC_TREASURY_WALLET || TREASURY_WALLET;
       const tx = new Transaction();
@@ -153,15 +127,16 @@ export default function CreateModal({ onClose }) {
             ? new PublicKey(refWallet)
             : null;
 
-        // 0.01 SOL base fee (split 50/50 if valid referral) + 0.01 SOL Verified Badge goes 100% direct to you
-        const badgeLamports = verifiedBadge ? Math.round(0.01 * LAMPORTS_PER_SOL) : 0;
+        const extrasLamports =
+          (verifiedBadge ? Math.round(0.01 * LAMPORTS_PER_SOL) : 0) +
+          (kingOfHill ? Math.round(0.4 * LAMPORTS_PER_SOL) : 0);
 
         if (validRef) {
           tx.add(
             SystemProgram.transfer({
               fromPubkey: publicKey,
               toPubkey: treasuryPubkey,
-              lamports: Math.round(0.005 * LAMPORTS_PER_SOL) + badgeLamports,
+              lamports: Math.round(0.005 * LAMPORTS_PER_SOL) + extrasLamports,
             }),
             SystemProgram.transfer({
               fromPubkey: publicKey,
@@ -188,7 +163,7 @@ export default function CreateModal({ onClose }) {
           lamports,
           programId: TOKEN_PROGRAM_ID,
         }),
-        createInitializeMintInstruction(mintPubkey, Number(decimals), publicKey, publicKey, TOKEN_PROGRAM_ID),
+        createInitializeMintInstruction(mintPubkey, FIXED_DECIMALS, publicKey, publicKey, TOKEN_PROGRAM_ID),
         createAssociatedTokenAccountInstruction(publicKey, userAta, publicKey, mintPubkey),
         createMintToInstruction(mintPubkey, userAta, publicKey, rawAmount)
       );
@@ -214,8 +189,8 @@ export default function CreateModal({ onClose }) {
         name: name.trim(),
         symbol: symbol.trim().toUpperCase(),
         mint: mintAddress,
-        supply: cleanSupply,
-        decimals: Number(decimals),
+        supply: FIXED_SUPPLY,
+        decimals: FIXED_DECIMALS,
         website: website.trim(),
         twitter: twitter.trim(),
         telegram: telegram.trim(),
@@ -229,6 +204,23 @@ export default function CreateModal({ onClose }) {
         const existing = JSON.parse(localStorage.getItem("pumproyal_created_coins") || "[]");
         const nextList = [createdRecord, ...(Array.isArray(existing) ? existing : [])];
         localStorage.setItem("pumproyal_created_coins", JSON.stringify(nextList));
+
+        if (kingOfHill) {
+          const spotlightCoin = {
+            pairAddress: mintAddress,
+            baseToken: { address: mintAddress, name: createdRecord.name, symbol: createdRecord.symbol },
+            info: { imageUrl: uploadedImgUrl },
+            priceUsd: 0.00001,
+            priceChange: { m5: 0, h1: 0, h6: 0, h24: 100 },
+            volume: { h24: 10000 },
+            liquidity: { usd: 5000 },
+            marketCap: 10000,
+          };
+          localStorage.setItem(
+            "pumproyal_king_throne",
+            JSON.stringify({ coin: spotlightCoin, expiresAt: Date.now() + 24 * 60 * 60 * 1000 })
+          );
+        }
       } catch {}
 
       setMintedCoin(createdRecord);
@@ -250,7 +242,7 @@ export default function CreateModal({ onClose }) {
       : "";
 
   const shillPackText = mintedCoin
-    ? `🚀 ${mintedCoin.name} ($${mintedCoin.symbol}) IS LIVE ON SOLANA!\n\n✅ 100% Fair Supply (${Number(mintedCoin.supply).toLocaleString("en-US")})\n✅ Mint & Freeze Authorities Revoked (A+ Safe)\n${mintedCoin.isVerified ? "✅ Official pump.royal Verified Checkmark\n" : ""}📄 CA: ${mintedCoin.mint}\n👑 Track & Trade Live on pump.royal`
+    ? `🚀 ${mintedCoin.name} ($${mintedCoin.symbol}) IS LIVE ON SOLANA!\n\n✅ 1,000,000,000 Fair Supply (100% Owned)\n✅ Mint & Freeze Authorities Revoked (A+ Safe)\n${mintedCoin.isVerified ? "✅ Official pump.royal Verified Checkmark\n" : ""}📄 CA: ${mintedCoin.mint}\n👑 Track & Trade Live on pump.royal`
     : "";
 
   return (
@@ -276,7 +268,7 @@ export default function CreateModal({ onClose }) {
                 {mintedCoin.name} (${mintedCoin.symbol}) Minted!
               </h4>
               <p className="text-[11px] text-emerald-200/70 mt-1">
-                100% of your token supply is now in your wallet and saved under <b>My Coins</b>.
+                1,000,000,000 tokens are now in your wallet and saved under <b>My Coins</b>.
               </p>
             </div>
 
@@ -369,7 +361,7 @@ export default function CreateModal({ onClose }) {
             </div>
 
             <div>
-              <label className="text-[10px] font-bold text-emerald-200/80 block mb-1">Description</label>
+              <label className="text-[10px] font-bold text-emerald-200/80 block mb-1">Description (Optional)</label>
               <textarea
                 rows={2}
                 value={description}
@@ -379,10 +371,18 @@ export default function CreateModal({ onClose }) {
               />
             </div>
 
-            {/* Social Links: Website, X (Twitter), Telegram */}
+            {/* Locked 1 Billion Total Supply */}
+            <div className="bg-[#040a07] border border-emerald-900/70 rounded-xl px-3 py-2 flex items-center justify-between">
+              <span className="text-[10px] font-bold text-emerald-200/80">Total Supply</span>
+              <span className="inline-flex items-center gap-1.5 font-mono font-black text-white text-xs">
+                <Lock className="w-3 h-3 text-emerald-400" /> 1,000,000,000 (1B Fixed)
+              </span>
+            </div>
+
+            {/* Optional Social Links: Website, X (Twitter), Telegram */}
             <div className="grid grid-cols-3 gap-2">
               <div>
-                <label className="text-[10px] font-bold text-emerald-200/80 block mb-1">Website</label>
+                <label className="text-[10px] font-bold text-emerald-200/70 block mb-1">Website (Optional)</label>
                 <input
                   value={website}
                   onChange={(e) => setWebsite(e.target.value)}
@@ -391,7 +391,7 @@ export default function CreateModal({ onClose }) {
                 />
               </div>
               <div>
-                <label className="text-[10px] font-bold text-emerald-200/80 block mb-1">X (Twitter)</label>
+                <label className="text-[10px] font-bold text-emerald-200/70 block mb-1">X (Optional)</label>
                 <input
                   value={twitter}
                   onChange={(e) => setTwitter(e.target.value)}
@@ -400,7 +400,7 @@ export default function CreateModal({ onClose }) {
                 />
               </div>
               <div>
-                <label className="text-[10px] font-bold text-emerald-200/80 block mb-1">Telegram</label>
+                <label className="text-[10px] font-bold text-emerald-200/70 block mb-1">Telegram (Optional)</label>
                 <input
                   value={telegram}
                   onChange={(e) => setTelegram(e.target.value)}
@@ -410,63 +410,8 @@ export default function CreateModal({ onClose }) {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5">
-              <div>
-                <label className="text-[10px] font-bold text-emerald-200/80 block mb-1">Total Supply</label>
-                <input
-                  type="number"
-                  value={supply}
-                  onChange={(e) => setSupply(e.target.value)}
-                  className="w-full bg-[#040a07] border border-emerald-900/70 focus:border-emerald-400 rounded-xl px-3 py-2 text-white outline-none"
-                />
-              </div>
-              <div>
-                <label className="text-[10px] font-bold text-emerald-200/80 block mb-1">Decimals</label>
-                <input
-                  type="number"
-                  min={0}
-                  max={9}
-                  value={decimals}
-                  onChange={(e) => setDecimals(Number(e.target.value))}
-                  className="w-full bg-[#040a07] border border-emerald-900/70 focus:border-emerald-400 rounded-xl px-3 py-2 text-white outline-none"
-                />
-              </div>
-            </div>
-
-            <div className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-2.5 space-y-1.5">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-bold text-emerald-200/80">Custom Vanity Contract Ending (Free Bonus)</span>
-                {customKeypair && (
-                  <span className="text-[10px] font-mono font-black text-emerald-400">
-                    ...{customKeypair.publicKey.toBase58().slice(-8)}
-                  </span>
-                )}
-              </div>
-              <div className="flex items-center gap-2">
-                <input
-                  value={vanitySuffix}
-                  onChange={(e) => {
-                    setVanitySuffix(e.target.value);
-                    setCustomKeypair(null);
-                  }}
-                  maxLength={3}
-                  placeholder="e.g. RY or SOL (1-3 chars)"
-                  className="flex-1 bg-[#08130e] border border-emerald-900/70 focus:border-emerald-400 rounded-lg px-2.5 py-1.5 text-[11px] text-white outline-none"
-                />
-                <button
-                  type="button"
-                  disabled={grinding}
-                  onClick={grindVanityAddress}
-                  className="inline-flex items-center gap-1 bg-emerald-500/20 hover:bg-emerald-500 border border-emerald-500/40 text-emerald-300 hover:text-black font-black text-[10px] px-3 py-1.5 rounded-lg transition shrink-0"
-                >
-                  <Sparkles className="w-3 h-3" />
-                  <span>{grinding ? "Grinding..." : "Generate CA"}</span>
-                </button>
-              </div>
-            </div>
-
-            {/* +0.01 SOL Official Verified Badge Option (100% Direct to Treasury) */}
-            <label className="flex items-center justify-between gap-2 bg-gradient-to-r from-emerald-950/50 to-[#040a07] border border-emerald-500/50 rounded-xl p-2.5 cursor-pointer">
+            {/* Optional +0.01 SOL Official Verified Checkmark Badge (Unchecked by default) */}
+            <label className="flex items-center justify-between gap-2 bg-[#040a07] hover:border-emerald-500/50 border border-emerald-900/70 rounded-xl p-2.5 cursor-pointer transition">
               <div className="flex items-center gap-2">
                 <input
                   type="checkbox"
@@ -476,10 +421,10 @@ export default function CreateModal({ onClose }) {
                 />
                 <div>
                   <span className="font-black text-white text-[11px] inline-flex items-center gap-1">
-                    <BadgeCheck className="w-3.5 h-3.5 text-emerald-400" /> Official Verified Checkmark Badge
+                    <BadgeCheck className="w-3.5 h-3.5 text-emerald-400" /> Verified Checkmark Badge <span className="text-emerald-200/50 font-normal">(Optional)</span>
                   </span>
-                  <span className="text-[9px] text-emerald-200/75 block">
-                    Displays verified badge on market table, charts &amp; spotlight (+0.01 SOL)
+                  <span className="text-[9px] text-emerald-200/70 block">
+                    Displays official verified tick on market table &amp; charts
                   </span>
                 </div>
               </div>
@@ -488,12 +433,35 @@ export default function CreateModal({ onClose }) {
               </span>
             </label>
 
+            {/* Optional +0.4 SOL King of the Hill Spotlight (Unchecked by default) */}
+            <label className="flex items-center justify-between gap-2 bg-[#040a07] hover:border-yellow-500/50 border border-emerald-900/70 rounded-xl p-2.5 cursor-pointer transition">
+              <div className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={kingOfHill}
+                  onChange={(e) => setKingOfHill(e.target.checked)}
+                  className="accent-yellow-400"
+                />
+                <div>
+                  <span className="font-black text-white text-[11px] inline-flex items-center gap-1">
+                    <Crown className="w-3.5 h-3.5 text-yellow-400" /> King of the Hill #1 Spotlight <span className="text-emerald-200/50 font-normal">(Optional)</span>
+                  </span>
+                  <span className="text-[9px] text-emerald-200/70 block">
+                    Pin your new token to the #1 homepage banner for 24h
+                  </span>
+                </div>
+              </div>
+              <span className="font-black text-[10px] px-2 py-0.5 rounded bg-yellow-400/20 text-yellow-300 shrink-0">
+                +0.4 SOL
+              </span>
+            </label>
+
             <div className="grid grid-cols-2 gap-2">
               <label className="flex items-center gap-2 bg-[#040a07] border border-emerald-900/70 rounded-xl p-2.5 cursor-pointer">
                 <input type="checkbox" checked={revokeMint} onChange={(e) => setRevokeMint(e.target.checked)} className="accent-emerald-500" />
                 <div>
                   <span className="font-bold text-white block text-[11px]">Revoke Mint</span>
-                  <span className="text-[9px] text-emerald-300/70">Fixed supply (+Safety)</span>
+                  <span className="text-[9px] text-emerald-300/70">Fixed 1B supply (+Safety)</span>
                 </div>
               </label>
 
@@ -528,7 +496,6 @@ export default function CreateModal({ onClose }) {
               </div>
             )}
 
-            {/* Coin Logo Studio positioned at the very end */}
             <LogoPickerBox
               symbol={symbol}
               previewUrl={logoPreview}
