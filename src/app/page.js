@@ -119,7 +119,13 @@ export default function HomePage() {
           />
         )}
 
-        {section === "pool" && <MeteoraPoolPage onOpenCreate={() => setShowCreate(true)} />}
+        {section === "pool" && (
+          <MeteoraPoolPage
+            onOpenCreate={() => setShowCreate(true)}
+            onChart={setChartCoin}
+          />
+        )}
+
         {section === "callouts" && <CalloutsPage allCoins={allCoins} onChart={setChartCoin} />}
         {section === "tools" && <ToolsTab />}
         {section === "calculators" && <CalculatorsTab />}
