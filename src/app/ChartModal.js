@@ -280,8 +280,8 @@ export default function ChartModal({
                 <InteractiveChartCanvas key={`${mint}-${tf}`} bars={liveBars} chartType={chartType} up={up} hoverIdx={hoverIdx} setHoverIdx={setHoverIdx} />
               )}
 
-              <div className="mt-2 pt-2 border-t border-emerald-900/50 flex items-center justify-between gap-2">
-                <span className="text-[10px] font-bold text-emerald-200/60">Intraday Scalping:</span>
+              {/* Intraday Scalping (1M / 5M / 15M) aligned to the LEFT */}
+              <div className="mt-2 pt-2 border-t border-emerald-900/50 flex items-center justify-start gap-2">
                 <div className="flex items-center gap-1.5">
                   {SCALP_TFS.map((t) => (
                     <button
@@ -298,6 +298,7 @@ export default function ChartModal({
                     </button>
                   ))}
                 </div>
+                <span className="text-[10px] font-bold text-emerald-200/60">Intraday Scalping</span>
               </div>
             </div>
           )}
