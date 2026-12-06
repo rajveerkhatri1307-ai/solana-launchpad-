@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { Connection, PublicKey, SystemProgram, Transaction, ComputeBudgetProgram, LAMPORTS_PER_SOL } from "@solana/web3.js";
+import { Connection, PublicKey, Transaction, ComputeBudgetProgram, LAMPORTS_PER_SOL } from "@solana/web3.js";
 import { getMint } from "@solana/spl-token";
 import BN from "bn.js";
 import AmmImpl from "@mercurial-finance/dynamic-amm-sdk";
@@ -8,8 +8,6 @@ export const dynamic = "force-dynamic";
 
 const SOL_MINT = new PublicKey("So11111111111111111111111111111111111111112");
 const METEORA_PUBLIC_CONFIG = new PublicKey("FiENCCbPi3rFh5pW2AJ59HC53yM32eLaCjMKxRqanEJj");
-const DEFAULT_TREASURY = "6h18oT2y311f21A910d0f3A8245B559887C1D7D12345";
-const SERVICE_FEE_SOL = 0.004;
 
 async function getWorkingConnection(tokenAMint) {
   const rpcPublicNode = "https://" + ["solana-rpc", "publicnode", "com"].join(".");
@@ -97,15 +95,10 @@ async function buildPoolResponse({ creatorWallet, tokenMint, solAmount, tokenAmo
     );
   }
 
-  const treasuryAddr = process.env.NEXT_PUBLIC_TREASURY_WALLET || DEFAULT_TREASURY;
+  // Zero platform fee: only priority compute budget + official Meteora pool instructions
   const finalTx = new Transaction().add(
     ComputeBudgetProgram.setComputeUnitLimit({ units: 400000 }),
     ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 150000 }),
-    SystemProgram.transfer({
-      fromPubkey: payerPubkey,
-      toPubkey: new PublicKey(treasuryAddr),
-      lamports: Math.round(SERVICE_FEE_SOL * LAMPORTS_PER_SOL),
-    }),
     ...poolInstructions
   );
 
