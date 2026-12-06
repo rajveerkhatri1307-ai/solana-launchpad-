@@ -102,7 +102,7 @@ export default function MeteoraPoolPage({ onOpenCreate }) {
 
       setCreatedTxSig(sig);
     } catch (err) {
-      setErrorMsg(err?.message || "Pool creation cancelled or insufficient SOL balance (~0.035 SOL + liquidity required).");
+      setErrorMsg(err?.message || "Pool creation cancelled or insufficient SOL balance (~0.03 SOL + liquidity required).");
     } finally {
       setCreating(false);
       setStatusText("");
@@ -117,7 +117,7 @@ export default function MeteoraPoolPage({ onOpenCreate }) {
             <Droplets className="w-5 h-5 text-emerald-400" /> Official On-Site Meteora Liquidity Pool Creator
           </h2>
           <p className="text-[11px] text-emerald-200/70 mt-0.5">
-            Create your live, tradable Meteora liquidity pool directly inside <b>pump.royal</b> without ever leaving this page (~0.022 SOL Meteora rent + 0.01 SOL fee).
+            Create your live, tradable Meteora liquidity pool directly inside <b>pump.royal</b> without ever leaving this page (~0.022 SOL Meteora rent + 0.004 SOL fee).
           </p>
         </div>
 
@@ -267,7 +267,7 @@ export default function MeteoraPoolPage({ onOpenCreate }) {
             className="w-full bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-black font-black text-xs py-3 rounded-xl transition flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/20"
           >
             <ShieldCheck className="w-4 h-4" />
-            <span>{creating ? statusText || "Creating Official Meteora Pool..." : "Create Official Meteora Pool On-Site (~0.03 SOL Total)"}</span>
+            <span>{creating ? statusText || "Creating Official Meteora Pool..." : "Create Official Meteora Pool On-Site (~0.026 SOL Total)"}</span>
           </button>
         </form>
 
@@ -286,7 +286,7 @@ export default function MeteoraPoolPage({ onOpenCreate }) {
             <li className="flex items-start gap-2">
               <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
               <span>
-                <b>~0.022 SOL Network Rent + 0.01 SOL Fee:</b> Keep at least <b>0.04 SOL</b> extra in your wallet alongside your initial SOL deposit.
+                <b>~0.022 SOL Network Rent + 0.004 SOL Fee:</b> Keep at least <b>0.035 SOL</b> extra in your wallet alongside your initial SOL deposit.
               </span>
             </li>
             <li className="flex items-start gap-2">
