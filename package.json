@@ -8,6 +8,7 @@
     "start": "next start"
   },
   "dependencies": {
+    "@mercurial-finance/dynamic-amm-sdk": "latest",
     "@solana/spl-token": "^0.4.6",
     "@solana/wallet-adapter-base": "^0.9.23",
     "@solana/wallet-adapter-phantom": "^0.9.24",
