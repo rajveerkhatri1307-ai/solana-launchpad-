@@ -6,7 +6,62 @@ import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { PublicKey, Transaction } from "@solana/web3.js";
 import { getMint } from "@solana/spl-token";
 import InteractiveChartCanvas from "./InteractiveChartCanvas";
-import { formatExactPrice } from "./chartHelpers";
+
+const TOKEN_METADATA_PROGRAM_ID = new PublicKey("metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s");
+
+async function readOnChainMetaplexMeta(connection, mintStr) {
+  try {
+    const mintPk = new PublicKey(mintStr);
+    const [pda] = PublicKey.findProgramAddressSync(
+      [new TextEncoder().encode("metadata"), TOKEN_METADATA_PROGRAM_ID.toBuffer(), mintPk.toBuffer()],
+      TOKEN_METADATA_PROGRAM_ID
+    );
+    const info = await connection.getAccountInfo(pda);
+    if (!info?.data || info.data.length < 100) return null;
+
+    const bytes = new Uint8Array(info.data);
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const dec = new TextDecoder();
+    let offset = 65; // 1 (key) + 32 (updateAuth) + 32 (mint)
+
+    const readBorshStr = () => {
+      if (offset + 4 > bytes.length) return "";
+      const len = view.getUint32(offset, true);
+      offset += 4;
+      if (len > 300 || offset + len > bytes.length) return "";
+      const s = dec.decode(bytes.slice(offset, offset + len)).replace(/\0/g, "").trim();
+      offset += len;
+      return s;
+    };
+
+    const name = readBorshStr();
+    const symbol = readBorshStr();
+    const uri = readBorshStr();
+    let image = "";
+
+    if (uri && uri.startsWith("http")) {
+      try {
+        const jRes = await fetch(uri);
+        if (jRes.ok) {
+          const j = await jRes.json();
+          if (j?.image) image = j.image;
+        }
+      } catch {}
+    }
+
+    return name || symbol ? { name, symbol, image } : null;
+  } catch {
+    return null;
+  }
+}
+
+function fmtTinyUsd(val) {
+  const n = Number(val || 0);
+  if (!n || !Number.isFinite(n)) return "$0.00";
+  if (n >= 1) return "$" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  if (n >= 0.0001) return "$" + n.toFixed(6);
+  return "$" + n.toFixed(11);
+}
 
 export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
   const { connection } = useConnection();
@@ -72,13 +127,17 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
             address: acc.address.toBase58(),
             amount: uiAmt,
             pct,
-            tag: idx === 0 && pct >= 50 ? "Meteora Liquidity Pool" : idx <= 1 ? "Creator / Top Holder" : "Holder",
+            tag: idx === 0 && pct >= 50 && rowsLengthHint(largest?.value?.length) ? "Meteora Liquidity Pool" : idx === 0 ? "Creator / Liquidity Vault" : "Holder",
           };
         })
         .filter((r) => r.amount > 0);
       setHoldersList(rows);
     } catch {}
   };
+
+  function rowsLengthHint(len) {
+    return Number(len || 0) >= 2;
+  }
 
   const handleCreateOnSiteMeteoraPool = async (e) => {
     e.preventDefault();
@@ -120,27 +179,40 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
       const rawBytes = Uint8Array.from(atob(json.txBase64), (c) => c.charCodeAt(0));
       const tx = Transaction.from(rawBytes);
 
-      try {
-        const fresh = await connection.getLatestBlockhash("confirmed");
-        tx.recentBlockhash = fresh.blockhash;
-      } catch {}
+      const fresh = await connection.getLatestBlockhash("confirmed");
+      tx.recentBlockhash = fresh.blockhash;
 
       setStatusText("Approve official Meteora pool in your wallet...");
-      const sig = await sendTransaction(tx, connection, { skipPreflight: false, maxRetries: 4 });
+      const sig = await sendTransaction(tx, connection, { skipPreflight: false, maxRetries: 5 });
 
-      setStatusText("Confirming live Meteora pool on Solana Mainnet...");
-      for (let i = 0; i < 20; i++) {
+      setStatusText("Waiting for Solana Mainnet confirmation (do not close)...");
+      let confirmed = false;
+      for (let i = 0; i < 30; i++) {
         await new Promise((r) => setTimeout(r, 1500));
         const st = await connection.getSignatureStatuses([sig], { searchTransactionHistory: true });
         const info = st?.value?.[0];
-        if (info?.err) throw new Error(`On-chain error: ${JSON.stringify(info.err)}`);
-        if (info?.confirmationStatus === "confirmed" || info?.confirmationStatus === "finalized") break;
+        if (info?.err) {
+          throw new Error(`Transaction failed on-chain: ${JSON.stringify(info.err)}`);
+        }
+        if (info?.confirmationStatus === "confirmed" || info?.confirmationStatus === "finalized") {
+          confirmed = true;
+          break;
+        }
       }
 
+      if (!confirmed) {
+        throw new Error(
+          `Transaction (${sig.slice(0, 8)}...) was not confirmed on-chain within 45s (Solana congestion or insufficient SOL for ~0.0235 SOL rent). Please check Phantom activity and try again.`
+        );
+      }
+
+      // Resolve real token Name, Ticker & Logo from savedCoins OR on-chain Metaplex Metadata
       const matched = savedCoins.find((c) => c.mint === cleanMint);
-      const tokenName = matched?.name || `Royal Token (${cleanMint.slice(0, 4)}...)`;
-      const tokenSymbol = matched?.symbol || cleanMint.slice(0, 5).toUpperCase();
-      const logoUrl = matched?.logoUrl || "";
+      const onChainMeta = await readOnChainMetaplexMeta(connection, cleanMint);
+
+      const tokenName = matched?.name || onChainMeta?.name || `SPL Token (${cleanMint.slice(0, 4)}...${cleanMint.slice(-4)})`;
+      const tokenSymbol = matched?.symbol || onChainMeta?.symbol || cleanMint.slice(0, 5).toUpperCase();
+      const logoUrl = matched?.logoUrl || onChainMeta?.image || "";
 
       const nowSec = Math.floor(Date.now() / 1000 / 60) * 60;
       const p0 = initialPriceUsd || 0.0000000002;
@@ -167,9 +239,9 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
         info: { imageUrl: logoUrl },
         priceUsd: p0,
         priceChange: { m5: 0, h1: 0, h6: 0, h24: 0 },
-        volume: { h24: Math.max(1, Math.round(startingLiquidityUsd)) },
-        liquidity: { usd: Math.max(1, Math.round(startingLiquidityUsd)) },
-        marketCap: Math.max(1, Math.round(startingMarketCapUsd)),
+        volume: { h24: Number(startingLiquidityUsd.toFixed(2)) },
+        liquidity: { usd: Number(startingLiquidityUsd.toFixed(2)) },
+        marketCap: Number(startingMarketCapUsd.toFixed(2)),
       };
 
       try {
@@ -191,7 +263,7 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
 
       loadOnChainHolders(cleanMint, supplyNum);
     } catch (err) {
-      setErrorMsg(err?.message || "Pool creation cancelled or insufficient SOL balance (~0.023 SOL total needed).");
+      setErrorMsg(err?.message || "Pool creation failed or was cancelled.");
     } finally {
       setCreating(false);
       setStatusText("");
@@ -222,7 +294,7 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
             <div>
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500 text-black font-black text-[10px]">
-                  <CheckCircle2 className="w-3 h-3" /> LISTED LIVE ON PUMP.ROYAL
+                  <CheckCircle2 className="w-3 h-3" /> CONFIRMED &amp; LISTED ON PUMP.ROYAL
                 </span>
                 <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-300">
                   <Flame className="w-3 h-3 text-orange-400" /> Meteora Pool Active
@@ -276,15 +348,15 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
           <div className="bg-[#08130e] border border-emerald-900/60 rounded-xl p-3">
             <span className="text-[10px] text-emerald-200/60 block">Live Token Price</span>
-            <b className="text-sm font-mono text-emerald-400">{formatExactPrice(coin.priceUsd)}</b>
+            <b className="text-xs font-mono text-emerald-400">{fmtTinyUsd(coin.priceUsd)}</b>
           </div>
           <div className="bg-[#08130e] border border-emerald-900/60 rounded-xl p-3">
             <span className="text-[10px] text-emerald-200/60 block">Market Cap</span>
-            <b className="text-sm text-white">${Number(coin.marketCap || 0).toLocaleString("en-US")}</b>
+            <b className="text-sm text-white">${Number(coin.marketCap || 0).toFixed(2)}</b>
           </div>
           <div className="bg-[#08130e] border border-emerald-900/60 rounded-xl p-3">
             <span className="text-[10px] text-emerald-200/60 block">Total Liquidity</span>
-            <b className="text-sm text-emerald-300">${Number(coin.liquidity?.usd || 0).toLocaleString("en-US")}</b>
+            <b className="text-sm text-emerald-300">${Number(coin.liquidity?.usd || 0).toFixed(2)}</b>
           </div>
           <div className="bg-[#08130e] border border-emerald-900/60 rounded-xl p-3">
             <span className="text-[10px] text-emerald-200/60 block">Pool Depth</span>
@@ -464,13 +536,11 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
             </div>
             <div>
               <span className="text-[10px] text-emerald-200/55 block">Starting Token Price</span>
-              <b className="text-emerald-300 text-xs">${initialPriceUsd.toFixed(9)}</b>
+              <b className="text-emerald-300 text-xs">{fmtTinyUsd(initialPriceUsd)}</b>
             </div>
             <div>
               <span className="text-[10px] text-emerald-200/55 block">Starting Market Cap</span>
-              <b className="text-white text-xs">
-                ${startingMarketCapUsd.toLocaleString("en-US", { maximumFractionDigits: 2 })}
-              </b>
+              <b className="text-white text-xs">${startingMarketCapUsd.toFixed(2)}</b>
             </div>
           </div>
 
