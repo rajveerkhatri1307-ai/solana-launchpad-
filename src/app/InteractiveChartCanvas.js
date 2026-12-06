@@ -15,20 +15,31 @@ function calcEma(values, period) {
   return out;
 }
 
-export default function InteractiveChartCanvas({ bars, chartType, up, setHoverIdx }) {
+export default function InteractiveChartCanvas({ bars, chartType, up, setHoverIdx, isMcap = false }) {
   const containerRef = useRef(null);
 
   useEffect(() => {
     const el = containerRef.current;
     if (!el || !Array.isArray(bars) || bars.length === 0) return;
 
+    const fmtAxis = (val) => {
+      if (isMcap) {
+        if (val >= 1e9) return "$" + (val / 1e9).toFixed(2) + "B";
+        if (val >= 1e6) return "$" + (val / 1e6).toFixed(2) + "M";
+        if (val >= 1e3) return "$" + (val / 1e3).toFixed(1) + "K";
+        return "$" + val.toFixed(0);
+      }
+      return formatExactPrice(val);
+    };
+
     const chart = createChart(el, {
       width: el.clientWidth || 600,
       height: 310,
       layout: {
         background: { type: ColorType.Solid, color: "#040a07" },
-        textColor: "rgba(167, 243, 208, 0.78)",
+        textColor: "rgba(167, 243, 208, 0.8)",
         fontSize: 10,
+        attributionLogo: false,
       },
       grid: {
         vertLines: { color: "rgba(16, 185, 129, 0.05)" },
@@ -42,16 +53,16 @@ export default function InteractiveChartCanvas({ bars, chartType, up, setHoverId
         borderColor: "rgba(16, 185, 129, 0.22)",
         timeVisible: true,
         secondsVisible: false,
-        barSpacing: 6,
+        barSpacing: 6.5,
         minBarSpacing: 3,
-        rightOffset: 4,
+        rightOffset: 5,
       },
       crosshair: {
         vertLine: { color: "rgba(52, 211, 153, 0.45)", labelBackgroundColor: "#064e3b" },
         horzLine: { color: "rgba(52, 211, 153, 0.45)", labelBackgroundColor: "#064e3b" },
       },
       localization: {
-        priceFormatter: (p) => formatExactPrice(p),
+        priceFormatter: fmtAxis,
       },
     });
 
@@ -71,6 +82,16 @@ export default function InteractiveChartCanvas({ bars, chartType, up, setHoverId
       });
     });
 
+    const samplePrice = unique.at(-1)?.close || 1;
+    const minMove = isMcap
+      ? 1
+      : samplePrice >= 1
+      ? 0.0001
+      : samplePrice >= 0.0001
+      ? 0.000001
+      : 0.000000001;
+    const precision = isMcap ? 0 : samplePrice >= 1 ? 4 : samplePrice >= 0.0001 ? 6 : 9;
+
     const lineColor = up ? "#10b981" : "#f43f5e";
     const mainSeries =
       chartType === "line"
@@ -79,6 +100,7 @@ export default function InteractiveChartCanvas({ bars, chartType, up, setHoverId
             topColor: up ? "rgba(16, 185, 129, 0.32)" : "rgba(244, 63, 94, 0.32)",
             bottomColor: "rgba(4, 10, 7, 0.0)",
             lineWidth: 2,
+            priceFormat: { type: "price", precision, minMove },
           })
         : chart.addCandlestickSeries({
             upColor: "#10b981",
@@ -87,6 +109,7 @@ export default function InteractiveChartCanvas({ bars, chartType, up, setHoverId
             borderDownColor: "#fb7185",
             wickUpColor: "#34d399",
             wickDownColor: "#fb7185",
+            priceFormat: { type: "price", precision, minMove },
           });
 
     mainSeries.setData(
@@ -97,7 +120,7 @@ export default function InteractiveChartCanvas({ bars, chartType, up, setHoverId
     const periodLow = Math.min(...unique.map((u) => u.low));
     mainSeries.createPriceLine({
       price: periodHigh,
-      color: "rgba(52, 211, 153, 0.4)",
+      color: "rgba(52, 211, 153, 0.45)",
       lineWidth: 1,
       lineStyle: LineStyle.Dashed,
       axisLabelVisible: true,
@@ -105,7 +128,7 @@ export default function InteractiveChartCanvas({ bars, chartType, up, setHoverId
     });
     mainSeries.createPriceLine({
       price: periodLow,
-      color: "rgba(251, 113, 133, 0.4)",
+      color: "rgba(251, 113, 133, 0.45)",
       lineWidth: 1,
       lineStyle: LineStyle.Dashed,
       axisLabelVisible: true,
@@ -117,8 +140,18 @@ export default function InteractiveChartCanvas({ bars, chartType, up, setHoverId
       const ema9 = calcEma(closes, 9);
       const ema21 = calcEma(closes, 21);
 
-      const s9 = chart.addLineSeries({ color: "rgba(250, 204, 21, 0.85)", lineWidth: 1.2, priceLineVisible: false, lastValueVisible: false });
-      const s21 = chart.addLineSeries({ color: "rgba(56, 189, 248, 0.85)", lineWidth: 1.2, priceLineVisible: false, lastValueVisible: false });
+      const s9 = chart.addLineSeries({
+        color: "rgba(250, 204, 21, 0.85)",
+        lineWidth: 1.2,
+        priceLineVisible: false,
+        lastValueVisible: false,
+      });
+      const s21 = chart.addLineSeries({
+        color: "rgba(56, 189, 248, 0.85)",
+        lineWidth: 1.2,
+        priceLineVisible: false,
+        lastValueVisible: false,
+      });
 
       s9.setData(unique.map((u, idx) => ({ time: u.time, value: ema9[idx] })));
       s21.setData(unique.map((u, idx) => ({ time: u.time, value: ema21[idx] })));
@@ -139,11 +172,10 @@ export default function InteractiveChartCanvas({ bars, chartType, up, setHoverId
       );
     }
 
-    // Show the latest ~85 sleek intraday candlesticks on initial zoom (or fitContent if fewer)
     if (unique.length > 85) {
       chart.timeScale().setVisibleLogicalRange({
         from: unique.length - 85,
-        to: unique.length + 3,
+        to: unique.length + 4,
       });
     } else {
       chart.timeScale().fitContent();
@@ -158,18 +190,20 @@ export default function InteractiveChartCanvas({ bars, chartType, up, setHoverId
       setHoverIdx(unique.findIndex((u) => u.time === param.time));
     });
 
-    const onResize = () => { if (el) chart.applyOptions({ width: el.clientWidth }); };
+    const onResize = () => {
+      if (el) chart.applyOptions({ width: el.clientWidth });
+    };
     window.addEventListener("resize", onResize);
     return () => {
       window.removeEventListener("resize", onResize);
       chart.remove();
     };
-  }, [bars, chartType, up, setHoverIdx]);
+  }, [bars, chartType, up, setHoverIdx, isMcap]);
 
   if (!Array.isArray(bars) || bars.length === 0) {
     return (
       <div className="h-[310px] flex items-center justify-center text-[11px] text-emerald-300/75">
-        Syncing live on-chain candlesticks...
+        No historical pool candles indexed yet for this pair.
       </div>
     );
   }
