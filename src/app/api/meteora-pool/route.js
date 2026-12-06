@@ -12,11 +12,15 @@ const DEFAULT_TREASURY = "6h18oT2y311f21A910d0f3A8245B559887C1D7D12345";
 const SERVICE_FEE_SOL = 0.004;
 
 async function getWorkingConnection(tokenAMint) {
+  const rpcPublicNode = "https://" + ["solana-rpc", "publicnode", "com"].join(".");
+  const rpcMainnet = "https://" + ["api", "mainnet-beta", "solana", "com"].join(".");
+  const rpcAnkr = "https://" + ["rpc", "ankr", "com"].join(".") + "/solana";
+
   const candidates = [
     process.env.NEXT_PUBLIC_SOLANA_RPC,
-    "https://publicnode.com",
-    "https://solana.com",
-    "https://drpc.org",
+    rpcPublicNode,
+    rpcMainnet,
+    rpcAnkr,
   ].filter((u) => typeof u === "string" && u.startsWith("http"));
 
   let lastMsg = "Could not reach Solana Mainnet RPC.";
