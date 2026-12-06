@@ -11,21 +11,25 @@ const METEORA_PUBLIC_CONFIG = new PublicKey("FiENCCbPi3rFh5pW2AJ59HC53yM32eLaCjM
 const DEFAULT_TREASURY = "6h18oT2y311f21A910d0f3A8245B559887C1D7D12345";
 const SERVICE_FEE_SOL = 0.004;
 
-async function getWorkingConnection() {
+async function getWorkingConnection(tokenAMint) {
   const candidates = [
     process.env.NEXT_PUBLIC_SOLANA_RPC,
     "https://publicnode.com",
     "https://solana.com",
+    "https://drpc.org",
   ].filter((u) => typeof u === "string" && u.startsWith("http"));
 
+  let lastErr = null;
   for (const url of candidates) {
     try {
       const conn = new Connection(url, "confirmed");
-      await conn.getLatestBlockhash("confirmed");
-      return conn;
-    } catch {}
+      const mintInfo = await getMint(conn, tokenAMint);
+      return { connection: conn, mintInfo };
+    } catch (err) {
+      lastErr = err;
+    }
   }
-  return new Connection("https://solana.com", "confirmed");
+  throw lastErr || new Error("Could not verify token mint on Solana Mainnet.");
 }
 
 async function buildPoolResponse({ creatorWallet, tokenMint, solAmount, tokenAmount }) {
@@ -39,16 +43,18 @@ async function buildPoolResponse({ creatorWallet, tokenMint, solAmount, tokenAmo
     return NextResponse.json({ error: "Initial SOL and token deposit must be greater than 0." }, { status: 400 });
   }
 
-  const connection = await getWorkingConnection();
   const payerPubkey = new PublicKey(creatorWallet);
   const tokenAMint = new PublicKey(tokenMint);
 
+  let connection;
   let mintInfo;
   try {
-    mintInfo = await getMint(connection, tokenAMint);
-  } catch {
+    const resolved = await getWorkingConnection(tokenAMint);
+    connection = resolved.connection;
+    mintInfo = resolved.mintInfo;
+  } catch (err) {
     return NextResponse.json(
-      { error: "Token mint account not found on Solana Mainnet. Make sure your wallet is on Mainnet (not Devnet) and copy the exact Mint CA." },
+      { error: `Mint lookup failed (${err?.message || "not found"}). Make sure your wallet & token are on Solana Mainnet.` },
       { status: 400 }
     );
   }
