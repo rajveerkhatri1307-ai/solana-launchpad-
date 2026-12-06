@@ -29,6 +29,7 @@ export default function MarketTerminal({
   const [query, setQuery] = useState("");
   const [liveMap, setLiveMap] = useState({});
   const [browserCoins, setBrowserCoins] = useState([]);
+  const [localListedPools, setLocalListedPools] = useState([]);
   const [loadingBrowser, setLoadingBrowser] = useState(true);
   const [remoteHits, setRemoteHits] = useState([]);
   const [searchingRemote, setSearchingRemote] = useState(false);
@@ -40,7 +41,15 @@ export default function MarketTerminal({
   }, []);
   useLiveExchangeStream(handleTicks);
 
-  // Direct Browser Fetch (Binance + GeckoTerminal Solana + CoinGecko) -> Never fails even if server API is slow
+  // Load any coins/pools created directly on pump.royal
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem("pumproyal_listed_pools") || "[]");
+      if (Array.isArray(saved)) setLocalListedPools(saved);
+    } catch {}
+  }, []);
+
+  // Direct Browser Fetch (Binance + GeckoTerminal Solana + CoinGecko)
   const loadDirectMarkets = useCallback(async () => {
     try {
       const bnUrl = "https://" + ["api", "binance", "com"].join(".") + "/api/v3/ticker/24hr";
@@ -91,7 +100,7 @@ export default function MarketTerminal({
         });
       });
 
-      // 2. CoinGecko Top 150 (Logos, Market Caps & Sparklines)
+      // 2. CoinGecko Top 150
       const cgBySym = new Map();
       if (cgRes.status === "fulfilled" && Array.isArray(cgRes.value)) {
         cgRes.value.forEach((c) => {
@@ -118,7 +127,7 @@ export default function MarketTerminal({
         });
       }
 
-      // 3. Binance Live Spot Tickers (All USDT pairs)
+      // 3. Binance Live Spot Tickers
       if (bnRes.status === "fulfilled" && Array.isArray(bnRes.value)) {
         bnRes.value.forEach((t) => {
           if (!t.symbol?.endsWith("USDT")) return;
@@ -189,11 +198,23 @@ export default function MarketTerminal({
       if (!addr) return;
       const key = addr.length >= 32 ? addr : `GLOBAL_${sym || addr}`;
       const existing = map.get(key);
-      if (!existing || Number(c.marketCap || 0) > Number(existing.marketCap || 0)) {
-        map.set(key, existing ? { ...existing, ...c, info: { imageUrl: c.info?.imageUrl || existing.info?.imageUrl || "" }, sparkline: c.sparkline || existing.sparkline } : c);
+      if (!existing || Number(c.marketCap || 0) > Number(existing.marketCap || 0) || c.isRoyalVerified) {
+        map.set(
+          key,
+          existing
+            ? {
+                ...existing,
+                ...c,
+                isRoyalVerified: Boolean(c.isRoyalVerified || existing.isRoyalVerified),
+                info: { imageUrl: c.info?.imageUrl || existing.info?.imageUrl || "" },
+                sparkline: c.sparkline || existing.sparkline,
+              }
+            : c
+        );
       }
     };
 
+    localListedPools.forEach(upsert);
     allCoins.forEach(upsert);
     browserCoins.forEach(upsert);
 
@@ -210,7 +231,7 @@ export default function MarketTerminal({
       }
       return c;
     });
-  }, [allCoins, browserCoins, liveMap]);
+  }, [localListedPools, allCoins, browserCoins, liveMap]);
 
   const formatMoney = (n) => {
     const val = Number(n || 0);
@@ -247,7 +268,11 @@ export default function MarketTerminal({
     if (filter === "watchlist") {
       list = list.filter((c) => watchSet.has(c.baseToken?.address));
     } else if (filter === "trending") {
-      list.sort((a, b) => Number(b.priceChange?.h24 || -999) - Number(a.priceChange?.h24 || -999));
+      list.sort((a, b) => {
+        if (a.isRoyalVerified && !b.isRoyalVerified) return -1;
+        if (!a.isRoyalVerified && b.isRoyalVerified) return 1;
+        return Number(b.priceChange?.h24 || -999) - Number(a.priceChange?.h24 || -999);
+      });
     } else if (filter === "mcap") {
       list.sort((a, b) => Number(b.marketCap || b.fdv || 0) - Number(a.marketCap || a.fdv || 0));
     } else if (filter === "movers") {
