@@ -15,8 +15,22 @@ function calcEma(values, period) {
   return out;
 }
 
+function calcVwap(bars) {
+  let cumPv = 0;
+  let cumVol = 0;
+  return bars.map((b) => {
+    const typical = (b.high + b.low + b.close) / 3;
+    const v = b.volume > 0 ? b.volume : 1;
+    cumPv += typical * v;
+    cumVol += v;
+    return cumPv / cumVol;
+  });
+}
+
 export default function InteractiveChartCanvas({ bars, chartType, up, setHoverIdx, isMcap = false }) {
   const containerRef = useRef(null);
+  const chartApiRef = useRef(null);
+  const countRef = useRef(0);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -47,7 +61,7 @@ export default function InteractiveChartCanvas({ bars, chartType, up, setHoverId
       },
       rightPriceScale: {
         borderColor: "rgba(16, 185, 129, 0.22)",
-        scaleMargins: { top: 0.1, bottom: 0.24 },
+        scaleMargins: { top: 0.12, bottom: 0.24 },
       },
       timeScale: {
         borderColor: "rgba(16, 185, 129, 0.22)",
@@ -66,6 +80,8 @@ export default function InteractiveChartCanvas({ bars, chartType, up, setHoverId
       },
     });
 
+    chartApiRef.current = chart;
+
     const unique = [];
     let lastT = 0;
     bars.forEach((b, i) => {
@@ -81,6 +97,8 @@ export default function InteractiveChartCanvas({ bars, chartType, up, setHoverId
         volume: Number(b.v || 0),
       });
     });
+
+    countRef.current = unique.length;
 
     const samplePrice = unique.at(-1)?.close || 1;
     const minMove = isMcap
@@ -139,6 +157,7 @@ export default function InteractiveChartCanvas({ bars, chartType, up, setHoverId
       const closes = unique.map((u) => u.close);
       const ema9 = calcEma(closes, 9);
       const ema21 = calcEma(closes, 21);
+      const vwap = calcVwap(unique);
 
       const s9 = chart.addLineSeries({
         color: "rgba(250, 204, 21, 0.85)",
@@ -152,9 +171,17 @@ export default function InteractiveChartCanvas({ bars, chartType, up, setHoverId
         priceLineVisible: false,
         lastValueVisible: false,
       });
+      const sVwap = chart.addLineSeries({
+        color: "rgba(192, 132, 252, 0.9)",
+        lineWidth: 1.3,
+        lineStyle: LineStyle.Dotted,
+        priceLineVisible: false,
+        lastValueVisible: false,
+      });
 
       s9.setData(unique.map((u, idx) => ({ time: u.time, value: ema9[idx] })));
       s21.setData(unique.map((u, idx) => ({ time: u.time, value: ema21[idx] })));
+      sVwap.setData(unique.map((u, idx) => ({ time: u.time, value: vwap[idx] })));
     }
 
     if (unique.some((u) => u.volume > 0)) {
@@ -197,8 +224,20 @@ export default function InteractiveChartCanvas({ bars, chartType, up, setHoverId
     return () => {
       window.removeEventListener("resize", onResize);
       chart.remove();
+      chartApiRef.current = null;
     };
   }, [bars, chartType, up, setHoverIdx, isMcap]);
+
+  const resetZoom = () => {
+    const chart = chartApiRef.current;
+    const total = countRef.current;
+    if (!chart || !total) return;
+    if (total > 85) {
+      chart.timeScale().setVisibleLogicalRange({ from: total - 85, to: total + 4 });
+    } else {
+      chart.timeScale().fitContent();
+    }
+  };
 
   if (!Array.isArray(bars) || bars.length === 0) {
     return (
@@ -208,5 +247,22 @@ export default function InteractiveChartCanvas({ bars, chartType, up, setHoverId
     );
   }
 
-  return <div ref={containerRef} className="w-full h-[310px]" />;
+  return (
+    <div className="relative w-full h-[310px]" onDoubleClick={resetZoom}>
+      {/* Compact Indicator Legend + 1-Tap Zoom Reset */}
+      <div className="absolute top-1.5 left-2 z-10 flex items-center gap-2 text-[9px] font-bold pointer-events-auto">
+        <span className="text-yellow-400">● EMA 9</span>
+        <span className="text-sky-400">● EMA 21</span>
+        <span className="text-purple-400">● VWAP</span>
+        <button
+          type="button"
+          onClick={resetZoom}
+          className="px-1.5 py-0.5 rounded bg-[#08130e]/90 border border-emerald-800/70 text-emerald-300 hover:text-white transition"
+        >
+          Reset Zoom
+        </button>
+      </div>
+      <div ref={containerRef} className="w-full h-full" />
+    </div>
+  );
 }
