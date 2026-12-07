@@ -14,8 +14,6 @@ export async function fetchSolanaCoins() {
     "https://" +
     ["api", "coingecko", "com"].join(".") +
     "/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&page=1&sparkline=true&price_change_percentage=1h,24h";
-  const jupLiteUrl = "https://" + ["lite-api", "jup", "ag"].join(".") + "/tokens/v1/all";
-  const jupLegacyUrl = "https://" + ["token", "jup", "ag"].join(".") + "/all";
   const gtHeaders = { Accept: "application/json;version=20230302" };
 
   const [gtTrend1, gtTrend2, gtNew1, gtNew2, cgRes, bnRes, jupRes] = await Promise.allSettled([
@@ -25,8 +23,9 @@ export async function fetchSolanaCoins() {
     fetch(`${gtOrigin}/new_pools?include=base_token&page=2`, { headers: gtHeaders }).then((r) => (r.ok ? r.json() : null)),
     fetch(cgUrl).then((r) => (r.ok ? r.json() : [])),
     fetch(bnUrl, { cache: "no-store" }).then((r) => (r.ok ? r.json() : [])),
-    fetch(jupLiteUrl)
-      .then((r) => (r.ok ? r.json() : fetch(jupLegacyUrl).then((r2) => (r2.ok ? r2.json() : []))))
+    fetch("/api/tokens-100k", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : { tokens: [] }))
+      .then((d) => (Array.isArray(d?.tokens) ? d.tokens : []))
       .catch(() => []),
   ]);
 
@@ -136,27 +135,24 @@ export async function fetchSolanaCoins() {
     });
   }
 
-  // 4. Full Official Solana Mainnet SPL Token Registry (100,000+ Real On-Chain Coins)
+  // 4. Full Official Solana Mainnet SPL Token Registry (1,00,000+ Real On-Chain Coins)
   if (jupRes.status === "fulfilled" && Array.isArray(jupRes.value)) {
     const cap = 105000;
     for (let i = 0; i < jupRes.value.length && merged.size < cap; i++) {
-      const tok = jupRes.value[i];
-      const mint = tok?.address || "";
+      const row = jupRes.value[i];
+      const [mint, name, sym, logo] = Array.isArray(row) ? row : [row?.address, row?.name, row?.symbol, row?.logoURI];
       if (!mint || mint.length < 32 || merged.has(mint)) continue;
-      const sym = (tok.symbol || "SPL").trim();
-      const name = (tok.name || sym).trim();
-      if (!sym || !name) continue;
 
       merged.set(mint, {
         pairAddress: mint,
         baseToken: {
           address: mint,
-          name: name.slice(0, 28),
-          symbol: sym.slice(0, 12),
+          name: (name || sym || "SPL").slice(0, 28),
+          symbol: (sym || "SPL").slice(0, 12),
         },
-        info: { imageUrl: tok.logoURI || "" },
+        info: { imageUrl: logo || "" },
         priceUsd: 0,
-        priceChange: { m5: 0, h1: 0, h6: 0, h24: 0 },
+        priceChange: { m5: 0, h1: 0, h6: 0, h24: -999999 },
         volume: { h24: 0 },
         liquidity: { usd: 0 },
         marketCap: 0,
