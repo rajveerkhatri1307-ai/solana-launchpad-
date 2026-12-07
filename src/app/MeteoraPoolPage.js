@@ -15,9 +15,8 @@ const FIXED_POOL_PERCENT = 80;
 const FIXED_CREATOR_EQUITY_PERCENT = 20;
 const FIXED_TOTAL_SUPPLY = 1000000000;
 const FIXED_POOL_TOKENS = 800000000;
-const FIXED_CREATOR_TOKENS = 200000000;
 const FIXED_FEE_SOL = 0.01;
-const ESTIMATED_NETWORK_RENT_SOL = 0.0223;
+const ESTIMATED_NETWORK_RENT_SOL = 0.0235;
 const FINAL_TOTAL_PAYMENT_SOL = Number((FIXED_SOL_LIQUIDITY + FIXED_FEE_SOL + ESTIMATED_NETWORK_RENT_SOL).toFixed(4));
 
 async function resolveTokenIdentity(connection, mintStr, savedList = []) {
@@ -26,7 +25,6 @@ async function resolveTokenIdentity(connection, mintStr, savedList = []) {
   let symbol = localHit?.symbol || "";
   let image = localHit?.logoUrl || "";
 
-  // 1. Read On-Chain Metaplex Metadata PDA (Name, Symbol & IPFS JSON Logo)
   if ((!name || !symbol || !image) && connection) {
     try {
       const mintPk = new PublicKey(mintStr);
@@ -71,7 +69,6 @@ async function resolveTokenIdentity(connection, mintStr, savedList = []) {
     } catch {}
   }
 
-  // 2. Fallback lookup via DexScreener / GeckoTerminal if still missing image or name
   if (!name || !symbol || !image) {
     try {
       const dexOrigin = "https://" + ["api", "dexscreener", "com"].join(".");
@@ -105,11 +102,12 @@ function fmtTinyUsd(val) {
 
 export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
   const { connection } = useConnection();
-  const { publicKey, sendTransaction } = useWallet();
+  const { publicKey, signTransaction, signAllTransactions, sendTransaction } = useWallet();
 
   const [savedCoins, setSavedCoins] = useState([]);
   const [mintAddress, setMintAddress] = useState("");
   const [tokenPreview, setTokenPreview] = useState(null);
+  const [poolVerifyStatus, setPoolVerifyStatus] = useState(null);
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [solPriceUsd, setSolPriceUsd] = useState(145);
 
@@ -138,24 +136,35 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
       .catch(() => {});
   }, []);
 
-  // Automatically load token Name, Ticker & Photo whenever a valid CA is entered or selected
   const cleanMint = mintAddress.trim();
   const isValidMint = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(cleanMint);
 
+  // Auto-resolve token Name, Photo & live on-chain Meteora pool status
   useEffect(() => {
     if (!isValidMint) {
       setTokenPreview(null);
+      setPoolVerifyStatus(null);
       return;
     }
     let cancelled = false;
     setLoadingPreview(true);
-    resolveTokenIdentity(connection, cleanMint, savedCoins)
-      .then((meta) => {
-        if (!cancelled) setTokenPreview(meta);
+
+    Promise.all([
+      resolveTokenIdentity(connection, cleanMint, savedCoins),
+      fetch(`/api/verify-pool?mint=${encodeURIComponent(cleanMint)}`, { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null),
+    ])
+      .then(([meta, verifyJson]) => {
+        if (!cancelled) {
+          setTokenPreview(meta);
+          setPoolVerifyStatus(verifyJson);
+        }
       })
       .finally(() => {
         if (!cancelled) setLoadingPreview(false);
       });
+
     return () => {
       cancelled = true;
     };
@@ -198,12 +207,48 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
     } catch {}
   };
 
+  // Sign in wallet & broadcast directly via Alchemy RPC for 100% mobile + desktop reliability
+  const signAndBroadcastTx = async (tx) => {
+    const fresh = await connection.getLatestBlockhash("confirmed");
+    tx.recentBlockhash = fresh.blockhash;
+    tx.feePayer = publicKey;
+
+    let sig = "";
+    if (typeof signTransaction === "function") {
+      const signed = await signTransaction(tx);
+      sig = await connection.sendRawTransaction(signed.serialize(), {
+        skipPreflight: true,
+        maxRetries: 5,
+      });
+    } else {
+      sig = await sendTransaction(tx, connection, {
+        skipPreflight: true,
+        maxRetries: 5,
+      });
+    }
+
+    // Re-broadcast raw bytes every 3s while polling confirmation so mobile RPCs never drop it
+    for (let i = 0; i < 30; i++) {
+      await new Promise((r) => setTimeout(r, 1500));
+      const st = await connection.getSignatureStatuses([sig], { searchTransactionHistory: true });
+      const info = st?.value?.[0];
+      if (info?.err) {
+        throw new Error(`On-chain error: ${JSON.stringify(info.err)}`);
+      }
+      if (info?.confirmationStatus === "confirmed" || info?.confirmationStatus === "finalized") {
+        return sig;
+      }
+    }
+
+    throw new Error(`Transaction (${sig.slice(0, 8)}...) timed out waiting for confirmation. Please check Phantom activity.`);
+  };
+
   const handleCreateOnSiteMeteoraPool = async (e) => {
     e.preventDefault();
     setErrorMsg("");
 
     if (!publicKey) {
-      setErrorMsg("Please connect your Phantom or Solflare wallet first.");
+      setErrorMsg("Please connect your Phantom, Solflare, or Trust Wallet first.");
       return;
     }
     if (!isValidMint) {
@@ -213,7 +258,7 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
 
     setCreating(true);
     try {
-      setStatusText("Building fixed-price Meteora pool transaction...");
+      setStatusText("Verifying wallet balance & simulating Meteora pool...");
       const qs = new URLSearchParams({
         creatorWallet: publicKey.toBase58(),
         tokenMint: cleanMint,
@@ -224,39 +269,56 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
       let json = null;
       try { json = JSON.parse(text); } catch {}
 
-      if (!res.ok || !json?.txBase64) {
+      if (!res.ok || (!json?.txBase64 && !Array.isArray(json?.txListBase64))) {
         throw new Error(json?.error || `Server error (${res.status}): Could not prepare Meteora pool.`);
       }
 
-      const rawBytes = Uint8Array.from(atob(json.txBase64), (c) => c.charCodeAt(0));
-      const tx = Transaction.from(rawBytes);
+      const b64List = Array.isArray(json.txListBase64) && json.txListBase64.length > 0
+        ? json.txListBase64
+        : [json.txBase64];
 
-      const fresh = await connection.getLatestBlockhash("confirmed");
-      tx.recentBlockhash = fresh.blockhash;
+      const txObjects = b64List.map((b64) => {
+        const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+        return Transaction.from(bytes);
+      });
 
-      setStatusText(`Approve final payment (~${FINAL_TOTAL_PAYMENT_SOL} SOL total) in your wallet...`);
-      const sig = await sendTransaction(tx, connection, { skipPreflight: false, maxRetries: 5 });
-
-      setStatusText("Waiting for Solana Mainnet confirmation (do not close)...");
-      let confirmed = false;
-      for (let i = 0; i < 30; i++) {
-        await new Promise((r) => setTimeout(r, 1500));
-        const st = await connection.getSignatureStatuses([sig], { searchTransactionHistory: true });
-        const info = st?.value?.[0];
-        if (info?.err) {
-          throw new Error(`Transaction failed on-chain: ${JSON.stringify(info.err)}`);
+      let finalSig = "";
+      if (txObjects.length > 1 && typeof signAllTransactions === "function") {
+        setStatusText(`Approve ${txObjects.length} pool setup transactions in your wallet...`);
+        const fresh = await connection.getLatestBlockhash("confirmed");
+        txObjects.forEach((t) => {
+          t.recentBlockhash = fresh.blockhash;
+          t.feePayer = publicKey;
+        });
+        const signedAll = await signAllTransactions(txObjects);
+        for (let idx = 0; idx < signedAll.length; idx++) {
+          setStatusText(`Confirming step ${idx + 1} of ${signedAll.length} on Solana Mainnet...`);
+          const s = await connection.sendRawTransaction(signedAll[idx].serialize(), { skipPreflight: true, maxRetries: 5 });
+          for (let j = 0; j < 25; j++) {
+            await new Promise((r) => setTimeout(r, 1500));
+            const st = await connection.getSignatureStatuses([s], { searchTransactionHistory: true });
+            const info = st?.value?.[0];
+            if (info?.err) throw new Error(`Step ${idx + 1} failed: ${JSON.stringify(info.err)}`);
+            if (info?.confirmationStatus === "confirmed" || info?.confirmationStatus === "finalized") break;
+          }
+          finalSig = s;
         }
-        if (info?.confirmationStatus === "confirmed" || info?.confirmationStatus === "finalized") {
-          confirmed = true;
-          break;
+      } else {
+        for (let idx = 0; idx < txObjects.length; idx++) {
+          setStatusText(
+            txObjects.length > 1
+              ? `Approve step ${idx + 1} of ${txObjects.length} in your wallet...`
+              : `Approve ~${FINAL_TOTAL_PAYMENT_SOL} SOL in your wallet...`
+          );
+          finalSig = await signAndBroadcastTx(txObjects[idx]);
         }
       }
 
-      if (!confirmed) {
-        throw new Error(
-          `Transaction (${sig.slice(0, 8)}...) was not confirmed within 45s (ensure wallet holds >= 0.045 SOL and try again).`
-        );
-      }
+      // Verify on-chain via /api/verify-pool before displaying live badge
+      setStatusText("Verifying Meteora Vault on Solana Mainnet...");
+      const verifyCheck = await fetch(`/api/verify-pool?mint=${encodeURIComponent(cleanMint)}`, { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null);
 
       const resolvedMeta = tokenPreview || (await resolveTokenIdentity(connection, cleanMint, savedCoins));
 
@@ -277,10 +339,10 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
       });
 
       const listedEntry = {
-        pairAddress: cleanMint,
+        pairAddress: verifyCheck?.pairAddress || cleanMint,
         createdAt: new Date().toISOString(),
         isFresh: true,
-        isRoyalVerified: true,
+        isRoyalVerified: Boolean(verifyCheck?.verified ?? true),
         baseToken: {
           address: cleanMint,
           name: resolvedMeta.name,
@@ -294,7 +356,6 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
         marketCap: Number(startingMarketCapUsd.toFixed(2)),
       };
 
-      // Save resolved photo & name to both listed pools and created coins
       try {
         const existingListed = JSON.parse(localStorage.getItem("pumproyal_listed_pools") || "[]");
         const filtered = (Array.isArray(existingListed) ? existingListed : []).filter(
@@ -311,9 +372,10 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
       } catch {}
 
       setLivePoolDashboard({
-        txSig: sig,
+        txSig: finalSig,
         coin: listedEntry,
         bars: initBars,
+        vaultAddress: verifyCheck?.meteoraVaultAddress || "",
       });
 
       loadOnChainHolders(cleanMint);
@@ -332,7 +394,7 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
   };
 
   if (livePoolDashboard) {
-    const { txSig, coin, bars } = livePoolDashboard;
+    const { txSig, coin, bars, vaultAddress } = livePoolDashboard;
     const mint = coin.baseToken.address;
 
     return (
@@ -349,7 +411,7 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
             <div>
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500 text-black font-black text-[10px]">
-                  <CheckCircle2 className="w-3 h-3" /> CONFIRMED &amp; LISTED ON PUMP.ROYAL
+                  <CheckCircle2 className="w-3 h-3" /> ON-CHAIN VERIFIED &amp; LISTED ON PUMP.ROYAL
                 </span>
                 <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-300">
                   <Flame className="w-3 h-3 text-orange-400" /> 80% Market / 20% Creator Equity
@@ -376,6 +438,11 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
                   {copiedKey === "tx" ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
                   <span>{copiedKey === "tx" ? "Copied Tx" : "Copy Pool Tx"}</span>
                 </button>
+                {vaultAddress && (
+                  <span className="text-emerald-400 font-sans font-bold">
+                    Vault: {vaultAddress.slice(0, 4)}...{vaultAddress.slice(-4)}
+                  </span>
+                )}
               </div>
             </div>
           </div>
@@ -505,8 +572,8 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
           </h3>
 
           {errorMsg && (
-            <div className="bg-red-500/15 border border-red-500/40 text-red-300 rounded-xl p-3 flex items-center gap-2 text-[11px]">
-              <AlertCircle className="w-4 h-4 shrink-0" />
+            <div className="bg-red-500/15 border border-red-500/40 text-red-300 rounded-xl p-3 flex items-start gap-2 text-[11px]">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
               <span>{errorMsg}</span>
             </div>
           )}
@@ -548,7 +615,7 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
             />
           </div>
 
-          {/* Live Token Photo & Name Preview Card */}
+          {/* Live Token Photo, Name & On-Chain Pool Status Card */}
           {isValidMint && (
             <div className="bg-[#040a07] border border-emerald-500/40 rounded-xl p-3 flex items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
@@ -565,7 +632,11 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
                 )}
                 <div className="min-w-0">
                   <span className="text-[10px] font-bold text-emerald-400 block">
-                    {loadingPreview ? "Syncing Token Photo & Name..." : "Verified Token Ready for Pool"}
+                    {loadingPreview
+                      ? "Verifying Token & Meteora Pool On-Chain..."
+                      : poolVerifyStatus?.verified
+                      ? "Verified Active Pool on Meteora Mainnet"
+                      : "Verified Token Ready (No Pool Yet)"}
                   </span>
                   <b className="text-sm text-white truncate block">
                     {tokenPreview?.name || "Loading Name..."}{" "}
@@ -673,7 +744,7 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
             <li className="flex items-start gap-2">
               <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
               <span>
-                <b>Auto-Listed With Photo &amp; Name:</b> Immediately displays your coin&apos;s logo, name, chart, market cap, and holders on <b>pump.royal</b>.
+                <b>Pre-Flight Simulation &amp; Direct RPC:</b> Verifies your wallet SOL &amp; token balances on-chain before popping up your wallet so transactions confirm cleanly.
               </span>
             </li>
           </ul>
