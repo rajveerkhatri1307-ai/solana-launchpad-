@@ -1,32 +1,30 @@
+let CACHED_FAST_LIST = null;
 let CACHED_100K_LIST = null;
-let LAST_FETCH_TS = 0;
+let LAST_FAST_TS = 0;
+let BACKGROUND_LOADING = false;
 
-export async function fetchSolanaCoins() {
-  if (CACHED_100K_LIST && Date.now() - LAST_FETCH_TS < 30000 && CACHED_100K_LIST.length >= 50000) {
+export async function fetchSolanaCoins(onBackground100kReady) {
+  if (CACHED_100K_LIST && Date.now() - LAST_FAST_TS < 45000) {
     return CACHED_100K_LIST;
   }
 
   const merged = new Map();
 
   const bnUrl = "https://" + ["api", "binance", "com"].join(".") + "/api/v3/ticker/24hr";
-  const cgOrigin = "https://" + ["api", "coingecko", "com"].join(".") + "/api/v3/coins/markets";
+  const cgUrl =
+    "https://" +
+    ["api", "coingecko", "com"].join(".") +
+    "/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&page=1&sparkline=true&price_change_percentage=1h,24h";
 
-  // Fetch server-cached Solana Mega-Gainers + CoinGecko Top 500 + Binance + 105,000 Registry in parallel
-  const [solGainersRes, cg1, cg2, bnRes, jupRes] = await Promise.allSettled([
+  const [solGainersRes, cgRes, bnRes] = await Promise.allSettled([
     fetch("/api/solana-gainers", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : { coins: [] }))
       .then((d) => (Array.isArray(d?.coins) ? d.coins : []))
       .catch(() => []),
-    fetch(`${cgOrigin}?vs_currency=usd&order=market_cap_desc&per_page=250&page=1&sparkline=true&price_change_percentage=1h,24h`).then((r) => (r.ok ? r.json() : [])),
-    fetch(`${cgOrigin}?vs_currency=usd&order=market_cap_desc&per_page=250&page=2&sparkline=false&price_change_percentage=1h,24h`).then((r) => (r.ok ? r.json() : [])),
+    fetch(cgUrl).then((r) => (r.ok ? r.json() : [])),
     fetch(bnUrl, { cache: "no-store" }).then((r) => (r.ok ? r.json() : [])),
-    fetch("/api/tokens-100k", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : { tokens: [] }))
-      .then((d) => (Array.isArray(d?.tokens) ? d.tokens : []))
-      .catch(() => []),
   ]);
 
-  // 1. Server-Cached Solana Mega-Gainers (+1,000% to +100,000%+), Trending & New Pools (Zero Rate-Limit Delay!)
   if (solGainersRes.status === "fulfilled" && Array.isArray(solGainersRes.value)) {
     for (const c of solGainersRes.value) {
       const mint = c?.baseToken?.address || "";
@@ -36,23 +34,19 @@ export async function fetchSolanaCoins() {
     }
   }
 
-  // 2. Global Top 500 Coins With Official Logos (CoinGecko)
   const cgBySym = new Map();
-  [cg1, cg2].forEach((cgRes) => {
-    if (cgRes.status !== "fulfilled" || !Array.isArray(cgRes.value)) return;
+  if (cgRes.status === "fulfilled" && Array.isArray(cgRes.value)) {
     cgRes.value.forEach((c) => {
       const sym = (c.symbol || "").toUpperCase();
       if (!sym) return;
       const spark = Array.isArray(c.sparkline_in_7d?.price) ? c.sparkline_in_7d.price.slice(-48) : null;
-      if (!cgBySym.has(sym)) {
-        cgBySym.set(sym, {
-          image: c.image || "",
-          mcap: Number(c.market_cap || 0),
-          name: c.name || sym,
-          spark,
-          h1: Number(c.price_change_percentage_1h_in_currency || 0),
-        });
-      }
+      cgBySym.set(sym, {
+        image: c.image || "",
+        mcap: Number(c.market_cap || 0),
+        name: c.name || sym,
+        spark,
+        h1: Number(c.price_change_percentage_1h_in_currency || 0),
+      });
       const key = `GLOBAL_${sym}`;
       if (!merged.has(key)) {
         merged.set(key, {
@@ -73,9 +67,8 @@ export async function fetchSolanaCoins() {
         });
       }
     });
-  });
+  }
 
-  // 3. Live Spot Markets (Binance)
   if (bnRes.status === "fulfilled" && Array.isArray(bnRes.value)) {
     bnRes.value.forEach((t) => {
       if (!t.symbol?.endsWith("USDT")) return;
@@ -108,36 +101,51 @@ export async function fetchSolanaCoins() {
     });
   }
 
-  // 4. Full Official Solana Mainnet SPL Token Registry (105,000+ Live Markets)
-  if (jupRes.status === "fulfilled" && Array.isArray(jupRes.value)) {
-    const cap = 105000;
-    for (let i = 0; i < jupRes.value.length && merged.size < cap; i++) {
-      const row = jupRes.value[i];
-      const [mint, name, sym, logo] = Array.isArray(row) ? row : [row?.address, row?.name, row?.symbol, row?.logoURI];
-      if (!mint || merged.has(mint)) continue;
-      const cleanSym = (sym || "SPL").slice(0, 12);
+  const fastArr = Array.from(merged.values());
+  if (fastArr.length > 0) {
+    CACHED_FAST_LIST = fastArr;
+    LAST_FAST_TS = Date.now();
+  }
 
-      merged.set(mint, {
-        pairAddress: mint,
-        baseToken: {
-          address: mint,
-          name: (name || cleanSym).slice(0, 28),
-          symbol: cleanSym,
-        },
-        info: { imageUrl: logo || "" },
-        priceUsd: 0,
-        priceChange: { m5: 0, h1: 0, h6: 0, h24: -999999 },
-        volume: { h24: 0 },
-        liquidity: { usd: 0 },
-        marketCap: 0,
+  if (!BACKGROUND_LOADING) {
+    BACKGROUND_LOADING = true;
+    fetch("/api/tokens-100k", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : { tokens: [] }))
+      .then((d) => {
+        const rows = Array.isArray(d?.tokens) ? d.tokens : [];
+        if (rows.length > 0) {
+          const fullMap = new Map(merged);
+          for (let i = 0; i < rows.length && fullMap.size < 105000; i++) {
+            const row = rows[i];
+            const [mint, name, sym, logo] = Array.isArray(row) ? row : [row?.address, row?.name, row?.symbol, row?.logoURI];
+            if (!mint || fullMap.has(mint)) continue;
+            const cleanSym = (sym || "SPL").slice(0, 12);
+            fullMap.set(mint, {
+              pairAddress: mint,
+              baseToken: {
+                address: mint,
+                name: (name || cleanSym).slice(0, 28),
+                symbol: cleanSym,
+              },
+              info: { imageUrl: logo || "" },
+              priceUsd: 0,
+              priceChange: { m5: 0, h1: 0, h6: 0, h24: -999999 },
+              volume: { h24: 0 },
+              liquidity: { usd: 0 },
+              marketCap: 0,
+            });
+          }
+          CACHED_100K_LIST = Array.from(fullMap.values());
+          if (typeof onBackground100kReady === "function") {
+            onBackground100kReady(CACHED_100K_LIST);
+          }
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        BACKGROUND_LOADING = false;
       });
-    }
   }
 
-  const finalArr = Array.from(merged.values());
-  if (finalArr.length > 0) {
-    CACHED_100K_LIST = finalArr;
-    LAST_FETCH_TS = Date.now();
-  }
-  return finalArr;
+  return CACHED_100K_LIST || fastArr;
 }
