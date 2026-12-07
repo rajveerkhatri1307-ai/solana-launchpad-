@@ -151,13 +151,12 @@ export default function MarketTerminal({
           if (!price || vol < 10000) return;
 
           const extra = cgBySym.get(sym);
-          const fallbackIcon = `https://coincap.io{sym.toLowerCase()}@2x.png`;
           const key = `GLOBAL_${sym}`;
           const prev = merged.get(key);
           merged.set(key, {
             pairAddress: t.symbol,
             baseToken: { address: prev?.baseToken?.address || sym, name: extra?.name || sym, symbol: sym },
-            info: { imageUrl: extra?.image || prev?.info?.imageUrl || fallbackIcon },
+            info: { imageUrl: extra?.image || prev?.info?.imageUrl || "" },
             priceUsd: price,
             sparkline: extra?.spark || prev?.sparkline || null,
             priceChange: {
@@ -211,7 +210,7 @@ export default function MarketTerminal({
       if (!addr) return;
       const key = addr.length >= 32 ? addr : `GLOBAL_${sym || addr}`;
       const existing = map.get(key);
-      const fallbackLogo = sym ? `https://coincap.io{sym.toLowerCase()}@2x.png` : "";
+      const cleanImg = c.info?.imageUrl && !c.info.imageUrl.includes("coincap.io{") ? c.info.imageUrl : "";
 
       if (
         !existing ||
@@ -228,12 +227,12 @@ export default function MarketTerminal({
                 priceUsd: Number(c.priceUsd || 0) > 0 ? c.priceUsd : existing.priceUsd,
                 priceChange: Number(c.priceUsd || 0) > 0 ? c.priceChange : existing.priceChange,
                 isRoyalVerified: Boolean(c.isRoyalVerified || existing.isRoyalVerified),
-                info: { imageUrl: c.info?.imageUrl || existing.info?.imageUrl || fallbackLogo },
+                info: { imageUrl: cleanImg || existing.info?.imageUrl || "" },
                 sparkline: c.sparkline || existing.sparkline,
               }
             : {
                 ...c,
-                info: { imageUrl: c.info?.imageUrl || fallbackLogo },
+                info: { imageUrl: cleanImg },
               }
         );
       }
@@ -334,7 +333,6 @@ export default function MarketTerminal({
   const safePage = Math.min(page, totalPages);
   const visible = filtered.slice((safePage - 1) * perPage, safePage * perPage);
 
-  // Tick every visible Solana coin's price live every 1 second
   useEverySecondPrices(visible, handleSecondTicks);
 
   const isBusy = (loading && loadingBrowser && combinedCoins.length === 0) || searchingRemote;
