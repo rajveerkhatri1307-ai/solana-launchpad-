@@ -104,14 +104,14 @@ export default function HomeHubPage({ allCoins = [], onChart, onGoToTable }) {
     return [...sol].sort((a, b) => Number(b.volume?.h24 || 0) - Number(a.volume?.h24 || 0)).slice(0, 12);
   }, [mergedCoins, poolFilter]);
 
-  // Full-column live callouts feed (up to 40 active tokens so the 1/4 column stays full top-to-bottom)
+  // Balanced 25-card feed matched cleanly to the height of the left 3/4 terminal
   const liveCallouts = useMemo(() => {
     const solTokens = mergedCoins.filter((c) => (c.baseToken?.address || "").length >= 32);
     const pool = solTokens.length >= 10 ? solTokens : mergedCoins;
 
     const auto = [...pool]
       .sort((a, b) => Number(b.priceChange?.h1 || 0) - Number(a.priceChange?.h1 || 0))
-      .slice(0, 36)
+      .slice(0, 25)
       .map((c) => {
         const h1 = Number(c.priceChange?.h1 || 0);
         const h24 = Number(c.priceChange?.h24 || 0);
@@ -131,7 +131,7 @@ export default function HomeHubPage({ allCoins = [], onChart, onGoToTable }) {
         };
       });
 
-    return [...customCallouts, ...auto].slice(0, 40);
+    return [...customCallouts, ...auto].slice(0, 25);
   }, [mergedCoins, customCallouts]);
 
   const handlePostCallout = async (e) => {
@@ -166,7 +166,7 @@ export default function HomeHubPage({ allCoins = [], onChart, onGoToTable }) {
         note: calloutNote.trim() || "Alpha Callout",
         isUserPost: true,
       };
-      const next = [entry, ...customCallouts].slice(0, 10);
+      const next = [entry, ...customCallouts].slice(0, 8);
       setCustomCallouts(next);
       try { localStorage.setItem("pumproyal_pro_callouts", JSON.stringify(next)); } catch {}
       setCalloutCa("");
@@ -183,10 +183,10 @@ export default function HomeHubPage({ allCoins = [], onChart, onGoToTable }) {
     <div className="space-y-3 text-xs">
       <KingSpotlight allCoins={mergedCoins} onChart={onChart} />
 
-      {/* 3/4 Pro Hub Terminal + Full-Height 1/4 Live Callouts Column */}
+      {/* Aligned 3/4 Pro Hub Terminal + 1/4 Live Alpha Callouts Column */}
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-3 items-stretch">
-        {/* LEFT 3/4 COLUMN: Full Pro Hub Terminal */}
-        <div className="lg:col-span-3 space-y-3 min-w-0">
+        {/* LEFT 3/4 COLUMN */}
+        <div className="lg:col-span-3 flex flex-col justify-between space-y-3 min-w-0">
           {/* Solana Small-Cap Moonshots */}
           <div className="bg-[#08130e] border border-emerald-900/60 rounded-2xl p-3 space-y-2.5 shadow-xl">
             <div className="flex items-center justify-between gap-2">
@@ -299,44 +299,45 @@ export default function HomeHubPage({ allCoins = [], onChart, onGoToTable }) {
           <TradingViewScreener onChart={onChart} />
         </div>
 
-        {/* RIGHT 1/4 COLUMN: Full-Height Live Callouts Feed */}
-        <aside className="lg:col-span-1 bg-[#08130e] border border-emerald-500/40 rounded-2xl p-3 flex flex-col h-full space-y-3 shadow-xl">
-          <div className="flex items-center justify-between border-b border-emerald-900/60 pb-2 shrink-0">
-            <span className="inline-flex items-center gap-1.5 font-black text-xs text-white">
-              <Radio className="w-4 h-4 text-emerald-400 animate-pulse" /> Live Alpha Callouts ({liveCallouts.length})
-            </span>
-            <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300">
-              LIVE
-            </span>
+        {/* RIGHT 1/4 COLUMN: Aligned Bottom-to-Bottom With Left Terminal */}
+        <aside className="lg:col-span-1 bg-[#08130e] border border-emerald-500/40 rounded-2xl p-3 flex flex-col justify-between space-y-2.5 shadow-xl">
+          <div className="space-y-2.5 shrink-0">
+            <div className="flex items-center justify-between border-b border-emerald-900/60 pb-2">
+              <span className="inline-flex items-center gap-1.5 font-black text-xs text-white">
+                <Radio className="w-4 h-4 text-emerald-400 animate-pulse" /> Live Alpha Callouts ({liveCallouts.length})
+              </span>
+              <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300">
+                LIVE
+              </span>
+            </div>
+
+            <form onSubmit={handlePostCallout} className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-2 space-y-1.5">
+              <input
+                value={calloutCa}
+                onChange={(e) => setCalloutCa(e.target.value)}
+                placeholder="Paste token CA to call..."
+                className="w-full bg-[#08130e] border border-emerald-900/70 focus:border-emerald-400 rounded-lg px-2 py-1.5 text-[10px] text-white font-mono outline-none"
+              />
+              <div className="flex items-center gap-1">
+                <input
+                  value={calloutNote}
+                  onChange={(e) => setCalloutNote(e.target.value)}
+                  placeholder="Note (e.g. Early gem)"
+                  className="flex-1 min-w-0 bg-[#08130e] border border-emerald-900/70 focus:border-emerald-400 rounded-lg px-2 py-1 text-[10px] text-white outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={postingCallout}
+                  className="inline-flex items-center gap-1 bg-emerald-500 hover:bg-emerald-400 text-black font-black text-[10px] px-2.5 py-1 rounded-lg shrink-0"
+                >
+                  <Send className="w-2.5 h-2.5" /> Call
+                </button>
+              </div>
+            </form>
           </div>
 
-          {/* Quick Post Callout Mini-Form */}
-          <form onSubmit={handlePostCallout} className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-2 space-y-1.5 shrink-0">
-            <input
-              value={calloutCa}
-              onChange={(e) => setCalloutCa(e.target.value)}
-              placeholder="Paste token CA to call..."
-              className="w-full bg-[#08130e] border border-emerald-900/70 focus:border-emerald-400 rounded-lg px-2 py-1.5 text-[10px] text-white font-mono outline-none"
-            />
-            <div className="flex items-center gap-1">
-              <input
-                value={calloutNote}
-                onChange={(e) => setCalloutNote(e.target.value)}
-                placeholder="Note (e.g. Early gem)"
-                className="flex-1 min-w-0 bg-[#08130e] border border-emerald-900/70 focus:border-emerald-400 rounded-lg px-2 py-1 text-[10px] text-white outline-none"
-              />
-              <button
-                type="submit"
-                disabled={postingCallout}
-                className="inline-flex items-center gap-1 bg-emerald-500 hover:bg-emerald-400 text-black font-black text-[10px] px-2.5 py-1 rounded-lg shrink-0"
-              >
-                <Send className="w-2.5 h-2.5" /> Call
-              </button>
-            </div>
-          </form>
-
-          {/* Full-Height Callout Signals List */}
-          <div className="flex-1 flex flex-col justify-between space-y-2 overflow-y-auto pr-0.5">
+          {/* 25 Compact Cards Aligned Evenly */}
+          <div className="flex-1 flex flex-col justify-between gap-1.5">
             {liveCallouts.map((item) => {
               const c = item.coin;
               const mint = c?.baseToken?.address || "";
@@ -348,14 +349,14 @@ export default function HomeHubPage({ allCoins = [], onChart, onGoToTable }) {
                 <div
                   key={item.id}
                   onClick={() => onChart && onChart(c)}
-                  className="bg-[#040a07] hover:border-emerald-400/60 border border-emerald-900/70 rounded-xl p-2.5 space-y-1.5 cursor-pointer transition"
+                  className="bg-[#040a07] hover:border-emerald-400/60 border border-emerald-900/70 rounded-xl p-2 space-y-1 cursor-pointer transition"
                 >
                   <div className="flex items-center justify-between gap-1">
                     <div className="flex items-center gap-1.5 min-w-0">
                       {c?.info?.imageUrl ? (
-                        <img src={c.info.imageUrl} alt={c.baseToken.symbol} className="w-5 h-5 rounded-md object-cover shrink-0" />
+                        <img src={c.info.imageUrl} alt={c.baseToken.symbol} className="w-4 h-4 rounded object-cover shrink-0" />
                       ) : (
-                        <div className="w-5 h-5 rounded-md bg-emerald-500/20 flex items-center justify-center font-black text-[9px] text-emerald-300 shrink-0">
+                        <div className="w-4 h-4 rounded bg-emerald-500/20 flex items-center justify-center font-black text-[8px] text-emerald-300 shrink-0">
                           {(c?.baseToken?.symbol || "SO").slice(0, 2)}
                         </div>
                       )}
