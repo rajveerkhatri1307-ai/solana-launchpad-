@@ -31,6 +31,83 @@ function copyTextReliable(text) {
   } catch {}
 }
 
+function formatAge(createdAt) {
+  if (!createdAt) return "—";
+  const ts = typeof createdAt === "number" ? createdAt : Date.parse(createdAt);
+  if (!ts || Number.isNaN(ts)) return "—";
+  const diffSec = Math.max(1, Math.floor((Date.now() - ts) / 1000));
+  if (diffSec < 60) return `${diffSec}s`;
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h`;
+  const diffDays = Math.floor(diffHr / 24);
+  if (diffDays < 365) return `${diffDays}d`;
+  return `${Math.floor(diffDays / 365)}y`;
+}
+
+function buildSparkPoints(coin) {
+  if (Array.isArray(coin?.sparkline) && coin.sparkline.length >= 2) {
+    return coin.sparkline;
+  }
+  const now = Number(coin?.priceUsd || 0);
+  if (!now || now <= 0) return null;
+
+  const h24 = Math.max(-95, Math.min(5000, Number(coin?.priceChange?.h24 || 0)));
+  const h6 = Math.max(-95, Math.min(5000, Number(coin?.priceChange?.h6 || h24 * 0.45)));
+  const h1 = Math.max(-95, Math.min(5000, Number(coin?.priceChange?.h1 || h24 * 0.15)));
+  const m5 = Math.max(-95, Math.min(5000, Number(coin?.priceChange?.m5 || h1 * 0.2)));
+
+  const p24 = now / (1 + h24 / 100);
+  const p6 = now / (1 + h6 / 100);
+  const p1 = now / (1 + h1 / 100);
+  const p5 = now / (1 + m5 / 100);
+
+  return [
+    p24,
+    p24 + (p6 - p24) * 0.25,
+    p24 + (p6 - p24) * 0.55,
+    p24 + (p6 - p24) * 0.8,
+    p6,
+    p6 + (p1 - p6) * 0.4,
+    p6 + (p1 - p6) * 0.75,
+    p1,
+    p1 + (p5 - p1) * 0.5,
+    p5,
+    (p5 + now) / 2,
+    now,
+  ];
+}
+
+function MiniSparkline({ coin, up }) {
+  const points = buildSparkPoints(coin);
+  if (!Array.isArray(points) || points.length < 2) {
+    return <span className="text-[10px] text-emerald-200/30 font-mono">—</span>;
+  }
+  const min = Math.min(...points);
+  const max = Math.max(...points);
+  const span = max - min || 1;
+  const w = 84;
+  const h = 24;
+  const coords = points
+    .map((v, i) => {
+      const x = (i / (points.length - 1)) * w;
+      const y = h - ((v - min) / span) * (h - 4) - 2;
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    })
+    .join(" ");
+
+  const areaCoords = `0,${h} ${coords} ${w},${h}`;
+  const strokeColor = up ? "#34d399" : "#f87171";
+
+  return (
+    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible">
+      <polygon fill={up ? "rgba(52,211,153,0.14)" : "rgba(248,113,113,0.14)"} points={areaCoords} />
+      <polyline fill="none" stroke={strokeColor} strokeWidth="1.75" strokeLinecap="round" points={coords} />
+    </svg>
+  );
+}
+
 export default function CoinTable({
   list = [],
   formatMoney,
@@ -56,6 +133,8 @@ export default function CoinTable({
           <tr className="border-b border-emerald-900/60 text-[10px] uppercase tracking-wider text-emerald-200/55 bg-[#050d0a]">
             <th className="py-2.5 pl-3 pr-1 w-8"></th>
             <th className="py-2.5 px-2">Coin</th>
+            <th className="py-2.5 px-2 text-center">Age</th>
+            <th className="py-2.5 px-2">Trend</th>
             <th className="py-2.5 px-2 text-right">Market Cap</th>
             <th className="py-2.5 px-2 text-right hidden sm:table-cell">1H</th>
             <th className="py-2.5 px-2 text-right">24H</th>
@@ -77,6 +156,7 @@ export default function CoinTable({
             const isWatched = watchSet.has(addr);
             const isCopied = copiedAddr === addr;
             const rating = gradeCoin(c);
+            const ageText = formatAge(c.createdAt);
 
             return (
               <tr
@@ -103,7 +183,7 @@ export default function CoinTable({
                     <TokenLogo src={c.info?.imageUrl} symbol={sym} sizeClass="w-8 h-8 rounded-lg text-xs" />
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5">
-                        <span className="font-black text-white group-hover:text-emerald-300 truncate max-w-[120px] sm:max-w-[175px]">
+                        <span className="font-black text-white group-hover:text-emerald-300 truncate max-w-[120px] sm:max-w-[170px]">
                           {name}
                         </span>
                         {c.isRoyalVerified && <BadgeCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
@@ -131,6 +211,14 @@ export default function CoinTable({
                       </div>
                     </div>
                   </div>
+                </td>
+
+                <td className="py-2.5 px-2 text-center font-mono text-[11px] text-emerald-200/75">
+                  {ageText}
+                </td>
+
+                <td className="py-2.5 px-2">
+                  <MiniSparkline coin={c} up={up24} />
                 </td>
 
                 <td className="py-2.5 px-2 text-right font-black text-white font-mono">
@@ -187,4 +275,5 @@ export default function CoinTable({
       </table>
     </div>
   );
-} 
+}
+] 
