@@ -1,0 +1,211 @@
+import { NextResponse } from "next/server";
+
+export const dynamic = "force-dynamic";
+
+const SYSTEM_PROMPT = `You are PUMP.ROYAL AI, the intelligent real-time assistant built into pump.royal (a non-custodial Solana SPL token creator and live market terminal).
+Key platform facts you always know:
+- Minting a new Solana SPL token costs 0.01 SOL (1,000,000,000 fixed supply, on-chain Name/Symbol/3D IPFS logo, Mint & Freeze authorities revoked by default).
+- Optional Verified Checkmark Badge costs +0.01 SOL.
+- Optional King of the Hill #1 Homepage Spotlight (24h) costs 1.00 SOL.
+- Official On-Site Meteora Liquidity Pool costs ~0.0435 SOL total (0.01 SOL fixed liquidity + 0.01 SOL platform fee + ~0.0235 SOL Solana network rent) with a fixed 80% Market Pool (800M tokens) / 20% Creator Equity (200M tokens) split.
+- 50% Referral Program pays 0.005 SOL per referred mint automatically.
+- You can also answer ANY general world, news, tech, finance, coding, or crypto question using the live web & market context provided. Keep answers concise, sharp, helpful, and well-formatted with bullet points.`;
+
+async function fetchLiveWorldContext(query) {
+  const snippets = [];
+
+  // 1. Live SOL & BTC price snapshot
+  try {
+    const bnUrl = "https://" + ["api", "binance", "com"].join(".") + "/api/v3/ticker/24hr?symbols=%5B%22SOLUSDT%22,%22BTCUSDT%22,%22ETHUSDT%22%5D";
+    const r = await fetch(bnUrl, { cache: "no-store" });
+    if (r.ok) {
+      const arr = await r.json();
+      if (Array.isArray(arr)) {
+        const line = arr
+          .map((t) => `${t.symbol.replace("USDT", "")}: $${Number(t.lastPrice).toFixed(2)} (${Number(t.priceChangePercent) >= 0 ? "+" : ""}${Number(t.priceChangePercent).toFixed(1)}%)`)
+          .join(" | ");
+        snippets.push(`Live Market Prices: ${line}`);
+      }
+    }
+  } catch {}
+
+  // 2. Live Wikipedia / DuckDuckGo Instant Knowledge for any world topic
+  const cleanTopic = query
+    .replace(/^(what is|who is|tell me about|explain|how does|latest on|news about)\s+/i, "")
+    .replace(/[?!.]+$/g, "")
+    .trim();
+
+  if (cleanTopic.length >= 2) {
+    try {
+      const ddgUrl = `https://duckduckgo.com{encodeURIComponent(cleanTopic)}&format=json&no_html=1&skip_disambig=1`;
+      const dRes = await fetch(ddgUrl, { cache: "no-store" });
+      if (dRes.ok) {
+        const d = await dRes.json();
+        if (d?.AbstractText) {
+          snippets.push(`World Knowledge (${d.Heading || cleanTopic}): ${d.AbstractText}`);
+        } else if (Array.isArray(d?.RelatedTopics) && d.RelatedTopics[0]?.Text) {
+          snippets.push(`Related Info: ${d.RelatedTopics[0].Text}`);
+        }
+      }
+    } catch {}
+
+    try {
+      const wikiTitle = encodeURIComponent(cleanTopic.replace(/\s+/g, "_"));
+      const wRes = await fetch(`https://wikipedia.org{wikiTitle}`, { cache: "no-store" });
+      if (wRes.ok) {
+        const w = await wRes.json();
+        if (w?.extract && !snippets.some((s) => s.includes(w.extract.slice(0, 40)))) {
+          snippets.push(`Encyclopedia (${w.title}): ${w.extract.slice(0, 450)}`);
+        }
+      }
+    } catch {}
+  }
+
+  return snippets.join("\n");
+}
+
+async function askLLMIfConfigured({ message, history, worldContext, siteContext }) {
+  const geminiKey = process.env.GEMINI_API_KEY || "";
+  const groqKey = process.env.GROQ_API_KEY || "";
+  const openaiKey = process.env.OPENAI_API_KEY || "";
+
+  const fullContext = [
+    SYSTEM_PROMPT,
+    siteContext ? `Live Website State:\n${siteContext}` : "",
+    worldContext ? `Real-Time Web & Market Data:\n${worldContext}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+
+  // Option A: Google Gemini API (Free tier supported)
+  if (geminiKey) {
+    try {
+      const res = await fetch(
+        `https://googleapis.com{encodeURIComponent(geminiKey)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: fullContext }] },
+            contents: [
+              ...(Array.isArray(history) ? history.slice(-6) : []).map((m) => ({
+                role: m.role === "assistant" ? "model" : "user",
+                parts: [{ text: String(m.text || "") }],
+              })),
+              { role: "user", parts: [{ text: message }] },
+            ],
+          }),
+        }
+      );
+      if (res.ok) {
+        const j = await res.json();
+        const reply = j?.candidates?.[0]?.content?.parts?.[0]?.text;
+        if (reply) return reply.trim();
+      }
+    } catch {}
+  }
+
+  // Option B: Groq / OpenAI Compatible Endpoint
+  const compatKey = groqKey || openaiKey;
+  const compatUrl = groqKey
+    ? "https://groq.com"
+    : "https://openai.com";
+  const compatModel = groqKey ? "llama-3.3-70b-versatile" : "gpt-4o-mini";
+
+  if (compatKey) {
+    try {
+      const res = await fetch(compatUrl, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${compatKey}`,
+        },
+        body: JSON.stringify({
+          model: compatModel,
+          messages: [
+            { role: "system", content: fullContext },
+            ...(Array.isArray(history) ? history.slice(-6) : []).map((m) => ({
+              role: m.role === "assistant" ? "assistant" : "user",
+              content: String(m.text || ""),
+            })),
+            { role: "user", content: message },
+          ],
+          temperature: 0.7,
+          max_tokens: 450,
+        }),
+      });
+      if (res.ok) {
+        const j = await res.json();
+        const reply = j?.choices?.[0]?.message?.content;
+        if (reply) return reply.trim();
+      }
+    } catch {}
+  }
+
+  return null;
+}
+
+export async function POST(request) {
+  try {
+    const body = await request.json();
+    const message = String(body?.message || "").trim();
+    const history = Array.isArray(body?.history) ? body.history : [];
+    const siteContext = String(body?.siteContext || "").trim();
+
+    if (!message) {
+      return NextResponse.json({ error: "Message is required." }, { status: 400 });
+    }
+
+    const worldContext = await fetchLiveWorldContext(message);
+    const llmReply = await askLLMIfConfigured({ message, history, worldContext, siteContext });
+
+    if (llmReply) {
+      return NextResponse.json({ reply: llmReply, source: "live-llm" });
+    }
+
+    // Built-in Live Knowledge & Website Synthesizer (works immediately with zero API keys)
+    const q = message.toLowerCase();
+    const parts = [];
+
+    if (worldContext) {
+      parts.push(`🌐 **Live Real-Time Data:**\n${worldContext}`);
+    }
+
+    if (/(owner|improve|grow|traffic|marketing|earn|revenue|monetize)/.test(q)) {
+      parts.push(
+        `🚀 **Live Website Growth & Revenue Actions:**\n• **1 SOL King of the Hill Banner:** Pitch top-volume coins in your \`Pro Hub\` callouts to claim the #1 homepage spotlight for 24h.\n• **0.01 SOL Mint + 0.01 SOL Pool Fees:** Every complete token launch earns you **0.02 SOL** automatically.\n• **50% Referral Links:** Share \`?ref=YOUR_WALLET\` so influencers earn 0.005 SOL per launch while driving traffic to your site.`
+      );
+    } else if (/(generate|idea|viral|name|ticker|tweet|shill|meme)/.test(q)) {
+      const seeds = [
+        { n: "Royal Pepe", s: "RPEPE" },
+        { n: "Solana King", s: "SKING" },
+        { n: "Turbo Crown", s: "TCROWN" },
+        { n: "Alpha Doge SOL", s: "ADOGE" },
+      ];
+      const pick = seeds[history.length % seeds.length];
+      parts.push(
+        `✨ **Fresh Viral Launch Kit:**\n• **Coin Name:** ${pick.n} ($${pick.s})\n• **Launch Setup:** 1B Supply • 80% Meteora Liquidity Pool / 20% Creator Equity\n• **X / Telegram Post:** "👑 $${pick.s} (${pick.n}) is LIVE on Solana via pump.royal! Mint & Freeze Revoked, 80% locked in Meteora Liquidity Pool. Trade live now! 🚀"`
+      );
+    } else if (/(pool|liquidity|meteora|80|20|phantom|price|value)/.test(q)) {
+      parts.push(
+        `💧 **pump.royal Fixed 80/20 Pool Mechanics:**\n• **80% (800M tokens) + 0.01 SOL** go into an official Solana Mainnet Meteora pool; **20% (200M tokens)** stays in your wallet.\n• **Total Cost (~0.0435 SOL):** Includes \`0.01 SOL\` liquidity + \`0.01 SOL\` platform fee + \`~0.0235 SOL\` Solana rent.\n• **Phantom USD Value:** Execute one \`0.002 SOL\` swap on Jupiter/Phantom after pool creation so price aggregators display your live USD value.`
+      );
+    } else if (siteContext && /(website|my coin|trending|top|market|coin|price|sol|btc)/.test(q)) {
+      parts.push(`📊 **Live pump.royal Terminal Snapshot:**\n${siteContext}`);
+    } else if (!worldContext) {
+      parts.push(
+        `👑 **pump.royal AI:** I continuously sync live crypto prices, Solana DEX pools, and web knowledge.\n• Ask me about **any world topic, coin, or current price**\n• Ask **"Generate a viral coin name & tweet"**\n• Ask **"How do I deploy my 80/20 Meteora pool?"**`
+      );
+    }
+
+    return NextResponse.json({
+      reply: parts.join("\n\n"),
+      source: "live-web-sync",
+    });
+  } catch (err) {
+    return NextResponse.json(
+      { reply: "Could not reach live knowledge feed right now—try asking again in a second!" },
+      { status: 200 }
+    );
+  }
+}
