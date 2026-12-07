@@ -21,8 +21,8 @@ const TREASURY_WALLET = "6h18oT2y311f21A910d0f3A8245B559887C1D7D12345";
 const TOKEN_METADATA_PROGRAM_ID = new PublicKey("metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s");
 const FIXED_SUPPLY = 1000000000;
 const FIXED_DECIMALS = 6;
+const KING_OF_HILL_SOL = 1.0;
 
-// Native Borsh serializer for Metaplex CreateMetadataAccountV3 (zero external SDK conflicts)
 function buildCreateMetadataV3Instruction({ metadataPda, mint, mintAuthority, payer, updateAuthority, name, symbol, uri }) {
   const enc = new TextEncoder();
   const strBytes = (s) => {
@@ -34,16 +34,16 @@ function buildCreateMetadataV3Instruction({ metadataPda, mint, mintAuthority, pa
   };
 
   const chunks = [
-    new Uint8Array([33]), // CreateMetadataAccountV3 discriminator
+    new Uint8Array([33]),
     strBytes(name.slice(0, 32)),
     strBytes(symbol.slice(0, 10)),
     strBytes(uri.slice(0, 200)),
-    new Uint8Array([0, 0]), // seller_fee_basis_points = 0
-    new Uint8Array([0]), // creators = None
-    new Uint8Array([0]), // collection = None
-    new Uint8Array([0]), // uses = None
-    new Uint8Array([1]), // is_mutable = true
-    new Uint8Array([0]), // collection_details = None
+    new Uint8Array([0, 0]),
+    new Uint8Array([0]),
+    new Uint8Array([0]),
+    new Uint8Array([0]),
+    new Uint8Array([1]),
+    new Uint8Array([0]),
   ];
 
   const totalLen = chunks.reduce((acc, c) => acc + c.length, 0);
@@ -112,7 +112,7 @@ export default function CreateModal({ onClose }) {
   }, []);
 
   const totalSolFee = Number(
-    (0.01 + (verifiedBadge ? 0.01 : 0) + (kingOfHill ? 0.4 : 0)).toFixed(2)
+    (0.01 + (verifiedBadge ? 0.01 : 0) + (kingOfHill ? KING_OF_HILL_SOL : 0)).toFixed(2)
   );
 
   const handleLaunch = async (e) => {
@@ -181,7 +181,7 @@ export default function CreateModal({ onClose }) {
 
         const extrasLamports =
           (verifiedBadge ? Math.round(0.01 * LAMPORTS_PER_SOL) : 0) +
-          (kingOfHill ? Math.round(0.4 * LAMPORTS_PER_SOL) : 0);
+          (kingOfHill ? Math.round(KING_OF_HILL_SOL * LAMPORTS_PER_SOL) : 0);
 
         if (validRef) {
           tx.add(
@@ -375,10 +375,10 @@ export default function CreateModal({ onClose }) {
             <div className="bg-emerald-950/35 border border-emerald-500/40 rounded-xl p-3.5 space-y-2 text-left">
               <div className="flex items-center gap-2">
                 <Droplets className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span className="font-black text-xs text-white">Next Step: Create Meteora Liquidity Pool (0.004 SOL Fee)</span>
+                <span className="font-black text-xs text-white">Next Step: Create Meteora Liquidity Pool</span>
               </div>
               <p className="text-[11px] text-emerald-200/75">
-                Open your <b>Liquidity Pool</b> tab (or Meteora) to pair your token with SOL so traders can buy and sell immediately.
+                Open your <b>Liquidity Pool</b> tab to deploy your fixed-price pool (80% market / 20% creator equity).
               </p>
               <a
                 href={meteoraUrl}
@@ -492,6 +492,7 @@ export default function CreateModal({ onClose }) {
               </span>
             </label>
 
+            {/* Optional +1 SOL King of the Hill Spotlight (Unchecked by default) */}
             <label className="flex items-center justify-between gap-2 bg-[#040a07] hover:border-yellow-500/50 border border-emerald-900/70 rounded-xl p-2.5 cursor-pointer transition">
               <div className="flex items-center gap-2">
                 <input
@@ -510,7 +511,7 @@ export default function CreateModal({ onClose }) {
                 </div>
               </div>
               <span className="font-black text-[10px] px-2 py-0.5 rounded bg-yellow-400/20 text-yellow-300 shrink-0">
-                +0.4 SOL
+                +1 SOL
               </span>
             </label>
 
