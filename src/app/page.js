@@ -133,6 +133,7 @@ export default function HomePage() {
           <CreatedCoinsPage
             onOpenCreate={() => setShowCreate(true)}
             onOpenPool={() => setSection("pool")}
+            onChart={setChartCoin}
           />
         )}
       </main>
