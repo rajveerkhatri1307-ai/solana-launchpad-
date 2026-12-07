@@ -104,19 +104,34 @@ export default function HomeHubPage({ allCoins = [], onChart, onGoToTable }) {
     return [...sol].sort((a, b) => Number(b.volume?.h24 || 0) - Number(a.volume?.h24 || 0)).slice(0, 12);
   }, [mergedCoins, poolFilter]);
 
-  // Live Auto-Detected Breakout Callouts for the 1/4 Sidebar
+  // Full-column live callouts feed (up to 40 active tokens so the 1/4 column stays full top-to-bottom)
   const liveCallouts = useMemo(() => {
-    const auto = mergedCoins
-      .filter((c) => (c.baseToken?.address || "").length >= 32 && Number(c.liquidity?.usd || 0) >= 2000)
+    const solTokens = mergedCoins.filter((c) => (c.baseToken?.address || "").length >= 32);
+    const pool = solTokens.length >= 10 ? solTokens : mergedCoins;
+
+    const auto = [...pool]
       .sort((a, b) => Number(b.priceChange?.h1 || 0) - Number(a.priceChange?.h1 || 0))
-      .slice(0, 12)
-      .map((c) => ({
-        id: c.baseToken.address,
-        coin: c,
-        note: Number(c.priceChange?.h1 || 0) >= 15 ? "1H Momentum Breakout" : "High Liquidity Runner",
-        isUserPost: false,
-      }));
-    return [...customCallouts, ...auto].slice(0, 15);
+      .slice(0, 36)
+      .map((c) => {
+        const h1 = Number(c.priceChange?.h1 || 0);
+        const h24 = Number(c.priceChange?.h24 || 0);
+        const note =
+          h1 >= 15
+            ? "1H Momentum Breakout"
+            : h24 >= 50
+            ? "24H Top Runner"
+            : c.isFresh
+            ? "Fresh Pool Alert"
+            : "High Liquidity Runner";
+        return {
+          id: c.baseToken.address,
+          coin: c,
+          note,
+          isUserPost: false,
+        };
+      });
+
+    return [...customCallouts, ...auto].slice(0, 40);
   }, [mergedCoins, customCallouts]);
 
   const handlePostCallout = async (e) => {
@@ -151,7 +166,7 @@ export default function HomeHubPage({ allCoins = [], onChart, onGoToTable }) {
         note: calloutNote.trim() || "Alpha Callout",
         isUserPost: true,
       };
-      const next = [entry, ...customCallouts].slice(0, 8);
+      const next = [entry, ...customCallouts].slice(0, 10);
       setCustomCallouts(next);
       try { localStorage.setItem("pumproyal_pro_callouts", JSON.stringify(next)); } catch {}
       setCalloutCa("");
@@ -168,8 +183,8 @@ export default function HomeHubPage({ allCoins = [], onChart, onGoToTable }) {
     <div className="space-y-3 text-xs">
       <KingSpotlight allCoins={mergedCoins} onChart={onChart} />
 
-      {/* 3/4 Pro Hub Terminal + 1/4 Live Callouts Column */}
-      <div className="grid grid-cols-1 lg:grid-cols-4 gap-3 items-start">
+      {/* 3/4 Pro Hub Terminal + Full-Height 1/4 Live Callouts Column */}
+      <div className="grid grid-cols-1 lg:grid-cols-4 gap-3 items-stretch">
         {/* LEFT 3/4 COLUMN: Full Pro Hub Terminal */}
         <div className="lg:col-span-3 space-y-3 min-w-0">
           {/* Solana Small-Cap Moonshots */}
@@ -284,11 +299,11 @@ export default function HomeHubPage({ allCoins = [], onChart, onGoToTable }) {
           <TradingViewScreener onChart={onChart} />
         </div>
 
-        {/* RIGHT 1/4 COLUMN: Compact Live Callouts Feed */}
-        <aside className="lg:col-span-1 bg-[#08130e] border border-emerald-500/40 rounded-2xl p-3 space-y-3 shadow-xl lg:sticky lg:top-16">
-          <div className="flex items-center justify-between border-b border-emerald-900/60 pb-2">
+        {/* RIGHT 1/4 COLUMN: Full-Height Live Callouts Feed */}
+        <aside className="lg:col-span-1 bg-[#08130e] border border-emerald-500/40 rounded-2xl p-3 flex flex-col h-full space-y-3 shadow-xl">
+          <div className="flex items-center justify-between border-b border-emerald-900/60 pb-2 shrink-0">
             <span className="inline-flex items-center gap-1.5 font-black text-xs text-white">
-              <Radio className="w-4 h-4 text-emerald-400 animate-pulse" /> Live Alpha Callouts
+              <Radio className="w-4 h-4 text-emerald-400 animate-pulse" /> Live Alpha Callouts ({liveCallouts.length})
             </span>
             <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300">
               LIVE
@@ -296,7 +311,7 @@ export default function HomeHubPage({ allCoins = [], onChart, onGoToTable }) {
           </div>
 
           {/* Quick Post Callout Mini-Form */}
-          <form onSubmit={handlePostCallout} className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-2 space-y-1.5">
+          <form onSubmit={handlePostCallout} className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-2 space-y-1.5 shrink-0">
             <input
               value={calloutCa}
               onChange={(e) => setCalloutCa(e.target.value)}
@@ -320,8 +335,8 @@ export default function HomeHubPage({ allCoins = [], onChart, onGoToTable }) {
             </div>
           </form>
 
-          {/* Scrollable 1/4 Callout Signals List */}
-          <div className="space-y-2 max-h-[820px] overflow-y-auto pr-0.5">
+          {/* Full-Height Callout Signals List */}
+          <div className="flex-1 flex flex-col justify-between space-y-2 overflow-y-auto pr-0.5">
             {liveCallouts.map((item) => {
               const c = item.coin;
               const mint = c?.baseToken?.address || "";
