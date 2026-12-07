@@ -42,53 +42,44 @@ function formatAge(createdAt) {
   const diffHr = Math.floor(diffMin / 60);
   if (diffHr < 24) return `${diffHr}h`;
   const diffDays = Math.floor(diffHr / 24);
-  if (diffDays < 365) return `${diffDays}d`;
+  if (diffDays < 30) return `${diffDays}d`;
+  if (diffDays < 365) return `${Math.floor(diffDays / 30)}mo`;
   return `${Math.floor(diffDays / 365)}y`;
 }
 
-function buildSparkPoints(coin) {
+// Uses only real reported price history or exact 24h / 6h / 1h / 5m checkpoints (no synthetic waves)
+function getRealTrendSeries(coin) {
   if (Array.isArray(coin?.sparkline) && coin.sparkline.length >= 2) {
     return coin.sparkline;
   }
   const now = Number(coin?.priceUsd || 0);
   if (!now || now <= 0) return null;
 
-  const h24 = Math.max(-95, Math.min(5000, Number(coin?.priceChange?.h24 || 0)));
-  const h6 = Math.max(-95, Math.min(5000, Number(coin?.priceChange?.h6 || h24 * 0.45)));
-  const h1 = Math.max(-95, Math.min(5000, Number(coin?.priceChange?.h1 || h24 * 0.15)));
-  const m5 = Math.max(-95, Math.min(5000, Number(coin?.priceChange?.m5 || h1 * 0.2)));
+  const h24 = Number(coin?.priceChange?.h24);
+  const h6 = Number(coin?.priceChange?.h6);
+  const h1 = Number(coin?.priceChange?.h1);
+  const m5 = Number(coin?.priceChange?.m5);
 
-  const p24 = now / (1 + h24 / 100);
-  const p6 = now / (1 + h6 / 100);
-  const p1 = now / (1 + h1 / 100);
-  const p5 = now / (1 + m5 / 100);
+  const pts = [];
+  if (Number.isFinite(h24) && h24 > -99.9) pts.push(now / (1 + h24 / 100));
+  if (Number.isFinite(h6) && h6 > -99.9) pts.push(now / (1 + h6 / 100));
+  if (Number.isFinite(h1) && h1 > -99.9) pts.push(now / (1 + h1 / 100));
+  if (Number.isFinite(m5) && m5 > -99.9) pts.push(now / (1 + m5 / 100));
+  pts.push(now);
 
-  return [
-    p24,
-    p24 + (p6 - p24) * 0.25,
-    p24 + (p6 - p24) * 0.55,
-    p24 + (p6 - p24) * 0.8,
-    p6,
-    p6 + (p1 - p6) * 0.4,
-    p6 + (p1 - p6) * 0.75,
-    p1,
-    p1 + (p5 - p1) * 0.5,
-    p5,
-    (p5 + now) / 2,
-    now,
-  ];
+  return pts.length >= 2 ? pts : null;
 }
 
-function MiniSparkline({ coin, up }) {
-  const points = buildSparkPoints(coin);
+function Last24hSparkline({ coin, up }) {
+  const points = getRealTrendSeries(coin);
   if (!Array.isArray(points) || points.length < 2) {
     return <span className="text-[10px] text-emerald-200/30 font-mono">—</span>;
   }
   const min = Math.min(...points);
   const max = Math.max(...points);
   const span = max - min || 1;
-  const w = 84;
-  const h = 24;
+  const w = 96;
+  const h = 28;
   const coords = points
     .map((v, i) => {
       const x = (i / (points.length - 1)) * w;
@@ -98,12 +89,12 @@ function MiniSparkline({ coin, up }) {
     .join(" ");
 
   const areaCoords = `0,${h} ${coords} ${w},${h}`;
-  const strokeColor = up ? "#34d399" : "#f87171";
+  const strokeColor = up ? "#4ade80" : "#f87171";
 
   return (
     <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible">
-      <polygon fill={up ? "rgba(52,211,153,0.14)" : "rgba(248,113,113,0.14)"} points={areaCoords} />
-      <polyline fill="none" stroke={strokeColor} strokeWidth="1.75" strokeLinecap="round" points={coords} />
+      <polygon fill={up ? "rgba(74,222,128,0.12)" : "rgba(248,113,113,0.12)"} points={areaCoords} />
+      <polyline fill="none" stroke={strokeColor} strokeWidth="1.6" strokeLinejoin="round" points={coords} />
     </svg>
   );
 }
@@ -133,12 +124,12 @@ export default function CoinTable({
           <tr className="border-b border-emerald-900/60 text-[10px] uppercase tracking-wider text-emerald-200/55 bg-[#050d0a]">
             <th className="py-2.5 pl-3 pr-1 w-8"></th>
             <th className="py-2.5 px-2">Coin</th>
-            <th className="py-2.5 px-2 text-center">Age</th>
-            <th className="py-2.5 px-2">Trend</th>
+            <th className="py-2.5 px-2">Last 24h</th>
             <th className="py-2.5 px-2 text-right">Market Cap</th>
             <th className="py-2.5 px-2 text-right hidden sm:table-cell">1H</th>
-            <th className="py-2.5 px-2 text-right">24H</th>
-            <th className="py-2.5 px-2 text-right hidden lg:table-cell">Volume (24H)</th>
+            <th className="py-2.5 px-2 text-right">Change 24h</th>
+            <th className="py-2.5 px-2 text-center hidden sm:table-cell">Age</th>
+            <th className="py-2.5 px-2 text-right hidden lg:table-cell">Volume 24h</th>
             <th className="py-2.5 px-2 text-right hidden xl:table-cell">Liquidity</th>
             <th className="py-2.5 pl-2 pr-3 text-right">Action</th>
           </tr>
@@ -149,6 +140,7 @@ export default function CoinTable({
             const sym = c.baseToken?.symbol || "SPL";
             const name = c.baseToken?.name || sym;
             const price = Number(c.priceUsd || 0);
+            const mcap = Number(c.marketCap || c.fdv || 0);
             const h1 = Number(c.priceChange?.h1 || 0);
             const h24 = Number(c.priceChange?.h24 || 0);
             const hasLiveStats = price > 0;
@@ -180,10 +172,10 @@ export default function CoinTable({
 
                 <td className="py-2.5 px-2">
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <TokenLogo src={c.info?.imageUrl} symbol={sym} sizeClass="w-8 h-8 rounded-lg text-xs" />
+                    <TokenLogo src={c.info?.imageUrl} symbol={sym} sizeClass="w-9 h-9 rounded-lg text-xs" />
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5">
-                        <span className="font-black text-white group-hover:text-emerald-300 truncate max-w-[120px] sm:max-w-[170px]">
+                        <span className="font-black text-white group-hover:text-emerald-300 truncate max-w-[125px] sm:max-w-[175px]">
                           {name}
                         </span>
                         {c.isRoyalVerified && <BadgeCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
@@ -213,36 +205,44 @@ export default function CoinTable({
                   </div>
                 </td>
 
-                <td className="py-2.5 px-2 text-center font-mono text-[11px] text-emerald-200/75">
-                  {ageText}
-                </td>
-
+                {/* Real-Data Last 24h Sparkline */}
                 <td className="py-2.5 px-2">
-                  <MiniSparkline coin={c} up={up24} />
+                  <Last24hSparkline coin={c} up={up24} />
                 </td>
 
+                {/* Real Market Cap */}
                 <td className="py-2.5 px-2 text-right font-black text-white font-mono">
-                  {hasLiveStats ? formatMoney(c.marketCap || c.fdv) : "—"}
+                  {hasLiveStats ? formatMoney(mcap) : "—"}
                 </td>
 
+                {/* Real 1H Change */}
                 <td className={`py-2.5 px-2 text-right font-bold font-mono hidden sm:table-cell ${h1 >= 0 ? "text-emerald-400" : "text-red-400"}`}>
                   {hasLiveStats ? `${h1 >= 0 ? "+" : ""}${h1.toFixed(1)}%` : "—"}
                 </td>
 
+                {/* Real 24H Change */}
                 <td className={`py-2.5 px-2 text-right font-black font-mono ${up24 ? "text-emerald-400" : "text-red-400"}`}>
                   {hasLiveStats
                     ? `${up24 ? "+" : ""}${h24.toLocaleString("en-US", { maximumFractionDigits: 1 })}%`
                     : "—"}
                 </td>
 
+                {/* Real Age */}
+                <td className="py-2.5 px-2 text-center font-mono text-[11px] text-emerald-200/75 hidden sm:table-cell">
+                  {ageText}
+                </td>
+
+                {/* Real Volume 24h */}
                 <td className="py-2.5 px-2 text-right font-mono text-emerald-100/80 hidden lg:table-cell">
                   {hasLiveStats ? formatMoney(c.volume?.h24) : "—"}
                 </td>
 
+                {/* Real Liquidity */}
                 <td className="py-2.5 px-2 text-right font-mono text-emerald-100/80 hidden xl:table-cell">
                   {hasLiveStats ? formatMoney(c.liquidity?.usd) : "—"}
                 </td>
 
+                {/* Copy CA + Open Chart */}
                 <td className="py-2.5 pl-2 pr-3 text-right">
                   <div className="inline-flex items-center gap-1.5">
                     <button
