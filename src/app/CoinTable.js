@@ -1,4 +1,4 @@
-use client";
+"use client";
 
 import React, { useEffect, useState } from "react";
 import { Star, BarChart2, BadgeCheck, Copy, Check } from "lucide-react";
