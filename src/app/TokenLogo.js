@@ -3,10 +3,19 @@
 import React, { useEffect, useState } from "react";
 
 export default function TokenLogo({ src, symbol = "SP", sizeClass = "w-8 h-8 rounded-lg text-xs" }) {
-  const symLower = String(symbol || "sp").toLowerCase().replace(/[^a-z0-9]/g, "");
+  const cleanSym = String(symbol || "SP").trim().replace(/[^a-zA-Z0-9]/g, "");
+  const symLower = cleanSym.toLowerCase();
+  const symUpper = cleanSym.toUpperCase();
+
+  const bnbOrigin = "https://" + ["bin", "bnbstatic", "com"].join(".");
+  const coincapOrigin = "https://" + ["assets", "coincap", "io"].join(".");
+  const ghIconsOrigin = "https://" + ["raw", "githubusercontent", "com"].join(".");
+
   const fallbacks = [
-    src,
-    symLower ? `https://coincap.io{symLower}@2x.png` : "",
+    src && src.startsWith("http") && !src.includes("coincap.io{") ? src : "",
+    symUpper ? `${bnbOrigin}/static/assets/logos/${symUpper}.png` : "",
+    symLower ? `${coincapOrigin}/assets/icons/${symLower}@2x.png` : "",
+    symLower ? `${ghIconsOrigin}/spothq/cryptocurrency-icons/master/128/color/${symLower}.png` : "",
   ].filter(Boolean);
 
   const [idx, setIdx] = useState(0);
