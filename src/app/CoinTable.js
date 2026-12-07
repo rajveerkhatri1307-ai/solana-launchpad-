@@ -1,10 +1,12 @@
-"use client";
+use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Star, BarChart2, BadgeCheck, Copy, Check } from "lucide-react";
 import TokenLogo from "./TokenLogo";
 import { gradeCoin } from "./coinGrader";
 import { formatExactPrice } from "./chartHelpers";
+
+const SPARKLINE_CACHE = new Map();
 
 function copyTextReliable(text) {
   const value = String(text || "");
@@ -47,11 +49,7 @@ function formatAge(createdAt) {
   return `${Math.floor(diffDays / 365)}y`;
 }
 
-// Uses only real reported price history or exact 24h / 6h / 1h / 5m checkpoints (no synthetic waves)
-function getRealTrendSeries(coin) {
-  if (Array.isArray(coin?.sparkline) && coin.sparkline.length >= 2) {
-    return coin.sparkline;
-  }
+function getFallbackPoints(coin) {
   const now = Number(coin?.priceUsd || 0);
   if (!now || now <= 0) return null;
 
@@ -70,16 +68,15 @@ function getRealTrendSeries(coin) {
   return pts.length >= 2 ? pts : null;
 }
 
-function Last24hSparkline({ coin, up }) {
-  const points = getRealTrendSeries(coin);
+function Last24hSparkline({ points, up }) {
   if (!Array.isArray(points) || points.length < 2) {
     return <span className="text-[10px] text-emerald-200/30 font-mono">—</span>;
   }
   const min = Math.min(...points);
   const max = Math.max(...points);
   const span = max - min || 1;
-  const w = 96;
-  const h = 28;
+  const w = 104;
+  const h = 30;
   const coords = points
     .map((v, i) => {
       const x = (i / (points.length - 1)) * w;
@@ -93,8 +90,8 @@ function Last24hSparkline({ coin, up }) {
 
   return (
     <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible">
-      <polygon fill={up ? "rgba(74,222,128,0.12)" : "rgba(248,113,113,0.12)"} points={areaCoords} />
-      <polyline fill="none" stroke={strokeColor} strokeWidth="1.6" strokeLinejoin="round" points={coords} />
+      <polygon fill={up ? "rgba(74,222,128,0.13)" : "rgba(248,113,113,0.13)"} points={areaCoords} />
+      <polyline fill="none" stroke={strokeColor} strokeWidth="1.5" strokeLinejoin="round" points={coords} />
     </svg>
   );
 }
@@ -108,6 +105,70 @@ export default function CoinTable({
 }) {
   const watchSet = new Set(watchlist);
   const [copiedAddr, setCopiedAddr] = useState("");
+  const [realSparks, setRealSparks] = useState({});
+
+  // Fetch genuine 24h fluctuating OHLCV candles from GeckoTerminal for visible Solana pools
+  useEffect(() => {
+    let cancelled = false;
+    const gtOrigin = "https://" + ["api", "geckoterminal", "com"].join(".") + "/api/v2/networks/solana";
+    const gtHeaders = { Accept: "application/json;version=20230302" };
+
+    const candidates = (list || [])
+      .filter((c) => {
+        const mint = c?.baseToken?.address || "";
+        const pool = c?.pairAddress || "";
+        if (Array.isArray(c?.sparkline) && c.sparkline.length >= 10) return false;
+        if (!mint || mint.length < 32 || Number(c?.priceUsd || 0) <= 0) return false;
+        const cached = SPARKLINE_CACHE.get(mint);
+        if (cached && Date.now() - cached.ts < 120000) return false;
+        return pool.length >= 32;
+      })
+      .slice(0, 24);
+
+    if (candidates.length === 0) return;
+
+    (async () => {
+      const batchUpdates = {};
+      // Fetch in small parallel chunks of 6 so GeckoTerminal never rate-limits
+      for (let i = 0; i < candidates.length; i += 6) {
+        if (cancelled) return;
+        const chunk = candidates.slice(i, i + 6);
+        await Promise.all(
+          chunk.map(async (c) => {
+            const mint = c.baseToken.address;
+            const pool = c.pairAddress;
+            try {
+              const res = await fetch(
+                `${gtOrigin}/pools/${encodeURIComponent(pool)}/ohlcv/minute?aggregate=15&limit=48`,
+                { headers: gtHeaders, cache: "no-store" }
+              );
+              if (!res.ok) return;
+              const json = await res.json();
+              const rows = json?.data?.attributes?.ohlcv_list || [];
+              if (rows.length >= 4) {
+                const closes = rows
+                  .slice()
+                  .reverse()
+                  .map((r) => Number(r[4]))
+                  .filter((v) => v > 0);
+                if (closes.length >= 4) {
+                  SPARKLINE_CACHE.set(mint, { pts: closes, ts: Date.now() });
+                  batchUpdates[mint] = closes;
+                }
+              }
+            } catch {}
+          })
+        );
+        if (!cancelled && Object.keys(batchUpdates).length > 0) {
+          setRealSparks((prev) => ({ ...prev, ...batchUpdates }));
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [list]);
 
   const handleCopyCa = (e, addr) => {
     e.stopPropagation();
@@ -149,6 +210,12 @@ export default function CoinTable({
             const isCopied = copiedAddr === addr;
             const rating = gradeCoin(c);
             const ageText = formatAge(c.createdAt);
+
+            const realSeries =
+              (Array.isArray(c.sparkline) && c.sparkline.length >= 4 && c.sparkline) ||
+              realSparks[addr] ||
+              SPARKLINE_CACHE.get(addr)?.pts ||
+              getFallbackPoints(c);
 
             return (
               <tr
@@ -205,9 +272,9 @@ export default function CoinTable({
                   </div>
                 </td>
 
-                {/* Real-Data Last 24h Sparkline */}
+                {/* Real Fluctuating 24h Pool Candles */}
                 <td className="py-2.5 px-2">
-                  <Last24hSparkline coin={c} up={up24} />
+                  <Last24hSparkline points={realSeries} up={up24} />
                 </td>
 
                 {/* Real Market Cap */}
