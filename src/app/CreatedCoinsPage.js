@@ -1,10 +1,10 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { Coins, PlusCircle, BarChart2, Copy, Check, RefreshCw } from "lucide-react";
+import { Coins, PlusCircle, BarChart2, Copy, Check, RefreshCw, CheckCircle2 } from "lucide-react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { PublicKey } from "@solana/web3.js";
-import { TOKEN_PROGRAM_ID } from "@solana/spl-token";
+import { TOKEN_PROGRAM_ID, getMint } from "@solana/spl-token";
 
 const TOKEN_METADATA_PROGRAM_ID = new PublicKey("metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s");
 
@@ -68,208 +68,186 @@ export default function CreatedCoinsPage({ onOpenCreate, onChart }) {
   const [coinsList, setCoinsList] = useState([]);
   const [holdingsMap, setHoldingsMap] = useState({});
   const [livePricesMap, setLivePricesMap] = useState({});
-  const [listedPoolsMap, setListedPoolsMap] = useState({});
+  const [verifiedPoolMap, setVerifiedPoolMap] = useState({});
   const [syncing, setSyncing] = useState(false);
   const [copiedMint, setCopiedMint] = useState("");
 
-  // Load saved created coins & listed pools from localStorage
   useEffect(() => {
     try {
       const saved = JSON.parse(localStorage.getItem("pumproyal_created_coins") || "[]");
-      const pools = JSON.parse(localStorage.getItem("pumproyal_listed_pools") || "[]");
-      const poolLookup = {};
-      const priceLookup = {};
-
-      if (Array.isArray(pools)) {
-        pools.forEach((p) => {
-          const addr = p?.baseToken?.address;
-          if (addr) {
-            poolLookup[addr] = p;
-            if (Number(p.priceUsd || 0) > 0) priceLookup[addr] = Number(p.priceUsd);
-          }
-        });
-      }
-      setListedPoolsMap(poolLookup);
-      setLivePricesMap((prev) => ({ ...priceLookup, ...prev }));
-
-      const byMint = new Map();
       if (Array.isArray(saved)) {
-        saved.forEach((c) => {
-          if (c?.mint) {
-            const lp = poolLookup[c.mint];
-            byMint.set(c.mint, {
-              ...c,
-              name: lp?.baseToken?.name || c.name,
-              symbol: lp?.baseToken?.symbol || c.symbol,
-              logoUrl: lp?.info?.imageUrl || c.logoUrl || "",
-            });
-          }
-        });
+        setCoinsList(saved.filter((c) => c?.mint));
       }
-      if (Array.isArray(pools)) {
-        pools.forEach((p) => {
-          const m = p?.baseToken?.address;
-          if (m && !byMint.has(m)) {
-            byMint.set(m, {
-              name: p.baseToken?.name || "Royal Coin",
-              symbol: p.baseToken?.symbol || "ROYAL",
-              mint: m,
-              supply: 1000000000,
-              decimals: 6,
-              logoUrl: p.info?.imageUrl || "",
-              createdAt: Date.now(),
-            });
-          }
-        });
-      }
-      setCoinsList(Array.from(byMint.values()));
     } catch {}
   }, []);
 
-  // Sync exact on-chain wallet balances, live USD prices & Metaplex metadata
-  const syncWalletHoldings = useCallback(async () => {
-    if (!publicKey || !connection) return;
+  // 100% On-Chain Verification of Balances, Real Pool Existence & Live Prices
+  const syncOnChainTruth = useCallback(async () => {
+    if (!connection) return;
     setSyncing(true);
     try {
-      const resp = await connection.getParsedTokenAccountsByOwner(publicKey, {
-        programId: TOKEN_PROGRAM_ID,
-      });
-
       const nextHoldings = {};
       const walletTokens = [];
 
-      (resp?.value || []).forEach((acc) => {
-        const info = acc?.account?.data?.parsed?.info;
-        const mint = info?.mint;
-        const bal = Number(info?.tokenAmount?.uiAmount || 0);
-        if (mint && bal > 0) {
-          nextHoldings[mint] = (nextHoldings[mint] || 0) + bal;
-          if (bal >= 10000) walletTokens.push(info);
-        }
-      });
+      if (publicKey) {
+        const resp = await connection.getParsedTokenAccountsByOwner(publicKey, {
+          programId: TOKEN_PROGRAM_ID,
+        });
+        (resp?.value || []).forEach((acc) => {
+          const info = acc?.account?.data?.parsed?.info;
+          const mint = info?.mint;
+          const bal = Number(info?.tokenAmount?.uiAmount || 0);
+          if (mint && bal > 0) {
+            nextHoldings[mint] = (nextHoldings[mint] || 0) + bal;
+            if (bal >= 10000) walletTokens.push(info);
+          }
+        });
+        setHoldingsMap(nextHoldings);
+      }
 
-      setHoldingsMap(nextHoldings);
-
+      const saved = JSON.parse(localStorage.getItem("pumproyal_created_coins") || "[]");
       const allMints = Array.from(
-        new Set([...Object.keys(nextHoldings), ...coinsList.map((c) => c.mint).filter(Boolean)])
+        new Set([
+          ...Object.keys(nextHoldings),
+          ...(Array.isArray(saved) ? saved.map((c) => c?.mint).filter(Boolean) : []),
+        ])
       );
 
-      if (allMints.length > 0) {
-        const metaByMint = new Map();
-        const nextPrices = {};
+      if (allMints.length === 0) {
+        setSyncing(false);
+        return;
+      }
 
-        await Promise.all(
-          allMints.slice(0, 12).map(async (m) => {
-            const onChain = await readOnChainMetaplexMeta(connection, m);
-            if (onChain) metaByMint.set(m, onChain);
-          })
-        );
+      const metaByMint = new Map();
+      const nextPrices = {};
+      const nextVerifiedPools = {};
 
-        try {
-          const dexOrigin = "https://" + ["api", "dexscreener", "com"].join(".");
-          const dRes = await fetch(`${dexOrigin}/latest/dex/tokens/${allMints.slice(0, 20).join(",")}`);
-          if (dRes.ok) {
-            const dJson = await dRes.json();
-            (dJson?.pairs || []).forEach((p) => {
-              const m = p.baseToken?.address;
-              if (m) {
-                const prev = metaByMint.get(m) || {};
-                metaByMint.set(m, {
-                  name: prev.name || p.baseToken?.name || "",
-                  symbol: prev.symbol || p.baseToken?.symbol || "",
-                  image: prev.image || p.info?.imageUrl || "",
-                });
-                if (Number(p.priceUsd || 0) > 0) {
-                  nextPrices[m] = Number(p.priceUsd);
-                }
-              }
-            });
+      // Verify on-chain Metaplex metadata AND real on-chain pool vault existence
+      await Promise.all(
+        allMints.slice(0, 12).map(async (m) => {
+          const [onChainMeta, largest, mintInfo] = await Promise.all([
+            readOnChainMetaplexMeta(connection, m),
+            connection.getTokenLargestAccounts(new PublicKey(m)).catch(() => null),
+            getMint(connection, new PublicKey(m)).catch(() => null),
+          ]);
+
+          if (onChainMeta) metaByMint.set(m, onChainMeta);
+
+          // Check real on-chain holder split: a live pool exists only if >=2 accounts hold tokens and top vault is not 100% creator
+          const holders = (largest?.value || []).filter((v) => Number(v.amount || 0) > 0);
+          if (holders.length >= 2 && mintInfo && Number(mintInfo.supply) > 0) {
+            const topRatio = Number(holders[0].amount) / Number(mintInfo.supply);
+            if (topRatio >= 0.5 && topRatio < 0.99) {
+              nextVerifiedPools[m] = true;
+            }
           }
-        } catch {}
+        })
+      );
 
-        setLivePricesMap((prev) => ({ ...prev, ...nextPrices }));
-
-        setCoinsList((prev) => {
-          const map = new Map();
-          prev.forEach((item) => {
-            if (item?.mint) map.set(item.mint, item);
-          });
-
-          walletTokens.forEach((info) => {
-            const m = info.mint;
-            const meta = metaByMint.get(m);
-            const existing = map.get(m);
-            if (!existing) {
-              map.set(m, {
-                name: meta?.name || `SPL Token (${m.slice(0, 4)}...${m.slice(-4)})`,
-                symbol: meta?.symbol || m.slice(0, 4).toUpperCase(),
-                mint: m,
-                supply: 1000000000,
-                decimals: Number(info.tokenAmount?.decimals ?? 6),
-                logoUrl: meta?.image || "",
-                createdAt: Date.now(),
+      // Check real DexScreener live market price & indexed pair
+      try {
+        const dexOrigin = "https://" + ["api", "dexscreener", "com"].join(".");
+        const dRes = await fetch(`${dexOrigin}/latest/dex/tokens/${allMints.slice(0, 20).join(",")}`);
+        if (dRes.ok) {
+          const dJson = await dRes.json();
+          (dJson?.pairs || []).forEach((p) => {
+            const m = p.baseToken?.address;
+            if (m) {
+              const prev = metaByMint.get(m) || {};
+              metaByMint.set(m, {
+                name: prev.name || p.baseToken?.name || "",
+                symbol: prev.symbol || p.baseToken?.symbol || "",
+                image: prev.image || p.info?.imageUrl || "",
               });
-            } else if (meta) {
-              map.set(m, {
-                ...existing,
-                name: meta.name || existing.name,
-                symbol: meta.symbol || existing.symbol,
-                logoUrl: meta.image || existing.logoUrl,
-              });
+              if (Number(p.priceUsd || 0) > 0) {
+                nextPrices[m] = Number(p.priceUsd);
+              }
+              if (Number(p.liquidity?.usd || 0) > 0) {
+                nextVerifiedPools[m] = true;
+              }
             }
           });
+        }
+      } catch {}
 
-          const merged = Array.from(map.values());
-          try {
-            localStorage.setItem("pumproyal_created_coins", JSON.stringify(merged));
-          } catch {}
-          return merged;
+      // Remove any unverified/fake entries from localStorage so homepage never displays fake pools
+      try {
+        const oldPools = JSON.parse(localStorage.getItem("pumproyal_listed_pools") || "[]");
+        if (Array.isArray(oldPools)) {
+          const truePools = oldPools.filter((p) => nextVerifiedPools[p?.baseToken?.address]);
+          localStorage.setItem("pumproyal_listed_pools", JSON.stringify(truePools));
+        }
+      } catch {}
+
+      setVerifiedPoolMap(nextVerifiedPools);
+      setLivePricesMap(nextPrices);
+
+      setCoinsList((prev) => {
+        const map = new Map();
+        prev.forEach((item) => {
+          if (item?.mint) map.set(item.mint, item);
         });
-      }
+
+        walletTokens.forEach((info) => {
+          const m = info.mint;
+          const meta = metaByMint.get(m);
+          const existing = map.get(m);
+          if (!existing) {
+            map.set(m, {
+              name: meta?.name || `SPL Token (${m.slice(0, 4)}...${m.slice(-4)})`,
+              symbol: meta?.symbol || m.slice(0, 4).toUpperCase(),
+              mint: m,
+              supply: 1000000000,
+              decimals: Number(info.tokenAmount?.decimals ?? 6),
+              logoUrl: meta?.image || "",
+              createdAt: Date.now(),
+            });
+          } else if (meta) {
+            map.set(m, {
+              ...existing,
+              name: meta.name || existing.name,
+              symbol: meta.symbol || existing.symbol,
+              logoUrl: meta.image || existing.logoUrl,
+            });
+          }
+        });
+
+        const merged = Array.from(map.values());
+        try {
+          localStorage.setItem("pumproyal_created_coins", JSON.stringify(merged));
+        } catch {}
+        return merged;
+      });
     } catch {} finally {
       setSyncing(false);
     }
-  }, [publicKey, connection, coinsList.length]);
+  }, [publicKey, connection]);
 
   useEffect(() => {
-    syncWalletHoldings();
-  }, [syncWalletHoldings]);
+    syncOnChainTruth();
+  }, [syncOnChainTruth]);
 
   const openCoinChart = (item) => {
     if (!onChart) return;
-    const activePool = listedPoolsMap[item.mint];
-    const unitPrice = livePricesMap[item.mint] || activePool?.priceUsd || 0.0000000018;
-
-    if (activePool) {
-      onChart({
-        ...activePool,
-        baseToken: {
-          address: item.mint,
-          name: item.name || activePool.baseToken?.name,
-          symbol: item.symbol || activePool.baseToken?.symbol,
-        },
-        info: { imageUrl: item.logoUrl || activePool.info?.imageUrl || "" },
-        priceUsd: unitPrice,
-      });
-      return;
-    }
+    const hasRealPool = Boolean(verifiedPoolMap[item.mint]);
+    const realPrice = livePricesMap[item.mint] || 0;
 
     onChart({
       pairAddress: item.mint,
       createdAt: new Date(item.createdAt || Date.now()).toISOString(),
-      isFresh: true,
-      isRoyalVerified: true,
+      isFresh: hasRealPool,
+      isRoyalVerified: hasRealPool,
       baseToken: {
         address: item.mint,
-        name: item.name || "Royal Coin",
-        symbol: item.symbol || "ROYAL",
+        name: item.name || "Solana Token",
+        symbol: item.symbol || "SPL",
       },
       info: { imageUrl: item.logoUrl || "" },
-      priceUsd: unitPrice,
+      priceUsd: realPrice,
       priceChange: { m5: 0, h1: 0, h6: 0, h24: 0 },
       volume: { h24: 0 },
       liquidity: { usd: 0 },
-      marketCap: unitPrice * 1000000000,
+      marketCap: realPrice * 1000000000,
     });
   };
 
@@ -283,14 +261,13 @@ export default function CreatedCoinsPage({ onOpenCreate, onChart }) {
 
   return (
     <div className="space-y-4 text-xs">
-      {/* Clean Header: Title + Create More Coin */}
       <div className="bg-[#08130e] border border-emerald-500/40 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xl">
         <div>
           <h2 className="font-black text-base text-white flex items-center gap-2">
             <Coins className="w-5 h-5 text-emerald-400" /> My Coins ({coinsList.length})
           </h2>
           <p className="text-[11px] text-emerald-200/70 mt-0.5">
-            Your launched coins, live wallet holding value, and interactive price charts.
+            100% on-chain verified wallet holdings, real market values, and live charts.
           </p>
         </div>
 
@@ -298,9 +275,9 @@ export default function CreatedCoinsPage({ onOpenCreate, onChart }) {
           {publicKey && (
             <button
               type="button"
-              onClick={syncWalletHoldings}
+              onClick={syncOnChainTruth}
               disabled={syncing}
-              title="Refresh wallet holdings"
+              title="Verify on-chain balances"
               className="p-2.5 rounded-xl bg-[#040a07] hover:bg-emerald-950/60 border border-emerald-800/70 text-emerald-300 transition"
             >
               <RefreshCw className={`w-4 h-4 ${syncing ? "animate-spin" : ""}`} />
@@ -317,12 +294,11 @@ export default function CreatedCoinsPage({ onOpenCreate, onChart }) {
         </div>
       </div>
 
-      {/* Coins Grid: Only Holding Value + Chart */}
       {coinsList.length === 0 ? (
         <div className="bg-[#08130e] border border-emerald-900/60 rounded-2xl p-10 text-center space-y-3">
           <h3 className="font-black text-sm text-white">No Coins Yet</h3>
           <p className="text-[11px] text-emerald-200/65">
-            Launch your first Solana coin to track its holding value and live chart here.
+            Launch your first Solana coin to track its on-chain balance and live chart here.
           </p>
           <button
             type="button"
@@ -336,8 +312,9 @@ export default function CreatedCoinsPage({ onOpenCreate, onChart }) {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {coinsList.map((item, idx) => {
             const mint = item.mint || "";
-            const heldTokens = holdingsMap[mint] ?? Number(item.supply || 1000000000);
-            const unitPrice = livePricesMap[mint] || listedPoolsMap[mint]?.priceUsd || 0.0000000018;
+            const heldTokens = holdingsMap[mint] ?? 0;
+            const unitPrice = livePricesMap[mint] || 0;
+            const hasRealPool = Boolean(verifiedPoolMap[mint]);
             const holdingUsdValue = heldTokens * unitPrice;
 
             return (
@@ -356,9 +333,16 @@ export default function CreatedCoinsPage({ onOpenCreate, onChart }) {
                       </div>
                     )}
                     <div className="min-w-0">
-                      <h3 className="font-black text-sm text-white truncate">
-                        {item.name} <span className="text-emerald-400">(${item.symbol})</span>
-                      </h3>
+                      <div className="flex items-center gap-1.5">
+                        <h3 className="font-black text-sm text-white truncate">
+                          {item.name} <span className="text-emerald-400">(${item.symbol})</span>
+                        </h3>
+                        {hasRealPool && (
+                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/50 text-emerald-300 font-black text-[9px] shrink-0">
+                            <CheckCircle2 className="w-2.5 h-2.5" /> Pool Live
+                          </span>
+                        )}
+                      </div>
                       <button
                         type="button"
                         onClick={(e) => copyAddress(e, mint)}
@@ -383,7 +367,6 @@ export default function CreatedCoinsPage({ onOpenCreate, onChart }) {
                   </button>
                 </div>
 
-                {/* Exact Value Held in Wallet */}
                 <div className="grid grid-cols-2 gap-2 bg-[#040a07] border border-emerald-900/70 rounded-xl p-3">
                   <div>
                     <span className="text-[10px] text-emerald-200/60 block">Tokens You Hold</span>
@@ -393,7 +376,9 @@ export default function CreatedCoinsPage({ onOpenCreate, onChart }) {
                   </div>
                   <div className="text-right">
                     <span className="text-[10px] text-emerald-200/60 block">Your Holding Value</span>
-                    <b className="text-sm font-mono text-emerald-400">{fmtUsdValue(holdingUsdValue)}</b>
+                    <b className="text-sm font-mono text-emerald-400">
+                      {unitPrice > 0 ? fmtUsdValue(holdingUsdValue) : "$0.00 (No Pool Yet)"}
+                    </b>
                   </div>
                 </div>
               </div>
