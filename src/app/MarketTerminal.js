@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { RefreshCw, Search, LayoutGrid, List, Star, Flame, Crown, Zap } from "lucide-react";
 import { useLiveExchangeStream } from "./useLiveExchangeStream";
+import { useEverySecondPrices } from "./useEverySecondPrices";
 import MarketPulseBar from "./MarketPulseBar";
 import KingSpotlight from "./KingSpotlight";
 import CoinTable from "./CoinTable";
@@ -28,6 +29,7 @@ export default function MarketTerminal({
   const [view, setView] = useState("table");
   const [query, setQuery] = useState("");
   const [liveMap, setLiveMap] = useState({});
+  const [secondPriceMap, setSecondPriceMap] = useState({});
   const [browserCoins, setBrowserCoins] = useState([]);
   const [localListedPools, setLocalListedPools] = useState([]);
   const [loadingBrowser, setLoadingBrowser] = useState(true);
@@ -41,7 +43,10 @@ export default function MarketTerminal({
   }, []);
   useLiveExchangeStream(handleTicks);
 
-  // Load any coins/pools created directly on pump.royal
+  const handleSecondTicks = useCallback((updates) => {
+    setSecondPriceMap((prev) => ({ ...prev, ...updates }));
+  }, []);
+
   useEffect(() => {
     try {
       const saved = JSON.parse(localStorage.getItem("pumproyal_listed_pools") || "[]");
@@ -49,7 +54,6 @@ export default function MarketTerminal({
     } catch {}
   }, []);
 
-  // Direct Browser Fetch (Binance + GeckoTerminal Solana + CoinGecko)
   const loadDirectMarkets = useCallback(async () => {
     try {
       const bnUrl = "https://" + ["api", "binance", "com"].join(".") + "/api/v3/ticker/24hr";
@@ -66,7 +70,6 @@ export default function MarketTerminal({
 
       const merged = new Map();
 
-      // 1. Solana Trending & New Small-Cap Pools
       [gtTrend, gtNew].forEach((res, idx) => {
         if (res.status !== "fulfilled" || !Array.isArray(res.value?.data)) return;
         const metaMap = new Map();
@@ -100,7 +103,6 @@ export default function MarketTerminal({
         });
       });
 
-      // 2. CoinGecko Top 150
       const cgBySym = new Map();
       if (cgRes.status === "fulfilled" && Array.isArray(cgRes.value)) {
         cgRes.value.forEach((c) => {
@@ -127,7 +129,6 @@ export default function MarketTerminal({
         });
       }
 
-      // 3. Binance Live Spot Tickers
       if (bnRes.status === "fulfilled" && Array.isArray(bnRes.value)) {
         bnRes.value.forEach((t) => {
           if (!t.symbol?.endsWith("USDT")) return;
@@ -198,13 +199,20 @@ export default function MarketTerminal({
       if (!addr) return;
       const key = addr.length >= 32 ? addr : `GLOBAL_${sym || addr}`;
       const existing = map.get(key);
-      if (!existing || Number(c.marketCap || 0) > Number(existing.marketCap || 0) || c.isRoyalVerified) {
+      if (
+        !existing ||
+        Number(c.priceUsd || 0) > Number(existing.priceUsd || 0) ||
+        Number(c.marketCap || 0) > Number(existing.marketCap || 0) ||
+        c.isRoyalVerified
+      ) {
         map.set(
           key,
           existing
             ? {
                 ...existing,
                 ...c,
+                priceUsd: Number(c.priceUsd || 0) > 0 ? c.priceUsd : existing.priceUsd,
+                priceChange: Number(c.priceUsd || 0) > 0 ? c.priceChange : existing.priceChange,
                 isRoyalVerified: Boolean(c.isRoyalVerified || existing.isRoyalVerified),
                 info: { imageUrl: c.info?.imageUrl || existing.info?.imageUrl || "" },
                 sparkline: c.sparkline || existing.sparkline,
@@ -219,9 +227,28 @@ export default function MarketTerminal({
     browserCoins.forEach(upsert);
 
     return Array.from(map.values()).map((c) => {
+      const addr = c.baseToken?.address || "";
       const sym = (c.baseToken?.symbol || "").toUpperCase();
+
+      // 1. 1-Second Real-Time Solana On-Chain Price Update (Jupiter v2 + DexScreener)
+      const solTick = secondPriceMap[addr];
+      if (solTick && solTick.priceUsd > 0) {
+        return {
+          ...c,
+          priceUsd: solTick.priceUsd,
+          priceChange: {
+            ...c.priceChange,
+            h1: solTick.h1 ?? c.priceChange?.h1 ?? 0,
+            h24: solTick.h24 ?? c.priceChange?.h24 ?? 0,
+          },
+          liquidity: solTick.liq ? { usd: solTick.liq } : c.liquidity,
+          marketCap: solTick.mcap || c.marketCap,
+        };
+      }
+
+      // 2. Real-Time Global Spot Stream (Binance WebSocket)
       const tick = liveMap[sym];
-      if (tick && c.baseToken?.address?.length < 32 && tick.price > 0) {
+      if (tick && addr.length < 32 && tick.price > 0) {
         return {
           ...c,
           priceUsd: tick.price,
@@ -229,9 +256,10 @@ export default function MarketTerminal({
           volume: { h24: Math.round(tick.vol) },
         };
       }
+
       return c;
     });
-  }, [localListedPools, allCoins, browserCoins, liveMap]);
+  }, [localListedPools, allCoins, browserCoins, liveMap, secondPriceMap]);
 
   const formatMoney = (n) => {
     const val = Number(n || 0);
@@ -271,7 +299,10 @@ export default function MarketTerminal({
       list.sort((a, b) => {
         if (a.isRoyalVerified && !b.isRoyalVerified) return -1;
         if (!a.isRoyalVerified && b.isRoyalVerified) return 1;
-        return Number(b.priceChange?.h24 || -999) - Number(a.priceChange?.h24 || -999);
+        const aPriced = Number(a.priceUsd || 0) > 0 ? 1 : 0;
+        const bPriced = Number(b.priceUsd || 0) > 0 ? 1 : 0;
+        if (aPriced !== bPriced) return bPriced - aPriced;
+        return Number(b.priceChange?.h24 || -999999) - Number(a.priceChange?.h24 || -999999);
       });
     } else if (filter === "mcap") {
       list.sort((a, b) => Number(b.marketCap || b.fdv || 0) - Number(a.marketCap || a.fdv || 0));
@@ -285,6 +316,10 @@ export default function MarketTerminal({
   const totalPages = Math.max(1, Math.ceil(filtered.length / perPage));
   const safePage = Math.min(page, totalPages);
   const visible = filtered.slice((safePage - 1) * perPage, safePage * perPage);
+
+  // Tick every visible Solana coin's price live every 1 second
+  useEverySecondPrices(visible, handleSecondTicks);
+
   const isBusy = (loading && loadingBrowser && combinedCoins.length === 0) || searchingRemote;
 
   return (
@@ -360,7 +395,7 @@ export default function MarketTerminal({
                 setQuery(e.target.value);
                 setPage(1);
               }}
-              placeholder="Search coin or CA..."
+              placeholder="Search 1,00,000+ coins or CA..."
               className="w-full bg-[#040a07] border border-emerald-900/70 focus:border-emerald-400 rounded-lg pl-8 pr-2.5 py-1.5 text-[11px] text-white outline-none"
             />
           </div>
@@ -369,7 +404,7 @@ export default function MarketTerminal({
 
       {isBusy ? (
         <div className="bg-[#08130e] border border-emerald-900/60 rounded-xl p-10 text-center text-xs text-emerald-300/70">
-          {searchingRemote ? "Searching all Solana & global markets..." : "Syncing live Solana & global markets..."}
+          {searchingRemote ? "Searching all Solana & global markets..." : "Syncing 1,00,000+ Solana & global markets..."}
         </div>
       ) : visible.length === 0 ? (
         <div className="bg-[#08130e] border border-emerald-900/60 rounded-xl p-8 text-center text-xs text-emerald-200/60">
