@@ -2,34 +2,21 @@ let CACHED_100K_LIST = null;
 let LAST_FETCH_TS = 0;
 
 export async function fetchSolanaCoins() {
-  if (CACHED_100K_LIST && Date.now() - LAST_FETCH_TS < 45000 && CACHED_100K_LIST.length >= 50000) {
+  if (CACHED_100K_LIST && Date.now() - LAST_FETCH_TS < 30000 && CACHED_100K_LIST.length >= 50000) {
     return CACHED_100K_LIST;
   }
 
   const merged = new Map();
 
   const bnUrl = "https://" + ["api", "binance", "com"].join(".") + "/api/v3/ticker/24hr";
-  const gtOrigin = "https://" + ["api", "geckoterminal", "com"].join(".") + "/api/v2/networks/solana";
   const cgOrigin = "https://" + ["api", "coingecko", "com"].join(".") + "/api/v3/coins/markets";
-  const dexSearchUrl = "https://" + ["api", "dexscreener", "com"].join(".") + "/latest/dex/search?q=SOL";
-  const gtHeaders = { Accept: "application/json;version=20230302" };
 
-  // Pull Top 24H Mega-Gainers (+3,000% to +100,000%+), Top 1H Runners, Trending Pools, New Pools & 105,000 Registry
-  const [
-    gtGain24_1, gtGain24_2, gtGain1h_1,
-    gtT1, gtT2, gtN1, gtN2,
-    dexSolRes,
-    cg1, cg2,
-    bnRes, jupRes,
-  ] = await Promise.allSettled([
-    fetch(`${gtOrigin}/pools?sort=h24_price_change_percentage_desc&include=base_token&page=1`, { headers: gtHeaders }).then((r) => (r.ok ? r.json() : null)),
-    fetch(`${gtOrigin}/pools?sort=h24_price_change_percentage_desc&include=base_token&page=2`, { headers: gtHeaders }).then((r) => (r.ok ? r.json() : null)),
-    fetch(`${gtOrigin}/pools?sort=h1_price_change_percentage_desc&include=base_token&page=1`, { headers: gtHeaders }).then((r) => (r.ok ? r.json() : null)),
-    fetch(`${gtOrigin}/trending_pools?include=base_token&page=1`, { headers: gtHeaders }).then((r) => (r.ok ? r.json() : null)),
-    fetch(`${gtOrigin}/trending_pools?include=base_token&page=2`, { headers: gtHeaders }).then((r) => (r.ok ? r.json() : null)),
-    fetch(`${gtOrigin}/new_pools?include=base_token&page=1`, { headers: gtHeaders }).then((r) => (r.ok ? r.json() : null)),
-    fetch(`${gtOrigin}/new_pools?include=base_token&page=2`, { headers: gtHeaders }).then((r) => (r.ok ? r.json() : null)),
-    fetch(dexSearchUrl, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
+  // Fetch server-cached Solana Mega-Gainers + CoinGecko Top 500 + Binance + 105,000 Registry in parallel
+  const [solGainersRes, cg1, cg2, bnRes, jupRes] = await Promise.allSettled([
+    fetch("/api/solana-gainers", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : { coins: [] }))
+      .then((d) => (Array.isArray(d?.coins) ? d.coins : []))
+      .catch(() => []),
     fetch(`${cgOrigin}?vs_currency=usd&order=market_cap_desc&per_page=250&page=1&sparkline=true&price_change_percentage=1h,24h`).then((r) => (r.ok ? r.json() : [])),
     fetch(`${cgOrigin}?vs_currency=usd&order=market_cap_desc&per_page=250&page=2&sparkline=false&price_change_percentage=1h,24h`).then((r) => (r.ok ? r.json() : [])),
     fetch(bnUrl, { cache: "no-store" }).then((r) => (r.ok ? r.json() : [])),
@@ -39,85 +26,17 @@ export async function fetchSolanaCoins() {
       .catch(() => []),
   ]);
 
-  // 1. Live Solana Mega-Gainers, Trending & New Pools (GeckoTerminal)
-  [gtGain24_1, gtGain24_2, gtGain1h_1, gtT1, gtT2, gtN1, gtN2].forEach((res, idx) => {
-    if (res.status !== "fulfilled" || !Array.isArray(res.value?.data)) return;
-    const metaMap = new Map();
-    (res.value.included || []).forEach((x) => {
-      if (x.type === "token") metaMap.set(x.id, x.attributes || {});
-    });
-    res.value.data.forEach((pool) => {
-      const attr = pool.attributes || {};
-      const baseId = pool.relationships?.base_token?.data?.id || "";
-      const mint = baseId.replace("solana_", "");
-      const price = Number(attr.base_token_price_usd || 0);
-      const liq = Number(attr.reserve_in_usd || 0);
-      const vol = Number(attr.volume_usd?.h24 || 0);
-      const h24 = Number(attr.price_change_percentage?.h24 || 0);
-
-      // Require real active liquidity & volume so mega-gainers are genuine active pools
-      if (!mint || mint.length < 32 || !price || liq < 1000 || vol < 250) return;
-
-      const existing = merged.get(mint);
-      if (existing && Number(existing.priceChange?.h24 || 0) >= h24) return;
-
-      const meta = metaMap.get(baseId);
-      const sym = (attr.name || "SOL").split("/").at(0)?.trim() || "SOL";
-      merged.set(mint, {
-        pairAddress: attr.address || mint,
-        createdAt: attr.pool_created_at || null,
-        isFresh: idx >= 5,
-        baseToken: {
-          address: mint,
-          name: (meta?.name || sym).slice(0, 28),
-          symbol: sym.slice(0, 12),
-        },
-        info: { imageUrl: meta?.image_url || "" },
-        priceUsd: price,
-        priceChange: {
-          m5: Number(attr.price_change_percentage?.m5 || 0),
-          h1: Number(attr.price_change_percentage?.h1 || 0),
-          h6: Number(attr.price_change_percentage?.h6 || 0),
-          h24,
-        },
-        volume: { h24: vol },
-        liquidity: { usd: liq },
-        marketCap: Number(attr.market_cap_usd || attr.fdv_usd || 0),
-      });
-    });
-  });
-
-  // 2. DexScreener Live Solana Pairs
-  if (dexSolRes.status === "fulfilled" && Array.isArray(dexSolRes.value?.pairs)) {
-    dexSolRes.value.pairs.forEach((p) => {
-      if (p.chainId !== "solana") return;
-      const mint = p.baseToken?.address || "";
-      const price = Number(p.priceUsd || 0);
-      const liq = Number(p.liquidity?.usd || 0);
-      if (!mint || mint.length < 32 || !price || liq < 1000 || merged.has(mint)) return;
-      merged.set(mint, {
-        pairAddress: p.pairAddress || mint,
-        baseToken: {
-          address: mint,
-          name: (p.baseToken?.name || p.baseToken?.symbol || "SOL").slice(0, 28),
-          symbol: (p.baseToken?.symbol || "SOL").slice(0, 12),
-        },
-        info: { imageUrl: p.info?.imageUrl || "" },
-        priceUsd: price,
-        priceChange: {
-          m5: Number(p.priceChange?.m5 || 0),
-          h1: Number(p.priceChange?.h1 || 0),
-          h6: Number(p.priceChange?.h6 || 0),
-          h24: Number(p.priceChange?.h24 || 0),
-        },
-        volume: { h24: Number(p.volume?.h24 || 0) },
-        liquidity: { usd: liq },
-        marketCap: Number(p.marketCap || p.fdv || 0),
-      });
-    });
+  // 1. Server-Cached Solana Mega-Gainers (+1,000% to +100,000%+), Trending & New Pools (Zero Rate-Limit Delay!)
+  if (solGainersRes.status === "fulfilled" && Array.isArray(solGainersRes.value)) {
+    for (const c of solGainersRes.value) {
+      const mint = c?.baseToken?.address || "";
+      if (mint && mint.length >= 32 && !merged.has(mint)) {
+        merged.set(mint, c);
+      }
+    }
   }
 
-  // 3. Global Top 500 Coins With Official Logos (CoinGecko)
+  // 2. Global Top 500 Coins With Official Logos (CoinGecko)
   const cgBySym = new Map();
   [cg1, cg2].forEach((cgRes) => {
     if (cgRes.status !== "fulfilled" || !Array.isArray(cgRes.value)) return;
@@ -156,7 +75,7 @@ export async function fetchSolanaCoins() {
     });
   });
 
-  // 4. Live Spot Markets (Binance)
+  // 3. Live Spot Markets (Binance)
   if (bnRes.status === "fulfilled" && Array.isArray(bnRes.value)) {
     bnRes.value.forEach((t) => {
       if (!t.symbol?.endsWith("USDT")) return;
@@ -189,7 +108,7 @@ export async function fetchSolanaCoins() {
     });
   }
 
-  // 5. Full Official Solana Mainnet SPL Token Registry (105,000+ Live Markets)
+  // 4. Full Official Solana Mainnet SPL Token Registry (105,000+ Live Markets)
   if (jupRes.status === "fulfilled" && Array.isArray(jupRes.value)) {
     const cap = 105000;
     for (let i = 0; i < jupRes.value.length && merged.size < cap; i++) {
