@@ -59,7 +59,7 @@ export default function HomePage() {
     try {
       const list = await fetchSolanaCoins(1);
       if (Array.isArray(list) && list.length > 0) {
-        const sliced = list.slice(0, 10000);
+        const sliced = list.slice(0, 120000);
         setAllCoins(sliced);
         setAlerts((prev) =>
           prev.map((a) => {
@@ -80,11 +80,18 @@ export default function HomePage() {
     loadCoins();
     const id = setInterval(() => {
       if (!showCreate && !chartCoin && document.visibilityState === "visible") loadCoins(false);
-    }, 8000);
+    }, 15000);
     return () => clearInterval(id);
   }, [showCreate, chartCoin]);
 
-  const hotCoins = useMemo(() => [...allCoins].sort((a, b) => (b.priceChange?.h24 || -999) - (a.priceChange?.h24 || -999)).slice(0, 12), [allCoins]);
+  const hotCoins = useMemo(
+    () =>
+      [...allCoins]
+        .filter((c) => Number(c.priceUsd || 0) > 0)
+        .sort((a, b) => (b.priceChange?.h24 || -999) - (a.priceChange?.h24 || -999))
+        .slice(0, 12),
+    [allCoins]
+  );
 
   return (
     <div className="min-h-screen w-full overflow-x-hidden bg-transparent text-white flex flex-col justify-between pb-16 md:pb-0">
