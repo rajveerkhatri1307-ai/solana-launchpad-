@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { Coins, PlusCircle, Copy, Check, Droplets, Sparkles, Flame, Send, Users, RefreshCw, Download } from "lucide-react";
+import { Coins, PlusCircle, Copy, Check, Droplets, Sparkles, Flame, Send, Users, RefreshCw, Download, BarChart2, CheckCircle2 } from "lucide-react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { PublicKey, Transaction } from "@solana/web3.js";
 import {
@@ -13,11 +13,59 @@ import {
   createTransferInstruction,
 } from "@solana/spl-token";
 
-export default function CreatedCoinsPage({ onOpenCreate, onOpenPool }) {
+const TOKEN_METADATA_PROGRAM_ID = new PublicKey("metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s");
+
+async function readOnChainMetaplexMeta(connection, mintStr) {
+  try {
+    const mintPk = new PublicKey(mintStr);
+    const [pda] = PublicKey.findProgramAddressSync(
+      [new TextEncoder().encode("metadata"), TOKEN_METADATA_PROGRAM_ID.toBuffer(), mintPk.toBuffer()],
+      TOKEN_METADATA_PROGRAM_ID
+    );
+    const info = await connection.getAccountInfo(pda);
+    if (!info?.data || info.data.length < 100) return null;
+
+    const bytes = new Uint8Array(info.data);
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const dec = new TextDecoder();
+    let offset = 65;
+
+    const readBorshStr = () => {
+      if (offset + 4 > bytes.length) return "";
+      const len = view.getUint32(offset, true);
+      offset += 4;
+      if (len > 300 || offset + len > bytes.length) return "";
+      const s = dec.decode(bytes.slice(offset, offset + len)).replace(/\0/g, "").trim();
+      offset += len;
+      return s;
+    };
+
+    const name = readBorshStr();
+    const symbol = readBorshStr();
+    const uri = readBorshStr();
+    let image = "";
+
+    if (uri && uri.startsWith("http")) {
+      try {
+        const jRes = await fetch(uri);
+        if (jRes.ok) {
+          const j = await jRes.json();
+          if (j?.image) image = j.image;
+        }
+      } catch {}
+    }
+    return name || symbol ? { name, symbol, image } : null;
+  } catch {
+    return null;
+  }
+}
+
+export default function CreatedCoinsPage({ onOpenCreate, onOpenPool, onChart }) {
   const { connection } = useConnection();
   const { publicKey, sendTransaction } = useWallet();
 
   const [createdList, setCreatedList] = useState([]);
+  const [listedPoolsMap, setListedPoolsMap] = useState({});
   const [scanningWallet, setScanningWallet] = useState(false);
   const [importCa, setImportCa] = useState("");
   const [importing, setImporting] = useState(false);
@@ -39,15 +87,54 @@ export default function CreatedCoinsPage({ onOpenCreate, onOpenPool }) {
     } catch {}
   };
 
-  // Load saved localStorage coins on mount
   useEffect(() => {
     try {
       const saved = JSON.parse(localStorage.getItem("pumproyal_created_coins") || "[]");
-      if (Array.isArray(saved)) setCreatedList(saved);
+      const pools = JSON.parse(localStorage.getItem("pumproyal_listed_pools") || "[]");
+      const poolLookup = {};
+      if (Array.isArray(pools)) {
+        pools.forEach((p) => {
+          const addr = p?.baseToken?.address;
+          if (addr) poolLookup[addr] = p;
+        });
+      }
+      setListedPoolsMap(poolLookup);
+
+      // Merge any launched pool coins into createdList so both minted & pooled coins always show
+      const byMint = new Map();
+      if (Array.isArray(saved)) {
+        saved.forEach((c) => {
+          if (c?.mint) {
+            const lp = poolLookup[c.mint];
+            byMint.set(c.mint, {
+              ...c,
+              name: lp?.baseToken?.name || c.name,
+              symbol: lp?.baseToken?.symbol || c.symbol,
+              logoUrl: lp?.info?.imageUrl || c.logoUrl || "",
+            });
+          }
+        });
+      }
+      if (Array.isArray(pools)) {
+        pools.forEach((p) => {
+          const m = p?.baseToken?.address;
+          if (m && !byMint.has(m)) {
+            byMint.set(m, {
+              name: p.baseToken?.name || "Royal Coin",
+              symbol: p.baseToken?.symbol || "ROYAL",
+              mint: m,
+              supply: 1000000000,
+              decimals: 6,
+              logoUrl: p.info?.imageUrl || "",
+              createdAt: Date.now(),
+            });
+          }
+        });
+      }
+      setCreatedList(Array.from(byMint.values()));
     } catch {}
   }, []);
 
-  // Automatically scan connected Phantom/Solflare wallet for minted SPL tokens on-chain
   const syncWalletTokens = useCallback(async () => {
     if (!publicKey || !connection) return;
     setScanningWallet(true);
@@ -68,6 +155,14 @@ export default function CreatedCoinsPage({ onOpenCreate, onOpenPool }) {
       const mints = candidates.map((c) => c.mint);
       const metaByMint = new Map();
 
+      // Read on-chain Metaplex metadata for each token so real Name & 3D Logo appear
+      await Promise.all(
+        mints.slice(0, 12).map(async (m) => {
+          const onChain = await readOnChainMetaplexMeta(connection, m);
+          if (onChain) metaByMint.set(m, onChain);
+        })
+      );
+
       try {
         const dexOrigin = "https://" + ["api", "dexscreener", "com"].join(".");
         const dRes = await fetch(`${dexOrigin}/latest/dex/tokens/${mints.slice(0, 20).join(",")}`);
@@ -75,11 +170,12 @@ export default function CreatedCoinsPage({ onOpenCreate, onOpenPool }) {
           const dJson = await dRes.json();
           (dJson?.pairs || []).forEach((p) => {
             const m = p.baseToken?.address;
-            if (m && !metaByMint.has(m)) {
+            if (m) {
+              const prev = metaByMint.get(m) || {};
               metaByMint.set(m, {
-                name: p.baseToken?.name || "",
-                symbol: p.baseToken?.symbol || "",
-                logoUrl: p.info?.imageUrl || "",
+                name: prev.name || p.baseToken?.name || "",
+                symbol: prev.symbol || p.baseToken?.symbol || "",
+                image: prev.image || p.info?.imageUrl || "",
               });
             }
           });
@@ -92,25 +188,37 @@ export default function CreatedCoinsPage({ onOpenCreate, onOpenPool }) {
           if (item?.mint) map.set(item.mint, item);
         });
 
-        let added = false;
+        let changed = false;
         candidates.forEach((info) => {
           const m = info.mint;
-          if (!m || map.has(m)) return;
-          const dex = metaByMint.get(m);
-          map.set(m, {
-            name: dex?.name || `SPL Token (${m.slice(0, 4)}...${m.slice(-4)})`,
-            symbol: dex?.symbol || m.slice(0, 4).toUpperCase(),
-            mint: m,
-            supply: Number(info.tokenAmount?.uiAmount || 1000000000),
-            decimals: Number(info.tokenAmount?.decimals ?? 6),
-            logoUrl: dex?.logoUrl || "",
-            createdAt: Date.now(),
-          });
-          added = true;
+          if (!m) return;
+          const meta = metaByMint.get(m);
+          const existing = map.get(m);
+
+          if (!existing) {
+            map.set(m, {
+              name: meta?.name || `SPL Token (${m.slice(0, 4)}...${m.slice(-4)})`,
+              symbol: meta?.symbol || m.slice(0, 4).toUpperCase(),
+              mint: m,
+              supply: 1000000000,
+              decimals: Number(info.tokenAmount?.decimals ?? 6),
+              logoUrl: meta?.image || "",
+              createdAt: Date.now(),
+            });
+            changed = true;
+          } else if (meta && (!existing.logoUrl || existing.name.startsWith("SPL Token"))) {
+            map.set(m, {
+              ...existing,
+              name: meta.name || existing.name,
+              symbol: meta.symbol || existing.symbol,
+              logoUrl: meta.image || existing.logoUrl,
+            });
+            changed = true;
+          }
         });
 
         const merged = Array.from(map.values());
-        if (added) {
+        if (changed) {
           try {
             localStorage.setItem("pumproyal_created_coins", JSON.stringify(merged));
           } catch {}
@@ -126,7 +234,6 @@ export default function CreatedCoinsPage({ onOpenCreate, onOpenPool }) {
     syncWalletTokens();
   }, [syncWalletTokens]);
 
-  // Manual 1-Click Import by Contract Address (CA)
   const handleImportByCa = async (e) => {
     e.preventDefault();
     const clean = importCa.trim();
@@ -142,24 +249,27 @@ export default function CreatedCoinsPage({ onOpenCreate, onOpenPool }) {
       const mintInfo = await getMint(connection, mintPk);
       const supplyNum = Math.round(Number(mintInfo.supply) / Math.pow(10, mintInfo.decimals)) || 1000000000;
 
-      let tokenName = `SPL Token (${clean.slice(0, 4)}...${clean.slice(-4)})`;
-      let tokenSym = clean.slice(0, 5).toUpperCase();
-      let logoUrl = "";
+      const onChain = await readOnChainMetaplexMeta(connection, clean);
+      let tokenName = onChain?.name || "";
+      let tokenSym = onChain?.symbol || "";
+      let logoUrl = onChain?.image || "";
 
-      try {
-        const sRes = await fetch(`/api/search?q=${encodeURIComponent(clean)}`);
-        if (sRes.ok) {
-          const sJson = await sRes.json();
-          const hit = (sJson?.coins || [])[0];
-          if (hit?.baseToken?.name) tokenName = hit.baseToken.name;
-          if (hit?.baseToken?.symbol) tokenSym = hit.baseToken.symbol;
-          if (hit?.info?.imageUrl) logoUrl = hit.info.imageUrl;
-        }
-      } catch {}
+      if (!tokenName || !logoUrl) {
+        try {
+          const sRes = await fetch(`/api/search?q=${encodeURIComponent(clean)}`);
+          if (sRes.ok) {
+            const sJson = await sRes.json();
+            const hit = (sJson?.coins || [])[0];
+            if (!tokenName && hit?.baseToken?.name) tokenName = hit.baseToken.name;
+            if (!tokenSym && hit?.baseToken?.symbol) tokenSym = hit.baseToken.symbol;
+            if (!logoUrl && hit?.info?.imageUrl) logoUrl = hit.info.imageUrl;
+          }
+        } catch {}
+      }
 
       const record = {
-        name: tokenName,
-        symbol: tokenSym,
+        name: tokenName || `SPL Token (${clean.slice(0, 4)}...${clean.slice(-4)})`,
+        symbol: tokenSym || clean.slice(0, 5).toUpperCase(),
         mint: clean,
         supply: supplyNum,
         decimals: mintInfo.decimals,
@@ -170,12 +280,38 @@ export default function CreatedCoinsPage({ onOpenCreate, onOpenPool }) {
       const filtered = createdList.filter((x) => x.mint !== clean);
       persistCoins([record, ...filtered]);
       setImportCa("");
-      setTxMsg(`Imported ${tokenName} ($${tokenSym}) into My Coins!`);
+      setTxMsg(`Imported ${record.name} ($${record.symbol}) into My Coins!`);
     } catch {
       setTxMsg("Could not find that SPL token mint on Solana Mainnet.");
     } finally {
       setImporting(false);
     }
+  };
+
+  const openCoinChart = (item) => {
+    if (!onChart) return;
+    const activePool = listedPoolsMap[item.mint];
+    if (activePool) {
+      onChart(activePool);
+      return;
+    }
+    onChart({
+      pairAddress: item.mint,
+      createdAt: new Date(item.createdAt || Date.now()).toISOString(),
+      isFresh: true,
+      isRoyalVerified: true,
+      baseToken: {
+        address: item.mint,
+        name: item.name || "Royal Coin",
+        symbol: item.symbol || "ROYAL",
+      },
+      info: { imageUrl: item.logoUrl || "" },
+      priceUsd: 0.0000000018,
+      priceChange: { m5: 0, h1: 0, h6: 0, h24: 0 },
+      volume: { h24: 0 },
+      liquidity: { usd: 0 },
+      marketCap: 1.8,
+    });
   };
 
   const copyAddress = (mint) => {
@@ -276,10 +412,10 @@ export default function CreatedCoinsPage({ onOpenCreate, onOpenPool }) {
       <div className="bg-[#08130e] border border-emerald-500/40 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xl">
         <div>
           <h2 className="font-black text-base text-white flex items-center gap-2">
-            <Coins className="w-5 h-5 text-emerald-400" /> My Launched SPL Coins &amp; Creator Suite ({createdList.length})
+            <Coins className="w-5 h-5 text-emerald-400" /> My Launched SPL Coins &amp; Liquidity Pools ({createdList.length})
           </h2>
           <p className="text-[11px] text-emerald-200/70 mt-0.5">
-            Auto-syncs with your connected Phantom/Solflare wallet or import any minted coin by Contract Address (`CA`).
+            Shows every coin you minted or launched a liquidity pool for—click any coin to view its full live chart, market cap, and holders.
           </p>
         </div>
 
@@ -306,7 +442,6 @@ export default function CreatedCoinsPage({ onOpenCreate, onOpenPool }) {
         </div>
       </div>
 
-      {/* Import Previously Minted Coin by CA */}
       <form onSubmit={handleImportByCa} className="bg-[#08130e] border border-emerald-900/60 rounded-2xl p-3 flex flex-col sm:flex-row items-center gap-2">
         <span className="text-[11px] font-bold text-emerald-200/80 shrink-0">
           Missing an older coin? Paste CA from Phantom:
@@ -378,6 +513,7 @@ export default function CreatedCoinsPage({ onOpenCreate, onOpenPool }) {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {createdList.map((item, idx) => {
             const mint = item.mint || "";
+            const hasLivePool = Boolean(listedPoolsMap[mint]);
             const isBurnOpen = activeAction?.mint === mint && activeAction?.type === "burn";
             const isDropOpen = activeAction?.mint === mint && activeAction?.type === "airdrop";
 
@@ -387,20 +523,30 @@ export default function CreatedCoinsPage({ onOpenCreate, onOpenPool }) {
                 className="bg-[#08130e] border border-emerald-500/40 rounded-2xl p-4 space-y-3 shadow-lg"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2.5 min-w-0">
+                  <div
+                    onClick={() => openCoinChart(item)}
+                    className="flex items-center gap-2.5 min-w-0 cursor-pointer group"
+                  >
                     {item.logoUrl ? (
-                      <img src={item.logoUrl} alt={item.symbol} className="w-10 h-10 rounded-xl object-cover border border-emerald-500/40 shrink-0" />
+                      <img src={item.logoUrl} alt={item.symbol} className="w-11 h-11 rounded-xl object-cover border border-emerald-400/60 shrink-0" />
                     ) : (
-                      <div className="w-10 h-10 rounded-xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center font-black text-emerald-400 text-sm shrink-0">
+                      <div className="w-11 h-11 rounded-xl bg-emerald-500/20 border border-emerald-400/60 flex items-center justify-center font-black text-emerald-300 text-sm shrink-0">
                         {(item.symbol || "SP").slice(0, 2).toUpperCase()}
                       </div>
                     )}
                     <div className="min-w-0">
-                      <h3 className="font-black text-sm text-white truncate">
-                        {item.name || "Solana Token"} <span className="text-emerald-400">(${item.symbol || "SPL"})</span>
-                      </h3>
+                      <div className="flex items-center gap-1.5">
+                        <h3 className="font-black text-sm text-white group-hover:text-emerald-300 truncate transition">
+                          {item.name} <span className="text-emerald-400">(${item.symbol})</span>
+                        </h3>
+                        {hasLivePool && (
+                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/50 text-emerald-300 font-black text-[9px] shrink-0">
+                            <CheckCircle2 className="w-2.5 h-2.5" /> Pool Live
+                          </span>
+                        )}
+                      </div>
                       <span className="text-[10px] text-emerald-200/60 block">
-                        Supply: {Number(item.supply || 1000000000).toLocaleString("en-US")} • 100% Ownership
+                        1,000,000,000 Supply • {hasLivePool ? "80% Market / 20% Equity" : "100% Creator Owned"}
                       </span>
                     </div>
                   </div>
@@ -415,23 +561,41 @@ export default function CreatedCoinsPage({ onOpenCreate, onOpenPool }) {
                   </button>
                 </div>
 
+                {/* Live Pool Status & Full Chart Action Bar */}
                 <div className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-2.5 flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <Droplets className="w-4 h-4 text-emerald-400 shrink-0" />
                     <div>
-                      <span className="font-black text-[11px] text-white block">Add Liquidity (~0.026 SOL Total)</span>
-                      <span className="text-[10px] text-emerald-200/60">Deploy official Meteora pool on-site</span>
+                      <span className="font-black text-[11px] text-white block">
+                        {hasLivePool ? "Meteora Liquidity Pool Active" : "Launch Liquidity Pool (~0.042 SOL)"}
+                      </span>
+                      <span className="text-[10px] text-emerald-200/60">
+                        {hasLivePool ? "Listed live on pump.royal" : "80% Market Pool / 20% Creator Share"}
+                      </span>
                     </div>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => onOpenPool && onOpenPool()}
-                    className="inline-flex items-center gap-1 bg-emerald-500 hover:bg-emerald-400 text-black font-black text-[11px] px-3 py-2 rounded-lg shrink-0 transition"
-                  >
-                    <Droplets className="w-3.5 h-3.5" />
-                    <span>Create On-Site Pool</span>
-                  </button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => openCoinChart(item)}
+                      className="inline-flex items-center gap-1 bg-emerald-500/20 hover:bg-emerald-500 border border-emerald-400/50 text-emerald-300 hover:text-black font-black text-[11px] px-2.5 py-2 rounded-lg transition"
+                    >
+                      <BarChart2 className="w-3.5 h-3.5" />
+                      <span>Chart</span>
+                    </button>
+
+                    {!hasLivePool && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenPool && onOpenPool()}
+                        className="inline-flex items-center gap-1 bg-emerald-500 hover:bg-emerald-400 text-black font-black text-[11px] px-3 py-2 rounded-lg transition"
+                      >
+                        <Droplets className="w-3.5 h-3.5" />
+                        <span>Add Pool</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-2 gap-2">
