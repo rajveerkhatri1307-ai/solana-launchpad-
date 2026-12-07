@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fetchSolanaCoins } from "./fetchSolanaCoins";
 import Navbar from "./Navbar";
 import LiveTicker from "./LiveTicker";
@@ -26,6 +26,64 @@ export default function HomePage() {
   const [refreshing, setRefreshing] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
   const [chartCoin, setChartCoin] = useState(null);
+
+  // Persistent master map so coins, logos & mega-gainers NEVER disappear during background refreshes
+  const masterCoinsRef = useRef(new Map());
+  const isFetchingRef = useRef(false);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof document === "undefined") return;
+
+    const fallbackCopy = (text) => {
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = String(text ?? "");
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.top = "0";
+        ta.style.left = "-9999px";
+        ta.style.fontSize = "16px";
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        ta.setSelectionRange(0, ta.value.length);
+        const ok = document.execCommand("copy");
+        document.body.removeChild(ta);
+        return ok;
+      } catch {
+        return false;
+      }
+    };
+
+    try {
+      const origWrite = navigator.clipboard?.writeText?.bind(navigator.clipboard);
+      const safeWrite = async (text) => {
+        if (origWrite) {
+          try {
+            await origWrite(text);
+            return;
+          } catch {}
+        }
+        fallbackCopy(text);
+      };
+
+      if (!navigator.clipboard) {
+        Object.defineProperty(navigator, "clipboard", {
+          value: { writeText: safeWrite },
+          configurable: true,
+        });
+      } else {
+        try {
+          navigator.clipboard.writeText = safeWrite;
+        } catch {
+          Object.defineProperty(navigator, "clipboard", {
+            value: { ...navigator.clipboard, writeText: safeWrite },
+            configurable: true,
+          });
+        }
+      }
+    } catch {}
+  }, []);
 
   useEffect(() => {
     try {
@@ -54,16 +112,51 @@ export default function HomePage() {
   const addAlert = (item) => saveList("pumproyal_alerts", setAlerts, (p) => [item, ...p]);
   const deleteAlert = (id) => saveList("pumproyal_alerts", setAlerts, (p) => p.filter((a) => a.id !== id));
 
-  const loadCoins = async (manual = false) => {
+  const loadCoins = useCallback(async (manual = false) => {
+    if (isFetchingRef.current) return;
+    isFetchingRef.current = true;
     if (manual) setRefreshing(true);
+
     try {
       const list = await fetchSolanaCoins(1);
       if (Array.isArray(list) && list.length > 0) {
-        const sliced = list.slice(0, 120000);
-        setAllCoins(sliced);
+        const map = masterCoinsRef.current;
+
+        for (const c of list) {
+          const addr = c?.baseToken?.address || "";
+          const sym = (c?.baseToken?.symbol || "").toUpperCase();
+          if (!addr) continue;
+          const key = addr.length >= 32 ? addr : `GLOBAL_${sym || addr}`;
+          const prev = map.get(key);
+
+          if (!prev) {
+            map.set(key, c);
+          } else {
+            // Merge without ever losing existing logo, sparkline, age, or live stats
+            const hasNewPrice = Number(c.priceUsd || 0) > 0;
+            map.set(key, {
+              ...prev,
+              ...c,
+              createdAt: c.createdAt || prev.createdAt || null,
+              priceUsd: hasNewPrice ? c.priceUsd : prev.priceUsd,
+              priceChange: hasNewPrice ? c.priceChange : prev.priceChange,
+              volume: hasNewPrice && Number(c.volume?.h24 || 0) > 0 ? c.volume : prev.volume,
+              liquidity: hasNewPrice && Number(c.liquidity?.usd || 0) > 0 ? c.liquidity : prev.liquidity,
+              marketCap: hasNewPrice && Number(c.marketCap || 0) > 0 ? c.marketCap : prev.marketCap,
+              sparkline: (Array.isArray(c.sparkline) && c.sparkline.length > 2) ? c.sparkline : prev.sparkline,
+              info: {
+                imageUrl: c.info?.imageUrl || prev.info?.imageUrl || "",
+              },
+            });
+          }
+        }
+
+        const mergedArr = Array.from(map.values()).slice(0, 120000);
+        setAllCoins(mergedArr);
+
         setAlerts((prev) =>
           prev.map((a) => {
-            const c = sliced.find((x) => x.baseToken?.address === a.addr);
+            const c = map.get(a.addr);
             if (!c) return a;
             const hit = a.direction === "above" ? Number(c.priceUsd || 0) >= a.target : Number(c.priceUsd || 0) <= a.target;
             return hit ? { ...a, triggered: true } : a;
@@ -71,18 +164,22 @@ export default function HomePage() {
         );
       }
     } catch {} finally {
+      isFetchingRef.current = false;
       setLoading(false);
       setRefreshing(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    loadCoins();
+    loadCoins(false);
+    // Refresh full list gently every 45s while 1-second price stream updates prices smoothly
     const id = setInterval(() => {
-      if (!showCreate && !chartCoin && document.visibilityState === "visible") loadCoins(false);
-    }, 15000);
+      if (!showCreate && !chartCoin && document.visibilityState === "visible") {
+        loadCoins(false);
+      }
+    }, 45000);
     return () => clearInterval(id);
-  }, [showCreate, chartCoin]);
+  }, [loadCoins, showCreate, chartCoin]);
 
   const hotCoins = useMemo(
     () =>
