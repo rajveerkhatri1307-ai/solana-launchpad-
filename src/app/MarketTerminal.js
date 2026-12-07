@@ -58,7 +58,10 @@ export default function MarketTerminal({
     try {
       const bnUrl = "https://" + ["api", "binance", "com"].join(".") + "/api/v3/ticker/24hr";
       const gtOrigin = "https://" + ["api", "geckoterminal", "com"].join(".") + "/api/v2/networks/solana";
-      const cgUrl = "https://" + ["api", "coingecko", "com"].join(".") + "/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=150&page=1&sparkline=true&price_change_percentage=1h,24h";
+      const cgUrl =
+        "https://" +
+        ["api", "coingecko", "com"].join(".") +
+        "/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&page=1&sparkline=true&price_change_percentage=1h,24h";
       const gtHeaders = { Accept: "application/json;version=20230302" };
 
       const [bnRes, gtTrend, gtNew, cgRes] = await Promise.allSettled([
@@ -73,7 +76,9 @@ export default function MarketTerminal({
       [gtTrend, gtNew].forEach((res, idx) => {
         if (res.status !== "fulfilled" || !Array.isArray(res.value?.data)) return;
         const metaMap = new Map();
-        (res.value.included || []).forEach((x) => { if (x.type === "token") metaMap.set(x.id, x.attributes || {}); });
+        (res.value.included || []).forEach((x) => {
+          if (x.type === "token") metaMap.set(x.id, x.attributes || {});
+        });
         res.value.data.forEach((pool) => {
           const attr = pool.attributes || {};
           const baseId = pool.relationships?.base_token?.data?.id || "";
@@ -109,7 +114,13 @@ export default function MarketTerminal({
           const sym = (c.symbol || "").toUpperCase();
           if (!sym) return;
           const spark = Array.isArray(c.sparkline_in_7d?.price) ? c.sparkline_in_7d.price.slice(-48) : null;
-          cgBySym.set(sym, { image: c.image || "", mcap: Number(c.market_cap || 0), name: c.name || sym, spark, h1: Number(c.price_change_percentage_1h_in_currency || 0) });
+          cgBySym.set(sym, {
+            image: c.image || "",
+            mcap: Number(c.market_cap || 0),
+            name: c.name || sym,
+            spark,
+            h1: Number(c.price_change_percentage_1h_in_currency || 0),
+          });
           merged.set(`GLOBAL_${sym}`, {
             pairAddress: `${sym}USDT`,
             baseToken: { address: c.id || sym, name: (c.name || sym).slice(0, 28), symbol: sym.slice(0, 12) },
@@ -140,12 +151,13 @@ export default function MarketTerminal({
           if (!price || vol < 10000) return;
 
           const extra = cgBySym.get(sym);
+          const fallbackIcon = `https://coincap.io{sym.toLowerCase()}@2x.png`;
           const key = `GLOBAL_${sym}`;
           const prev = merged.get(key);
           merged.set(key, {
             pairAddress: t.symbol,
             baseToken: { address: prev?.baseToken?.address || sym, name: extra?.name || sym, symbol: sym },
-            info: { imageUrl: extra?.image || prev?.info?.imageUrl || "" },
+            info: { imageUrl: extra?.image || prev?.info?.imageUrl || fallbackIcon },
             priceUsd: price,
             sparkline: extra?.spark || prev?.sparkline || null,
             priceChange: {
@@ -199,6 +211,8 @@ export default function MarketTerminal({
       if (!addr) return;
       const key = addr.length >= 32 ? addr : `GLOBAL_${sym || addr}`;
       const existing = map.get(key);
+      const fallbackLogo = sym ? `https://coincap.io{sym.toLowerCase()}@2x.png` : "";
+
       if (
         !existing ||
         Number(c.priceUsd || 0) > Number(existing.priceUsd || 0) ||
@@ -214,10 +228,13 @@ export default function MarketTerminal({
                 priceUsd: Number(c.priceUsd || 0) > 0 ? c.priceUsd : existing.priceUsd,
                 priceChange: Number(c.priceUsd || 0) > 0 ? c.priceChange : existing.priceChange,
                 isRoyalVerified: Boolean(c.isRoyalVerified || existing.isRoyalVerified),
-                info: { imageUrl: c.info?.imageUrl || existing.info?.imageUrl || "" },
+                info: { imageUrl: c.info?.imageUrl || existing.info?.imageUrl || fallbackLogo },
                 sparkline: c.sparkline || existing.sparkline,
               }
-            : c
+            : {
+                ...c,
+                info: { imageUrl: c.info?.imageUrl || fallbackLogo },
+              }
         );
       }
     };
