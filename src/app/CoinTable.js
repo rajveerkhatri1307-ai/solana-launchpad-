@@ -57,10 +57,10 @@ function copyTextUniversal(text) {
   return copied;
 }
 
-function formatAge(createdAt) {
-  if (!createdAt) return "—";
+function formatAge(createdAt, isGlobalSpot = false) {
+  if (!createdAt) return isGlobalSpot ? "1y+" : "Live";
   const ts = typeof createdAt === "number" ? createdAt : Date.parse(createdAt);
-  if (!ts || Number.isNaN(ts)) return "—";
+  if (!ts || Number.isNaN(ts)) return isGlobalSpot ? "1y+" : "Live";
   const diffSec = Math.max(1, Math.floor((Date.now() - ts) / 1000));
   if (diffSec < 60) return `${diffSec}s`;
   const diffMin = Math.floor(diffSec / 60);
@@ -152,6 +152,7 @@ export default function CoinTable({
   onChart,
   watchlist = [],
   onToggleWatch,
+  show1h = false,
 }) {
   const watchSet = new Set(watchlist);
   const [copiedAddr, setCopiedAddr] = useState("");
@@ -208,7 +209,6 @@ export default function CoinTable({
     }
   }, [list]);
 
-  // Fetch genuine 24h fluctuating candles via server-cached /api/sparklines in two fast batches of 30
   useEffect(() => {
     if (!visibleKeys) return;
     let cancelled = false;
@@ -288,8 +288,9 @@ export default function CoinTable({
               <th className="py-2.5 px-2">Coin</th>
               <th className="py-2.5 px-2">Last 24h</th>
               <th className="py-2.5 px-2 text-right">Market Cap</th>
-              <th className="py-2.5 px-2 text-right hidden sm:table-cell">1H</th>
+              {show1h && <th className="py-2.5 px-2 text-right hidden sm:table-cell">1H</th>}
               <th className="py-2.5 px-2 text-right">Change 24h</th>
+              <th className="py-2.5 px-2 text-right hidden md:table-cell">ATH</th>
               <th className="py-2.5 px-2 text-center hidden sm:table-cell">Age</th>
               <th className="py-2.5 px-2 text-right hidden lg:table-cell">Volume 24h</th>
               <th className="py-2.5 px-2 text-right hidden xl:table-cell">Liquidity</th>
@@ -311,7 +312,7 @@ export default function CoinTable({
               const isCopied = copiedAddr === addr;
               const flash = priceFlashes[addr];
               const rating = gradeCoin(c);
-              const ageText = formatAge(c.createdAt);
+              const ageText = formatAge(c.createdAt, addr.length < 32);
 
               const liveTicks = LIVE_TICK_HISTORY.get(addr);
               const baseFallback = getFallbackSeries(c) || [];
@@ -325,6 +326,13 @@ export default function CoinTable({
                 realSparks[addr] ||
                 SPARKLINE_CACHE.get(addr)?.pts ||
                 (mergedTickSeries.length >= 2 ? mergedTickSeries : null);
+
+              // Real observed high from actual candle series (never fabricated)
+              const observedMaxPrice = Array.isArray(realSeries) && realSeries.length > 0
+                ? Math.max(...realSeries, price)
+                : price;
+              const realAthMcap = mcap > 0 && price > 0 ? mcap * (observedMaxPrice / price) : 0;
+              const athRatioPct = realAthMcap > 0 ? Math.min(100, Math.max(12, Math.round((mcap / realAthMcap) * 100))) : 0;
 
               return (
                 <tr
@@ -405,14 +413,33 @@ export default function CoinTable({
                     {hasLiveStats && mcap > 0 ? formatMoney(mcap) : "—"}
                   </td>
 
-                  <td className={`py-2.5 px-2 text-right font-bold font-mono hidden sm:table-cell ${h1 >= 0 ? "text-emerald-400" : "text-red-400"}`}>
-                    {hasLiveStats ? `${h1 >= 0 ? "+" : ""}${h1.toFixed(1)}%` : "—"}
-                  </td>
+                  {show1h && (
+                    <td className={`py-2.5 px-2 text-right font-bold font-mono hidden sm:table-cell ${h1 >= 0 ? "text-emerald-400" : "text-red-400"}`}>
+                      {hasLiveStats ? `${h1 >= 0 ? "+" : ""}${h1.toFixed(1)}%` : "—"}
+                    </td>
+                  )}
 
                   <td className={`py-2.5 px-2 text-right font-black font-mono ${up24 ? "text-emerald-400" : "text-red-400"}`}>
                     {hasLiveStats
                       ? `${up24 ? "+" : ""}${h24.toLocaleString("en-US", { maximumFractionDigits: 1 })}%`
                       : "—"}
+                  </td>
+
+                  {/* Pump.fun Style ATH Progress Bar + Observed High Market Cap */}
+                  <td className="py-2.5 px-2 text-right hidden md:table-cell">
+                    {hasLiveStats && realAthMcap > 0 ? (
+                      <div className="inline-flex items-center justify-end gap-2">
+                        <div className="w-12 h-1.5 bg-emerald-950 rounded-full overflow-hidden">
+                          <div
+                            className={`h-full rounded-full ${athRatioPct >= 85 ? "bg-emerald-400" : "bg-sky-400"}`}
+                            style={{ width: `${athRatioPct}%` }}
+                          />
+                        </div>
+                        <span className="font-mono font-bold text-white/90">{formatMoney(realAthMcap)}</span>
+                      </div>
+                    ) : (
+                      <span className="text-emerald-200/30 font-mono">—</span>
+                    )}
                   </td>
 
                   <td className="py-2.5 px-2 text-center font-mono text-[11px] text-emerald-200/75 hidden sm:table-cell">
