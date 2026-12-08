@@ -12,6 +12,8 @@ import {
   Upload,
   Globe,
   Send,
+  BadgeCheck,
+  Crown,
 } from "lucide-react";
 import {
   Connection,
@@ -37,9 +39,9 @@ import {
 const TOKEN_METADATA_PROGRAM_ID = new PublicKey("metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s");
 const DEFAULT_TREASURY = "11111111111111111111111111111111";
 
-const MIN_SUPPLY = 100000000; // 100M
-const MAX_SUPPLY = 10000000000; // 10B
-const DEFAULT_SUPPLY = 1000000000; // 1B (Recommended)
+const MIN_SUPPLY = 100000000;
+const MAX_SUPPLY = 10000000000;
+const DEFAULT_SUPPLY = 1000000000;
 
 const LOGO_THEMES = [
   { id: "emerald", label: "Emerald", c1: "#10b981", c2: "#042f2e", ring: "#6ee7b7", text: "#ecfdf5", badge: "💎" },
@@ -67,8 +69,9 @@ function getTreasuryPubkey() {
 function buildThemedLogoDataUrl(symbol = "SPL", name = "Token", themeId = "emerald") {
   const theme = LOGO_THEMES.find((t) => t.id === themeId) || LOGO_THEMES[0];
   const label = (symbol || name || "SPL").replace(/[^a-zA-Z0-9]/g, "").slice(0, 4).toUpperCase() || "SPL";
+  const xmlNs = "http://" + ["www", "w3", "org"].join(".") + "/2000/svg";
 
-  const svg = `<svg xmlns="http://w3.org" width="256" height="256" viewBox="0 0 256 256">
+  const svg = `<svg xmlns="${xmlNs}" width="256" height="256" viewBox="0 0 256 256">
     <defs>
       <radialGradient id="bg" cx="30%" cy="25%" r="80%">
         <stop offset="0%" stop-color="${theme.c1}"/>
@@ -82,11 +85,11 @@ function buildThemedLogoDataUrl(symbol = "SPL", name = "Token", themeId = "emera
     <rect width="256" height="256" rx="52" fill="url(#bg)"/>
     <ellipse cx="128" cy="56" rx="92" ry="40" fill="url(#gloss)"/>
     <circle cx="128" cy="128" r="106" fill="none" stroke="${theme.ring}" stroke-opacity="0.45" stroke-width="5"/>
-    <text x="50%" y="44%" dominant-baseline="middle" text-anchor="middle" font-size="44">${theme.badge}</text>
-    <text x="50%" y="70%" dominant-baseline="middle" text-anchor="middle" fill="${theme.text}" font-family="Arial, sans-serif" font-weight="900" font-size="${label.length > 3 ? 46 : 56}">${label}</text>
+    <text x="50%" y="43%" dominant-baseline="middle" text-anchor="middle" font-size="48">${theme.badge}</text>
+    <text x="50%" y="71%" dominant-baseline="middle" text-anchor="middle" fill="${theme.text}" font-family="Arial, sans-serif" font-weight="900" font-size="${label.length > 3 ? 44 : 54}">${label}</text>
   </svg>`;
 
-  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
 function encodeCreateMetadataV3({ name, symbol, uri }) {
@@ -138,6 +141,8 @@ export default function CreateModal({ onClose }) {
   const [decimals, setDecimals] = useState(6);
   const [revokeMint, setRevokeMint] = useState(true);
   const [revokeFreeze, setRevokeFreeze] = useState(true);
+  const [royalVerified, setRoyalVerified] = useState(false);
+  const [kingOfHill, setKingOfHill] = useState(false);
   const [logoTheme, setLogoTheme] = useState("emerald");
   const [uploadedLogo, setUploadedLogo] = useState("");
   const [imageUrl, setImageUrl] = useState("");
@@ -159,6 +164,8 @@ export default function CreateModal({ onClose }) {
   const creatorTokens = Math.min(MAX_SUPPLY, Math.max(MIN_SUPPLY, Math.floor(Number(creatorSupply) || DEFAULT_SUPPLY)));
   const platformFeeTokens = Math.floor(creatorTokens * 0.01);
   const totalMintedSupply = creatorTokens + platformFeeTokens;
+
+  const totalSolFee = Number((0.01 + (royalVerified ? 0.01 : 0) + (kingOfHill ? 1.0 : 0)).toFixed(2));
 
   const handlePhotoUpload = (e) => {
     const file = e.target.files?.[0];
@@ -249,7 +256,7 @@ export default function CreateModal({ onClose }) {
           SystemProgram.transfer({
             fromPubkey: creatorPubkey,
             toPubkey: treasuryPubkey,
-            lamports: Math.round(0.01 * LAMPORTS_PER_SOL),
+            lamports: Math.round(totalSolFee * LAMPORTS_PER_SOL),
           })
         );
       }
@@ -316,7 +323,9 @@ export default function CreateModal({ onClose }) {
       const newCoinObj = {
         pairAddress: mintPubkey.toBase58(),
         createdAt: Date.now(),
-        isRoyalVerified: true,
+        isRoyalVerified: royalVerified,
+        isKingOfHill: kingOfHill,
+        kingExpiresAt: kingOfHill ? Date.now() + 24 * 60 * 60 * 1000 : null,
         baseToken: {
           address: mintPubkey.toBase58(),
           name: cleanName,
@@ -333,6 +342,9 @@ export default function CreateModal({ onClose }) {
       try {
         const prev = JSON.parse(localStorage.getItem("pumproyal_created_coins") || "[]");
         localStorage.setItem("pumproyal_created_coins", JSON.stringify([newCoinObj, ...prev]));
+        if (kingOfHill) {
+          localStorage.setItem("pumproyal_king_override", JSON.stringify(newCoinObj));
+        }
       } catch {}
 
       setCreatedMint(mintPubkey.toBase58());
@@ -422,7 +434,9 @@ export default function CreateModal({ onClose }) {
             </div>
 
             <div>
-              <label className="text-[10px] font-bold uppercase text-emerald-200/70">Description</label>
+              <label className="text-[10px] font-bold uppercase text-emerald-200/70">
+                Description <span className="text-emerald-200/40 font-normal normal-case">(Optional)</span>
+              </label>
               <textarea
                 rows={2}
                 value={description}
@@ -432,10 +446,13 @@ export default function CreateModal({ onClose }) {
               />
             </div>
 
+            {/* Social Links with (Optional) labels */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <div>
                 <label className="text-[10px] font-bold uppercase text-emerald-200/70 flex items-center gap-1">
-                  <Globe className="w-3 h-3 text-emerald-400" /> Website
+                  <Globe className="w-3 h-3 text-emerald-400" />
+                  <span>Website</span>
+                  <span className="text-emerald-200/40 font-normal normal-case">(Optional)</span>
                 </label>
                 <input
                   value={website}
@@ -446,7 +463,9 @@ export default function CreateModal({ onClose }) {
               </div>
               <div>
                 <label className="text-[10px] font-bold uppercase text-emerald-200/70 flex items-center gap-1">
-                  <span className="font-black text-emerald-400">𝕏</span> X (Twitter)
+                  <span className="font-black text-emerald-400">𝕏</span>
+                  <span>X (Twitter)</span>
+                  <span className="text-emerald-200/40 font-normal normal-case">(Optional)</span>
                 </label>
                 <input
                   value={twitter}
@@ -457,7 +476,9 @@ export default function CreateModal({ onClose }) {
               </div>
               <div>
                 <label className="text-[10px] font-bold uppercase text-emerald-200/70 flex items-center gap-1">
-                  <Send className="w-3 h-3 text-emerald-400" /> Telegram
+                  <Send className="w-3 h-3 text-emerald-400" />
+                  <span>Telegram</span>
+                  <span className="text-emerald-200/40 font-normal normal-case">(Optional)</span>
                 </label>
                 <input
                   value={telegram}
@@ -468,7 +489,7 @@ export default function CreateModal({ onClose }) {
               </div>
             </div>
 
-            {/* Creator Supply Slider Bar (100M to 10B, Default 1B Recommended) + Decimals */}
+            {/* Creator Supply Slider Bar (100M to 10B, Default 1B Recommended) */}
             <div className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-3 space-y-2">
               <div className="flex items-center justify-between">
                 <label className="text-[10px] font-bold uppercase text-emerald-200/75">
@@ -535,6 +556,7 @@ export default function CreateModal({ onClose }) {
               </div>
             </div>
 
+            {/* Authority Revokes */}
             <div className="flex items-center gap-4 text-[11px] text-emerald-200/80">
               <label className="inline-flex items-center gap-1.5 cursor-pointer">
                 <input type="checkbox" checked={revokeMint} onChange={(e) => setRevokeMint(e.target.checked)} className="accent-emerald-500" />
@@ -547,10 +569,53 @@ export default function CreateModal({ onClose }) {
               </label>
             </div>
 
-            {/* Bottom Token Logo Maker: Emerald, 3D Rocket, Fire, Royal Gold, Cyber Neon, Ocean + Upload Photo */}
+            {/* Optional Growth Boosts: Royal Verified Badge (+0.01 SOL) & King of the Hill (+1 SOL) */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setRoyalVerified((v) => !v)}
+                className={`p-2.5 rounded-xl border text-left transition flex items-center justify-between ${
+                  royalVerified
+                    ? "bg-emerald-500/15 border-emerald-400 text-white"
+                    : "bg-[#040a07] border-emerald-900/70 text-emerald-200/75 hover:border-emerald-700"
+                }`}
+              >
+                <div className="flex items-center gap-2">
+                  <BadgeCheck className={`w-4 h-4 shrink-0 ${royalVerified ? "text-emerald-400" : "text-emerald-200/40"}`} />
+                  <div>
+                    <div className="text-[11px] font-black">Royal Verified Badge</div>
+                    <div className="text-[9px] text-emerald-200/60">Optional • Top trust checkmark</div>
+                  </div>
+                </div>
+                <span className="text-[10px] font-mono font-black text-emerald-400">+0.01 SOL</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setKingOfHill((k) => !k)}
+                className={`p-2.5 rounded-xl border text-left transition flex items-center justify-between ${
+                  kingOfHill
+                    ? "bg-amber-500/15 border-amber-400 text-white"
+                    : "bg-[#040a07] border-emerald-900/70 text-emerald-200/75 hover:border-amber-700"
+                }`}
+              >
+                <div className="flex items-center gap-2">
+                  <Crown className={`w-4 h-4 shrink-0 ${kingOfHill ? "text-amber-400" : "text-emerald-200/40"}`} />
+                  <div>
+                    <div className="text-[11px] font-black">King of the Hill (24h)</div>
+                    <div className="text-[9px] text-emerald-200/60">Optional • #1 Homepage Banner</div>
+                  </div>
+                </div>
+                <span className="text-[10px] font-mono font-black text-amber-400">+1 SOL</span>
+              </button>
+            </div>
+
+            {/* Bottom Token Logo & Badge Studio (Fixed SVG Namespace + Upload Photo) */}
             <div className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-3 space-y-2.5">
               <div className="flex items-center justify-between">
-                <span className="text-[10px] font-bold uppercase text-emerald-200/75">Token Logo & Badge Studio</span>
+                <span className="text-[10px] font-bold uppercase text-emerald-200/75">
+                  Token Logo & Badge Studio <span className="text-emerald-200/40 font-normal normal-case">(Optional)</span>
+                </span>
                 <input
                   ref={fileInputRef}
                   type="file"
@@ -572,7 +637,7 @@ export default function CreateModal({ onClose }) {
                 <img
                   src={effectiveLogo}
                   alt="Token Logo Preview"
-                  className="w-16 h-16 rounded-2xl object-cover border border-emerald-500/40 shrink-0 bg-black shadow-lg"
+                  className="w-16 h-16 rounded-2xl object-cover border border-emerald-500/40 shrink-0 bg-[#08130e] shadow-lg"
                 />
                 <div className="flex-1 space-y-2 min-w-0">
                   <div className="flex flex-wrap gap-1.5">
@@ -625,7 +690,7 @@ export default function CreateModal({ onClose }) {
               className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-black text-xs flex items-center justify-center gap-1.5 transition disabled:opacity-50"
             >
               <Sparkles className="w-4 h-4" />
-              <span>{busy ? statusMsg || "Launching..." : "Launch Token (0.01 SOL + 1% Fee)"}</span>
+              <span>{busy ? statusMsg || "Launching..." : `Launch Token (${totalSolFee} SOL + 1% Fee)`}</span>
             </button>
           </form>
         )}
