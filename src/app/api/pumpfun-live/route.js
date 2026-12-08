@@ -32,7 +32,7 @@ export async function GET() {
 
   const map = new Map();
 
-  // 1. Parse Raydium Live Standard & Pump.fun Graduated Pools (real 24h volume, TVL, price & ...pump mints)
+  // 1. Parse Raydium Live Standard & Pump.fun Graduated Pools
   [rayVolRes, rayNewRes].forEach((res) => {
     const rows = res.status === "fulfilled" ? res.value?.data?.data : null;
     if (!Array.isArray(rows)) return;
@@ -50,17 +50,16 @@ export async function GET() {
       const tvl = Number(pool?.tvl || 0);
       const vol24 = Number(pool?.day?.volume || 0);
       const pMin = Number(pool?.day?.priceMin || 0);
-      const pMax = Number(pool?.day?.priceMax || 0);
       const pNow = Number(pool?.price || 0);
+      const isPump = mint.endsWith("pump");
 
-      // Compute real 24h % move from Raydium pool's actual 24h low -> current/high
       const pct24 = pMin > 0 && pNow > pMin ? Number((((pNow - pMin) / pMin) * 100).toFixed(1)) : 0;
 
       if (!map.has(mint)) {
         map.set(mint, {
           pairAddress: pool?.id || mint,
           createdAt: pool?.openTime ? Number(pool.openTime) * 1000 : null,
-          isPumpMarket: mint.endsWith("pump"),
+          isPumpMarket: isPump,
           baseToken: {
             address: mint,
             name: String(token?.name || token?.symbol || "Solana Token").slice(0, 28),
@@ -78,14 +77,13 @@ export async function GET() {
           },
           volume: { h24: Math.round(vol24) },
           liquidity: { usd: Math.round(tvl) },
-          marketCap: pNow > 0 ? Math.round(pNow * 1000000000) : Math.round(tvl * 2.5),
-          _pMax: pMax,
+          marketCap: isPump && pNow > 0 ? Math.round(pNow * 1000000000) : Math.round(tvl * 2.5),
         });
       }
     });
   });
 
-  // 2. Parse Jupiter Birdeye-Trending & Pump.fun Community Tokens (with official logos)
+  // 2. Parse Jupiter Birdeye-Trending & Pump.fun Community Tokens
   [jupTrendRes, jupCommRes].forEach((res) => {
     if (res.status !== "fulfilled" || !Array.isArray(res.value)) return;
     const pumpFirst = [...res.value].sort((a, b) => {
@@ -128,7 +126,7 @@ export async function GET() {
     }
   });
 
-  // 3. Batch-hydrate live USD prices via Jupiter Price API v2 + DexScreener for all collected mints
+  // 3. Batch-hydrate live USD prices & exact Market Caps via Jupiter Price v2 + DexScreener
   const allMints = Array.from(map.keys()).slice(0, 100);
   if (allMints.length > 0) {
     try {
@@ -141,7 +139,9 @@ export async function GET() {
           const item = map.get(mint);
           if (item && usd > 0) {
             item.priceUsd = usd;
-            if (!item.marketCap) item.marketCap = Math.round(usd * 1000000000);
+            if (!item.marketCap && mint.endsWith("pump")) {
+              item.marketCap = Math.round(usd * 1000000000);
+            }
           }
         }
       }
