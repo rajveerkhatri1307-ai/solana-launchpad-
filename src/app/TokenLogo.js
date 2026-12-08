@@ -14,6 +14,7 @@ export default function TokenLogo({ src, mint = "", symbol = "SP", sizeClass = "
   const symUpper = cleanSym.toUpperCase();
 
   const dexCdn = "https://" + ["dd", "dexscreener", "com"].join(".");
+  const pumpImgCdn = "https://" + ["image", "pump", "fun"].join(".");
   const bnbOrigin = "https://" + ["bin", "bnbstatic", "com"].join(".");
   const coincapOrigin = "https://" + ["assets", "coincap", "io"].join(".");
   const ghIconsOrigin = "https://" + ["raw", "githubusercontent", "com"].join(".");
@@ -22,7 +23,7 @@ export default function TokenLogo({ src, mint = "", symbol = "SP", sizeClass = "
     () => RESOLVED_MINT_LOGOS.get(cleanMint) || RESOLVED_SYM_LOGOS.get(symUpper) || ""
   );
 
-  // Auto-resolve missing logos for both Solana mints (DexScreener) and global spot symbols (CoinGecko Search)
+  // Auto-resolve missing logos from DexScreener + GeckoTerminal On-Chain Metadata (for Solana) or CoinGecko (for Global)
   useEffect(() => {
     if (src && src.startsWith("http")) return;
     if (isSolanaMint && RESOLVED_MINT_LOGOS.has(cleanMint)) return;
@@ -32,14 +33,28 @@ export default function TokenLogo({ src, mint = "", symbol = "SP", sizeClass = "
 
     if (isSolanaMint) {
       const dexApi = "https://" + ["api", "dexscreener", "com"].join(".") + `/latest/dex/tokens/${cleanMint}`;
+      const gtTokenApi = "https://" + ["api", "geckoterminal", "com"].join(".") + `/api/v2/networks/solana/tokens/${cleanMint}`;
+
       fetch(dexApi)
         .then((r) => (r.ok ? r.json() : null))
         .then((j) => {
-          if (cancelled) return;
+          if (cancelled) return null;
           const img = (j?.pairs || []).find((p) => p?.info?.imageUrl)?.info?.imageUrl || "";
-          if (img) {
+          if (img && img.startsWith("http")) {
             RESOLVED_MINT_LOGOS.set(cleanMint, img);
             setFetchedLogo(img);
+            return "found";
+          }
+          return fetch(gtTokenApi, { headers: { Accept: "application/json;version=20230302" } }).then((r2) =>
+            r2.ok ? r2.json() : null
+          );
+        })
+        .then((gtJson) => {
+          if (cancelled || !gtJson || gtJson === "found") return;
+          const gtImg = gtJson?.data?.attributes?.image_url || "";
+          if (gtImg && gtImg.startsWith("http") && !gtImg.includes("missing")) {
+            RESOLVED_MINT_LOGOS.set(cleanMint, gtImg);
+            setFetchedLogo(gtImg);
           }
         })
         .catch(() => {});
@@ -69,6 +84,7 @@ export default function TokenLogo({ src, mint = "", symbol = "SP", sizeClass = "
     fetchedLogo,
     isSolanaMint ? `${dexCdn}/ds-data/tokens/solana/${cleanMint}.png` : "",
     isSolanaMint ? `${dexCdn}/ds-data/tokens/solana/${cleanMint}.webp` : "",
+    isSolanaMint ? `${pumpImgCdn}/token/${cleanMint}` : "",
     symUpper ? `${bnbOrigin}/static/assets/logos/${symUpper}.png` : "",
     symLower ? `${coincapOrigin}/assets/icons/${symLower}@2x.png` : "",
     symLower ? `${ghIconsOrigin}/spothq/cryptocurrency-icons/master/128/color/${symLower}.png` : "",
