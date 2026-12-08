@@ -72,7 +72,6 @@ export default function MarketTerminal({
     return () => clearTimeout(id);
   }, [query]);
 
-  // Base list built only when allCoins or localListedPools change
   const baseCoins = useMemo(() => {
     const map = new Map();
     const upsert = (c) => {
@@ -107,7 +106,6 @@ export default function MarketTerminal({
     [baseCoins]
   );
 
-  // Helper to resolve the freshest real Market Cap for any coin
   const getTrueMcap = useCallback(
     (c) => {
       const addr = c?.baseToken?.address || "";
@@ -175,7 +173,6 @@ export default function MarketTerminal({
 
   useEverySecondPrices(pageSlice, handleSecondTicks);
 
-  // Apply live ticks to the 100 items on the current page and guarantee strict mcap order when on Big Market Cap
   const visible = useMemo(() => {
     const updated = pageSlice.map((c) => {
       const addr = c.baseToken?.address || "";
@@ -318,7 +315,14 @@ export default function MarketTerminal({
       ) : view === "grid" ? (
         <CoinGrid list={visible} formatMoney={formatMoney} onChart={onChart} watchlist={watchlist} onToggleWatch={onToggleWatch} />
       ) : (
-        <CoinTable list={visible} formatMoney={formatMoney} onChart={onChart} watchlist={watchlist} onToggleWatch={onToggleWatch} />
+        <CoinTable
+          list={visible}
+          formatMoney={formatMoney}
+          onChart={onChart}
+          watchlist={watchlist}
+          onToggleWatch={onToggleWatch}
+          show1h={filter === "movers"}
+        />
       )}
 
       {totalPages > 1 && (
