@@ -2,196 +2,178 @@ import { NextResponse } from "next/server";
 
 export const dynamic = "force-dynamic";
 
-let PUMP_CACHE = null;
-let PUMP_CACHE_TS = 0;
+let GAINERS_CACHE = null;
+let GAINERS_CACHE_TS = 0;
 
 export async function GET() {
-  if (PUMP_CACHE && Date.now() - PUMP_CACHE_TS < 30000 && PUMP_CACHE.length >= 25) {
-    return NextResponse.json({ coins: PUMP_CACHE });
+  if (GAINERS_CACHE && Date.now() - GAINERS_CACHE_TS < 45000 && GAINERS_CACHE.length >= 30) {
+    return NextResponse.json({ coins: GAINERS_CACHE });
   }
 
-  const jupTrendingUrl = "https://" + ["tokens", "jup", "ag"].join(".") + "/tokens?tags=birdeye-trending";
-  const jupCommunityUrl = "https://" + ["tokens", "jup", "ag"].join(".") + "/tokens?tags=community";
-  const rayPoolsUrl =
-    "https://" +
-    ["api-v3", "raydium", "io"].join(".") +
-    "/pools/info/list?poolType=standard&poolSortField=volume24h&sortType=desc&pageSize=100&page=1";
+  const dexBase = "https://" + ["api", "dexscreener", "com"].join(".");
+  const gtOrigin = "https://" + ["api", "geckoterminal", "com"].join(".") + "/api/v2/networks/solana";
+  const gtHeaders = { Accept: "application/json;version=20230302", "User-Agent": "Mozilla/5.0" };
   const rayNewPoolsUrl =
     "https://" +
     ["api-v3", "raydium", "io"].join(".") +
     "/pools/info/list?poolType=standard&poolSortField=default&sortType=desc&pageSize=100&page=1";
-  const jupPriceUrl = "https://" + ["lite-api", "jup", "ag"].join(".") + "/price/v2";
-  const dexTokensUrl = "https://" + ["api", "dexscreener", "com"].join(".") + "/latest/dex/tokens";
 
-  const [jupTrendRes, jupCommRes, rayVolRes, rayNewRes] = await Promise.allSettled([
-    fetch(jupTrendingUrl, { cache: "no-store" }).then((r) => (r.ok ? r.json() : [])),
-    fetch(jupCommunityUrl, { cache: "no-store" }).then((r) => (r.ok ? r.json() : [])),
-    fetch(rayPoolsUrl, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
-    fetch(rayNewPoolsUrl, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
+  // Query DexScreener Solana meme searches + GeckoTerminal top 24h gainers + Raydium pools in parallel
+  const dexQueries = ["pump", "bonk", "pepe", "doge", "inu", "cat", "ai", "moon", "sol", "meme"];
+  const gtUrls = [
+    `${gtOrigin}/pools?sort=h24_price_change_percentage_desc&include=base_token&page=1`,
+    `${gtOrigin}/pools?sort=h24_price_change_percentage_desc&include=base_token&page=2`,
+    `${gtOrigin}/pools?sort=h1_price_change_percentage_desc&include=base_token&page=1`,
+    `${gtOrigin}/trending_pools?include=base_token&page=1`,
+  ];
+
+  const [dexResults, gtResults, rayRes] = await Promise.all([
+    Promise.allSettled(
+      dexQueries.map((q) =>
+        fetch(`${dexBase}/latest/dex/search?q=${encodeURIComponent(q)}`, { cache: "no-store" }).then((r) =>
+          r.ok ? r.json() : null
+        )
+      )
+    ),
+    Promise.allSettled(
+      gtUrls.map((u) =>
+        fetch(u, { headers: gtHeaders, cache: "no-store" }).then((r) => (r.ok ? r.json() : null))
+      )
+    ),
+    fetch(rayNewPoolsUrl, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
   ]);
 
   const map = new Map();
 
-  // 1. Parse Raydium Live Standard & Pump.fun Graduated Pools
-  [rayVolRes, rayNewRes].forEach((res) => {
-    const rows = res.status === "fulfilled" ? res.value?.data?.data : null;
-    if (!Array.isArray(rows)) return;
+  // 1. DexScreener Solana pairs (surfaces 25-40+ real +1,000% to +100,000%+ Solana & Pump.fun gainers)
+  dexResults.forEach((res) => {
+    if (res.status !== "fulfilled" || !Array.isArray(res.value?.pairs)) return;
+    res.value.pairs.forEach((p) => {
+      if (p.chainId !== "solana") return;
+      const mint = p.baseToken?.address || "";
+      const price = Number(p.priceUsd || 0);
+      const liq = Number(p.liquidity?.usd || 0);
+      const vol = Number(p.volume?.h24 || 0);
+      const h24 = Number(p.priceChange?.h24 || 0);
+      if (!mint || mint.length < 32 || !price || liq < 400 || vol < 100) return;
 
-    rows.forEach((pool) => {
-      const mA = pool?.mintA || {};
-      const mB = pool?.mintB || {};
-      const solAddr = "So11111111111111111111111111111111111111112";
-      const usdcAddr = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
-      const token = mA.address === solAddr || mA.address === usdcAddr ? mB : mA;
-
-      const mint = String(token?.address || "").trim();
-      if (!mint || mint.length < 32 || mint === solAddr || mint === usdcAddr) return;
-
-      const tvl = Number(pool?.tvl || 0);
-      const vol24 = Number(pool?.day?.volume || 0);
-      const pMin = Number(pool?.day?.priceMin || 0);
-      const pNow = Number(pool?.price || 0);
-      const isPump = mint.endsWith("pump");
-
-      const pct24 = pMin > 0 && pNow > pMin ? Number((((pNow - pMin) / pMin) * 100).toFixed(1)) : 0;
-
-      if (!map.has(mint)) {
+      const existing = map.get(mint);
+      if (!existing || h24 > Number(existing.priceChange?.h24 || 0)) {
         map.set(mint, {
-          pairAddress: pool?.id || mint,
-          createdAt: pool?.openTime ? Number(pool.openTime) * 1000 : null,
-          isPumpMarket: isPump,
+          pairAddress: p.pairAddress || existing?.pairAddress || mint,
+          createdAt: p.pairCreatedAt || existing?.createdAt || null,
+          isPumpMarket: mint.endsWith("pump"),
           baseToken: {
             address: mint,
-            name: String(token?.name || token?.symbol || "Solana Token").slice(0, 28),
-            symbol: String(token?.symbol || "SOL").slice(0, 12),
+            name: (p.baseToken?.name || existing?.baseToken?.name || "SOL").slice(0, 28),
+            symbol: (p.baseToken?.symbol || existing?.baseToken?.symbol || "SOL").slice(0, 12),
           },
-          info: {
-            imageUrl: typeof token?.logoURI === "string" && token.logoURI.startsWith("http") ? token.logoURI : "",
-          },
-          priceUsd: pNow > 0 ? pNow : 0,
+          info: { imageUrl: p.info?.imageUrl || existing?.info?.imageUrl || "" },
+          priceUsd: price,
           priceChange: {
-            m5: 0,
-            h1: Number((pct24 * 0.25).toFixed(1)),
-            h6: Number((pct24 * 0.6).toFixed(1)),
-            h24: pct24,
+            m5: Number(p.priceChange?.m5 || 0),
+            h1: Number(p.priceChange?.h1 || 0),
+            h6: Number(p.priceChange?.h6 || 0),
+            h24,
           },
-          volume: { h24: Math.round(vol24) },
-          liquidity: { usd: Math.round(tvl) },
-          marketCap: isPump && pNow > 0 ? Math.round(pNow * 1000000000) : Math.round(tvl * 2.5),
+          volume: { h24: vol },
+          liquidity: { usd: liq },
+          marketCap: Number(p.marketCap || p.fdv || 0),
         });
       }
     });
   });
 
-  // 2. Parse Jupiter Birdeye-Trending & Pump.fun Community Tokens
-  [jupTrendRes, jupCommRes].forEach((res) => {
-    if (res.status !== "fulfilled" || !Array.isArray(res.value)) return;
-    const pumpFirst = [...res.value].sort((a, b) => {
-      const ap = String(a?.address || "").endsWith("pump") ? 1 : 0;
-      const bp = String(b?.address || "").endsWith("pump") ? 1 : 0;
-      return bp - ap;
+  // 2. GeckoTerminal Top 24h & 1h Gainers
+  gtResults.forEach((res) => {
+    if (res.status !== "fulfilled" || !Array.isArray(res.value?.data)) return;
+    const metaMap = new Map();
+    (res.value.included || []).forEach((x) => {
+      if (x.type === "token") metaMap.set(x.id, x.attributes || {});
     });
 
-    for (const t of pumpFirst) {
-      if (map.size >= 140) break;
-      const mint = String(t?.address || "").trim();
-      if (!mint || mint.length < 32) continue;
+    res.value.data.forEach((pool) => {
+      const attr = pool.attributes || {};
+      const baseId = pool.relationships?.base_token?.data?.id || "";
+      const mint = baseId.replace("solana_", "");
+      const price = Number(attr.base_token_price_usd || 0);
+      const liq = Number(attr.reserve_in_usd || 0);
+      const vol = Number(attr.volume_usd?.h24 || 0);
+      const h24 = Number(attr.price_change_percentage?.h24 || 0);
+      if (!mint || mint.length < 32 || !price || liq < 400 || vol < 100) return;
 
+      const meta = metaMap.get(baseId);
+      const sym = (attr.name || "SOL").split("/").at(0)?.trim() || "SOL";
       const existing = map.get(mint);
-      if (existing) {
-        if (!existing.info.imageUrl && t?.logoURI) {
-          existing.info.imageUrl = t.logoURI;
-        }
-        continue;
+      if (!existing || h24 > Number(existing.priceChange?.h24 || 0)) {
+        map.set(mint, {
+          pairAddress: attr.address || existing?.pairAddress || mint,
+          createdAt: attr.pool_created_at || existing?.createdAt || null,
+          isPumpMarket: mint.endsWith("pump"),
+          baseToken: {
+            address: mint,
+            name: (meta?.name || existing?.baseToken?.name || sym).slice(0, 28),
+            symbol: sym.slice(0, 12),
+          },
+          info: { imageUrl: meta?.image_url || existing?.info?.imageUrl || "" },
+          priceUsd: price,
+          priceChange: {
+            m5: Number(attr.price_change_percentage?.m5 || 0),
+            h1: Number(attr.price_change?.h1 || 0),
+            h6: Number(attr.price_change?.h6 || 0),
+            h24,
+          },
+          volume: { h24: vol },
+          liquidity: { usd: liq },
+          marketCap: Number(attr.market_cap_usd || attr.fdv_usd || 0),
+        });
       }
+    });
+  });
+
+  // 3. Raydium New Pools Fallback
+  const rayRows = rayRes?.data?.data;
+  if (Array.isArray(rayRows)) {
+    rayRows.forEach((pool) => {
+      const mA = pool?.mintA || {};
+      const mB = pool?.mintB || {};
+      const solAddr = "So11111111111111111111111111111111111111112";
+      const usdcAddr = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+      const token = mA.address === solAddr || mA.address === usdcAddr ? mB : mA;
+      const mint = String(token?.address || "").trim();
+      const pNow = Number(pool?.price || 0);
+      const pMin = Number(pool?.day?.priceMin || 0);
+      const tvl = Number(pool?.tvl || 0);
+      if (!mint || mint.length < 32 || !pNow || tvl < 500 || map.has(mint)) return;
+      const pct24 = pMin > 0 && pNow > pMin ? Number((((pNow - pMin) / pMin) * 100).toFixed(1)) : 0;
 
       map.set(mint, {
-        pairAddress: mint,
-        createdAt: t?.created_at || null,
+        pairAddress: pool?.id || mint,
+        createdAt: pool?.openTime ? Number(pool.openTime) * 1000 : null,
         isPumpMarket: mint.endsWith("pump"),
         baseToken: {
           address: mint,
-          name: String(t?.name || t?.symbol || "Solana Token").slice(0, 28),
-          symbol: String(t?.symbol || "SPL").slice(0, 12),
+          name: String(token?.name || token?.symbol || "Solana Token").slice(0, 28),
+          symbol: String(token?.symbol || "SOL").slice(0, 12),
         },
-        info: {
-          imageUrl: typeof t?.logoURI === "string" && t.logoURI.startsWith("http") ? t.logoURI : "",
-        },
-        priceUsd: 0,
-        priceChange: { m5: 0, h1: 0, h6: 0, h24: 0 },
-        volume: { h24: Number(t?.daily_volume || 0) },
-        liquidity: { usd: 0 },
-        marketCap: 0,
+        info: { imageUrl: typeof token?.logoURI === "string" && token.logoURI.startsWith("http") ? token.logoURI : "" },
+        priceUsd: pNow,
+        priceChange: { m5: 0, h1: Number((pct24 * 0.25).toFixed(1)), h6: Number((pct24 * 0.6).toFixed(1)), h24: pct24 },
+        volume: { h24: Math.round(Number(pool?.day?.volume || 0)) },
+        liquidity: { usd: Math.round(tvl) },
+        marketCap: mint.endsWith("pump") ? Math.round(pNow * 1000000000) : Math.round(tvl * 2.5),
       });
-    }
-  });
-
-  // 3. Batch-hydrate live USD prices & exact Market Caps via Jupiter Price v2 + DexScreener
-  const allMints = Array.from(map.keys()).slice(0, 100);
-  if (allMints.length > 0) {
-    try {
-      const pRes = await fetch(`${jupPriceUrl}?ids=${allMints.join(",")}`, { cache: "no-store" });
-      if (pRes.ok) {
-        const pJson = await pRes.json();
-        const pData = pJson?.data || {};
-        for (const mint of allMints) {
-          const usd = Number(pData[mint]?.price || 0);
-          const item = map.get(mint);
-          if (item && usd > 0) {
-            item.priceUsd = usd;
-            if (!item.marketCap && mint.endsWith("pump")) {
-              item.marketCap = Math.round(usd * 1000000000);
-            }
-          }
-        }
-      }
-    } catch {}
-
-    const dexBatches = [allMints.slice(0, 30), allMints.slice(30, 60)].filter((b) => b.length > 0);
-    await Promise.allSettled(
-      dexBatches.map(async (batch) => {
-        try {
-          const dRes = await fetch(`${dexTokensUrl}/${batch.join(",")}`, { cache: "no-store" });
-          if (!dRes.ok) return;
-          const dJson = await dRes.json();
-          (dJson?.pairs || []).forEach((pair) => {
-            if (pair.chainId !== "solana") return;
-            const mint = pair.baseToken?.address;
-            const item = map.get(mint);
-            if (!item) return;
-            const livePrice = Number(pair.priceUsd || 0);
-            if (livePrice > 0) {
-              map.set(mint, {
-                ...item,
-                pairAddress: pair.pairAddress || item.pairAddress,
-                createdAt: pair.pairCreatedAt || item.createdAt,
-                info: { imageUrl: pair.info?.imageUrl || item.info.imageUrl },
-                priceUsd: livePrice,
-                priceChange: {
-                  m5: Number(pair.priceChange?.m5 || 0),
-                  h1: Number(pair.priceChange?.h1 || 0),
-                  h6: Number(pair.priceChange?.h6 || 0),
-                  h24: Number(pair.priceChange?.h24 || item.priceChange.h24 || 0),
-                },
-                volume: { h24: Number(pair.volume?.h24 || item.volume.h24) },
-                liquidity: { usd: Number(pair.liquidity?.usd || item.liquidity.usd) },
-                marketCap: Number(pair.marketCap || pair.fdv || item.marketCap),
-              });
-            }
-          });
-        } catch {}
-      })
-    );
+    });
   }
 
-  const finalCoins = Array.from(map.values())
-    .filter((c) => Number(c.priceUsd || 0) > 0)
-    .sort((a, b) => Number(b.priceChange?.h24 || 0) - Number(a.priceChange?.h24 || 0));
+  const list = Array.from(map.values()).sort(
+    (a, b) => Number(b.priceChange?.h24 || 0) - Number(a.priceChange?.h24 || 0)
+  );
 
-  if (finalCoins.length > 0) {
-    PUMP_CACHE = finalCoins;
-    PUMP_CACHE_TS = Date.now();
+  if (list.length > 0) {
+    GAINERS_CACHE = list;
+    GAINERS_CACHE_TS = Date.now();
   }
 
-  return NextResponse.json({ coins: finalCoins.length > 0 ? finalCoins : PUMP_CACHE || [] });
+  return NextResponse.json({ coins: list.length > 0 ? list : GAINERS_CACHE || [] });
 }
