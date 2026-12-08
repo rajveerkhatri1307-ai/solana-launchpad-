@@ -93,6 +93,10 @@ export default function TokenLogo({ src, mint = "", symbol = "SP", sizeClass = "
 
   const primarySrc = src && src.startsWith("http") ? src : "";
   const ipfsMirror = rewriteIpfsUrl(primarySrc);
+  const proxyUrl =
+    isSolanaMint || primarySrc
+      ? `/api/logo-proxy?mint=${encodeURIComponent(cleanMint)}&url=${encodeURIComponent(primarySrc || fetchedLogo || "")}`
+      : "";
 
   const fallbacks = Array.from(
     new Set(
@@ -103,6 +107,7 @@ export default function TokenLogo({ src, mint = "", symbol = "SP", sizeClass = "
         isSolanaMint ? `${dexCdn}/ds-data/tokens/solana/${cleanMint}.png` : "",
         isSolanaMint ? `${dexCdn}/ds-data/tokens/solana/${cleanMint}.webp` : "",
         isSolanaMint ? `${pumpImgCdn}/token/${cleanMint}` : "",
+        proxyUrl,
         symUpper ? `${bnbOrigin}/static/assets/logos/${symUpper}.png` : "",
         symLower ? `${coincapOrigin}/assets/icons/${symLower}@2x.png` : "",
         symLower ? `${ghIconsOrigin}/spothq/cryptocurrency-icons/master/128/color/${symLower}.png` : "",
