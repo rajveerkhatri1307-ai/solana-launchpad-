@@ -72,7 +72,7 @@ export default function MarketTerminal({
     return () => clearTimeout(id);
   }, [query]);
 
-  // Base list with stable ordering (does NOT re-sort rows every 1 second when prices tick)
+  // Base list with live market cap & metadata merged cleanly so sorting is always 100% accurate
   const baseCoins = useMemo(() => {
     const map = new Map();
     const upsert = (c) => {
@@ -87,6 +87,7 @@ export default function MarketTerminal({
         map.set(key, {
           ...existing,
           ...c,
+          createdAt: c.createdAt || existing.createdAt || null,
           priceUsd: Number(c.priceUsd || 0) > 0 ? c.priceUsd : existing.priceUsd,
           priceChange: Number(c.priceUsd || 0) > 0 ? c.priceChange : existing.priceChange,
           isRoyalVerified: Boolean(c.isRoyalVerified || existing.isRoyalVerified),
@@ -98,8 +99,34 @@ export default function MarketTerminal({
 
     localListedPools.forEach(upsert);
     allCoins.forEach(upsert);
-    return Array.from(map.values());
-  }, [localListedPools, allCoins]);
+
+    return Array.from(map.values()).map((c) => {
+      const addr = c.baseToken?.address || "";
+      const solTick = secondPriceMap[addr];
+      if (solTick && solTick.priceUsd > 0) {
+        return {
+          ...c,
+          createdAt: solTick.createdAt || c.createdAt || null,
+          info: { imageUrl: solTick.imageUrl || c.info?.imageUrl || "" },
+          priceUsd: solTick.priceUsd,
+          priceChange: {
+            ...c.priceChange,
+            h1: solTick.h1 || c.priceChange?.h1 || 0,
+            h24: solTick.h24 || c.priceChange?.h24 || 0,
+          },
+          liquidity: solTick.liq ? { usd: solTick.liq } : c.liquidity,
+          marketCap: solTick.mcap > 0 ? solTick.mcap : c.marketCap,
+        };
+      }
+      return c;
+    });
+  }, [localListedPools, allCoins, secondPriceMap]);
+
+  // Fast slice of priced coins for top pulse bar (prevents scanning 105,000 items on every render)
+  const pricedCoinsOnly = useMemo(
+    () => baseCoins.filter((c) => Number(c.priceUsd || 0) > 0),
+    [baseCoins]
+  );
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -135,7 +162,11 @@ export default function MarketTerminal({
         return Number(b.priceChange?.h24 || -999999) - Number(a.priceChange?.h24 || -999999);
       });
     } else if (filter === "mcap") {
-      list.sort((a, b) => Number(b.marketCap || b.fdv || 0) - Number(a.marketCap || a.fdv || 0));
+      list.sort((a, b) => {
+        const aMcap = Number(a.marketCap || a.fdv || 0);
+        const bMcap = Number(b.marketCap || b.fdv || 0);
+        return bMcap - aMcap;
+      });
     } else if (filter === "movers") {
       list.sort((a, b) => Math.abs(Number(b.priceChange?.h1 || 0)) - Math.abs(Number(a.priceChange?.h1 || 0)));
     }
@@ -147,29 +178,12 @@ export default function MarketTerminal({
   const safePage = Math.min(page, totalPages);
   const pageSlice = filtered.slice((safePage - 1) * perPage, safePage * perPage);
 
-  // Stream 1-second real-time prices strictly on the current page without jumping rows around
   useEverySecondPrices(pageSlice, handleSecondTicks);
 
   const visible = useMemo(() => {
     return pageSlice.map((c) => {
       const addr = c.baseToken?.address || "";
       const sym = (c.baseToken?.symbol || "").toUpperCase();
-
-      const solTick = secondPriceMap[addr];
-      if (solTick && solTick.priceUsd > 0) {
-        return {
-          ...c,
-          priceUsd: solTick.priceUsd,
-          priceChange: {
-            ...c.priceChange,
-            h1: solTick.h1 || c.priceChange?.h1 || 0,
-            h24: solTick.h24 || c.priceChange?.h24 || 0,
-          },
-          liquidity: solTick.liq ? { usd: solTick.liq } : c.liquidity,
-          marketCap: solTick.mcap || c.marketCap,
-        };
-      }
-
       const tick = liveMap[sym];
       if (tick && addr.length < 32 && tick.price > 0) {
         return {
@@ -179,10 +193,9 @@ export default function MarketTerminal({
           volume: { h24: Math.round(tick.vol) },
         };
       }
-
       return c;
     });
-  }, [pageSlice, secondPriceMap, liveMap]);
+  }, [pageSlice, liveMap]);
 
   const formatMoney = (n) => {
     const val = Number(n || 0);
@@ -198,8 +211,8 @@ export default function MarketTerminal({
 
   return (
     <div className="space-y-3">
-      <MarketPulseBar allCoins={baseCoins} />
-      <KingSpotlight allCoins={baseCoins} onChart={onChart} />
+      <MarketPulseBar allCoins={pricedCoinsOnly} />
+      <KingSpotlight allCoins={pricedCoinsOnly} onChart={onChart} />
 
       <div className="bg-[#08130e] border border-emerald-900/60 rounded-xl p-2 flex flex-col lg:flex-row lg:items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1 lg:pb-0">
