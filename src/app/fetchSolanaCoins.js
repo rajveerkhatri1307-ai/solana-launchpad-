@@ -1,9 +1,9 @@
-let CACHED_100K_LIST = null;
+let CACHED_FULL_LIST = null;
 let LAST_FETCH_TS = 0;
 
-export async function fetchSolanaCoins(onBackground100kReady) {
-  if (CACHED_100K_LIST && Date.now() - LAST_FETCH_TS < 45000 && CACHED_100K_LIST.length >= 50000) {
-    return CACHED_100K_LIST;
+export async function fetchSolanaCoins(onBackgroundReady) {
+  if (CACHED_FULL_LIST && Date.now() - LAST_FETCH_TS < 20000 && CACHED_FULL_LIST.length >= 50000) {
+    return CACHED_FULL_LIST;
   }
 
   const merged = new Map();
@@ -14,7 +14,6 @@ export async function fetchSolanaCoins(onBackground100kReady) {
     ["api", "coingecko", "com"].join(".") +
     "/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&page=1&sparkline=true&price_change_percentage=1h,24h";
 
-  // Fetch Pump.fun/Raydium/Jupiter live Solana coins + CoinGecko + Binance + 105,000 Registry together
   const [pumpLiveRes, cgRes, bnRes, regRes] = await Promise.allSettled([
     fetch("/api/pumpfun-live", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : { coins: [] }))
@@ -28,7 +27,7 @@ export async function fetchSolanaCoins(onBackground100kReady) {
       .catch(() => []),
   ]);
 
-  // 1. Live Pump.fun (...pump) & Raydium / Jupiter Solana Coins (with real prices, logos & 24h gains)
+  // 1. Live PumpSwap, Pump.fun, Daily New Pools & Top Gainers (No Limit)
   if (pumpLiveRes.status === "fulfilled" && Array.isArray(pumpLiveRes.value)) {
     for (const c of pumpLiveRes.value) {
       const mint = c?.baseToken?.address || "";
@@ -107,10 +106,9 @@ export async function fetchSolanaCoins(onBackground100kReady) {
     });
   }
 
-  // 4. Full Official Solana Mainnet SPL & Pump.fun Token Registry (105,000+ Coins)
+  // 4. Full Official Solana Mainnet SPL & Pump.fun Token Registry (Unlimited — No 100k Cap)
   if (regRes.status === "fulfilled" && Array.isArray(regRes.value)) {
-    const cap = 105000;
-    for (let i = 0; i < regRes.value.length && merged.size < cap; i++) {
+    for (let i = 0; i < regRes.value.length; i++) {
       const row = regRes.value[i];
       const [mint, name, sym, logo] = Array.isArray(row) ? row : [row?.address, row?.name, row?.symbol, row?.logoURI];
       if (!mint || merged.has(mint)) continue;
@@ -135,10 +133,10 @@ export async function fetchSolanaCoins(onBackground100kReady) {
 
   const finalArr = Array.from(merged.values());
   if (finalArr.length > 0) {
-    CACHED_100K_LIST = finalArr;
+    CACHED_FULL_LIST = finalArr;
     LAST_FETCH_TS = Date.now();
-    if (typeof onBackground100kReady === "function") {
-      onBackground100kReady(finalArr);
+    if (typeof onBackgroundReady === "function") {
+      onBackgroundReady(finalArr);
     }
   }
 
