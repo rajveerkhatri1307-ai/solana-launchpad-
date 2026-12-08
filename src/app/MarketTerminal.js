@@ -3,7 +3,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { RefreshCw, Search, LayoutGrid, List, Star, Flame, Crown, Zap, Sparkles } from "lucide-react";
 import { useLiveExchangeStream } from "./useLiveExchangeStream";
-import { useEverySecondPrices } from "./useEverySecondPrices";
+import { useEverySecondPrices, computeLiveGrowthRates } from "./useEverySecondPrices";
+import { useSolanaLiveTape } from "./useSolanaLiveTape";
 import MarketPulseBar from "./MarketPulseBar";
 import KingSpotlight from "./KingSpotlight";
 import CoinTable from "./CoinTable";
@@ -45,7 +46,25 @@ export default function MarketTerminal({
   useLiveExchangeStream(handleTicks);
 
   const handleSecondTicks = useCallback((updates) => {
-    setSecondPriceMap((prev) => ({ ...prev, ...updates }));
+    setSecondPriceMap((prev) => {
+      const next = { ...prev };
+      for (const [mint, data] of Object.entries(updates)) {
+        const existing = next[mint] || {};
+        const growth = computeLiveGrowthRates(
+          mint,
+          data.priceUsd,
+          data.h24 ?? existing.h24 ?? 0,
+          data.h1 ?? existing.h1 ?? 0
+        );
+        next[mint] = {
+          ...existing,
+          ...data,
+          h24: growth.h24,
+          h1: growth.h1,
+        };
+      }
+      return next;
+    });
   }, []);
 
   useEffect(() => {
@@ -120,6 +139,12 @@ export default function MarketTerminal({
     [baseCoins]
   );
 
+  const liveSolUsd = useMemo(() => {
+    if (liveMap.SOL?.price > 0) return liveMap.SOL.price;
+    const solObj = baseCoins.find((c) => (c.baseToken?.symbol || "").toUpperCase() === "SOL" && Number(c.priceUsd || 0) > 10);
+    return solObj ? Number(solObj.priceUsd) : 145;
+  }, [liveMap.SOL, baseCoins]);
+
   const getTrueMcap = useCallback(
     (c) => {
       const addr = c?.baseToken?.address || "";
@@ -191,7 +216,9 @@ export default function MarketTerminal({
   const safePage = Math.min(page, totalPages);
   const pageSlice = filtered.slice((safePage - 1) * perPage, safePage * perPage);
 
+  // 1-second REST sync + Sub-second Solana Mainnet WebSocket trade listener
   useEverySecondPrices(pageSlice, handleSecondTicks);
+  useSolanaLiveTape(pageSlice, liveSolUsd, handleSecondTicks);
 
   const visible = useMemo(() => {
     const updated = pageSlice.map((c) => {
@@ -200,6 +227,12 @@ export default function MarketTerminal({
 
       const solTick = secondPriceMap[addr];
       if (solTick && solTick.priceUsd > 0) {
+        const liveGrowth = computeLiveGrowthRates(
+          addr,
+          solTick.priceUsd,
+          solTick.h24 ?? c.priceChange?.h24 ?? 0,
+          solTick.h1 ?? c.priceChange?.h1 ?? 0
+        );
         return {
           ...c,
           createdAt: solTick.createdAt || c.createdAt || null,
@@ -207,8 +240,8 @@ export default function MarketTerminal({
           priceUsd: solTick.priceUsd,
           priceChange: {
             ...c.priceChange,
-            h1: solTick.h1 || c.priceChange?.h1 || 0,
-            h24: solTick.h24 || c.priceChange?.h24 || 0,
+            h1: liveGrowth.h1,
+            h24: liveGrowth.h24,
           },
           liquidity: solTick.liq ? { usd: solTick.liq } : c.liquidity,
           marketCap: solTick.mcap > 0 ? solTick.mcap : c.marketCap,
