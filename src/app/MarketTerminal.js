@@ -72,7 +72,7 @@ export default function MarketTerminal({
     return () => clearTimeout(id);
   }, [query]);
 
-  // Base list with live market cap & metadata merged cleanly so sorting is always 100% accurate
+  // Base list built only when allCoins or localListedPools change (NEVER rebuilt on 2.5s price ticks)
   const baseCoins = useMemo(() => {
     const map = new Map();
     const upsert = (c) => {
@@ -99,9 +99,78 @@ export default function MarketTerminal({
 
     localListedPools.forEach(upsert);
     allCoins.forEach(upsert);
+    return Array.from(map.values());
+  }, [localListedPools, allCoins]);
 
-    return Array.from(map.values()).map((c) => {
+  const pricedCoinsOnly = useMemo(
+    () => baseCoins.filter((c) => Number(c.priceUsd || 0) > 0),
+    [baseCoins]
+  );
+
+  // Fast sort: only sorts the ~300-800 priced coins (<0.2ms) and appends the unpriced 104k registry without sorting 105k items
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const watchSet = new Set(watchlist);
+
+    if (q) {
+      const localMatches = baseCoins.filter(
+        (c) =>
+          (c.baseToken?.name || "").toLowerCase().includes(q) ||
+          (c.baseToken?.symbol || "").toLowerCase().includes(q) ||
+          (c.baseToken?.address || "").toLowerCase().includes(q)
+      );
+      const merged = new Map();
+      localMatches.forEach((c) => merged.set(c.baseToken?.address, c));
+      remoteHits.forEach((c) => {
+        if (c.baseToken?.address && !merged.has(c.baseToken.address)) {
+          merged.set(c.baseToken.address, c);
+        }
+      });
+      return Array.from(merged.values());
+    }
+
+    if (filter === "watchlist") {
+      return baseCoins.filter((c) => watchSet.has(c.baseToken?.address));
+    }
+
+    const active = [];
+    const inactive = [];
+    for (let i = 0; i < baseCoins.length; i++) {
+      const c = baseCoins[i];
+      if (Number(c.priceUsd || 0) > 0 || c.isRoyalVerified) {
+        active.push(c);
+      } else {
+        inactive.push(c);
+      }
+    }
+
+    if (filter === "trending") {
+      active.sort((a, b) => {
+        if (a.isRoyalVerified && !b.isRoyalVerified) return -1;
+        if (!a.isRoyalVerified && b.isRoyalVerified) return 1;
+        return Number(b.priceChange?.h24 || 0) - Number(a.priceChange?.h24 || 0);
+      });
+    } else if (filter === "mcap") {
+      active.sort((a, b) => Number(b.marketCap || b.fdv || 0) - Number(a.marketCap || a.fdv || 0));
+    } else if (filter === "movers") {
+      active.sort((a, b) => Math.abs(Number(b.priceChange?.h1 || 0)) - Math.abs(Number(a.priceChange?.h1 || 0)));
+    }
+
+    return [...active, ...inactive];
+  }, [baseCoins, remoteHits, filter, query, watchlist]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / perPage));
+  const safePage = Math.min(page, totalPages);
+  const pageSlice = filtered.slice((safePage - 1) * perPage, safePage * perPage);
+
+  useEverySecondPrices(pageSlice, handleSecondTicks);
+
+  // Merge live 2.5s Solana ticks & Binance WebSocket ticks ONLY onto the 100 rows on the current page
+  const visible = useMemo(() => {
+    return pageSlice.map((c) => {
       const addr = c.baseToken?.address || "";
+      const sym = (c.baseToken?.symbol || "").toUpperCase();
+
       const solTick = secondPriceMap[addr];
       if (solTick && solTick.priceUsd > 0) {
         return {
@@ -118,72 +187,7 @@ export default function MarketTerminal({
           marketCap: solTick.mcap > 0 ? solTick.mcap : c.marketCap,
         };
       }
-      return c;
-    });
-  }, [localListedPools, allCoins, secondPriceMap]);
 
-  // Fast slice of priced coins for top pulse bar (prevents scanning 105,000 items on every render)
-  const pricedCoinsOnly = useMemo(
-    () => baseCoins.filter((c) => Number(c.priceUsd || 0) > 0),
-    [baseCoins]
-  );
-
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const watchSet = new Set(watchlist);
-    let list = [...baseCoins];
-
-    if (q) {
-      const localMatches = list.filter(
-        (c) =>
-          (c.baseToken?.name || "").toLowerCase().includes(q) ||
-          (c.baseToken?.symbol || "").toLowerCase().includes(q) ||
-          (c.baseToken?.address || "").toLowerCase().includes(q)
-      );
-      const merged = new Map();
-      localMatches.forEach((c) => merged.set(c.baseToken?.address, c));
-      remoteHits.forEach((c) => {
-        if (c.baseToken?.address && !merged.has(c.baseToken.address)) {
-          merged.set(c.baseToken.address, c);
-        }
-      });
-      list = Array.from(merged.values());
-    }
-
-    if (filter === "watchlist") {
-      list = list.filter((c) => watchSet.has(c.baseToken?.address));
-    } else if (filter === "trending") {
-      list.sort((a, b) => {
-        if (a.isRoyalVerified && !b.isRoyalVerified) return -1;
-        if (!a.isRoyalVerified && b.isRoyalVerified) return 1;
-        const aPriced = Number(a.priceUsd || 0) > 0 ? 1 : 0;
-        const bPriced = Number(b.priceUsd || 0) > 0 ? 1 : 0;
-        if (aPriced !== bPriced) return bPriced - aPriced;
-        return Number(b.priceChange?.h24 || -999999) - Number(a.priceChange?.h24 || -999999);
-      });
-    } else if (filter === "mcap") {
-      list.sort((a, b) => {
-        const aMcap = Number(a.marketCap || a.fdv || 0);
-        const bMcap = Number(b.marketCap || b.fdv || 0);
-        return bMcap - aMcap;
-      });
-    } else if (filter === "movers") {
-      list.sort((a, b) => Math.abs(Number(b.priceChange?.h1 || 0)) - Math.abs(Number(a.priceChange?.h1 || 0)));
-    }
-
-    return list;
-  }, [baseCoins, remoteHits, filter, query, watchlist]);
-
-  const totalPages = Math.max(1, Math.ceil(filtered.length / perPage));
-  const safePage = Math.min(page, totalPages);
-  const pageSlice = filtered.slice((safePage - 1) * perPage, safePage * perPage);
-
-  useEverySecondPrices(pageSlice, handleSecondTicks);
-
-  const visible = useMemo(() => {
-    return pageSlice.map((c) => {
-      const addr = c.baseToken?.address || "";
-      const sym = (c.baseToken?.symbol || "").toUpperCase();
       const tick = liveMap[sym];
       if (tick && addr.length < 32 && tick.price > 0) {
         return {
@@ -193,9 +197,10 @@ export default function MarketTerminal({
           volume: { h24: Math.round(tick.vol) },
         };
       }
+
       return c;
     });
-  }, [pageSlice, liveMap]);
+  }, [pageSlice, secondPriceMap, liveMap]);
 
   const formatMoney = (n) => {
     const val = Number(n || 0);
