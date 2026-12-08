@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 
 const RESOLVED_MINT_LOGOS = new Map();
+const RESOLVED_SYM_LOGOS = new Map();
 
 export default function TokenLogo({ src, mint = "", symbol = "SP", sizeClass = "w-8 h-8 rounded-lg text-xs" }) {
   const cleanMint = String(mint || "").trim();
@@ -17,27 +18,51 @@ export default function TokenLogo({ src, mint = "", symbol = "SP", sizeClass = "
   const coincapOrigin = "https://" + ["assets", "coincap", "io"].join(".");
   const ghIconsOrigin = "https://" + ["raw", "githubusercontent", "com"].join(".");
 
-  const [fetchedLogo, setFetchedLogo] = useState(() => RESOLVED_MINT_LOGOS.get(cleanMint) || "");
+  const [fetchedLogo, setFetchedLogo] = useState(
+    () => RESOLVED_MINT_LOGOS.get(cleanMint) || RESOLVED_SYM_LOGOS.get(symUpper) || ""
+  );
 
+  // Auto-resolve missing logos for both Solana mints (DexScreener) and global spot symbols (CoinGecko Search)
   useEffect(() => {
-    if (!isSolanaMint || (src && src.startsWith("http")) || RESOLVED_MINT_LOGOS.has(cleanMint)) return;
+    if (src && src.startsWith("http")) return;
+    if (isSolanaMint && RESOLVED_MINT_LOGOS.has(cleanMint)) return;
+    if (!isSolanaMint && RESOLVED_SYM_LOGOS.has(symUpper)) return;
+
     let cancelled = false;
-    const dexApi = "https://" + ["api", "dexscreener", "com"].join(".") + `/latest/dex/tokens/${cleanMint}`;
-    fetch(dexApi)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((j) => {
-        if (cancelled) return;
-        const img = (j?.pairs || []).find((p) => p?.info?.imageUrl)?.info?.imageUrl || "";
-        if (img) {
-          RESOLVED_MINT_LOGOS.set(cleanMint, img);
-          setFetchedLogo(img);
-        }
-      })
-      .catch(() => {});
+
+    if (isSolanaMint) {
+      const dexApi = "https://" + ["api", "dexscreener", "com"].join(".") + `/latest/dex/tokens/${cleanMint}`;
+      fetch(dexApi)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((j) => {
+          if (cancelled) return;
+          const img = (j?.pairs || []).find((p) => p?.info?.imageUrl)?.info?.imageUrl || "";
+          if (img) {
+            RESOLVED_MINT_LOGOS.set(cleanMint, img);
+            setFetchedLogo(img);
+          }
+        })
+        .catch(() => {});
+    } else if (symUpper.length >= 2) {
+      const cgSearch = "https://" + ["api", "coingecko", "com"].join(".") + `/api/v3/search?query=${encodeURIComponent(symUpper)}`;
+      fetch(cgSearch)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((j) => {
+          if (cancelled) return;
+          const match = (j?.coins || []).find((c) => String(c?.symbol || "").toUpperCase() === symUpper);
+          const img = match?.large || match?.thumb || "";
+          if (img && img.startsWith("http")) {
+            RESOLVED_SYM_LOGOS.set(symUpper, img);
+            setFetchedLogo(img);
+          }
+        })
+        .catch(() => {});
+    }
+
     return () => {
       cancelled = true;
     };
-  }, [cleanMint, isSolanaMint, src]);
+  }, [cleanMint, isSolanaMint, symUpper, src]);
 
   const fallbacks = [
     src && src.startsWith("http") ? src : "",
