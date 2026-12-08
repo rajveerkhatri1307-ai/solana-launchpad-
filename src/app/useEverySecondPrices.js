@@ -23,17 +23,18 @@ export function useEverySecondPrices(visibleCoins = [], onPriceUpdates) {
             .map((c) => c?.baseToken?.address || "")
             .filter((addr) => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(addr))
         )
-      ).slice(0, 25);
+      ).slice(0, 30);
 
       if (solanaMints.length === 0) return;
 
       inFlightRef.current = true;
       try {
-        const dRes = await fetch(`${dexOrigin}/${solanaMints.join(",")}`, { cache: "no-store" });
-        if (dRes.ok) {
-          const dJson = await dRes.json();
-          const updates = {};
+        const updates = {};
 
+        // 1. Direct DexScreener batch lookup for graduated PumpSwap & Raydium pools
+        const dRes = await fetch(`${dexOrigin}/${solanaMints.join(",")}`, { cache: "no-store" }).catch(() => null);
+        if (dRes && dRes.ok) {
+          const dJson = await dRes.json();
           (dJson?.pairs || []).forEach((pair) => {
             if (pair.chainId !== "solana") return;
             const mint = pair?.baseToken?.address;
@@ -53,10 +54,30 @@ export function useEverySecondPrices(visibleCoins = [], onPriceUpdates) {
               }
             }
           });
+        }
 
-          if (Object.keys(updates).length > 0 && typeof callbackRef.current === "function") {
-            callbackRef.current(updates);
+        // 2. For any ungraduated Pump.fun bonding-curve mints not yet on DexScreener, read exact Solana RPC reserves
+        const missingMints = solanaMints.filter((m) => !updates[m]);
+        if (missingMints.length > 0) {
+          const onchainRes = await fetch("/api/pumpfun-onchain", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ mints: missingMints }),
+          }).catch(() => null);
+
+          if (onchainRes && onchainRes.ok) {
+            const oJson = await onchainRes.json();
+            const map = oJson?.prices || {};
+            Object.entries(map).forEach(([mint, info]) => {
+              if (info && info.priceUsd > 0) {
+                updates[mint] = info;
+              }
+            });
           }
+        }
+
+        if (Object.keys(updates).length > 0 && typeof callbackRef.current === "function") {
+          callbackRef.current(updates);
         }
       } catch {} finally {
         inFlightRef.current = false;
@@ -64,7 +85,7 @@ export function useEverySecondPrices(visibleCoins = [], onPriceUpdates) {
     };
 
     pollLivePrices();
-    const timer = setInterval(pollLivePrices, 2500);
+    const timer = setInterval(pollLivePrices, 2200);
     return () => clearInterval(timer);
   }, []);
 }
