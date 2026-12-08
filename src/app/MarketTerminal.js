@@ -34,6 +34,8 @@ export default function MarketTerminal({
   const [remoteHits, setRemoteHits] = useState([]);
   const [searchingRemote, setSearchingRemote] = useState(false);
   const [page, setPage] = useState(1);
+  const [shuffleTick, setShuffleTick] = useState(0);
+  const [isHoveringTable, setIsHoveringTable] = useState(false);
   const perPage = 100;
 
   const handleTicks = useCallback((updates) => {
@@ -44,6 +46,17 @@ export default function MarketTerminal({
   const handleSecondTicks = useCallback((updates) => {
     setSecondPriceMap((prev) => ({ ...prev, ...updates }));
   }, []);
+
+  // Realistic Pump.fun-style live feed shuffle: rotates block 1-4, then 5-8, then 9-12... (pauses on hover)
+  useEffect(() => {
+    if (filter !== "trending" || query.trim().length > 0 || isHoveringTable) return;
+    const id = setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState === "visible") {
+        setShuffleTick((t) => t + 1);
+      }
+    }, 3200);
+    return () => clearInterval(id);
+  }, [filter, query, isHoveringTable]);
 
   useEffect(() => {
     try {
@@ -210,10 +223,28 @@ export default function MarketTerminal({
 
     if (filter === "mcap") {
       updated.sort((a, b) => Number(b.marketCap || b.fdv || 0) - Number(a.marketCap || a.fdv || 0));
+      return updated;
+    }
+
+    // Sequential block-by-block shuffle on Trending (positions 1-4 -> 5-8 -> 9-12 -> 13-16 -> 17-20)
+    if (filter === "trending" && query.trim().length === 0 && shuffleTick > 0 && updated.length >= 8) {
+      const copy = [...updated];
+      const maxBlocks = Math.min(5, Math.floor(copy.length / 4));
+      const activeBlock = (shuffleTick - 1) % maxBlocks; // 0 = pos 1-4, 1 = pos 5-8, 2 = pos 9-12...
+      const startIdx = activeBlock * 4;
+      const endIdx = Math.min(startIdx + 4, copy.length);
+
+      // Keep any Royal-Verified coins pinned at the very top while rotating live gainers inside the active 4-row block
+      const blockItems = copy.slice(startIdx, endIdx);
+      if (blockItems.length === 4 && !blockItems.some((x) => x.isRoyalVerified)) {
+        const rotated = [blockItems[1], blockItems[2], blockItems[3], blockItems[0]];
+        copy.splice(startIdx, 4, ...rotated);
+      }
+      return copy;
     }
 
     return updated;
-  }, [pageSlice, secondPriceMap, liveMap, filter]);
+  }, [pageSlice, secondPriceMap, liveMap, filter, query, shuffleTick]);
 
   const formatMoney = (n) => {
     const val = Number(n || 0);
@@ -312,17 +343,24 @@ export default function MarketTerminal({
         <div className="bg-[#08130e] border border-emerald-900/60 rounded-xl p-8 text-center text-xs text-emerald-200/60">
           No coins matched your filter.
         </div>
-      ) : view === "grid" ? (
-        <CoinGrid list={visible} formatMoney={formatMoney} onChart={onChart} watchlist={watchlist} onToggleWatch={onToggleWatch} />
       ) : (
-        <CoinTable
-          list={visible}
-          formatMoney={formatMoney}
-          onChart={onChart}
-          watchlist={watchlist}
-          onToggleWatch={onToggleWatch}
-          show1h={filter === "movers"}
-        />
+        <div
+          onMouseEnter={() => setIsHoveringTable(true)}
+          onMouseLeave={() => setIsHoveringTable(false)}
+        >
+          {view === "grid" ? (
+            <CoinGrid list={visible} formatMoney={formatMoney} onChart={onChart} watchlist={watchlist} onToggleWatch={onToggleWatch} />
+          ) : (
+            <CoinTable
+              list={visible}
+              formatMoney={formatMoney}
+              onChart={onChart}
+              watchlist={watchlist}
+              onToggleWatch={onToggleWatch}
+              show1h={filter === "movers"}
+            />
+          )}
+        </div>
       )}
 
       {totalPages > 1 && (
