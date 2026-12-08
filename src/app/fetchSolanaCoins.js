@@ -4,7 +4,7 @@ let LAST_FAST_TS = 0;
 let BACKGROUND_LOADING = false;
 
 export async function fetchSolanaCoins(onBackground100kReady) {
-  if (CACHED_100K_LIST && Date.now() - LAST_FAST_TS < 45000) {
+  if (CACHED_100K_LIST && Date.now() - LAST_FAST_TS < 35000) {
     return CACHED_100K_LIST;
   }
 
@@ -56,8 +56,12 @@ export async function fetchSolanaCoins(onBackground100kReady) {
     });
   };
 
-  // Wave 1 (Immediate < 800ms): GeckoTerminal Top 24h Gainers + DexScreener "pump" & "SOL" + CoinGecko + Binance
-  const [gtGain1, gtTrend1, dexPump, dexSol, cgRes, bnRes] = await Promise.allSettled([
+  // Wave 1 (< 800ms): Live Pump.fun Market + GeckoTerminal Top Gainers + DexScreener + CoinGecko + Binance
+  const [pumpLiveRes, gtGain1, gtTrend1, dexPump, dexSol, cgRes, bnRes] = await Promise.allSettled([
+    fetch("/api/pumpfun-live", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : { coins: [] }))
+      .then((d) => (Array.isArray(d?.coins) ? d.coins : []))
+      .catch(() => []),
     fetch(`${gtOrigin}/pools?sort=h24_price_change_percentage_desc&include=base_token&page=1`, { headers: gtHeaders }).then((r) => (r.ok ? r.json() : null)),
     fetch(`${gtOrigin}/trending_pools?include=base_token&page=1`, { headers: gtHeaders }).then((r) => (r.ok ? r.json() : null)),
     fetch(`${dexBase}/latest/dex/search?q=pump`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
@@ -66,6 +70,17 @@ export async function fetchSolanaCoins(onBackground100kReady) {
     fetch(bnUrl, { cache: "no-store" }).then((r) => (r.ok ? r.json() : [])).catch(() => []),
   ]);
 
+  // 1. Live Pump.fun Market Coins (with real IPFS logos & market caps)
+  if (pumpLiveRes.status === "fulfilled" && Array.isArray(pumpLiveRes.value)) {
+    pumpLiveRes.value.forEach((c) => {
+      const mint = c?.baseToken?.address || "";
+      if (mint && mint.length >= 32 && !merged.has(mint)) {
+        merged.set(mint, c);
+      }
+    });
+  }
+
+  // 2. GeckoTerminal Top 24h Gainers & Trending Solana Pools
   [gtGain1, gtTrend1].forEach((res) => {
     if (res.status !== "fulfilled" || !Array.isArray(res.value?.data)) return;
     const metaMap = new Map();
@@ -84,26 +99,29 @@ export async function fetchSolanaCoins(onBackground100kReady) {
 
       const meta = metaMap.get(baseId);
       const sym = (attr.name || "SOL").split("/").at(0)?.trim() || "SOL";
-      merged.set(mint, {
-        pairAddress: attr.address || mint,
-        createdAt: attr.pool_created_at || null,
-        baseToken: {
-          address: mint,
-          name: (meta?.name || sym).slice(0, 28),
-          symbol: sym.slice(0, 12),
-        },
-        info: { imageUrl: meta?.image_url || "" },
-        priceUsd: price,
-        priceChange: {
-          m5: Number(attr.price_change_percentage?.m5 || 0),
-          h1: Number(attr.price_change_percentage?.h1 || 0),
-          h6: Number(attr.price_change_percentage?.h6 || 0),
-          h24,
-        },
-        volume: { h24: vol },
-        liquidity: { usd: liq },
-        marketCap: Number(attr.market_cap_usd || attr.fdv_usd || 0),
-      });
+      const existing = merged.get(mint);
+      if (!existing || h24 > Number(existing.priceChange?.h24 || 0)) {
+        merged.set(mint, {
+          pairAddress: attr.address || mint,
+          createdAt: attr.pool_created_at || existing?.createdAt || null,
+          baseToken: {
+            address: mint,
+            name: (meta?.name || existing?.baseToken?.name || sym).slice(0, 28),
+            symbol: sym.slice(0, 12),
+          },
+          info: { imageUrl: meta?.image_url || existing?.info?.imageUrl || "" },
+          priceUsd: price,
+          priceChange: {
+            m5: Number(attr.price_change_percentage?.m5 || 0),
+            h1: Number(attr.price_change_percentage?.h1 || 0),
+            h6: Number(attr.price_change_percentage?.h6 || 0),
+            h24,
+          },
+          volume: { h24: vol },
+          liquidity: { usd: liq },
+          marketCap: Number(attr.market_cap_usd || attr.fdv_usd || 0),
+        });
+      }
     });
   });
 
@@ -183,7 +201,7 @@ export async function fetchSolanaCoins(onBackground100kReady) {
     LAST_FAST_TS = Date.now();
   }
 
-  // Wave 2 (Staggered Background Hydration — adds 25-40+ more +1,000% Solana gainers + full 105,000 registry)
+  // Wave 2 (Background Hydration: extra DexScreener meme searches + 105,000 SPL Token Registry)
   if (!BACKGROUND_LOADING) {
     BACKGROUND_LOADING = true;
     (async () => {
