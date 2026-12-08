@@ -2,7 +2,7 @@ let CACHED_FULL_LIST = null;
 let LAST_FETCH_TS = 0;
 
 export async function fetchSolanaCoins(onBackgroundReady) {
-  if (CACHED_FULL_LIST && Date.now() - LAST_FETCH_TS < 20000 && CACHED_FULL_LIST.length >= 50000) {
+  if (CACHED_FULL_LIST && Date.now() - LAST_FETCH_TS < 15000 && CACHED_FULL_LIST.length >= 50000) {
     return CACHED_FULL_LIST;
   }
 
@@ -14,7 +14,12 @@ export async function fetchSolanaCoins(onBackgroundReady) {
     ["api", "coingecko", "com"].join(".") +
     "/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&page=1&sparkline=true&price_change_percentage=1h,24h";
 
-  const [pumpLiveRes, cgRes, bnRes, regRes] = await Promise.allSettled([
+  // Fetch Exact Pump.fun Live Feed + PumpSwap/DEX Gainers + CoinGecko + Binance + Unlimited Registry
+  const [pumpExactRes, pumpLiveRes, cgRes, bnRes, regRes] = await Promise.allSettled([
+    fetch("/api/pumpfun-exact", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : { coins: [] }))
+      .then((d) => (Array.isArray(d?.coins) ? d.coins : []))
+      .catch(() => []),
     fetch("/api/pumpfun-live", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : { coins: [] }))
       .then((d) => (Array.isArray(d?.coins) ? d.coins : []))
@@ -27,7 +32,17 @@ export async function fetchSolanaCoins(onBackgroundReady) {
       .catch(() => []),
   ]);
 
-  // 1. Live PumpSwap, Pump.fun, Daily New Pools & Top Gainers (No Limit)
+  // 1. Exact Pump.fun & PumpSwap Coins (exact bonding-curve & pool USD prices)
+  if (pumpExactRes.status === "fulfilled" && Array.isArray(pumpExactRes.value)) {
+    for (const c of pumpExactRes.value) {
+      const mint = c?.baseToken?.address || "";
+      if (mint && mint.length >= 32 && !merged.has(mint)) {
+        merged.set(mint, c);
+      }
+    }
+  }
+
+  // 2. Additional Verified Solana & PumpSwap Runners
   if (pumpLiveRes.status === "fulfilled" && Array.isArray(pumpLiveRes.value)) {
     for (const c of pumpLiveRes.value) {
       const mint = c?.baseToken?.address || "";
@@ -37,7 +52,7 @@ export async function fetchSolanaCoins(onBackgroundReady) {
     }
   }
 
-  // 2. Global Top 250 Coins With Official Logos (CoinGecko)
+  // 3. Global Top 250 Coins With Official Logos (CoinGecko)
   const cgBySym = new Map();
   if (cgRes.status === "fulfilled" && Array.isArray(cgRes.value)) {
     cgRes.value.forEach((c) => {
@@ -73,7 +88,7 @@ export async function fetchSolanaCoins(onBackgroundReady) {
     });
   }
 
-  // 3. Live Spot Markets (Binance)
+  // 4. Live Spot Markets (Binance)
   if (bnRes.status === "fulfilled" && Array.isArray(bnRes.value)) {
     bnRes.value.forEach((t) => {
       if (!t.symbol?.endsWith("USDT")) return;
@@ -106,7 +121,7 @@ export async function fetchSolanaCoins(onBackgroundReady) {
     });
   }
 
-  // 4. Full Official Solana Mainnet SPL & Pump.fun Token Registry (Unlimited — No 100k Cap)
+  // 5. Full Unlimited Solana Mainnet SPL & Pump.fun Token Registry
   if (regRes.status === "fulfilled" && Array.isArray(regRes.value)) {
     for (let i = 0; i < regRes.value.length; i++) {
       const row = regRes.value[i];
