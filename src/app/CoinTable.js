@@ -7,6 +7,7 @@ import { gradeCoin } from "./coinGrader";
 import { formatExactPrice } from "./chartHelpers";
 
 const SPARKLINE_CACHE = new Map();
+const LIVE_TICK_HISTORY = new Map();
 const IN_FLIGHT_MINTS = new Set();
 
 function copyTextUniversal(text) {
@@ -162,18 +163,18 @@ export default function CoinTable({
   const latestListRef = useRef(list);
   latestListRef.current = list;
 
-  // Stable key of visible mints so sparklines fetch ONCE per page instead of re-running on every 1.2s price tick
+  // Fetch sparklines for up to 35 visible Solana coins on current page (15m + 1m fallback for brand-new pools)
   const visibleMintsKey = useMemo(
     () =>
       (list || [])
-        .slice(0, 20)
+        .slice(0, 35)
         .map((c) => c?.baseToken?.address || "")
         .filter((a) => a.length >= 32)
         .join(","),
     [list]
   );
 
-  // Track every live price tick to flash green (up) or red (down)
+  // Record every live price tick for brand-new coins & trigger green/red price flash
   useEffect(() => {
     const nextFlashes = {};
     let changed = false;
@@ -182,6 +183,13 @@ export default function CoinTable({
       const addr = c?.baseToken?.address;
       const p = Number(c?.priceUsd || 0);
       if (!addr || p <= 0) continue;
+
+      const hist = LIVE_TICK_HISTORY.get(addr) || [];
+      if (hist.length === 0 || hist[hist.length - 1] !== p) {
+        hist.push(p);
+        if (hist.length > 36) hist.shift();
+        LIVE_TICK_HISTORY.set(addr, hist);
+      }
 
       const prevP = prevPricesRef.current[addr];
       if (prevP && prevP !== p) {
@@ -204,7 +212,7 @@ export default function CoinTable({
     }
   }, [list]);
 
-  // Fetch genuine 48-candle 24h fluctuating OHLCV data ONCE per page (zero browser lag)
+  // Fetch genuine fluctuating candles (15m with 1m fallback for brand-new coins) once per page
   useEffect(() => {
     if (!visibleMintsKey) return;
     let cancelled = false;
@@ -221,14 +229,14 @@ export default function CoinTable({
         const cached = SPARKLINE_CACHE.get(mint);
         return !cached || Date.now() - cached.ts > 300000;
       })
-      .slice(0, 16);
+      .slice(0, 35);
 
     if (candidates.length === 0) return;
 
     (async () => {
-      for (let i = 0; i < candidates.length; i += 4) {
+      for (let i = 0; i < candidates.length; i += 5) {
         if (cancelled) return;
-        const chunk = candidates.slice(i, i + 4);
+        const chunk = candidates.slice(i, i + 5);
         const batchUpdates = {};
 
         await Promise.all(
@@ -247,23 +255,32 @@ export default function CoinTable({
               }
 
               if (pool && pool !== mint) {
-                const oRes = await fetch(
+                // Try 15m candles first; if brand-new (< 1h old), fall back to 1m candles so it still fluctuates!
+                let oRes = await fetch(
                   `${gtOrigin}/pools/${encodeURIComponent(pool)}/ohlcv/minute?aggregate=15&limit=48`,
                   { headers: gtHeaders }
                 );
-                if (oRes.ok) {
-                  const oJson = await oRes.json();
-                  const rows = oJson?.data?.attributes?.ohlcv_list || [];
-                  if (rows.length >= 4) {
-                    const closes = rows
-                      .slice()
-                      .reverse()
-                      .map((r) => Number(r[4]))
-                      .filter((v) => v > 0);
-                    if (closes.length >= 4) {
-                      SPARKLINE_CACHE.set(mint, { pts: closes, ts: Date.now() });
-                      batchUpdates[mint] = closes;
-                    }
+                let rows = oRes.ok ? (await oRes.json())?.data?.attributes?.ohlcv_list || [] : [];
+
+                if (rows.length < 5) {
+                  const oRes1m = await fetch(
+                    `${gtOrigin}/pools/${encodeURIComponent(pool)}/ohlcv/minute?aggregate=1&limit=48`,
+                    { headers: gtHeaders }
+                  );
+                  if (oRes1m.ok) {
+                    rows = (await oRes1m.json())?.data?.attributes?.ohlcv_list || [];
+                  }
+                }
+
+                if (rows.length >= 4) {
+                  const closes = rows
+                    .slice()
+                    .reverse()
+                    .map((r) => Number(r[4]))
+                    .filter((v) => v > 0);
+                  if (closes.length >= 4) {
+                    SPARKLINE_CACHE.set(mint, { pts: closes, ts: Date.now() });
+                    batchUpdates[mint] = closes;
                   }
                 }
               }
@@ -276,7 +293,7 @@ export default function CoinTable({
         if (!cancelled && Object.keys(batchUpdates).length > 0) {
           setRealSparks((prev) => ({ ...prev, ...batchUpdates }));
         }
-        await new Promise((r) => setTimeout(r, 300));
+        await new Promise((r) => setTimeout(r, 250));
       }
     })();
 
@@ -340,11 +357,18 @@ export default function CoinTable({
               const rating = gradeCoin(c);
               const ageText = formatAge(c.createdAt);
 
+              const liveTicks = LIVE_TICK_HISTORY.get(addr);
+              const baseFallback = getFallbackSeries(c) || [];
+              const mergedTickSeries =
+                liveTicks && liveTicks.length >= 3
+                  ? [...baseFallback.slice(0, -1), ...liveTicks]
+                  : baseFallback;
+
               const realSeries =
                 (Array.isArray(c.sparkline) && c.sparkline.length >= 4 && c.sparkline) ||
                 realSparks[addr] ||
                 SPARKLINE_CACHE.get(addr)?.pts ||
-                getFallbackSeries(c);
+                (mergedTickSeries.length >= 2 ? mergedTickSeries : null);
 
               return (
                 <tr
