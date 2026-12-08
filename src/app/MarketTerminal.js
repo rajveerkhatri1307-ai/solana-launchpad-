@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { RefreshCw, Search, LayoutGrid, List, Star, Flame, Crown, Zap } from "lucide-react";
+import { RefreshCw, Search, LayoutGrid, List, Star, Flame, Crown, Zap, Sparkles } from "lucide-react";
 import { useLiveExchangeStream } from "./useLiveExchangeStream";
 import { useEverySecondPrices } from "./useEverySecondPrices";
 import MarketPulseBar from "./MarketPulseBar";
@@ -11,6 +11,7 @@ import CoinGrid from "./CoinGrid";
 
 const FILTERS = [
   { id: "trending", label: "Trending", icon: Flame },
+  { id: "new", label: "New", icon: Sparkles },
   { id: "mcap", label: "Big Market Cap", icon: Crown },
   { id: "movers", label: "Movers (1H)", icon: Zap },
   { id: "watchlist", label: "Watchlist", icon: Star },
@@ -47,8 +48,6 @@ export default function MarketTerminal({
     setSecondPriceMap((prev) => ({ ...prev, ...updates }));
   }, []);
 
-  // Continuous 2.8s live terminal shuffle: rotates block 1-4 -> 5-8 -> 9-12 -> 13-16 -> 17-20
-  // Works on iPad, iPhone & Desktop (briefly pauses 4s only when touched/hovered so taps never miss)
   useEffect(() => {
     if (filter !== "trending" || query.trim().length > 0) return;
     const id = setInterval(() => {
@@ -173,6 +172,12 @@ export default function MarketTerminal({
         if (!a.isRoyalVerified && b.isRoyalVerified) return 1;
         return Number(b.priceChange?.h24 || 0) - Number(a.priceChange?.h24 || 0);
       });
+    } else if (filter === "new") {
+      active.sort((a, b) => {
+        const ta = a.createdAt ? (typeof a.createdAt === "number" ? a.createdAt : Date.parse(a.createdAt)) : 0;
+        const tb = b.createdAt ? (typeof b.createdAt === "number" ? b.createdAt : Date.parse(b.createdAt)) : 0;
+        return tb - ta;
+      });
     } else if (filter === "mcap") {
       active.sort((a, b) => getTrueMcap(b) - getTrueMcap(a));
     } else if (filter === "movers") {
@@ -228,7 +233,6 @@ export default function MarketTerminal({
       return updated;
     }
 
-    // Sequential block shuffle: Tick 1 shuffles 1-4, Tick 2 shuffles 5-8, Tick 3 shuffles 9-12, Tick 4 shuffles 13-16...
     if (filter === "trending" && query.trim().length === 0 && shuffleTick > 0 && updated.length >= 8) {
       const copy = [...updated];
       const maxBlocks = Math.min(6, Math.floor(copy.length / 4));
@@ -332,7 +336,7 @@ export default function MarketTerminal({
                 setQuery(e.target.value);
                 setPage(1);
               }}
-              placeholder="Search 1,05,000+ coins or CA..."
+              placeholder="Search unlimited Solana & Pump.fun coins or CA..."
               className="w-full bg-[#040a07] border border-emerald-900/70 focus:border-emerald-400 rounded-lg pl-8 pr-2.5 py-1.5 text-[11px] text-white outline-none"
             />
           </div>
@@ -341,7 +345,7 @@ export default function MarketTerminal({
 
       {isBusy ? (
         <div className="bg-[#08130e] border border-emerald-900/60 rounded-xl p-10 text-center text-xs text-emerald-300/70">
-          {searchingRemote ? "Searching all Solana & global markets..." : "Syncing 1,05,000+ Solana & global markets..."}
+          {searchingRemote ? "Searching all Solana & global markets..." : "Syncing unlimited Solana & Pump.fun markets..."}
         </div>
       ) : visible.length === 0 ? (
         <div className="bg-[#08130e] border border-emerald-900/60 rounded-xl p-8 text-center text-xs text-emerald-200/60">
