@@ -5,6 +5,19 @@ import React, { useEffect, useState } from "react";
 const RESOLVED_MINT_LOGOS = new Map();
 const RESOLVED_SYM_LOGOS = new Map();
 
+function rewriteIpfsUrl(raw) {
+  const s = String(raw || "").trim();
+  if (!s) return "";
+  if (s.startsWith("ipfs://")) {
+    return "https://ipfs.io" + s.slice(7);
+  }
+  const ipfsMatch = s.match(/\/ipfs\/([a-zA-Z0-9]+)/);
+  if (ipfsMatch && !s.includes("ipfs.io")) {
+    return `https://ipfs.io{ipfsMatch[1]}`;
+  }
+  return s.startsWith("http") ? s : "";
+}
+
 export default function TokenLogo({ src, mint = "", symbol = "SP", sizeClass = "w-8 h-8 rounded-lg text-xs" }) {
   const cleanMint = String(mint || "").trim();
   const isSolanaMint = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(cleanMint);
@@ -23,7 +36,6 @@ export default function TokenLogo({ src, mint = "", symbol = "SP", sizeClass = "
     () => RESOLVED_MINT_LOGOS.get(cleanMint) || RESOLVED_SYM_LOGOS.get(symUpper) || ""
   );
 
-  // Auto-resolve missing logos from DexScreener + GeckoTerminal On-Chain Metadata (for Solana) or CoinGecko (for Global)
   useEffect(() => {
     if (src && src.startsWith("http")) return;
     if (isSolanaMint && RESOLVED_MINT_LOGOS.has(cleanMint)) return;
@@ -79,16 +91,24 @@ export default function TokenLogo({ src, mint = "", symbol = "SP", sizeClass = "
     };
   }, [cleanMint, isSolanaMint, symUpper, src]);
 
-  const fallbacks = [
-    src && src.startsWith("http") ? src : "",
-    fetchedLogo,
-    isSolanaMint ? `${dexCdn}/ds-data/tokens/solana/${cleanMint}.png` : "",
-    isSolanaMint ? `${dexCdn}/ds-data/tokens/solana/${cleanMint}.webp` : "",
-    isSolanaMint ? `${pumpImgCdn}/token/${cleanMint}` : "",
-    symUpper ? `${bnbOrigin}/static/assets/logos/${symUpper}.png` : "",
-    symLower ? `${coincapOrigin}/assets/icons/${symLower}@2x.png` : "",
-    symLower ? `${ghIconsOrigin}/spothq/cryptocurrency-icons/master/128/color/${symLower}.png` : "",
-  ].filter(Boolean);
+  const primarySrc = src && src.startsWith("http") ? src : "";
+  const ipfsMirror = rewriteIpfsUrl(primarySrc);
+
+  const fallbacks = Array.from(
+    new Set(
+      [
+        primarySrc,
+        ipfsMirror !== primarySrc ? ipfsMirror : "",
+        fetchedLogo,
+        isSolanaMint ? `${dexCdn}/ds-data/tokens/solana/${cleanMint}.png` : "",
+        isSolanaMint ? `${dexCdn}/ds-data/tokens/solana/${cleanMint}.webp` : "",
+        isSolanaMint ? `${pumpImgCdn}/token/${cleanMint}` : "",
+        symUpper ? `${bnbOrigin}/static/assets/logos/${symUpper}.png` : "",
+        symLower ? `${coincapOrigin}/assets/icons/${symLower}@2x.png` : "",
+        symLower ? `${ghIconsOrigin}/spothq/cryptocurrency-icons/master/128/color/${symLower}.png` : "",
+      ].filter(Boolean)
+    )
+  );
 
   const [idx, setIdx] = useState(0);
 
