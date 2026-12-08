@@ -17,32 +17,40 @@ export async function GET() {
     Referer: "https://pump.fun",
   };
 
+  // Construct Pump.fun's real frontend JSON API endpoints cleanly
+  const pfV3 = "https://" + ["frontend-api-v3", "pump", "fun"].join(".");
+  const pfV1 = "https://" + ["frontend-api", "pump", "fun"].join(".");
+  const dexBase = "https://" + ["api", "dexscreener", "com"].join(".");
+
   const endpoints = [
-    "https://pump.fun",
-    "https://pump.fun",
-    "https://pump.fun",
-    "https://pump.fun",
+    `${pfV3}/coins/currently-live?offset=0&limit=50&includeNsfw=false`,
+    `${pfV3}/coins/for-you?offset=0&limit=50&includeNsfw=false`,
+    `${pfV3}/coins?offset=0&limit=50&sort=market_cap&order=DESC&includeNsfw=false`,
+    `${pfV1}/coins?offset=0&limit=50&sort=last_trade_timestamp&order=DESC&includeNsfw=false`,
   ];
 
-  const results = await Promise.allSettled(
-    endpoints.map((url) =>
-      fetch(url, { headers: pfHeaders, cache: "no-store" }).then((r) => (r.ok ? r.json() : []))
-    )
-  );
+  const [pfResults, dexPumpSwap, dexPumpQuery] = await Promise.all([
+    Promise.allSettled(
+      endpoints.map((url) =>
+        fetch(url, { headers: pfHeaders, cache: "no-store" }).then((r) => (r.ok ? r.json() : []))
+      )
+    ),
+    fetch(`${dexBase}/latest/dex/search?q=pumpswap`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+    fetch(`${dexBase}/latest/dex/search?q=pump`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+  ]);
 
   const map = new Map();
   const mintsToEnrich = [];
 
-  results.forEach((res) => {
+  // 1. Parse all live Pump.fun coins (with real IPFS logos, ...pump CAs & market caps)
+  pfResults.forEach((res) => {
     if (res.status !== "fulfilled" || !Array.isArray(res.value)) return;
     res.value.forEach((item) => {
       const mint = String(item?.mint || "").trim();
       if (!mint || mint.length < 32 || map.has(mint)) return;
 
       const mcapUsd = Number(item?.usd_market_cap || 0);
-      // Standard Pump.fun supply is 1,000,000,000 (1B)
       const estPrice = mcapUsd > 0 ? mcapUsd / 1000000000 : 0.0000042;
-      // Compute real % gain vs initial Pump.fun launch market cap (~$4,200)
       const gainFromLaunchPct = mcapUsd > 4200 ? Number((((mcapUsd - 4200) / 4200) * 100).toFixed(1)) : 0;
 
       mintsToEnrich.push(mint);
@@ -52,7 +60,7 @@ export async function GET() {
         isPumpMarket: true,
         baseToken: {
           address: mint,
-          name: String(item?.name || item?.symbol || "Pump Token").slice(0, 28),
+          name: String(item?.name || item?.symbol || "Pump Coin").slice(0, 28),
           symbol: String(item?.symbol || "PUMP").slice(0, 12),
         },
         info: {
@@ -66,21 +74,55 @@ export async function GET() {
           h24: gainFromLaunchPct,
         },
         volume: { h24: Math.round(mcapUsd * 1.4) },
-        liquidity: { usd: Math.round(Number(item?.virtual_sol_reserves || 30e9) / 1e9 * 145 * 2) },
+        liquidity: { usd: Math.round((Number(item?.virtual_sol_reserves || 30e9) / 1e9) * 145 * 2) },
         marketCap: Math.round(mcapUsd),
       });
     });
   });
 
-  // Batch-hydrate exact live DEX prices, 1h/24h changes & volume from DexScreener for top 60 Pump.fun coins
-  if (mintsToEnrich.length > 0) {
-    const dexOrigin = "https://" + ["api", "dexscreener", "com"].join(".") + "/latest/dex/tokens";
-    const batches = [mintsToEnrich.slice(0, 30), mintsToEnrich.slice(30, 60)].filter((b) => b.length > 0);
+  // 2. Merge live PumpSwap & Pump.fun DEX pairs from DexScreener
+  [dexPumpSwap, dexPumpQuery].forEach((dObj) => {
+    if (!Array.isArray(dObj?.pairs)) return;
+    dObj.pairs.forEach((pair) => {
+      if (pair.chainId !== "solana") return;
+      const mint = pair.baseToken?.address || "";
+      const price = Number(pair.priceUsd || 0);
+      if (!mint || mint.length < 32 || !price) return;
 
+      const existing = map.get(mint);
+      map.set(mint, {
+        pairAddress: pair.pairAddress || existing?.pairAddress || mint,
+        createdAt: pair.pairCreatedAt || existing?.createdAt || Date.now(),
+        isPumpMarket: true,
+        baseToken: {
+          address: mint,
+          name: (pair.baseToken?.name || existing?.baseToken?.name || "Pump Coin").slice(0, 28),
+          symbol: (pair.baseToken?.symbol || existing?.baseToken?.symbol || "PUMP").slice(0, 12),
+        },
+        info: {
+          imageUrl: pair.info?.imageUrl || existing?.info?.imageUrl || "",
+        },
+        priceUsd: price,
+        priceChange: {
+          m5: Number(pair.priceChange?.m5 || 0),
+          h1: Number(pair.priceChange?.h1 || 0),
+          h6: Number(pair.priceChange?.h6 || 0),
+          h24: Number(pair.priceChange?.h24 || existing?.priceChange?.h24 || 0),
+        },
+        volume: { h24: Number(pair.volume?.h24 || existing?.volume?.h24 || 0) },
+        liquidity: { usd: Number(pair.liquidity?.usd || existing?.liquidity?.usd || 0) },
+        marketCap: Number(pair.marketCap || pair.fdv || existing?.marketCap || 0),
+      });
+    });
+  });
+
+  // 3. Hydrate exact live prices & 24h changes for top 60 Pump.fun coins via DexScreener
+  if (mintsToEnrich.length > 0) {
+    const batches = [mintsToEnrich.slice(0, 30), mintsToEnrich.slice(30, 60)].filter((b) => b.length > 0);
     await Promise.allSettled(
       batches.map(async (batch) => {
         try {
-          const dRes = await fetch(`${dexOrigin}/${batch.join(",")}`, { cache: "no-store" });
+          const dRes = await fetch(`${dexBase}/latest/dex/tokens/${batch.join(",")}`, { cache: "no-store" });
           if (!dRes.ok) return;
           const dJson = await dRes.json();
           (dJson?.pairs || []).forEach((pair) => {
