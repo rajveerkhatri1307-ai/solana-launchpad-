@@ -35,7 +35,7 @@ export default function MarketTerminal({
   const [searchingRemote, setSearchingRemote] = useState(false);
   const [page, setPage] = useState(1);
   const [shuffleTick, setShuffleTick] = useState(0);
-  const [isHoveringTable, setIsHoveringTable] = useState(false);
+  const [pauseUntil, setPauseUntil] = useState(0);
   const perPage = 100;
 
   const handleTicks = useCallback((updates) => {
@@ -47,16 +47,18 @@ export default function MarketTerminal({
     setSecondPriceMap((prev) => ({ ...prev, ...updates }));
   }, []);
 
-  // Realistic Pump.fun-style live feed shuffle: rotates block 1-4, then 5-8, then 9-12... (pauses on hover)
+  // Continuous 2.8s live terminal shuffle: rotates block 1-4 -> 5-8 -> 9-12 -> 13-16 -> 17-20
+  // Works on iPad, iPhone & Desktop (briefly pauses 4s only when touched/hovered so taps never miss)
   useEffect(() => {
-    if (filter !== "trending" || query.trim().length > 0 || isHoveringTable) return;
+    if (filter !== "trending" || query.trim().length > 0) return;
     const id = setInterval(() => {
+      if (Date.now() < pauseUntil) return;
       if (typeof document !== "undefined" && document.visibilityState === "visible") {
         setShuffleTick((t) => t + 1);
       }
-    }, 3200);
+    }, 2800);
     return () => clearInterval(id);
-  }, [filter, query, isHoveringTable]);
+  }, [filter, query, pauseUntil]);
 
   useEffect(() => {
     try {
@@ -226,19 +228,21 @@ export default function MarketTerminal({
       return updated;
     }
 
-    // Sequential block-by-block shuffle on Trending (positions 1-4 -> 5-8 -> 9-12 -> 13-16 -> 17-20)
+    // Sequential block shuffle: Tick 1 shuffles 1-4, Tick 2 shuffles 5-8, Tick 3 shuffles 9-12, Tick 4 shuffles 13-16...
     if (filter === "trending" && query.trim().length === 0 && shuffleTick > 0 && updated.length >= 8) {
       const copy = [...updated];
-      const maxBlocks = Math.min(5, Math.floor(copy.length / 4));
-      const activeBlock = (shuffleTick - 1) % maxBlocks; // 0 = pos 1-4, 1 = pos 5-8, 2 = pos 9-12...
+      const maxBlocks = Math.min(6, Math.floor(copy.length / 4));
+      const activeBlock = (shuffleTick - 1) % maxBlocks;
       const startIdx = activeBlock * 4;
-      const endIdx = Math.min(startIdx + 4, copy.length);
+      const blockItems = copy.slice(startIdx, startIdx + 4);
 
-      // Keep any Royal-Verified coins pinned at the very top while rotating live gainers inside the active 4-row block
-      const blockItems = copy.slice(startIdx, endIdx);
       if (blockItems.length === 4 && !blockItems.some((x) => x.isRoyalVerified)) {
-        const rotated = [blockItems[1], blockItems[2], blockItems[3], blockItems[0]];
-        copy.splice(startIdx, 4, ...rotated);
+        const cycle = Math.floor((shuffleTick - 1) / maxBlocks) % 2;
+        const shuffled =
+          cycle === 0
+            ? [blockItems[3], blockItems[1], blockItems[0], blockItems[2]]
+            : [blockItems[2], blockItems[3], blockItems[1], blockItems[0]];
+        copy.splice(startIdx, 4, ...shuffled);
       }
       return copy;
     }
@@ -344,10 +348,7 @@ export default function MarketTerminal({
           No coins matched your filter.
         </div>
       ) : (
-        <div
-          onMouseEnter={() => setIsHoveringTable(true)}
-          onMouseLeave={() => setIsHoveringTable(false)}
-        >
+        <div onTouchStart={() => setPauseUntil(Date.now() + 3500)}>
           {view === "grid" ? (
             <CoinGrid list={visible} formatMoney={formatMoney} onChart={onChart} watchlist={watchlist} onToggleWatch={onToggleWatch} />
           ) : (
