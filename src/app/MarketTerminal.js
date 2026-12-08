@@ -72,7 +72,7 @@ export default function MarketTerminal({
     return () => clearTimeout(id);
   }, [query]);
 
-  // Base list built only when allCoins or localListedPools change (NEVER rebuilt on 2.5s price ticks)
+  // Base list built only when allCoins or localListedPools change
   const baseCoins = useMemo(() => {
     const map = new Map();
     const upsert = (c) => {
@@ -107,7 +107,17 @@ export default function MarketTerminal({
     [baseCoins]
   );
 
-  // Fast sort: only sorts the ~300-800 priced coins (<0.2ms) and appends the unpriced 104k registry without sorting 105k items
+  // Helper to resolve the freshest real Market Cap for any coin
+  const getTrueMcap = useCallback(
+    (c) => {
+      const addr = c?.baseToken?.address || "";
+      const tick = secondPriceMap[addr];
+      if (tick && tick.mcap > 0) return Number(tick.mcap);
+      return Number(c?.marketCap || c?.fdv || 0);
+    },
+    [secondPriceMap]
+  );
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     const watchSet = new Set(watchlist);
@@ -151,13 +161,13 @@ export default function MarketTerminal({
         return Number(b.priceChange?.h24 || 0) - Number(a.priceChange?.h24 || 0);
       });
     } else if (filter === "mcap") {
-      active.sort((a, b) => Number(b.marketCap || b.fdv || 0) - Number(a.marketCap || a.fdv || 0));
+      active.sort((a, b) => getTrueMcap(b) - getTrueMcap(a));
     } else if (filter === "movers") {
       active.sort((a, b) => Math.abs(Number(b.priceChange?.h1 || 0)) - Math.abs(Number(a.priceChange?.h1 || 0)));
     }
 
     return [...active, ...inactive];
-  }, [baseCoins, remoteHits, filter, query, watchlist]);
+  }, [baseCoins, remoteHits, filter, query, watchlist, getTrueMcap]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / perPage));
   const safePage = Math.min(page, totalPages);
@@ -165,9 +175,9 @@ export default function MarketTerminal({
 
   useEverySecondPrices(pageSlice, handleSecondTicks);
 
-  // Merge live 2.5s Solana ticks & Binance WebSocket ticks ONLY onto the 100 rows on the current page
+  // Apply live ticks to the 100 items on the current page and guarantee strict mcap order when on Big Market Cap
   const visible = useMemo(() => {
-    return pageSlice.map((c) => {
+    const updated = pageSlice.map((c) => {
       const addr = c.baseToken?.address || "";
       const sym = (c.baseToken?.symbol || "").toUpperCase();
 
@@ -200,7 +210,13 @@ export default function MarketTerminal({
 
       return c;
     });
-  }, [pageSlice, secondPriceMap, liveMap]);
+
+    if (filter === "mcap") {
+      updated.sort((a, b) => Number(b.marketCap || b.fdv || 0) - Number(a.marketCap || a.fdv || 0));
+    }
+
+    return updated;
+  }, [pageSlice, secondPriceMap, liveMap, filter]);
 
   const formatMoney = (n) => {
     const val = Number(n || 0);
