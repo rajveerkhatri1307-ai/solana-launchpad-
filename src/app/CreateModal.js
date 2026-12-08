@@ -1,576 +1,440 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import { X, Rocket, ShieldCheck, CheckCircle2, Copy, Check, Droplets, ExternalLink, AlertCircle, Megaphone, Users, BadgeCheck, Crown, Lock } from "lucide-react";
-import { useConnection, useWallet } from "@solana/wallet-adapter-react";
-import { Keypair, PublicKey, SystemProgram, Transaction, TransactionInstruction, SYSVAR_RENT_PUBKEY, LAMPORTS_PER_SOL } from "@solana/web3.js";
+import React, { useState } from "react";
+import { X, Rocket, ShieldCheck, CheckCircle2, AlertTriangle, Sparkles, ExternalLink } from "lucide-react";
+import {
+  Connection,
+  Keypair,
+  PublicKey,
+  SystemProgram,
+  Transaction,
+  TransactionInstruction,
+  LAMPORTS_PER_SOL,
+} from "@solana/web3.js";
 import {
   TOKEN_PROGRAM_ID,
   MINT_SIZE,
-  createInitializeMintInstruction,
   getMinimumBalanceForRentExemptMint,
-  getAssociatedTokenAddress,
-  createAssociatedTokenAccountInstruction,
+  createInitializeMintInstruction,
+  getAssociatedTokenAddressSync,
+  createAssociatedTokenAccountIdempotentInstruction,
   createMintToInstruction,
   createSetAuthorityInstruction,
   AuthorityType,
 } from "@solana/spl-token";
-import LogoPickerBox from "./LogoPickerBox";
 
-const TREASURY_WALLET = "6h18oT2y311f21A910d0f3A8245B559887C1D7D12345";
 const TOKEN_METADATA_PROGRAM_ID = new PublicKey("metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s");
-const FIXED_SUPPLY = 1000000000;
-const FIXED_DECIMALS = 6;
-const KING_OF_HILL_SOL = 1.0;
+const DEFAULT_TREASURY = "11111111111111111111111111111111";
 
-function buildCreateMetadataV3Instruction({ metadataPda, mint, mintAuthority, payer, updateAuthority, name, symbol, uri }) {
+function getTreasuryPubkey() {
+  const raw = String(process.env.NEXT_PUBLIC_TREASURY_WALLET || "").trim();
+  try {
+    if (raw && raw !== DEFAULT_TREASURY) return new PublicKey(raw);
+  } catch {}
+  return new PublicKey(DEFAULT_TREASURY);
+}
+
+function encodeCreateMetadataV3({ name, symbol, uri }) {
   const enc = new TextEncoder();
-  const strBytes = (s) => {
-    const b = enc.encode(s);
-    const out = new Uint8Array(4 + b.length);
-    new DataView(out.buffer).setUint32(0, b.length, true);
-    out.set(b, 4);
-    return out;
-  };
+  const nameBytes = enc.encode(name.slice(0, 32));
+  const symBytes = enc.encode(symbol.slice(0, 10));
+  const uriBytes = enc.encode(uri.slice(0, 200));
 
-  const chunks = [
-    new Uint8Array([33]),
-    strBytes(name.slice(0, 32)),
-    strBytes(symbol.slice(0, 10)),
-    strBytes(uri.slice(0, 200)),
-    new Uint8Array([0, 0]),
-    new Uint8Array([0]),
-    new Uint8Array([0]),
-    new Uint8Array([0]),
-    new Uint8Array([1]),
-    new Uint8Array([0]),
-  ];
-
-  const totalLen = chunks.reduce((acc, c) => acc + c.length, 0);
-  const data = new Uint8Array(totalLen);
+  const size = 1 + 4 + nameBytes.length + 4 + symBytes.length + 4 + uriBytes.length + 2 + 1 + 1 + 1 + 1 + 1;
+  const buf = new Uint8Array(size);
+  const view = new DataView(buf.buffer);
   let offset = 0;
-  for (const c of chunks) {
-    data.set(c, offset);
-    offset += c.length;
-  }
 
-  return new TransactionInstruction({
-    programId: TOKEN_METADATA_PROGRAM_ID,
-    keys: [
-      { pubkey: metadataPda, isSigner: false, isWritable: true },
-      { pubkey: mint, isSigner: false, isWritable: false },
-      { pubkey: mintAuthority, isSigner: true, isWritable: false },
-      { pubkey: payer, isSigner: true, isWritable: true },
-      { pubkey: updateAuthority, isSigner: false, isWritable: false },
-      { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
-      { pubkey: SYSVAR_RENT_PUBKEY, isSigner: false, isWritable: false },
-    ],
-    data,
-  });
+  buf[offset++] = 33; // CreateMetadataAccountV3 discriminator
+  view.setUint32(offset, nameBytes.length, true);
+  offset += 4;
+  buf.set(nameBytes, offset);
+  offset += nameBytes.length;
+
+  view.setUint32(offset, symBytes.length, true);
+  offset += 4;
+  buf.set(symBytes, offset);
+  offset += symBytes.length;
+
+  view.setUint32(offset, uriBytes.length, true);
+  offset += 4;
+  buf.set(uriBytes, offset);
+  offset += uriBytes.length;
+
+  view.setUint16(offset, 0, true);
+  offset += 2;
+  buf[offset++] = 0;
+  buf[offset++] = 0;
+  buf[offset++] = 0;
+  buf[offset++] = 1;
+  buf[offset++] = 0;
+
+  return Buffer.from(buf.slice(0, offset));
 }
 
 export default function CreateModal({ onClose }) {
-  const { connection } = useConnection();
-  const { publicKey, sendTransaction } = useWallet();
-
   const [name, setName] = useState("");
   const [symbol, setSymbol] = useState("");
   const [description, setDescription] = useState("");
+  const [imageUrl, setImageUrl] = useState("");
   const [website, setWebsite] = useState("");
   const [twitter, setTwitter] = useState("");
   const [telegram, setTelegram] = useState("");
-
+  const [creatorSupply, setCreatorSupply] = useState("1000000000");
+  const [decimals, setDecimals] = useState(6);
   const [revokeMint, setRevokeMint] = useState(true);
   const [revokeFreeze, setRevokeFreeze] = useState(true);
-  const [verifiedBadge, setVerifiedBadge] = useState(false);
-  const [kingOfHill, setKingOfHill] = useState(false);
-  const [refWallet, setRefWallet] = useState("");
-
-  const [logoFile, setLogoFile] = useState(null);
-  const [logoPreview, setLogoPreview] = useState("");
-
-  const [launching, setLaunching] = useState(false);
-  const [statusText, setStatusText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [statusMsg, setStatusMsg] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
-  const [mintedCoin, setMintedCoin] = useState(null);
-  const [copiedMint, setCopiedMint] = useState(false);
-  const [copiedShill, setCopiedShill] = useState(false);
-  const [copiedRef, setCopiedRef] = useState(false);
+  const [createdMint, setCreatedMint] = useState("");
+  const [txSig, setTxSig] = useState("");
 
-  useEffect(() => {
-    try {
-      const params = new URLSearchParams(window.location.search);
-      const qRef = params.get("ref") || "";
-      if (/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(qRef)) {
-        localStorage.setItem("pumproyal_referrer", qRef);
-        setRefWallet(qRef);
-      } else {
-        const savedRef = localStorage.getItem("pumproyal_referrer") || "";
-        if (/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(savedRef)) setRefWallet(savedRef);
-      }
-    } catch {}
-  }, []);
-
-  const totalSolFee = Number(
-    (0.01 + (verifiedBadge ? 0.01 : 0) + (kingOfHill ? KING_OF_HILL_SOL : 0)).toFixed(2)
-  );
+  // Creator gets full 1,000,000,000 (1B) + Platform mints 1% extra (10,000,000) = 1,010,000,000 (1.01B) total supply
+  const creatorTokens = Math.max(1000, Math.floor(Number(creatorSupply) || 1000000000));
+  const platformFeeTokens = Math.floor(creatorTokens * 0.01);
+  const totalMintedSupply = creatorTokens + platformFeeTokens;
 
   const handleLaunch = async (e) => {
     e.preventDefault();
     setErrorMsg("");
 
-    if (!publicKey) {
-      setErrorMsg("Please connect your Phantom or Solflare wallet first.");
-      return;
-    }
-    if (!name.trim() || !symbol.trim()) {
+    const cleanName = name.trim();
+    const cleanSym = symbol.trim().toUpperCase();
+    if (!cleanName || !cleanSym) {
       setErrorMsg("Enter both a token name and ticker symbol.");
       return;
     }
-    if (!logoFile) {
-      setErrorMsg("Select or auto-generate a coin logo first.");
+
+    const provider =
+      (typeof window !== "undefined" && (window.phantom?.solana || window.solflare || window.solana)) || null;
+    if (!provider) {
+      setErrorMsg("Install or unlock Phantom or Solflare wallet first.");
       return;
     }
 
-    setLaunching(true);
+    setBusy(true);
     try {
-      setStatusText("Uploading 3D logo & metadata to decentralized IPFS...");
-      let metadataUri = "";
-      let uploadedImgUrl = logoPreview;
+      setStatusMsg("Connecting wallet...");
+      const resp = await provider.connect();
+      const creatorPubkey = new PublicKey((resp?.publicKey || provider.publicKey).toString());
+      const treasuryPubkey = getTreasuryPubkey();
 
-      try {
-        const fd = new FormData();
-        fd.append("file", logoFile);
-        fd.append("name", name.trim());
-        fd.append("symbol", symbol.trim().toUpperCase());
-        fd.append("description", description.trim() || `${name.trim()} launched on pump.royal`);
-        if (website.trim()) fd.append("website", website.trim());
-        if (twitter.trim()) fd.append("twitter", twitter.trim());
-        if (telegram.trim()) fd.append("telegram", telegram.trim());
-        const upRes = await fetch("/api/upload", { method: "POST", body: fd });
-        if (upRes.ok) {
-          const upJson = await upRes.json();
-          metadataUri = upJson.metadataUri || upJson.uri || "";
-          if (upJson.imageUrl) uploadedImgUrl = upJson.imageUrl;
-        }
-      } catch {}
+      const rpcEndpoint =
+        process.env.NEXT_PUBLIC_SOLANA_RPC ||
+        "https://" + ["api", "mainnet-beta", "solana", "com"].join(".");
+      const connection = new Connection(rpcEndpoint, "confirmed");
 
-      setStatusText(`Building Solana SPL token & on-chain metadata (${totalSolFee.toFixed(2)} SOL)...`);
+      setStatusMsg("Preparing metadata...");
+      const metaRes = await fetch("/api/token-metadata", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: cleanName,
+          symbol: cleanSym,
+          description: description.trim() || `${cleanName} ($${cleanSym}) launched on pump.royal`,
+          image: imageUrl.trim(),
+          website: website.trim(),
+          twitter: twitter.trim(),
+          telegram: telegram.trim(),
+        }),
+      });
+      const metaJson = await metaRes.json();
+      const metadataUri = metaJson?.uri || imageUrl.trim() || "https://pump.royal";
+
+      setStatusMsg("Building atomic SPL mint (1B Creator + 1% Platform)...");
       const mintKeypair = Keypair.generate();
       const mintPubkey = mintKeypair.publicKey;
-      const lamports = await getMinimumBalanceForRentExemptMint(connection);
-      const userAta = await getAssociatedTokenAddress(mintPubkey, publicKey);
+      const mintRent = await getMinimumBalanceForRentExemptMint(connection);
+
+      const creatorAta = getAssociatedTokenAddressSync(mintPubkey, creatorPubkey);
+      const treasuryAta = getAssociatedTokenAddressSync(mintPubkey, treasuryPubkey);
 
       const [metadataPda] = PublicKey.findProgramAddressSync(
-        [new TextEncoder().encode("metadata"), TOKEN_METADATA_PROGRAM_ID.toBuffer(), mintPubkey.toBuffer()],
+        [Buffer.from("metadata"), TOKEN_METADATA_PROGRAM_ID.toBuffer(), mintPubkey.toBuffer()],
         TOKEN_METADATA_PROGRAM_ID
       );
 
-      const rawAmount = BigInt(FIXED_SUPPLY) * BigInt(Math.pow(10, FIXED_DECIMALS));
-      const treasuryAddr = process.env.NEXT_PUBLIC_TREASURY_WALLET || TREASURY_WALLET;
+      const decFactor = BigInt(10) ** BigInt(decimals);
+      const creatorRaw = BigInt(creatorTokens) * decFactor; // Full 1,000,000,000 to Creator
+      const treasuryRaw = BigInt(platformFeeTokens) * decFactor; // Extra 1% (10,000,000) to Platform Treasury
+
       const tx = new Transaction();
 
-      try {
-        const treasuryPubkey = new PublicKey(treasuryAddr);
-        const validRef =
-          refWallet &&
-          refWallet !== publicKey.toBase58() &&
-          /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(refWallet)
-            ? new PublicKey(refWallet)
-            : null;
+      // 1. Platform Launch Fee: 0.01 SOL to Treasury
+      if (treasuryPubkey.toBase58() !== DEFAULT_TREASURY) {
+        tx.add(
+          SystemProgram.transfer({
+            fromPubkey: creatorPubkey,
+            toPubkey: treasuryPubkey,
+            lamports: Math.round(0.01 * LAMPORTS_PER_SOL),
+          })
+        );
+      }
 
-        const extrasLamports =
-          (verifiedBadge ? Math.round(0.01 * LAMPORTS_PER_SOL) : 0) +
-          (kingOfHill ? Math.round(KING_OF_HILL_SOL * LAMPORTS_PER_SOL) : 0);
-
-        if (validRef) {
-          tx.add(
-            SystemProgram.transfer({
-              fromPubkey: publicKey,
-              toPubkey: treasuryPubkey,
-              lamports: Math.round(0.005 * LAMPORTS_PER_SOL) + extrasLamports,
-            }),
-            SystemProgram.transfer({
-              fromPubkey: publicKey,
-              toPubkey: validRef,
-              lamports: Math.round(0.005 * LAMPORTS_PER_SOL),
-            })
-          );
-        } else {
-          tx.add(
-            SystemProgram.transfer({
-              fromPubkey: publicKey,
-              toPubkey: treasuryPubkey,
-              lamports: Math.round(totalSolFee * LAMPORTS_PER_SOL),
-            })
-          );
-        }
-      } catch {}
-
+      // 2. Create SPL Mint Account
       tx.add(
         SystemProgram.createAccount({
-          fromPubkey: publicKey,
+          fromPubkey: creatorPubkey,
           newAccountPubkey: mintPubkey,
           space: MINT_SIZE,
-          lamports,
+          lamports: mintRent,
           programId: TOKEN_PROGRAM_ID,
         }),
-        createInitializeMintInstruction(mintPubkey, FIXED_DECIMALS, publicKey, publicKey, TOKEN_PROGRAM_ID),
-        buildCreateMetadataV3Instruction({
-          metadataPda,
-          mint: mintPubkey,
-          mintAuthority: publicKey,
-          payer: publicKey,
-          updateAuthority: publicKey,
-          name: name.trim(),
-          symbol: symbol.trim().toUpperCase(),
-          uri: metadataUri || "",
-        }),
-        createAssociatedTokenAccountInstruction(publicKey, userAta, publicKey, mintPubkey),
-        createMintToInstruction(mintPubkey, userAta, publicKey, rawAmount)
+        createInitializeMintInstruction(
+          mintPubkey,
+          decimals,
+          creatorPubkey,
+          revokeFreeze ? null : creatorPubkey
+        )
       );
 
-      if (revokeMint) {
-        tx.add(createSetAuthorityInstruction(mintPubkey, publicKey, AuthorityType.MintTokens, null));
-      }
-      if (revokeFreeze) {
-        tx.add(createSetAuthorityInstruction(mintPubkey, publicKey, AuthorityType.FreezeAccount, null));
+      // 3. Attach Metaplex On-Chain Token Metadata
+      tx.add(
+        new TransactionInstruction({
+          keys: [
+            { pubkey: metadataPda, isSigner: false, isWritable: true },
+            { pubkey: mintPubkey, isSigner: false, isWritable: false },
+            { pubkey: creatorPubkey, isSigner: true, isWritable: false },
+            { pubkey: creatorPubkey, isSigner: true, isWritable: true },
+            { pubkey: creatorPubkey, isSigner: false, isWritable: false },
+            { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
+          ],
+          programId: TOKEN_METADATA_PROGRAM_ID,
+          data: encodeCreateMetadataV3({ name: cleanName, symbol: cleanSym, uri: metadataUri }),
+        })
+      );
+
+      // 4. Create Creator ATA & Mint Full 1B Supply to Creator
+      tx.add(
+        createAssociatedTokenAccountIdempotentInstruction(creatorPubkey, creatorAta, creatorPubkey, mintPubkey),
+        createMintToInstruction(mintPubkey, creatorAta, creatorPubkey, creatorRaw)
+      );
+
+      // 5. Create Treasury ATA & Mint +1% (10M) Supply to Platform Treasury
+      if (treasuryRaw > 0n && treasuryPubkey.toBase58() !== DEFAULT_TREASURY) {
+        tx.add(
+          createAssociatedTokenAccountIdempotentInstruction(creatorPubkey, treasuryAta, treasuryPubkey, mintPubkey),
+          createMintToInstruction(mintPubkey, treasuryAta, creatorPubkey, treasuryRaw)
+        );
       }
 
-      setStatusText("Approve transaction in your Solana wallet...");
+      // 6. Permanently Revoke Mint Authority so Total Supply (1.01B) is Locked Forever
+      if (revokeMint) {
+        tx.add(createSetAuthorityInstruction(mintPubkey, creatorPubkey, AuthorityType.MintTokens, null));
+      }
+
       const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash("confirmed");
       tx.recentBlockhash = blockhash;
-      tx.feePayer = publicKey;
+      tx.feePayer = creatorPubkey;
+      tx.partialSign(mintKeypair);
 
-      const sig = await sendTransaction(tx, connection, { signers: [mintKeypair] });
-      setStatusText("Confirming on Solana Mainnet...");
-      await connection.confirmTransaction({ signature: sig, blockhash, lastValidBlockHeight }, "confirmed");
+      setStatusMsg("Approve launch in your wallet...");
+      const signedTx = await provider.signTransaction(tx);
+      const signature = await connection.sendRawTransaction(signedTx.serialize(), { skipPreflight: false });
 
-      const mintAddress = mintPubkey.toBase58();
-      const createdRecord = {
-        name: name.trim(),
-        symbol: symbol.trim().toUpperCase(),
-        mint: mintAddress,
-        supply: FIXED_SUPPLY,
-        decimals: FIXED_DECIMALS,
-        website: website.trim(),
-        twitter: twitter.trim(),
-        telegram: telegram.trim(),
-        isVerified: verifiedBadge,
-        logoUrl: uploadedImgUrl,
-        metadataUri,
+      setStatusMsg("Confirming on Solana mainnet...");
+      await connection.confirmTransaction({ signature, blockhash, lastValidBlockHeight }, "confirmed");
+
+      const newCoinObj = {
+        pairAddress: mintPubkey.toBase58(),
         createdAt: Date.now(),
+        isRoyalVerified: true,
+        baseToken: {
+          address: mintPubkey.toBase58(),
+          name: cleanName,
+          symbol: cleanSym,
+        },
+        info: { imageUrl: imageUrl.trim() },
+        priceUsd: 0.0000042,
+        priceChange: { m5: 0, h1: 0, h6: 0, h24: 0 },
+        volume: { h24: 0 },
+        liquidity: { usd: 0 },
+        marketCap: Math.round(totalMintedSupply * 0.0000042),
       };
 
       try {
-        const existing = JSON.parse(localStorage.getItem("pumproyal_created_coins") || "[]");
-        const nextList = [createdRecord, ...(Array.isArray(existing) ? existing : [])];
-        localStorage.setItem("pumproyal_created_coins", JSON.stringify(nextList));
-
-        if (kingOfHill) {
-          const spotlightCoin = {
-            pairAddress: mintAddress,
-            baseToken: { address: mintAddress, name: createdRecord.name, symbol: createdRecord.symbol },
-            info: { imageUrl: uploadedImgUrl },
-            priceUsd: 0.00001,
-            priceChange: { m5: 0, h1: 0, h6: 0, h24: 100 },
-            volume: { h24: 10000 },
-            liquidity: { usd: 5000 },
-            marketCap: 10000,
-          };
-          localStorage.setItem(
-            "pumproyal_king_throne",
-            JSON.stringify({ coin: spotlightCoin, expiresAt: Date.now() + 24 * 60 * 60 * 1000 })
-          );
-        }
+        const prev = JSON.parse(localStorage.getItem("pumproyal_created_coins") || "[]");
+        localStorage.setItem("pumproyal_created_coins", JSON.stringify([newCoinObj, ...prev]));
       } catch {}
 
-      setMintedCoin(createdRecord);
+      setCreatedMint(mintPubkey.toBase58());
+      setTxSig(signature);
+      setStatusMsg("");
     } catch (err) {
-      setErrorMsg(err?.message || "Transaction cancelled or failed. Please try again.");
+      setErrorMsg(err?.message || "Transaction failed or rejected.");
+      setStatusMsg("");
     } finally {
-      setLaunching(false);
-      setStatusText("");
+      setBusy(false);
     }
   };
 
-  const meteoraUrl = mintedCoin
-    ? `https://meteora.ag{encodeURIComponent(mintedCoin.mint)}&tokenB=So11111111111111111111111111111111111111112`
-    : "";
-
-  const myReferralLink =
-    typeof window !== "undefined" && publicKey
-      ? `${window.location.origin}/?ref=${publicKey.toBase58()}`
-      : "";
-
-  const shillPackText = mintedCoin
-    ? `🚀 ${mintedCoin.name} ($${mintedCoin.symbol}) IS LIVE ON SOLANA!\n\n✅ 1,000,000,000 Fair Supply (100% Owned)\n✅ Mint & Freeze Authorities Revoked (A+ Safe)\n${mintedCoin.isVerified ? "✅ Official pump.royal Verified Checkmark\n" : ""}📄 CA: ${mintedCoin.mint}\n👑 Track & Trade Live on pump.royal`
-    : "";
-
   return (
-    <div onClick={onClose} className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
-      <div onClick={(e) => e.stopPropagation()} className="bg-[#08130e] border border-emerald-500/40 rounded-2xl w-full max-w-lg overflow-hidden shadow-2xl my-auto">
-        <div className="flex items-center justify-between px-4 py-3 bg-[#050d0a] border-b border-emerald-900/60">
-          <div className="flex items-center gap-2">
-            <Rocket className="w-4 h-4 text-emerald-400" />
-            <h3 className="font-black text-sm text-white">Launch Solana SPL Token ({totalSolFee.toFixed(2)} SOL)</h3>
-          </div>
-          <button type="button" onClick={onClose} className="p-1 text-gray-400 hover:text-white">
-            <X className="w-5 h-5" />
-          </button>
-        </div>
+    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 overflow-y-auto">
+      <div className="bg-[#08130e] border border-emerald-500/40 rounded-2xl max-w-lg w-full p-5 shadow-2xl relative my-auto">
+        <button
+          type="button"
+          onClick={onClose}
+          className="absolute top-4 right-4 p-1.5 rounded-lg bg-[#040a07] text-emerald-200/70 hover:text-white"
+        >
+          <X className="w-4 h-4" />
+        </button>
 
-        {mintedCoin ? (
-          <div className="p-5 space-y-3.5 text-center text-xs">
-            <div className="w-12 h-12 rounded-2xl bg-emerald-500/20 border border-emerald-400/50 flex items-center justify-center mx-auto text-emerald-400">
-              <CheckCircle2 className="w-7 h-7" />
+        {createdMint ? (
+          <div className="text-center space-y-4 py-4">
+            <CheckCircle2 className="w-12 h-12 text-emerald-400 mx-auto" />
+            <h3 className="text-xl font-black text-white">Token Launched on Solana!</h3>
+            <p className="text-xs text-emerald-200/75">
+              Full <b>{creatorTokens.toLocaleString("en-US")}</b> tokens minted to your wallet +{" "}
+              <b>{platformFeeTokens.toLocaleString("en-US")}</b> (1%) ecosystem fee minted (Total Supply:{" "}
+              <b>{totalMintedSupply.toLocaleString("en-US")}</b>).
+            </p>
+            <div className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-3 text-left text-xs font-mono space-y-1.5">
+              <div className="text-emerald-200/60 text-[10px]">MINT ADDRESS (CA)</div>
+              <div className="text-emerald-300 break-all font-bold">{createdMint}</div>
             </div>
-            <div>
-              <h4 className="font-black text-base text-white">
-                {mintedCoin.name} (${mintedCoin.symbol}) Minted!
-              </h4>
-              <p className="text-[11px] text-emerald-200/70 mt-1">
-                1,000,000,000 tokens + on-chain name &amp; 3D logo are now in your wallet and saved under <b>My Coins</b>.
-              </p>
-            </div>
-
-            <div className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-3 flex items-center justify-between gap-2">
-              <span className="font-mono text-[11px] text-emerald-300 truncate">{mintedCoin.mint}</span>
-              <button
-                type="button"
-                onClick={() => {
-                  navigator.clipboard.writeText(mintedCoin.mint);
-                  setCopiedMint(true);
-                  setTimeout(() => setCopiedMint(false), 1800);
-                }}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-300 font-black text-[10px] shrink-0"
-              >
-                {copiedMint ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-                <span>{copiedMint ? "Copied" : "Copy CA"}</span>
-              </button>
-            </div>
-
-            <div className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-3 text-left space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="inline-flex items-center gap-1 font-black text-[11px] text-emerald-300">
-                  <Megaphone className="w-3.5 h-3.5" /> Viral X &amp; Telegram Launch Post
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    navigator.clipboard.writeText(shillPackText);
-                    setCopiedShill(true);
-                    setTimeout(() => setCopiedShill(false), 2000);
-                  }}
-                  className="px-2.5 py-1 rounded bg-emerald-500/20 text-emerald-300 font-black text-[10px]"
-                >
-                  {copiedShill ? "Copied Post!" : "Copy Shill Post"}
-                </button>
-              </div>
-              <pre className="text-[10px] text-emerald-100/80 whitespace-pre-wrap font-sans bg-[#08130e] p-2 rounded-lg border border-emerald-950">
-                {shillPackText}
-              </pre>
-            </div>
-
-            <div className="bg-emerald-950/35 border border-emerald-500/40 rounded-xl p-3.5 space-y-2 text-left">
-              <div className="flex items-center gap-2">
-                <Droplets className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span className="font-black text-xs text-white">Next Step: Create Meteora Liquidity Pool</span>
-              </div>
-              <p className="text-[11px] text-emerald-200/75">
-                Open your <b>Liquidity Pool</b> tab to deploy your fixed-price pool (80% market / 20% creator equity).
-              </p>
+            <div className="flex items-center justify-center gap-2 pt-2">
               <a
-                href={meteoraUrl}
+                href={`https://solscan.io{txSig}`}
                 target="_blank"
-                rel="noopener noreferrer"
-                className="w-full inline-flex items-center justify-center gap-1.5 bg-emerald-500 hover:bg-emerald-400 text-black font-black text-xs py-2.5 rounded-xl transition"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#040a07] border border-emerald-700 text-emerald-300 text-xs font-bold"
               >
-                <span>Open Meteora Pool Creator</span>
+                <span>View on Solscan</span>
                 <ExternalLink className="w-3.5 h-3.5" />
               </a>
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-5 py-2 rounded-xl bg-emerald-500 text-black text-xs font-black"
+              >
+                Done
+              </button>
             </div>
           </div>
         ) : (
-          <form onSubmit={handleLaunch} className="p-4 space-y-3 text-xs">
-            {errorMsg && (
-              <div className="bg-red-500/15 border border-red-500/40 text-red-300 rounded-xl p-2.5 flex items-center gap-2 text-[11px]">
-                <AlertCircle className="w-4 h-4 shrink-0" />
-                <span>{errorMsg}</span>
+          <form onSubmit={handleLaunch} className="space-y-3.5">
+            <div className="flex items-center gap-2">
+              <div className="w-9 h-9 rounded-xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400">
+                <Rocket className="w-5 h-5" />
               </div>
-            )}
-
-            <div className="grid grid-cols-2 gap-2.5">
               <div>
-                <label className="text-[10px] font-bold text-emerald-200/80 block mb-1">Token Name *</label>
+                <h2 className="text-base font-black text-white">Launch SPL Token on Solana</h2>
+                <p className="text-[11px] text-emerald-200/65">Full 1B Creator Supply + 1% Platform Fee (1.01B Total)</p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label className="text-[10px] font-bold uppercase text-emerald-200/70">Token Name *</label>
                 <input
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="e.g. Royal Pepe"
-                  className="w-full bg-[#040a07] border border-emerald-900/70 focus:border-emerald-400 rounded-xl px-3 py-2 text-white outline-none"
+                  className="w-full mt-1 bg-[#040a07] border border-emerald-900/70 focus:border-emerald-400 rounded-lg px-3 py-2 text-xs text-white outline-none"
                 />
               </div>
               <div>
-                <label className="text-[10px] font-bold text-emerald-200/80 block mb-1">Ticker Symbol *</label>
+                <label className="text-[10px] font-bold uppercase text-emerald-200/70">Ticker Symbol *</label>
                 <input
                   value={symbol}
-                  onChange={(e) => setSymbol(e.target.value.toUpperCase())}
-                  placeholder="e.g. RYPE"
-                  maxLength={10}
-                  className="w-full bg-[#040a07] border border-emerald-900/70 focus:border-emerald-400 rounded-xl px-3 py-2 text-white uppercase outline-none"
+                  onChange={(e) => setSymbol(e.target.value)}
+                  placeholder="e.g. RPEPE"
+                  className="w-full mt-1 bg-[#040a07] border border-emerald-900/70 focus:border-emerald-400 rounded-lg px-3 py-2 text-xs text-white uppercase outline-none"
                 />
               </div>
             </div>
 
             <div>
-              <label className="text-[10px] font-bold text-emerald-200/80 block mb-1">Description (Optional)</label>
+              <label className="text-[10px] font-bold uppercase text-emerald-200/70">Logo Image URL (PNG / JPG / IPFS)</label>
+              <input
+                value={imageUrl}
+                onChange={(e) => setImageUrl(e.target.value)}
+                placeholder="https://..."
+                className="w-full mt-1 bg-[#040a07] border border-emerald-900/70 focus:border-emerald-400 rounded-lg px-3 py-2 text-xs text-white outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="text-[10px] font-bold uppercase text-emerald-200/70">Description</label>
               <textarea
                 rows={2}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                placeholder="Describe your token community & roadmap..."
-                className="w-full bg-[#040a07] border border-emerald-900/70 focus:border-emerald-400 rounded-xl px-3 py-2 text-white outline-none resize-none"
+                placeholder="Project story, utility or community links..."
+                className="w-full mt-1 bg-[#040a07] border border-emerald-900/70 focus:border-emerald-400 rounded-lg px-3 py-1.5 text-xs text-white outline-none"
               />
             </div>
 
-            <div className="bg-[#040a07] border border-emerald-900/70 rounded-xl px-3 py-2 flex items-center justify-between">
-              <span className="text-[10px] font-bold text-emerald-200/80">Total Supply</span>
-              <span className="inline-flex items-center gap-1.5 font-mono font-black text-white text-xs">
-                <Lock className="w-3 h-3 text-emerald-400" /> 1,000,000,000 (1B Fixed)
-              </span>
-            </div>
-
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 gap-2.5">
               <div>
-                <label className="text-[10px] font-bold text-emerald-200/70 block mb-1">Website (Optional)</label>
+                <label className="text-[10px] font-bold uppercase text-emerald-200/70">Your Creator Supply</label>
                 <input
-                  value={website}
-                  onChange={(e) => setWebsite(e.target.value)}
-                  placeholder="https://..."
-                  className="w-full bg-[#040a07] border border-emerald-900/70 focus:border-emerald-400 rounded-xl px-2.5 py-1.5 text-[11px] text-white outline-none"
+                  type="number"
+                  value={creatorSupply}
+                  onChange={(e) => setCreatorSupply(e.target.value)}
+                  className="w-full mt-1 bg-[#040a07] border border-emerald-900/70 rounded-lg px-3 py-2 text-xs text-white font-mono outline-none"
                 />
               </div>
               <div>
-                <label className="text-[10px] font-bold text-emerald-200/70 block mb-1">X (Optional)</label>
+                <label className="text-[10px] font-bold uppercase text-emerald-200/70">Decimals</label>
                 <input
-                  value={twitter}
-                  onChange={(e) => setTwitter(e.target.value)}
-                  placeholder="https://x.com..."
-                  className="w-full bg-[#040a07] border border-emerald-900/70 focus:border-emerald-400 rounded-xl px-2.5 py-1.5 text-[11px] text-white outline-none"
-                />
-              </div>
-              <div>
-                <label className="text-[10px] font-bold text-emerald-200/70 block mb-1">Telegram (Optional)</label>
-                <input
-                  value={telegram}
-                  onChange={(e) => setTelegram(e.target.value)}
-                  placeholder="https://t.me..."
-                  className="w-full bg-[#040a07] border border-emerald-900/70 focus:border-emerald-400 rounded-xl px-2.5 py-1.5 text-[11px] text-white outline-none"
+                  type="number"
+                  min={0}
+                  max={9}
+                  value={decimals}
+                  onChange={(e) => setDecimals(Number(e.target.value))}
+                  className="w-full mt-1 bg-[#040a07] border border-emerald-900/70 rounded-lg px-3 py-2 text-xs text-white font-mono outline-none"
                 />
               </div>
             </div>
 
-            <label className="flex items-center justify-between gap-2 bg-[#040a07] hover:border-emerald-500/50 border border-emerald-900/70 rounded-xl p-2.5 cursor-pointer transition">
-              <div className="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={verifiedBadge}
-                  onChange={(e) => setVerifiedBadge(e.target.checked)}
-                  className="accent-emerald-500"
-                />
-                <div>
-                  <span className="font-black text-white text-[11px] inline-flex items-center gap-1">
-                    <BadgeCheck className="w-3.5 h-3.5 text-emerald-400" /> Verified Checkmark Badge <span className="text-emerald-200/50 font-normal">(Optional)</span>
-                  </span>
-                  <span className="text-[9px] text-emerald-200/70 block">
-                    Displays official verified tick on market table &amp; charts
-                  </span>
-                </div>
+            {/* Transparent Supply Breakdown Card */}
+            <div className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-3 space-y-1.5 text-[11px]">
+              <div className="flex items-center justify-between text-emerald-200/75">
+                <span>Your Creator Allocation</span>
+                <span className="font-mono font-black text-white">{creatorTokens.toLocaleString("en-US")} {symbol.toUpperCase() || "TOKENS"}</span>
               </div>
-              <span className="font-black text-[10px] px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 shrink-0">
-                +0.01 SOL
-              </span>
-            </label>
-
-            {/* Optional +1 SOL King of the Hill Spotlight (Unchecked by default) */}
-            <label className="flex items-center justify-between gap-2 bg-[#040a07] hover:border-yellow-500/50 border border-emerald-900/70 rounded-xl p-2.5 cursor-pointer transition">
-              <div className="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={kingOfHill}
-                  onChange={(e) => setKingOfHill(e.target.checked)}
-                  className="accent-yellow-400"
-                />
-                <div>
-                  <span className="font-black text-white text-[11px] inline-flex items-center gap-1">
-                    <Crown className="w-3.5 h-3.5 text-yellow-400" /> King of the Hill #1 Spotlight <span className="text-emerald-200/50 font-normal">(Optional)</span>
-                  </span>
-                  <span className="text-[9px] text-emerald-200/70 block">
-                    Pin your new token to the #1 homepage banner for 24h
-                  </span>
-                </div>
+              <div className="flex items-center justify-between text-emerald-200/75">
+                <span>Platform Ecosystem Fee (+1%)</span>
+                <span className="font-mono font-bold text-emerald-400">+{platformFeeTokens.toLocaleString("en-US")} {symbol.toUpperCase() || "TOKENS"}</span>
               </div>
-              <span className="font-black text-[10px] px-2 py-0.5 rounded bg-yellow-400/20 text-yellow-300 shrink-0">
-                +1 SOL
-              </span>
-            </label>
+              <div className="flex items-center justify-between border-t border-emerald-900/50 pt-1.5 text-emerald-200/75">
+                <span>Total Minted Supply (Locked)</span>
+                <span className="font-mono font-black text-white">{totalMintedSupply.toLocaleString("en-US")}</span>
+              </div>
+              <div className="flex items-center justify-between text-emerald-200/75">
+                <span>Network Launch Fee</span>
+                <span className="font-mono font-black text-emerald-300">0.01 SOL</span>
+              </div>
+            </div>
 
-            <div className="grid grid-cols-2 gap-2">
-              <label className="flex items-center gap-2 bg-[#040a07] border border-emerald-900/70 rounded-xl p-2.5 cursor-pointer">
+            <div className="flex items-center gap-4 text-[11px] text-emerald-200/80">
+              <label className="inline-flex items-center gap-1.5 cursor-pointer">
                 <input type="checkbox" checked={revokeMint} onChange={(e) => setRevokeMint(e.target.checked)} className="accent-emerald-500" />
-                <div>
-                  <span className="font-bold text-white block text-[11px]">Revoke Mint</span>
-                  <span className="text-[9px] text-emerald-300/70">Fixed 1B supply (+Safety)</span>
-                </div>
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Revoke Mint Authority</span>
               </label>
-
-              <label className="flex items-center gap-2 bg-[#040a07] border border-emerald-900/70 rounded-xl p-2.5 cursor-pointer">
+              <label className="inline-flex items-center gap-1.5 cursor-pointer">
                 <input type="checkbox" checked={revokeFreeze} onChange={(e) => setRevokeFreeze(e.target.checked)} className="accent-emerald-500" />
-                <div>
-                  <span className="font-bold text-white block text-[11px]">Revoke Freeze</span>
-                  <span className="text-[9px] text-emerald-300/70">Required for DEX pools</span>
-                </div>
+                <span>Revoke Freeze Authority</span>
               </label>
             </div>
 
-            {myReferralLink && (
-              <div className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-2.5 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <Users className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                  <span className="text-[10px] text-emerald-200/80 truncate">
-                    Earn <b>0.005 SOL (50%)</b> per friend launch
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    navigator.clipboard.writeText(myReferralLink);
-                    setCopiedRef(true);
-                    setTimeout(() => setCopiedRef(false), 1800);
-                  }}
-                  className="px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-300 font-black text-[10px] shrink-0"
-                >
-                  {copiedRef ? "Copied Link!" : "Copy Ref Link"}
-                </button>
+            {errorMsg && (
+              <div className="bg-red-500/15 border border-red-500/40 text-red-300 text-xs p-2.5 rounded-lg flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                <span>{errorMsg}</span>
               </div>
             )}
 
-            <LogoPickerBox
-              symbol={symbol}
-              previewUrl={logoPreview}
-              onSelectFile={(file, url) => {
-                setLogoFile(file);
-                setLogoPreview(url);
-              }}
-            />
-
             <button
               type="submit"
-              disabled={launching}
-              className="w-full bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-black font-black text-xs py-3 rounded-xl transition flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/20"
+              disabled={busy}
+              className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-black text-xs flex items-center justify-center gap-1.5 transition disabled:opacity-50"
             >
-              <ShieldCheck className="w-4 h-4" />
-              <span>{launching ? statusText || "Launching..." : `Mint Coin Now (${totalSolFee.toFixed(2)} SOL)`}</span>
+              <Sparkles className="w-4 h-4" />
+              <span>{busy ? statusMsg || "Launching..." : "Launch Token (0.01 SOL + 1% Fee)"}</span>
             </button>
           </form>
         )}
