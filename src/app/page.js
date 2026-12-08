@@ -87,7 +87,8 @@ export default function HomePage() {
       }
     }
 
-    setAllCoins(Array.from(map.values()).slice(0, 120000));
+    // Unlimited coin accumulation — never slices or discards daily newly generated coins
+    setAllCoins(Array.from(map.values()));
     setAlerts((prev) =>
       prev.map((a) => {
         const c = map.get(a.addr);
@@ -113,15 +114,21 @@ export default function HomePage() {
     }
   }, [applyCoinBatch]);
 
+  // Continuously poll newly generated daily Pump.fun & PumpSwap coins every 25s
   useEffect(() => {
     loadCoins(false);
     const id = setInterval(() => {
       if (!showCreate && !chartCoin && document.visibilityState === "visible") {
-        loadCoins(false);
+        fetch("/api/pumpfun-live", { cache: "no-store" })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((d) => {
+            if (Array.isArray(d?.coins) && d.coins.length > 0) applyCoinBatch(d.coins);
+          })
+          .catch(() => {});
       }
-    }, 45000);
+    }, 25000);
     return () => clearInterval(id);
-  }, [loadCoins, showCreate, chartCoin]);
+  }, [loadCoins, applyCoinBatch, showCreate, chartCoin]);
 
   const hotCoins = useMemo(
     () =>
