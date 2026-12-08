@@ -8,6 +8,7 @@ import { formatExactPrice } from "./chartHelpers";
 
 const SPARKLINE_CACHE = new Map();
 const LIVE_TICK_HISTORY = new Map();
+const RESOLVED_AGES_CACHE = new Map();
 
 function copyTextUniversal(text) {
   const value = String(text || "").trim();
@@ -57,11 +58,11 @@ function copyTextUniversal(text) {
   return copied;
 }
 
-function formatAge(createdAt, isGlobalSpot = false) {
-  if (!createdAt) return isGlobalSpot ? "1y+" : "Live";
+function formatAge(createdAt, nowTs, isGlobalSpot = false) {
+  if (!createdAt) return isGlobalSpot ? "1y+" : "—";
   const ts = typeof createdAt === "number" ? createdAt : Date.parse(createdAt);
-  if (!ts || Number.isNaN(ts)) return isGlobalSpot ? "1y+" : "Live";
-  const diffSec = Math.max(1, Math.floor((Date.now() - ts) / 1000));
+  if (!ts || Number.isNaN(ts)) return isGlobalSpot ? "1y+" : "—";
+  const diffSec = Math.max(1, Math.floor((nowTs - ts) / 1000));
   if (diffSec < 60) return `${diffSec}s`;
   const diffMin = Math.floor(diffSec / 60);
   if (diffMin < 60) return `${diffMin}m`;
@@ -158,11 +159,22 @@ export default function CoinTable({
   const [copiedAddr, setCopiedAddr] = useState("");
   const [toastText, setToastText] = useState("");
   const [realSparks, setRealSparks] = useState({});
-  // Each flash stores { dir: "up" | "down", until: timestamp } so it ALWAYS expires cleanly
+  const [resolvedAges, setResolvedAges] = useState({});
+  const [nowTs, setNowTs] = useState(() => Date.now());
   const [priceFlashes, setPriceFlashes] = useState({});
   const prevPricesRef = useRef({});
   const latestListRef = useRef(list);
   latestListRef.current = list;
+
+  // Live 1-second clock so ages like 14s -> 15s -> 16s tick in real time
+  useEffect(() => {
+    const clock = setInterval(() => {
+      if (typeof document === "undefined" || document.visibilityState === "visible") {
+        setNowTs(Date.now());
+      }
+    }, 1000);
+    return () => clearInterval(clock);
+  }, []);
 
   const visibleKeys = useMemo(
     () =>
@@ -173,7 +185,43 @@ export default function CoinTable({
     [list]
   );
 
-  // Record price changes with a strict 500ms expiration timestamp
+  // Resolve exact on-chain creation timestamps for any Solana coin missing createdAt
+  useEffect(() => {
+    if (!visibleKeys) return;
+    let cancelled = false;
+
+    const missingAgeMints = (latestListRef.current || [])
+      .slice(0, 40)
+      .map((c) => ({ addr: c?.baseToken?.address || "", created: c?.createdAt }))
+      .filter((x) => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(x.addr) && !x.created && !RESOLVED_AGES_CACHE.has(x.addr))
+      .map((x) => x.addr)
+      .slice(0, 30);
+
+    if (missingAgeMints.length === 0) return;
+
+    fetch("/api/mint-ages", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mints: missingAgeMints }),
+    })
+      .then((r) => (r.ok ? r.json() : { ages: {} }))
+      .then((d) => {
+        if (cancelled) return;
+        const map = d?.ages || {};
+        const keys = Object.keys(map);
+        if (keys.length > 0) {
+          keys.forEach((k) => RESOLVED_AGES_CACHE.set(k, map[k]));
+          setResolvedAges((prev) => ({ ...prev, ...map }));
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [visibleKeys]);
+
+  // Trigger crisp 450ms green/red flicker whenever a coin's exact price or growth rate changes
   useEffect(() => {
     const now = Date.now();
     const updates = {};
@@ -193,7 +241,7 @@ export default function CoinTable({
 
       const prevP = prevPricesRef.current[addr];
       if (prevP && prevP !== p) {
-        updates[addr] = { dir: p > prevP ? "up" : "down", until: now + 500 };
+        updates[addr] = { dir: p > prevP ? "up" : "down", until: now + 450 };
         changed = true;
       }
       prevPricesRef.current[addr] = p;
@@ -204,11 +252,9 @@ export default function CoinTable({
     }
   }, [list]);
 
-  // Independent sweep timer that clears expired flashes every 150ms (never gets cancelled by re-renders)
+  // Guaranteed flash reset sweep every 120ms so price & growth badges always return to normal
   useEffect(() => {
-    const hasActive = Object.keys(priceFlashes).length > 0;
-    if (!hasActive) return;
-
+    if (Object.keys(priceFlashes).length === 0) return;
     const timer = setInterval(() => {
       const now = Date.now();
       setPriceFlashes((prev) => {
@@ -223,11 +269,11 @@ export default function CoinTable({
         }
         return expiredAny ? next : prev;
       });
-    }, 150);
-
+    }, 120);
     return () => clearInterval(timer);
   }, [priceFlashes]);
 
+  // Load 24h fluctuating candles via server-cached /api/sparklines
   useEffect(() => {
     if (!visibleKeys) return;
     let cancelled = false;
@@ -331,7 +377,9 @@ export default function CoinTable({
               const isCopied = copiedAddr === addr;
               const flashDir = priceFlashes[addr]?.dir;
               const rating = gradeCoin(c);
-              const ageText = formatAge(c.createdAt, addr.length < 32);
+
+              const effectiveCreatedAt = c.createdAt || resolvedAges[addr] || RESOLVED_AGES_CACHE.get(addr) || null;
+              const ageText = formatAge(effectiveCreatedAt, nowTs, addr.length < 32);
 
               const liveTicks = LIVE_TICK_HISTORY.get(addr);
               const baseFallback = getFallbackSeries(c) || [];
@@ -437,10 +485,25 @@ export default function CoinTable({
                     </td>
                   )}
 
-                  <td className={`py-2.5 px-2 text-right font-black font-mono ${up24 ? "text-emerald-400" : "text-red-400"}`}>
-                    {hasLiveStats
-                      ? `${up24 ? "+" : ""}${h24.toLocaleString("en-US", { maximumFractionDigits: 1 })}%`
-                      : "—"}
+                  {/* Both Change 24h and exact USD price flicker together on every tick */}
+                  <td className="py-2.5 px-2 text-right font-black font-mono">
+                    {hasLiveStats ? (
+                      <span
+                        className={`px-1.5 py-0.5 rounded transition-colors duration-200 ${
+                          flashDir === "up"
+                            ? "bg-emerald-500 text-black"
+                            : flashDir === "down"
+                            ? "bg-red-500 text-white"
+                            : up24
+                            ? "text-emerald-400"
+                            : "text-red-400"
+                        }`}
+                      >
+                        {`${up24 ? "+" : ""}${h24.toLocaleString("en-US", { maximumFractionDigits: 1 })}%`}
+                      </span>
+                    ) : (
+                      <span className="text-emerald-200/30">—</span>
+                    )}
                   </td>
 
                   <td className="py-2.5 px-2 text-right hidden md:table-cell">
