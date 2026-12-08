@@ -1,12 +1,13 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Star, BarChart2, BadgeCheck, Copy, Check } from "lucide-react";
 import TokenLogo from "./TokenLogo";
 import { gradeCoin } from "./coinGrader";
 import { formatExactPrice } from "./chartHelpers";
 
 const SPARKLINE_CACHE = new Map();
+const IN_FLIGHT_MINTS = new Set();
 
 function copyTextUniversal(text) {
   const value = String(text || "").trim();
@@ -158,6 +159,19 @@ export default function CoinTable({
   const [realSparks, setRealSparks] = useState({});
   const [priceFlashes, setPriceFlashes] = useState({});
   const prevPricesRef = useRef({});
+  const latestListRef = useRef(list);
+  latestListRef.current = list;
+
+  // Stable key of visible mints so sparklines fetch ONCE per page instead of re-running on every 1.2s price tick
+  const visibleMintsKey = useMemo(
+    () =>
+      (list || [])
+        .slice(0, 20)
+        .map((c) => c?.baseToken?.address || "")
+        .filter((a) => a.length >= 32)
+        .join(","),
+    [list]
+  );
 
   // Track every live price tick to flash green (up) or red (down)
   useEffect(() => {
@@ -190,22 +204,24 @@ export default function CoinTable({
     }
   }, [list]);
 
-  // Fetch genuine 48-candle 24h fluctuating OHLCV data from GeckoTerminal for visible Solana coins
+  // Fetch genuine 48-candle 24h fluctuating OHLCV data ONCE per page (zero browser lag)
   useEffect(() => {
+    if (!visibleMintsKey) return;
     let cancelled = false;
+
     const gtOrigin = "https://" + ["api", "geckoterminal", "com"].join(".") + "/api/v2/networks/solana";
-    const dexOrigin = "https://" + ["api", "dexscreener", "com"].join(".") + "/latest/dex/tokens";
     const gtHeaders = { Accept: "application/json;version=20230302" };
 
-    const candidates = (list || [])
+    const candidates = (latestListRef.current || [])
       .filter((c) => {
         const mint = c?.baseToken?.address || "";
         if (Array.isArray(c?.sparkline) && c.sparkline.length >= 10) return false;
         if (!mint || mint.length < 32 || Number(c?.priceUsd || 0) <= 0) return false;
+        if (IN_FLIGHT_MINTS.has(mint)) return false;
         const cached = SPARKLINE_CACHE.get(mint);
-        return !cached || Date.now() - cached.ts > 180000;
+        return !cached || Date.now() - cached.ts > 300000;
       })
-      .slice(0, 20);
+      .slice(0, 16);
 
     if (candidates.length === 0) return;
 
@@ -218,10 +234,10 @@ export default function CoinTable({
         await Promise.all(
           chunk.map(async (c) => {
             const mint = c.baseToken.address;
+            IN_FLIGHT_MINTS.add(mint);
             let pool = c.pairAddress || "";
 
             try {
-              // If pairAddress is same as mint, look up top pool on GeckoTerminal first
               if (!pool || pool === mint) {
                 const pRes = await fetch(`${gtOrigin}/tokens/${encodeURIComponent(mint)}/pools?page=1`, { headers: gtHeaders });
                 if (pRes.ok) {
@@ -247,54 +263,27 @@ export default function CoinTable({
                     if (closes.length >= 4) {
                       SPARKLINE_CACHE.set(mint, { pts: closes, ts: Date.now() });
                       batchUpdates[mint] = closes;
-                      return;
                     }
                   }
                 }
               }
-
-              // Secondary live DexScreener pair fallback
-              const dRes = await fetch(`${dexOrigin}/${encodeURIComponent(mint)}`);
-              if (dRes.ok) {
-                const dJson = await dRes.json();
-                const topPair = (dJson?.pairs || [])[0];
-                if (topPair?.pairAddress && topPair.pairAddress !== pool) {
-                  const oRes2 = await fetch(
-                    `${gtOrigin}/pools/${encodeURIComponent(topPair.pairAddress)}/ohlcv/minute?aggregate=15&limit=48`,
-                    { headers: gtHeaders }
-                  );
-                  if (oRes2.ok) {
-                    const oJson2 = await oRes2.json();
-                    const rows2 = oJson2?.data?.attributes?.ohlcv_list || [];
-                    if (rows2.length >= 4) {
-                      const closes2 = rows2
-                        .slice()
-                        .reverse()
-                        .map((r) => Number(r[4]))
-                        .filter((v) => v > 0);
-                      if (closes2.length >= 4) {
-                        SPARKLINE_CACHE.set(mint, { pts: closes2, ts: Date.now() });
-                        batchUpdates[mint] = closes2;
-                      }
-                    }
-                  }
-                }
-              }
-            } catch {}
+            } catch {} finally {
+              IN_FLIGHT_MINTS.delete(mint);
+            }
           })
         );
 
         if (!cancelled && Object.keys(batchUpdates).length > 0) {
           setRealSparks((prev) => ({ ...prev, ...batchUpdates }));
         }
-        await new Promise((r) => setTimeout(r, 250));
+        await new Promise((r) => setTimeout(r, 300));
       }
     })();
 
     return () => {
       cancelled = true;
     };
-  }, [list]);
+  }, [visibleMintsKey]);
 
   const handleCopyCa = (e, addr, sym) => {
     e.preventDefault();
@@ -433,7 +422,7 @@ export default function CoinTable({
                   </td>
 
                   <td className="py-2.5 px-2 text-right font-black text-white font-mono">
-                    {hasLiveStats ? formatMoney(mcap) : "—"}
+                    {hasLiveStats && mcap > 0 ? formatMoney(mcap) : "—"}
                   </td>
 
                   <td className={`py-2.5 px-2 text-right font-bold font-mono hidden sm:table-cell ${h1 >= 0 ? "text-emerald-400" : "text-red-400"}`}>
