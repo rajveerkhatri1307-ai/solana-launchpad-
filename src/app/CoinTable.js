@@ -209,7 +209,7 @@ export default function CoinTable({
 
                   <td className="py-2.5 px-2">
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <TokenLogo src={c.info?.imageUrl} symbol={sym} sizeClass="w-9 h-9 rounded-lg text-xs" />
+                      <TokenLogo src={c.info?.imageUrl} mint={addr} symbol={sym} sizeClass="w-9 h-9 rounded-lg text-xs" />
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
                           <span className="font-black text-white group-hover:text-emerald-300 truncate max-w-[125px] sm:max-w-[175px]">
