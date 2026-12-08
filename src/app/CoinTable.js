@@ -1,15 +1,16 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Star, BarChart2, BadgeCheck, Copy, Check } from "lucide-react";
 import TokenLogo from "./TokenLogo";
 import { gradeCoin } from "./coinGrader";
 import { formatExactPrice } from "./chartHelpers";
 
+const SPARKLINE_CACHE = new Map();
+
 function copyTextUniversal(text) {
   const value = String(text || "").trim();
   if (!value) return false;
-
   let copied = false;
 
   try {
@@ -71,10 +72,7 @@ function formatAge(createdAt) {
   return `${Math.floor(diffDays / 365)}y`;
 }
 
-function getRealTrendSeries(coin) {
-  if (Array.isArray(coin?.sparkline) && coin.sparkline.length >= 2) {
-    return coin.sparkline;
-  }
+function getFallbackSeries(coin) {
   const now = Number(coin?.priceUsd || 0);
   if (!now || now <= 0) return null;
 
@@ -93,32 +91,57 @@ function getRealTrendSeries(coin) {
   return pts.length >= 2 ? pts : null;
 }
 
-function Last24hSparkline({ coin, up }) {
-  const points = getRealTrendSeries(coin);
+function InteractiveMiniSparkline({ points, up }) {
+  const [hoverIdx, setHoverIdx] = useState(null);
+
   if (!Array.isArray(points) || points.length < 2) {
     return <span className="text-[10px] text-emerald-200/30 font-mono">—</span>;
   }
+
   const min = Math.min(...points);
   const max = Math.max(...points);
   const span = max - min || 1;
-  const w = 96;
-  const h = 28;
-  const coords = points
-    .map((v, i) => {
-      const x = (i / (points.length - 1)) * w;
-      const y = h - ((v - min) / span) * (h - 4) - 2;
-      return `${x.toFixed(1)},${y.toFixed(1)}`;
-    })
-    .join(" ");
+  const w = 104;
+  const h = 30;
 
-  const areaCoords = `0,${h} ${coords} ${w},${h}`;
+  const coordsArr = points.map((v, i) => {
+    const x = (i / (points.length - 1)) * w;
+    const y = h - ((v - min) / span) * (h - 4) - 2;
+    return { x, y, v };
+  });
+
+  const polylinePts = coordsArr.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+  const areaCoords = `0,${h} ${polylinePts} ${w},${h}`;
   const strokeColor = up ? "#4ade80" : "#f87171";
+  const activePt = hoverIdx !== null ? coordsArr[hoverIdx] : null;
 
   return (
-    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible">
-      <polygon fill={up ? "rgba(74,222,128,0.12)" : "rgba(248,113,113,0.12)"} points={areaCoords} />
-      <polyline fill="none" stroke={strokeColor} strokeWidth="1.6" strokeLinejoin="round" points={coords} />
-    </svg>
+    <div
+      className="relative inline-block select-none"
+      onMouseLeave={() => setHoverIdx(null)}
+      onMouseMove={(e) => {
+        const rect = e.currentTarget.getBoundingClientRect();
+        const relX = Math.max(0, Math.min(w, e.clientX - rect.left));
+        const idx = Math.round((relX / w) * (coordsArr.length - 1));
+        setHoverIdx(idx);
+      }}
+    >
+      <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible">
+        <polygon fill={up ? "rgba(74,222,128,0.14)" : "rgba(248,113,113,0.14)"} points={areaCoords} />
+        <polyline fill="none" stroke={strokeColor} strokeWidth="1.55" strokeLinejoin="round" points={polylinePts} />
+        {activePt && (
+          <>
+            <line x1={activePt.x} y1={0} x2={activePt.x} y2={h} stroke="rgba(255,255,255,0.35)" strokeWidth="1" strokeDasharray="2 2" />
+            <circle cx={activePt.x} cy={activePt.y} r="2.8" fill={strokeColor} stroke="#040a07" strokeWidth="1" />
+          </>
+        )}
+      </svg>
+      {activePt && (
+        <div className="absolute -top-6 left-1/2 -translate-x-1/2 bg-[#040a07] border border-emerald-500/60 text-white font-mono text-[9px] px-1.5 py-0.5 rounded shadow-lg pointer-events-none whitespace-nowrap z-20">
+          {formatExactPrice(activePt.v)}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -132,6 +155,146 @@ export default function CoinTable({
   const watchSet = new Set(watchlist);
   const [copiedAddr, setCopiedAddr] = useState("");
   const [toastText, setToastText] = useState("");
+  const [realSparks, setRealSparks] = useState({});
+  const [priceFlashes, setPriceFlashes] = useState({});
+  const prevPricesRef = useRef({});
+
+  // Track every live price tick to flash green (up) or red (down)
+  useEffect(() => {
+    const nextFlashes = {};
+    let changed = false;
+
+    for (const c of list) {
+      const addr = c?.baseToken?.address;
+      const p = Number(c?.priceUsd || 0);
+      if (!addr || p <= 0) continue;
+
+      const prevP = prevPricesRef.current[addr];
+      if (prevP && prevP !== p) {
+        nextFlashes[addr] = p > prevP ? "up" : "down";
+        changed = true;
+      }
+      prevPricesRef.current[addr] = p;
+    }
+
+    if (changed) {
+      setPriceFlashes((prev) => ({ ...prev, ...nextFlashes }));
+      const t = setTimeout(() => {
+        setPriceFlashes((prev) => {
+          const copy = { ...prev };
+          Object.keys(nextFlashes).forEach((k) => delete copy[k]);
+          return copy;
+        });
+      }, 650);
+      return () => clearTimeout(t);
+    }
+  }, [list]);
+
+  // Fetch genuine 48-candle 24h fluctuating OHLCV data from GeckoTerminal for visible Solana coins
+  useEffect(() => {
+    let cancelled = false;
+    const gtOrigin = "https://" + ["api", "geckoterminal", "com"].join(".") + "/api/v2/networks/solana";
+    const dexOrigin = "https://" + ["api", "dexscreener", "com"].join(".") + "/latest/dex/tokens";
+    const gtHeaders = { Accept: "application/json;version=20230302" };
+
+    const candidates = (list || [])
+      .filter((c) => {
+        const mint = c?.baseToken?.address || "";
+        if (Array.isArray(c?.sparkline) && c.sparkline.length >= 10) return false;
+        if (!mint || mint.length < 32 || Number(c?.priceUsd || 0) <= 0) return false;
+        const cached = SPARKLINE_CACHE.get(mint);
+        return !cached || Date.now() - cached.ts > 180000;
+      })
+      .slice(0, 20);
+
+    if (candidates.length === 0) return;
+
+    (async () => {
+      for (let i = 0; i < candidates.length; i += 4) {
+        if (cancelled) return;
+        const chunk = candidates.slice(i, i + 4);
+        const batchUpdates = {};
+
+        await Promise.all(
+          chunk.map(async (c) => {
+            const mint = c.baseToken.address;
+            let pool = c.pairAddress || "";
+
+            try {
+              // If pairAddress is same as mint, look up top pool on GeckoTerminal first
+              if (!pool || pool === mint) {
+                const pRes = await fetch(`${gtOrigin}/tokens/${encodeURIComponent(mint)}/pools?page=1`, { headers: gtHeaders });
+                if (pRes.ok) {
+                  const pJson = await pRes.json();
+                  pool = pJson?.data?.[0]?.attributes?.address || "";
+                }
+              }
+
+              if (pool && pool !== mint) {
+                const oRes = await fetch(
+                  `${gtOrigin}/pools/${encodeURIComponent(pool)}/ohlcv/minute?aggregate=15&limit=48`,
+                  { headers: gtHeaders }
+                );
+                if (oRes.ok) {
+                  const oJson = await oRes.json();
+                  const rows = oJson?.data?.attributes?.ohlcv_list || [];
+                  if (rows.length >= 4) {
+                    const closes = rows
+                      .slice()
+                      .reverse()
+                      .map((r) => Number(r[4]))
+                      .filter((v) => v > 0);
+                    if (closes.length >= 4) {
+                      SPARKLINE_CACHE.set(mint, { pts: closes, ts: Date.now() });
+                      batchUpdates[mint] = closes;
+                      return;
+                    }
+                  }
+                }
+              }
+
+              // Secondary live DexScreener pair fallback
+              const dRes = await fetch(`${dexOrigin}/${encodeURIComponent(mint)}`);
+              if (dRes.ok) {
+                const dJson = await dRes.json();
+                const topPair = (dJson?.pairs || [])[0];
+                if (topPair?.pairAddress && topPair.pairAddress !== pool) {
+                  const oRes2 = await fetch(
+                    `${gtOrigin}/pools/${encodeURIComponent(topPair.pairAddress)}/ohlcv/minute?aggregate=15&limit=48`,
+                    { headers: gtHeaders }
+                  );
+                  if (oRes2.ok) {
+                    const oJson2 = await oRes2.json();
+                    const rows2 = oJson2?.data?.attributes?.ohlcv_list || [];
+                    if (rows2.length >= 4) {
+                      const closes2 = rows2
+                        .slice()
+                        .reverse()
+                        .map((r) => Number(r[4]))
+                        .filter((v) => v > 0);
+                      if (closes2.length >= 4) {
+                        SPARKLINE_CACHE.set(mint, { pts: closes2, ts: Date.now() });
+                        batchUpdates[mint] = closes2;
+                      }
+                    }
+                  }
+                }
+              }
+            } catch {}
+          })
+        );
+
+        if (!cancelled && Object.keys(batchUpdates).length > 0) {
+          setRealSparks((prev) => ({ ...prev, ...batchUpdates }));
+        }
+        await new Promise((r) => setTimeout(r, 250));
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [list]);
 
   const handleCopyCa = (e, addr, sym) => {
     e.preventDefault();
@@ -184,14 +347,27 @@ export default function CoinTable({
               const up24 = h24 >= 0;
               const isWatched = watchSet.has(addr);
               const isCopied = copiedAddr === addr;
+              const flash = priceFlashes[addr];
               const rating = gradeCoin(c);
               const ageText = formatAge(c.createdAt);
+
+              const realSeries =
+                (Array.isArray(c.sparkline) && c.sparkline.length >= 4 && c.sparkline) ||
+                realSparks[addr] ||
+                SPARKLINE_CACHE.get(addr)?.pts ||
+                getFallbackSeries(c);
 
               return (
                 <tr
                   key={`${addr}_${idx}`}
                   onClick={() => onChart && onChart(c)}
-                  className="hover:bg-emerald-950/35 cursor-pointer transition group"
+                  className={`cursor-pointer transition-colors duration-300 group ${
+                    flash === "up"
+                      ? "bg-emerald-500/15"
+                      : flash === "down"
+                      ? "bg-red-500/15"
+                      : "hover:bg-emerald-950/35"
+                  }`}
                 >
                   <td
                     className="py-2.5 pl-3 pr-1"
@@ -223,7 +399,17 @@ export default function CoinTable({
                         <div className="flex items-center gap-1.5 text-[10px] font-mono text-emerald-200/65">
                           <span>${sym}</span>
                           <span>•</span>
-                          <span className={hasLiveStats ? "text-emerald-300 font-bold" : "text-emerald-200/45"}>
+                          <span
+                            className={`font-bold px-1 rounded transition-colors ${
+                              flash === "up"
+                                ? "bg-emerald-500 text-black"
+                                : flash === "down"
+                                ? "bg-red-500 text-white"
+                                : hasLiveStats
+                                ? "text-emerald-300"
+                                : "text-emerald-200/45"
+                            }`}
+                          >
                             {hasLiveStats ? formatExactPrice(price) : "Click to Price"}
                           </span>
                           {addr.length >= 32 && (
@@ -243,7 +429,7 @@ export default function CoinTable({
                   </td>
 
                   <td className="py-2.5 px-2">
-                    <Last24hSparkline coin={c} up={up24} />
+                    <InteractiveMiniSparkline points={realSeries} up={up24} />
                   </td>
 
                   <td className="py-2.5 px-2 text-right font-black text-white font-mono">
