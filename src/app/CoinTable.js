@@ -158,6 +158,7 @@ export default function CoinTable({
   const [copiedAddr, setCopiedAddr] = useState("");
   const [toastText, setToastText] = useState("");
   const [realSparks, setRealSparks] = useState({});
+  // Each flash stores { dir: "up" | "down", until: timestamp } so it ALWAYS expires cleanly
   const [priceFlashes, setPriceFlashes] = useState({});
   const prevPricesRef = useRef({});
   const latestListRef = useRef(list);
@@ -172,8 +173,10 @@ export default function CoinTable({
     [list]
   );
 
+  // Record price changes with a strict 500ms expiration timestamp
   useEffect(() => {
-    const nextFlashes = {};
+    const now = Date.now();
+    const updates = {};
     let changed = false;
 
     for (const c of list) {
@@ -190,24 +193,40 @@ export default function CoinTable({
 
       const prevP = prevPricesRef.current[addr];
       if (prevP && prevP !== p) {
-        nextFlashes[addr] = p > prevP ? "up" : "down";
+        updates[addr] = { dir: p > prevP ? "up" : "down", until: now + 500 };
         changed = true;
       }
       prevPricesRef.current[addr] = p;
     }
 
     if (changed) {
-      setPriceFlashes((prev) => ({ ...prev, ...nextFlashes }));
-      const t = setTimeout(() => {
-        setPriceFlashes((prev) => {
-          const copy = { ...prev };
-          Object.keys(nextFlashes).forEach((k) => delete copy[k]);
-          return copy;
-        });
-      }, 650);
-      return () => clearTimeout(t);
+      setPriceFlashes((prev) => ({ ...prev, ...updates }));
     }
   }, [list]);
+
+  // Independent sweep timer that clears expired flashes every 150ms (never gets cancelled by re-renders)
+  useEffect(() => {
+    const hasActive = Object.keys(priceFlashes).length > 0;
+    if (!hasActive) return;
+
+    const timer = setInterval(() => {
+      const now = Date.now();
+      setPriceFlashes((prev) => {
+        let expiredAny = false;
+        const next = {};
+        for (const [addr, info] of Object.entries(prev)) {
+          if (info && info.until > now) {
+            next[addr] = info;
+          } else {
+            expiredAny = true;
+          }
+        }
+        return expiredAny ? next : prev;
+      });
+    }, 150);
+
+    return () => clearInterval(timer);
+  }, [priceFlashes]);
 
   useEffect(() => {
     if (!visibleKeys) return;
@@ -310,7 +329,7 @@ export default function CoinTable({
               const up24 = h24 >= 0;
               const isWatched = watchSet.has(addr);
               const isCopied = copiedAddr === addr;
-              const flash = priceFlashes[addr];
+              const flashDir = priceFlashes[addr]?.dir;
               const rating = gradeCoin(c);
               const ageText = formatAge(c.createdAt, addr.length < 32);
 
@@ -327,7 +346,6 @@ export default function CoinTable({
                 SPARKLINE_CACHE.get(addr)?.pts ||
                 (mergedTickSeries.length >= 2 ? mergedTickSeries : null);
 
-              // Real observed high from actual candle series (never fabricated)
               const observedMaxPrice = Array.isArray(realSeries) && realSeries.length > 0
                 ? Math.max(...realSeries, price)
                 : price;
@@ -338,11 +356,11 @@ export default function CoinTable({
                 <tr
                   key={`${addr}_${idx}`}
                   onClick={() => onChart && onChart(c)}
-                  className={`cursor-pointer transition-colors duration-300 group ${
-                    flash === "up"
-                      ? "bg-emerald-500/15"
-                      : flash === "down"
-                      ? "bg-red-500/15"
+                  className={`cursor-pointer transition-colors duration-200 group ${
+                    flashDir === "up"
+                      ? "bg-emerald-500/12"
+                      : flashDir === "down"
+                      ? "bg-red-500/12"
                       : "hover:bg-emerald-950/35"
                   }`}
                 >
@@ -377,10 +395,10 @@ export default function CoinTable({
                           <span>${sym}</span>
                           <span>•</span>
                           <span
-                            className={`font-bold px-1 rounded transition-colors ${
-                              flash === "up"
+                            className={`font-bold px-1 rounded transition-colors duration-200 ${
+                              flashDir === "up"
                                 ? "bg-emerald-500 text-black"
-                                : flash === "down"
+                                : flashDir === "down"
                                 ? "bg-red-500 text-white"
                                 : hasLiveStats
                                 ? "text-emerald-300"
@@ -425,7 +443,6 @@ export default function CoinTable({
                       : "—"}
                   </td>
 
-                  {/* Pump.fun Style ATH Progress Bar + Observed High Market Cap */}
                   <td className="py-2.5 px-2 text-right hidden md:table-cell">
                     {hasLiveStats && realAthMcap > 0 ? (
                       <div className="inline-flex items-center justify-end gap-2">
