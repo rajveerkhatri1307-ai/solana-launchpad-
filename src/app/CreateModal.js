@@ -12,7 +12,6 @@ import {
   Upload,
   Globe,
   Send,
-  Wand2,
 } from "lucide-react";
 import {
   Connection,
@@ -38,6 +37,25 @@ import {
 const TOKEN_METADATA_PROGRAM_ID = new PublicKey("metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s");
 const DEFAULT_TREASURY = "11111111111111111111111111111111";
 
+const MIN_SUPPLY = 100000000; // 100M
+const MAX_SUPPLY = 10000000000; // 10B
+const DEFAULT_SUPPLY = 1000000000; // 1B (Recommended)
+
+const LOGO_THEMES = [
+  { id: "emerald", label: "Emerald", c1: "#10b981", c2: "#042f2e", ring: "#6ee7b7", text: "#ecfdf5", badge: "💎" },
+  { id: "rocket", label: "3D Rocket", c1: "#6366f1", c2: "#1e1b4b", ring: "#a5b4fc", text: "#ffffff", badge: "🚀" },
+  { id: "fire", label: "Fire", c1: "#f97316", c2: "#7f1d1d", ring: "#fdba74", text: "#fff7ed", badge: "🔥" },
+  { id: "gold", label: "Royal Gold", c1: "#eab308", c2: "#422006", ring: "#fde047", text: "#fefce8", badge: "👑" },
+  { id: "cyber", label: "Cyber Neon", c1: "#ec4899", c2: "#3b0764", ring: "#f472b6", text: "#fdf2f8", badge: "⚡" },
+  { id: "ocean", label: "Ocean", c1: "#06b6d4", c2: "#083344", ring: "#67e8f9", text: "#ecfeff", badge: "🌊" },
+];
+
+function formatSupplyLabel(num) {
+  if (num >= 1e9) return `${Number((num / 1e9).toFixed(2))}B`;
+  if (num >= 1e6) return `${Math.round(num / 1e6)}M`;
+  return num.toLocaleString("en-US");
+}
+
 function getTreasuryPubkey() {
   const raw = String(process.env.NEXT_PUBLIC_TREASURY_WALLET || "").trim();
   try {
@@ -46,29 +64,26 @@ function getTreasuryPubkey() {
   return new PublicKey(DEFAULT_TREASURY);
 }
 
-function buildAutoLogoDataUrl(symbol = "SPL", name = "Token", seed = 0) {
-  const palettes = [
-    ["#10b981", "#064e3b", "#ecfdf5"],
-    ["#3b82f6", "#1e3a8a", "#eff6ff"],
-    ["#f59e0b", "#78350f", "#fffbeb"],
-    ["#ec4899", "#831843", "#fdf2f8"],
-    ["#8b5cf6", "#4c1d95", "#f5f3ff"],
-    ["#14b8a6", "#134e4a", "#f0fdfa"],
-  ];
-  const hash = (symbol + name).split("").reduce((acc, ch) => acc + ch.charCodeAt(0), seed);
-  const [c1, c2, textCol] = palettes[Math.abs(hash) % palettes.length];
-  const label = (symbol || name || "SP").replace(/[^a-zA-Z0-9]/g, "").slice(0, 4).toUpperCase() || "SPL";
+function buildThemedLogoDataUrl(symbol = "SPL", name = "Token", themeId = "emerald") {
+  const theme = LOGO_THEMES.find((t) => t.id === themeId) || LOGO_THEMES[0];
+  const label = (symbol || name || "SPL").replace(/[^a-zA-Z0-9]/g, "").slice(0, 4).toUpperCase() || "SPL";
 
   const svg = `<svg xmlns="http://w3.org" width="256" height="256" viewBox="0 0 256 256">
     <defs>
-      <linearGradient id="g" x1="0%" y1="0%" x2="100%" y2="100%">
-        <stop offset="0%" stop-color="${c1}"/>
-        <stop offset="100%" stop-color="${c2}"/>
+      <radialGradient id="bg" cx="30%" cy="25%" r="80%">
+        <stop offset="0%" stop-color="${theme.c1}"/>
+        <stop offset="100%" stop-color="${theme.c2}"/>
+      </radialGradient>
+      <linearGradient id="gloss" x1="0%" y1="0%" x2="0%" y2="100%">
+        <stop offset="0%" stop-color="rgba(255,255,255,0.35)"/>
+        <stop offset="100%" stop-color="rgba(255,255,255,0)"/>
       </linearGradient>
     </defs>
-    <rect width="256" height="256" rx="48" fill="url(#g)"/>
-    <circle cx="128" cy="128" r="102" fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="4"/>
-    <text x="50%" y="54%" dominant-baseline="middle" text-anchor="middle" fill="${textCol}" font-family="Arial, sans-serif" font-weight="900" font-size="${label.length > 3 ? 58 : 72}">${label}</text>
+    <rect width="256" height="256" rx="52" fill="url(#bg)"/>
+    <ellipse cx="128" cy="56" rx="92" ry="40" fill="url(#gloss)"/>
+    <circle cx="128" cy="128" r="106" fill="none" stroke="${theme.ring}" stroke-opacity="0.45" stroke-width="5"/>
+    <text x="50%" y="44%" dominant-baseline="middle" text-anchor="middle" font-size="44">${theme.badge}</text>
+    <text x="50%" y="70%" dominant-baseline="middle" text-anchor="middle" fill="${theme.text}" font-family="Arial, sans-serif" font-weight="900" font-size="${label.length > 3 ? 46 : 56}">${label}</text>
   </svg>`;
 
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
@@ -116,16 +131,16 @@ export default function CreateModal({ onClose }) {
   const [name, setName] = useState("");
   const [symbol, setSymbol] = useState("");
   const [description, setDescription] = useState("");
-  const [uploadedLogo, setUploadedLogo] = useState("");
-  const [imageUrl, setImageUrl] = useState("");
-  const [autoSeed, setAutoSeed] = useState(0);
   const [website, setWebsite] = useState("");
   const [twitter, setTwitter] = useState("");
   const [telegram, setTelegram] = useState("");
-  const [creatorSupply, setCreatorSupply] = useState("1000000000");
+  const [creatorSupply, setCreatorSupply] = useState(DEFAULT_SUPPLY);
   const [decimals, setDecimals] = useState(6);
   const [revokeMint, setRevokeMint] = useState(true);
   const [revokeFreeze, setRevokeFreeze] = useState(true);
+  const [logoTheme, setLogoTheme] = useState("emerald");
+  const [uploadedLogo, setUploadedLogo] = useState("");
+  const [imageUrl, setImageUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
@@ -134,14 +149,14 @@ export default function CreateModal({ onClose }) {
 
   const fileInputRef = useRef(null);
 
-  const autoPreviewUrl = useMemo(
-    () => buildAutoLogoDataUrl(symbol || "SPL", name || "Token", autoSeed),
-    [symbol, name, autoSeed]
+  const themedPreviewUrl = useMemo(
+    () => buildThemedLogoDataUrl(symbol || "SPL", name || "Token", logoTheme),
+    [symbol, name, logoTheme]
   );
 
-  const effectiveLogo = uploadedLogo || imageUrl.trim() || autoPreviewUrl;
+  const effectiveLogo = uploadedLogo || imageUrl.trim() || themedPreviewUrl;
 
-  const creatorTokens = Math.max(1000, Math.floor(Number(creatorSupply) || 1000000000));
+  const creatorTokens = Math.min(MAX_SUPPLY, Math.max(MIN_SUPPLY, Math.floor(Number(creatorSupply) || DEFAULT_SUPPLY)));
   const platformFeeTokens = Math.floor(creatorTokens * 0.01);
   const totalMintedSupply = creatorTokens + platformFeeTokens;
 
@@ -270,7 +285,6 @@ export default function CreateModal({ onClose }) {
         })
       );
 
-      // Mint Creator Supply (1B) + 1% Platform Fee (10M) = 1.01B Total Supply
       tx.add(
         createAssociatedTokenAccountIdempotentInstruction(creatorPubkey, creatorAta, creatorPubkey, mintPubkey),
         createMintToInstruction(mintPubkey, creatorAta, creatorPubkey, creatorRaw)
@@ -386,55 +400,6 @@ export default function CreateModal({ onClose }) {
               </div>
             </div>
 
-            {/* Auto Logo Preview + Photo Upload + Image URL */}
-            <div className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-3 flex items-center gap-3">
-              <img
-                src={effectiveLogo}
-                alt="Token Logo"
-                className="w-14 h-14 rounded-xl object-cover border border-emerald-500/40 shrink-0 bg-black"
-              />
-              <div className="flex-1 space-y-1.5 min-w-0">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept="image/*"
-                    onChange={handlePhotoUpload}
-                    className="hidden"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 font-bold text-[10px]"
-                  >
-                    <Upload className="w-3 h-3" />
-                    <span>Upload Photo</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setUploadedLogo("");
-                      setImageUrl("");
-                      setAutoSeed((s) => s + 1);
-                    }}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#08130e] border border-emerald-900/70 text-emerald-200/80 hover:text-white font-bold text-[10px]"
-                  >
-                    <Wand2 className="w-3 h-3 text-emerald-400" />
-                    <span>Auto Logo</span>
-                  </button>
-                </div>
-                <input
-                  value={imageUrl}
-                  onChange={(e) => {
-                    setImageUrl(e.target.value);
-                    if (e.target.value.trim()) setUploadedLogo("");
-                  }}
-                  placeholder="Or paste logo image URL (https://...)"
-                  className="w-full bg-[#08130e] border border-emerald-900/60 focus:border-emerald-400 rounded-lg px-2.5 py-1 text-[11px] text-white outline-none"
-                />
-              </div>
-            </div>
-
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div>
                 <label className="text-[10px] font-bold uppercase text-emerald-200/70">Token Name *</label>
@@ -467,7 +432,6 @@ export default function CreateModal({ onClose }) {
               />
             </div>
 
-            {/* Social Links: Website, X (Twitter), Telegram */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <div>
                 <label className="text-[10px] font-bold uppercase text-emerald-200/70 flex items-center gap-1">
@@ -504,48 +468,74 @@ export default function CreateModal({ onClose }) {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5">
-              <div>
-                <div className="flex items-center justify-between">
-                  <label className="text-[10px] font-bold uppercase text-emerald-200/70">Creator Supply</label>
-                  <div className="flex items-center gap-1">
-                    {[
-                      { label: "1B", val: "1000000000" },
-                      { label: "100M", val: "100000000" },
-                      { label: "10M", val: "10000000" },
-                    ].map((preset) => (
-                      <button
-                        key={preset.label}
-                        type="button"
-                        onClick={() => setCreatorSupply(preset.val)}
-                        className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 font-bold text-[9px] hover:bg-emerald-500/30"
-                      >
-                        {preset.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <input
-                  type="number"
-                  value={creatorSupply}
-                  onChange={(e) => setCreatorSupply(e.target.value)}
-                  className="w-full mt-1 bg-[#040a07] border border-emerald-900/70 rounded-lg px-3 py-2 text-xs text-white font-mono outline-none"
-                />
+            {/* Creator Supply Slider Bar (100M to 10B, Default 1B Recommended) + Decimals */}
+            <div className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-3 space-y-2">
+              <div className="flex items-center justify-between">
+                <label className="text-[10px] font-bold uppercase text-emerald-200/75">
+                  Creator Supply (100M – 10B)
+                </label>
+                <span className="text-xs font-black font-mono text-emerald-400">
+                  {creatorTokens.toLocaleString("en-US")} ({formatSupplyLabel(creatorTokens)})
+                  {creatorTokens === DEFAULT_SUPPLY && (
+                    <span className="ml-1.5 text-[9px] bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 px-1.5 py-0.5 rounded">
+                      Recommended
+                    </span>
+                  )}
+                </span>
               </div>
-              <div>
-                <label className="text-[10px] font-bold uppercase text-emerald-200/70">Decimals</label>
-                <input
-                  type="number"
-                  min={0}
-                  max={9}
-                  value={decimals}
-                  onChange={(e) => setDecimals(Number(e.target.value))}
-                  className="w-full mt-1 bg-[#040a07] border border-emerald-900/70 rounded-lg px-3 py-2 text-xs text-white font-mono outline-none"
-                />
+
+              <input
+                type="range"
+                min={MIN_SUPPLY}
+                max={MAX_SUPPLY}
+                step={100000000}
+                value={creatorTokens}
+                onChange={(e) => setCreatorSupply(Number(e.target.value))}
+                className="w-full accent-emerald-500 cursor-pointer h-2 bg-[#08130e] rounded-lg"
+              />
+
+              <div className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5">
+                <div className="flex flex-wrap items-center gap-1">
+                  {[
+                    { label: "100M", val: 100000000 },
+                    { label: "500M", val: 500000000 },
+                    { label: "1B ★", val: 1000000000 },
+                    { label: "5B", val: 5000000000 },
+                    { label: "10B", val: 10000000000 },
+                  ].map((p) => {
+                    const isSelected = creatorTokens === p.val;
+                    return (
+                      <button
+                        key={p.label}
+                        type="button"
+                        onClick={() => setCreatorSupply(p.val)}
+                        className={`px-2 py-0.5 rounded font-bold text-[10px] border transition ${
+                          isSelected
+                            ? "bg-emerald-500 text-black border-emerald-400"
+                            : "bg-[#08130e] text-emerald-300 border-emerald-900/70 hover:border-emerald-500/50"
+                        }`}
+                      >
+                        {p.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[10px] font-bold uppercase text-emerald-200/60">Decimals</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={9}
+                    value={decimals}
+                    onChange={(e) => setDecimals(Number(e.target.value))}
+                    className="w-14 bg-[#08130e] border border-emerald-900/70 rounded px-2 py-0.5 text-xs text-white font-mono text-center outline-none"
+                  />
+                </div>
               </div>
             </div>
 
-            <div className="flex items-center gap-4 text-[11px] text-emerald-200/80 pt-0.5">
+            <div className="flex items-center gap-4 text-[11px] text-emerald-200/80">
               <label className="inline-flex items-center gap-1.5 cursor-pointer">
                 <input type="checkbox" checked={revokeMint} onChange={(e) => setRevokeMint(e.target.checked)} className="accent-emerald-500" />
                 <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
@@ -555,6 +545,71 @@ export default function CreateModal({ onClose }) {
                 <input type="checkbox" checked={revokeFreeze} onChange={(e) => setRevokeFreeze(e.target.checked)} className="accent-emerald-500" />
                 <span>Revoke Freeze Authority</span>
               </label>
+            </div>
+
+            {/* Bottom Token Logo Maker: Emerald, 3D Rocket, Fire, Royal Gold, Cyber Neon, Ocean + Upload Photo */}
+            <div className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-3 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold uppercase text-emerald-200/75">Token Logo & Badge Studio</span>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handlePhotoUpload}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 font-bold text-[10px]"
+                >
+                  <Upload className="w-3 h-3" />
+                  <span>Upload Photo</span>
+                </button>
+              </div>
+
+              <div className="flex items-center gap-3">
+                <img
+                  src={effectiveLogo}
+                  alt="Token Logo Preview"
+                  className="w-16 h-16 rounded-2xl object-cover border border-emerald-500/40 shrink-0 bg-black shadow-lg"
+                />
+                <div className="flex-1 space-y-2 min-w-0">
+                  <div className="flex flex-wrap gap-1.5">
+                    {LOGO_THEMES.map((t) => {
+                      const active = !uploadedLogo && !imageUrl.trim() && logoTheme === t.id;
+                      return (
+                        <button
+                          key={t.id}
+                          type="button"
+                          onClick={() => {
+                            setUploadedLogo("");
+                            setImageUrl("");
+                            setLogoTheme(t.id);
+                          }}
+                          className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold border transition ${
+                            active
+                              ? "bg-emerald-500 text-black border-emerald-400"
+                              : "bg-[#08130e] text-emerald-200/80 border-emerald-900/70 hover:text-white"
+                          }`}
+                        >
+                          <span>{t.badge}</span>
+                          <span>{t.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <input
+                    value={imageUrl}
+                    onChange={(e) => {
+                      setImageUrl(e.target.value);
+                      if (e.target.value.trim()) setUploadedLogo("");
+                    }}
+                    placeholder="Or paste custom logo image URL (https://...)"
+                    className="w-full bg-[#08130e] border border-emerald-900/60 focus:border-emerald-400 rounded-lg px-2.5 py-1 text-[11px] text-white outline-none"
+                  />
+                </div>
+              </div>
             </div>
 
             {errorMsg && (
