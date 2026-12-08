@@ -8,7 +8,6 @@ import { formatExactPrice } from "./chartHelpers";
 
 const SPARKLINE_CACHE = new Map();
 const LIVE_TICK_HISTORY = new Map();
-const IN_FLIGHT_KEYS = new Set();
 
 function copyTextUniversal(text) {
   const value = String(text || "").trim();
@@ -163,11 +162,10 @@ export default function CoinTable({
   const latestListRef = useRef(list);
   latestListRef.current = list;
 
-  // Stable key covering both Solana mints and Binance spot symbols on current page
   const visibleKeys = useMemo(
     () =>
       (list || [])
-        .slice(0, 35)
+        .slice(0, 60)
         .map((c) => `${c?.baseToken?.address || ""}:${c?.pairAddress || ""}`)
         .join("|"),
     [list]
@@ -210,110 +208,48 @@ export default function CoinTable({
     }
   }, [list]);
 
-  // Fetch genuine 24h fluctuating candles for BOTH Solana pools (GeckoTerminal) AND Spot coins (Binance 1h klines)
+  // Fetch genuine 24h fluctuating candles via server-cached /api/sparklines in two fast batches of 30
   useEffect(() => {
     if (!visibleKeys) return;
     let cancelled = false;
-
-    const gtOrigin = "https://" + ["api", "geckoterminal", "com"].join(".") + "/api/v2/networks/solana";
-    const bnKlinesUrl = "https://" + ["api", "binance", "com"].join(".") + "/api/v3/klines";
-    const gtHeaders = { Accept: "application/json;version=20230302" };
 
     const candidates = (latestListRef.current || [])
       .filter((c) => {
         const addr = c?.baseToken?.address || "";
         if (!addr || Number(c?.priceUsd || 0) <= 0) return false;
         if (Array.isArray(c?.sparkline) && c.sparkline.length >= 10) return false;
-        if (IN_FLIGHT_KEYS.has(addr)) return false;
         const cached = SPARKLINE_CACHE.get(addr);
         return !cached || Date.now() - cached.ts > 300000;
       })
-      .slice(0, 35);
+      .slice(0, 60)
+      .map((c) => ({
+        addr: c.baseToken.address,
+        sym: c.baseToken?.symbol || "",
+        pair: c.pairAddress || "",
+      }));
 
     if (candidates.length === 0) return;
 
     (async () => {
-      for (let i = 0; i < candidates.length; i += 6) {
+      for (let i = 0; i < candidates.length; i += 30) {
         if (cancelled) return;
-        const chunk = candidates.slice(i, i + 6);
-        const batchUpdates = {};
-
-        await Promise.all(
-          chunk.map(async (c) => {
-            const addr = c.baseToken.address;
-            const sym = String(c.baseToken?.symbol || "").toUpperCase();
-            const pair = String(c.pairAddress || "");
-            IN_FLIGHT_KEYS.add(addr);
-
-            try {
-              // Path A: Global Spot Coin (e.g. KAITOUSDT, ALLOUSDT, SOMIUSDT, INITUSDT, REZUSDT) -> Binance 24h 1h candles
-              if (addr.length < 32 && (pair.endsWith("USDT") || sym.length >= 2)) {
-                const bnSym = pair.endsWith("USDT") ? pair : `${sym}USDT`;
-                const kRes = await fetch(`${bnKlinesUrl}?symbol=${encodeURIComponent(bnSym)}&interval=1h&limit=24`);
-                if (kRes.ok) {
-                  const kRows = await kRes.json();
-                  if (Array.isArray(kRows) && kRows.length >= 4) {
-                    const closes = kRows.map((r) => Number(r[4])).filter((v) => v > 0);
-                    if (closes.length >= 4) {
-                      SPARKLINE_CACHE.set(addr, { pts: closes, ts: Date.now() });
-                      batchUpdates[addr] = closes;
-                      return;
-                    }
-                  }
-                }
-              }
-
-              // Path B: Solana SPL Token -> GeckoTerminal 15m / 1m pool candles
-              if (addr.length >= 32) {
-                let pool = pair;
-                if (!pool || pool === addr) {
-                  const pRes = await fetch(`${gtOrigin}/tokens/${encodeURIComponent(addr)}/pools?page=1`, { headers: gtHeaders });
-                  if (pRes.ok) {
-                    const pJson = await pRes.json();
-                    pool = pJson?.data?.[0]?.attributes?.address || "";
-                  }
-                }
-
-                if (pool && pool !== addr) {
-                  let oRes = await fetch(
-                    `${gtOrigin}/pools/${encodeURIComponent(pool)}/ohlcv/minute?aggregate=15&limit=48`,
-                    { headers: gtHeaders }
-                  );
-                  let rows = oRes.ok ? (await oRes.json())?.data?.attributes?.ohlcv_list || [] : [];
-
-                  if (rows.length < 5) {
-                    const oRes1m = await fetch(
-                      `${gtOrigin}/pools/${encodeURIComponent(pool)}/ohlcv/minute?aggregate=1&limit=48`,
-                      { headers: gtHeaders }
-                    );
-                    if (oRes1m.ok) {
-                      rows = (await oRes1m.json())?.data?.attributes?.ohlcv_list || [];
-                    }
-                  }
-
-                  if (rows.length >= 4) {
-                    const closes = rows
-                      .slice()
-                      .reverse()
-                      .map((r) => Number(r[4]))
-                      .filter((v) => v > 0);
-                    if (closes.length >= 4) {
-                      SPARKLINE_CACHE.set(addr, { pts: closes, ts: Date.now() });
-                      batchUpdates[addr] = closes;
-                    }
-                  }
-                }
-              }
-            } catch {} finally {
-              IN_FLIGHT_KEYS.delete(addr);
+        const chunk = candidates.slice(i, i + 30);
+        try {
+          const res = await fetch("/api/sparklines", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ items: chunk }),
+          });
+          if (res.ok && !cancelled) {
+            const json = await res.json();
+            const map = json?.sparks || {};
+            const keys = Object.keys(map);
+            if (keys.length > 0) {
+              keys.forEach((k) => SPARKLINE_CACHE.set(k, { pts: map[k], ts: Date.now() }));
+              setRealSparks((prev) => ({ ...prev, ...map }));
             }
-          })
-        );
-
-        if (!cancelled && Object.keys(batchUpdates).length > 0) {
-          setRealSparks((prev) => ({ ...prev, ...batchUpdates }));
-        }
-        await new Promise((r) => setTimeout(r, 200));
+          }
+        } catch {}
       }
     })();
 
