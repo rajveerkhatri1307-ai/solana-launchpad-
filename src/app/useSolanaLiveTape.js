@@ -1,0 +1,112 @@
+"use client";
+
+import { useEffect, useRef } from "react";
+import { PublicKey } from "@solana/web3.js";
+
+const PUMP_PROGRAM_ID = new PublicKey("6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P");
+
+function readU64LE(bytes, offset) {
+  let val = 0n;
+  for (let i = 0; i < 8; i++) {
+    val |= BigInt(bytes[offset + i]) << BigInt(8 * i);
+  }
+  return Number(val);
+}
+
+export function useSolanaLiveTape(visibleCoins = [], solUsdPrice = 145, onOnchainTick) {
+  const callbackRef = useRef(onOnchainTick);
+  const solPriceRef = useRef(solUsdPrice);
+  callbackRef.current = onOnchainTick;
+  solPriceRef.current = solUsdPrice > 0 ? solUsdPrice : 145;
+
+  const mintKey = (visibleCoins || [])
+    .slice(0, 15)
+    .map((c) => c?.baseToken?.address || "")
+    .filter((a) => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(a) && a.endsWith("pump"))
+    .join(",");
+
+  useEffect(() => {
+    if (!mintKey) return;
+    const mints = mintKey.split(",").filter(Boolean);
+    if (mints.length === 0) return;
+
+    const wsUrl = "wss://" + ["api", "mainnet-beta", "solana", "com"].join(".");
+    let ws = null;
+    let closed = false;
+    const subIdToMint = new Map();
+    const reqIdToMint = new Map();
+
+    try {
+      ws = new WebSocket(wsUrl);
+
+      ws.onopen = () => {
+        if (closed) return;
+        mints.forEach((mint, idx) => {
+          try {
+            const mintPk = new PublicKey(mint);
+            const [pda] = PublicKey.findProgramAddressSync(
+              [Buffer.from("bonding-curve"), mintPk.toBuffer()],
+              PUMP_PROGRAM_ID
+            );
+            const reqId = idx + 1;
+            reqIdToMint.set(reqId, mint);
+            ws.send(
+              JSON.stringify({
+                jsonrpc: "2.0",
+                id: reqId,
+                method: "accountSubscribe",
+                params: [pda.toBase58(), { encoding: "base64", commitment: "processed" }],
+              })
+            );
+          } catch {}
+        });
+      };
+
+      ws.onmessage = (evt) => {
+        try {
+          const msg = JSON.parse(evt.data);
+          if (msg.id && typeof msg.result === "number" && reqIdToMint.has(msg.id)) {
+            subIdToMint.set(msg.result, reqIdToMint.get(msg.id));
+            return;
+          }
+
+          if (msg.method === "accountNotification" && msg.params?.subscription) {
+            const mint = subIdToMint.get(msg.params.subscription);
+            const b64 = msg.params?.result?.value?.data?.[0];
+            if (!mint || !b64) return;
+
+            const bin = atob(b64);
+            if (bin.length < 49) return;
+            const bytes = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+
+            const vTok = readU64LE(bytes, 8) / 1e6;
+            const vSol = readU64LE(bytes, 16) / 1e9;
+            const complete = bytes[48] === 1;
+
+            if (!complete && vTok > 0 && vSol > 0 && typeof callbackRef.current === "function") {
+              const solUsd = solPriceRef.current;
+              const exactPriceUsd = (vSol / vTok) * solUsd;
+              const exactMcapUsd = Math.round(exactPriceUsd * 1e9);
+              callbackRef.current({
+                [mint]: {
+                  priceUsd: exactPriceUsd,
+                  mcap: exactMcapUsd,
+                  liq: Math.round(vSol * solUsd * 2),
+                  ts: Date.now(),
+                },
+              });
+            }
+          }
+        } catch {}
+      };
+    } catch {}
+
+    return () => {
+      closed = true;
+      try {
+        if (ws && ws.readyState === WebSocket.OPEN) ws.close();
+      } catch {}
+    };
+  }, [mintKey]);
+}
