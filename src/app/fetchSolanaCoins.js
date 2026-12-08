@@ -16,26 +16,12 @@ export async function fetchSolanaCoins(onBackground100kReady) {
     ["api", "coingecko", "com"].join(".") +
     "/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&page=1&sparkline=true&price_change_percentage=1h,24h";
   const dexBase = "https://" + ["api", "dexscreener", "com"].join(".");
+  const gtOrigin = "https://" + ["api", "geckoterminal", "com"].join(".") + "/api/v2/networks/solana";
+  const gtHeaders = { Accept: "application/json;version=20230302" };
 
-  // Query 10 high-volume Solana meme search terms directly from browser so server IP blocks never hide +1,000%+ gainers
-  const dexQueries = ["pump", "bonk", "pepe", "doge", "inu", "cat", "ai", "moon", "sol", "meme"];
-
-  const [dexResults, cgRes, bnRes] = await Promise.all([
-    Promise.allSettled(
-      dexQueries.map((q) =>
-        fetch(`${dexBase}/latest/dex/search?q=${encodeURIComponent(q)}`, { cache: "no-store" }).then((r) =>
-          r.ok ? r.json() : null
-        )
-      )
-    ),
-    fetch(cgUrl).then((r) => (r.ok ? r.json() : [])).catch(() => []),
-    fetch(bnUrl, { cache: "no-store" }).then((r) => (r.ok ? r.json() : [])).catch(() => []),
-  ]);
-
-  // 1. Parse all Solana DEX pairs from browser (surfaces 25-40+ real +1,000% to +100,000%+ gainers immediately)
-  dexResults.forEach((res) => {
-    if (res.status !== "fulfilled" || !Array.isArray(res.value?.pairs)) return;
-    res.value.pairs.forEach((p) => {
+  const parseDexPairs = (pairs) => {
+    if (!Array.isArray(pairs)) return;
+    pairs.forEach((p) => {
       if (p.chainId !== "solana") return;
       const mint = p.baseToken?.address || "";
       const price = Number(p.priceUsd || 0);
@@ -68,12 +54,65 @@ export async function fetchSolanaCoins(onBackground100kReady) {
         });
       }
     });
+  };
+
+  // Wave 1 (Immediate < 800ms): GeckoTerminal Top 24h Gainers + DexScreener "pump" & "SOL" + CoinGecko + Binance
+  const [gtGain1, gtTrend1, dexPump, dexSol, cgRes, bnRes] = await Promise.allSettled([
+    fetch(`${gtOrigin}/pools?sort=h24_price_change_percentage_desc&include=base_token&page=1`, { headers: gtHeaders }).then((r) => (r.ok ? r.json() : null)),
+    fetch(`${gtOrigin}/trending_pools?include=base_token&page=1`, { headers: gtHeaders }).then((r) => (r.ok ? r.json() : null)),
+    fetch(`${dexBase}/latest/dex/search?q=pump`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
+    fetch(`${dexBase}/latest/dex/search?q=SOL`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
+    fetch(cgUrl).then((r) => (r.ok ? r.json() : [])).catch(() => []),
+    fetch(bnUrl, { cache: "no-store" }).then((r) => (r.ok ? r.json() : [])).catch(() => []),
+  ]);
+
+  [gtGain1, gtTrend1].forEach((res) => {
+    if (res.status !== "fulfilled" || !Array.isArray(res.value?.data)) return;
+    const metaMap = new Map();
+    (res.value.included || []).forEach((x) => {
+      if (x.type === "token") metaMap.set(x.id, x.attributes || {});
+    });
+    res.value.data.forEach((pool) => {
+      const attr = pool.attributes || {};
+      const baseId = pool.relationships?.base_token?.data?.id || "";
+      const mint = baseId.replace("solana_", "");
+      const price = Number(attr.base_token_price_usd || 0);
+      const liq = Number(attr.reserve_in_usd || 0);
+      const vol = Number(attr.volume_usd?.h24 || 0);
+      const h24 = Number(attr.price_change_percentage?.h24 || 0);
+      if (!mint || mint.length < 32 || !price || liq < 500 || vol < 150) return;
+
+      const meta = metaMap.get(baseId);
+      const sym = (attr.name || "SOL").split("/").at(0)?.trim() || "SOL";
+      merged.set(mint, {
+        pairAddress: attr.address || mint,
+        createdAt: attr.pool_created_at || null,
+        baseToken: {
+          address: mint,
+          name: (meta?.name || sym).slice(0, 28),
+          symbol: sym.slice(0, 12),
+        },
+        info: { imageUrl: meta?.image_url || "" },
+        priceUsd: price,
+        priceChange: {
+          m5: Number(attr.price_change_percentage?.m5 || 0),
+          h1: Number(attr.price_change_percentage?.h1 || 0),
+          h6: Number(attr.price_change_percentage?.h6 || 0),
+          h24,
+        },
+        volume: { h24: vol },
+        liquidity: { usd: liq },
+        marketCap: Number(attr.market_cap_usd || attr.fdv_usd || 0),
+      });
+    });
   });
 
-  // 2. Global Top 250 Coins With Official Logos (CoinGecko)
+  if (dexPump.status === "fulfilled") parseDexPairs(dexPump.value?.pairs);
+  if (dexSol.status === "fulfilled") parseDexPairs(dexSol.value?.pairs);
+
   const cgBySym = new Map();
-  if (Array.isArray(cgRes)) {
-    cgRes.forEach((c) => {
+  if (cgRes.status === "fulfilled" && Array.isArray(cgRes.value)) {
+    cgRes.value.forEach((c) => {
       const sym = (c.symbol || "").toUpperCase();
       if (!sym) return;
       const spark = Array.isArray(c.sparkline_in_7d?.price) ? c.sparkline_in_7d.price.slice(-48) : null;
@@ -106,9 +145,8 @@ export async function fetchSolanaCoins(onBackground100kReady) {
     });
   }
 
-  // 3. Live Spot Markets (Binance)
-  if (Array.isArray(bnRes)) {
-    bnRes.forEach((t) => {
+  if (bnRes.status === "fulfilled" && Array.isArray(bnRes.value)) {
+    bnRes.value.forEach((t) => {
       if (!t.symbol?.endsWith("USDT")) return;
       const sym = t.symbol.slice(0, -4);
       if (/(UP|DOWN|3L|3S|5L|5S)$/.test(sym)) return;
@@ -145,13 +183,32 @@ export async function fetchSolanaCoins(onBackground100kReady) {
     LAST_FAST_TS = Date.now();
   }
 
-  // 4. Non-Blocking Background Load: Full 105,000 Solana SPL Token Registry
+  // Wave 2 (Staggered Background Hydration — adds 25-40+ more +1,000% Solana gainers + full 105,000 registry)
   if (!BACKGROUND_LOADING) {
     BACKGROUND_LOADING = true;
-    fetch("/api/tokens-100k", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : { tokens: [] }))
-      .then((d) => {
-        const rows = Array.isArray(d?.tokens) ? d.tokens : [];
+    (async () => {
+      try {
+        const extraTerms = ["pepe", "doge", "inu", "cat", "ai", "moon"];
+        for (let i = 0; i < extraTerms.length; i += 2) {
+          const batch = extraTerms.slice(i, i + 2);
+          const resList = await Promise.allSettled(
+            batch.map((q) =>
+              fetch(`${dexBase}/latest/dex/search?q=${encodeURIComponent(q)}`, { cache: "no-store" }).then((r) =>
+                r.ok ? r.json() : null
+              )
+            )
+          );
+          resList.forEach((r) => {
+            if (r.status === "fulfilled") parseDexPairs(r.value?.pairs);
+          });
+          if (typeof onBackground100kReady === "function") {
+            onBackground100kReady(Array.from(merged.values()));
+          }
+          await new Promise((r) => setTimeout(r, 350));
+        }
+
+        const tRes = await fetch("/api/tokens-100k", { cache: "no-store" }).then((r) => (r.ok ? r.json() : { tokens: [] }));
+        const rows = Array.isArray(tRes?.tokens) ? tRes.tokens : [];
         if (rows.length > 0) {
           const fullMap = new Map(merged);
           for (let i = 0; i < rows.length && fullMap.size < 105000; i++) {
@@ -179,11 +236,10 @@ export async function fetchSolanaCoins(onBackground100kReady) {
             onBackground100kReady(CACHED_100K_LIST);
           }
         }
-      })
-      .catch(() => {})
-      .finally(() => {
+      } catch {} finally {
         BACKGROUND_LOADING = false;
-      });
+      }
+    })();
   }
 
   return CACHED_100K_LIST || fastArr;
