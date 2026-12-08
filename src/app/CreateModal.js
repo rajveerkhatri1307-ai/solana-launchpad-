@@ -1,7 +1,19 @@
 "use client";
 
-import React, { useState } from "react";
-import { X, Rocket, ShieldCheck, CheckCircle2, AlertTriangle, Sparkles, ExternalLink } from "lucide-react";
+import React, { useMemo, useRef, useState } from "react";
+import {
+  X,
+  Rocket,
+  ShieldCheck,
+  CheckCircle2,
+  AlertTriangle,
+  Sparkles,
+  ExternalLink,
+  Upload,
+  Globe,
+  Send,
+  Wand2,
+} from "lucide-react";
 import {
   Connection,
   Keypair,
@@ -34,6 +46,34 @@ function getTreasuryPubkey() {
   return new PublicKey(DEFAULT_TREASURY);
 }
 
+function buildAutoLogoDataUrl(symbol = "SPL", name = "Token", seed = 0) {
+  const palettes = [
+    ["#10b981", "#064e3b", "#ecfdf5"],
+    ["#3b82f6", "#1e3a8a", "#eff6ff"],
+    ["#f59e0b", "#78350f", "#fffbeb"],
+    ["#ec4899", "#831843", "#fdf2f8"],
+    ["#8b5cf6", "#4c1d95", "#f5f3ff"],
+    ["#14b8a6", "#134e4a", "#f0fdfa"],
+  ];
+  const hash = (symbol + name).split("").reduce((acc, ch) => acc + ch.charCodeAt(0), seed);
+  const [c1, c2, textCol] = palettes[Math.abs(hash) % palettes.length];
+  const label = (symbol || name || "SP").replace(/[^a-zA-Z0-9]/g, "").slice(0, 4).toUpperCase() || "SPL";
+
+  const svg = `<svg xmlns="http://w3.org" width="256" height="256" viewBox="0 0 256 256">
+    <defs>
+      <linearGradient id="g" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="${c1}"/>
+        <stop offset="100%" stop-color="${c2}"/>
+      </linearGradient>
+    </defs>
+    <rect width="256" height="256" rx="48" fill="url(#g)"/>
+    <circle cx="128" cy="128" r="102" fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="4"/>
+    <text x="50%" y="54%" dominant-baseline="middle" text-anchor="middle" fill="${textCol}" font-family="Arial, sans-serif" font-weight="900" font-size="${label.length > 3 ? 58 : 72}">${label}</text>
+  </svg>`;
+
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+}
+
 function encodeCreateMetadataV3({ name, symbol, uri }) {
   const enc = new TextEncoder();
   const nameBytes = enc.encode(name.slice(0, 32));
@@ -45,7 +85,7 @@ function encodeCreateMetadataV3({ name, symbol, uri }) {
   const view = new DataView(buf.buffer);
   let offset = 0;
 
-  buf[offset++] = 33; // CreateMetadataAccountV3 discriminator
+  buf[offset++] = 33;
   view.setUint32(offset, nameBytes.length, true);
   offset += 4;
   buf.set(nameBytes, offset);
@@ -76,7 +116,9 @@ export default function CreateModal({ onClose }) {
   const [name, setName] = useState("");
   const [symbol, setSymbol] = useState("");
   const [description, setDescription] = useState("");
+  const [uploadedLogo, setUploadedLogo] = useState("");
   const [imageUrl, setImageUrl] = useState("");
+  const [autoSeed, setAutoSeed] = useState(0);
   const [website, setWebsite] = useState("");
   const [twitter, setTwitter] = useState("");
   const [telegram, setTelegram] = useState("");
@@ -90,10 +132,36 @@ export default function CreateModal({ onClose }) {
   const [createdMint, setCreatedMint] = useState("");
   const [txSig, setTxSig] = useState("");
 
-  // Creator gets full 1,000,000,000 (1B) + Platform mints 1% extra (10,000,000) = 1,010,000,000 (1.01B) total supply
+  const fileInputRef = useRef(null);
+
+  const autoPreviewUrl = useMemo(
+    () => buildAutoLogoDataUrl(symbol || "SPL", name || "Token", autoSeed),
+    [symbol, name, autoSeed]
+  );
+
+  const effectiveLogo = uploadedLogo || imageUrl.trim() || autoPreviewUrl;
+
   const creatorTokens = Math.max(1000, Math.floor(Number(creatorSupply) || 1000000000));
   const platformFeeTokens = Math.floor(creatorTokens * 0.01);
   const totalMintedSupply = creatorTokens + platformFeeTokens;
+
+  const handlePhotoUpload = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 3 * 1024 * 1024) {
+      setErrorMsg("Please select an image smaller than 3MB.");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        setUploadedLogo(reader.result);
+        setImageUrl("");
+        setErrorMsg("");
+      }
+    };
+    reader.readAsDataURL(file);
+  };
 
   const handleLaunch = async (e) => {
     e.preventDefault();
@@ -125,7 +193,7 @@ export default function CreateModal({ onClose }) {
         "https://" + ["api", "mainnet-beta", "solana", "com"].join(".");
       const connection = new Connection(rpcEndpoint, "confirmed");
 
-      setStatusMsg("Preparing metadata...");
+      setStatusMsg("Uploading metadata...");
       const metaRes = await fetch("/api/token-metadata", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -133,16 +201,16 @@ export default function CreateModal({ onClose }) {
           name: cleanName,
           symbol: cleanSym,
           description: description.trim() || `${cleanName} ($${cleanSym}) launched on pump.royal`,
-          image: imageUrl.trim(),
+          image: effectiveLogo,
           website: website.trim(),
           twitter: twitter.trim(),
           telegram: telegram.trim(),
         }),
       });
       const metaJson = await metaRes.json();
-      const metadataUri = metaJson?.uri || imageUrl.trim() || "https://pump.royal";
+      const metadataUri = metaJson?.uri || (effectiveLogo.startsWith("http") ? effectiveLogo : "https://pump.royal");
 
-      setStatusMsg("Building atomic SPL mint (1B Creator + 1% Platform)...");
+      setStatusMsg("Building SPL mint transaction...");
       const mintKeypair = Keypair.generate();
       const mintPubkey = mintKeypair.publicKey;
       const mintRent = await getMinimumBalanceForRentExemptMint(connection);
@@ -156,12 +224,11 @@ export default function CreateModal({ onClose }) {
       );
 
       const decFactor = BigInt(10) ** BigInt(decimals);
-      const creatorRaw = BigInt(creatorTokens) * decFactor; // Full 1,000,000,000 to Creator
-      const treasuryRaw = BigInt(platformFeeTokens) * decFactor; // Extra 1% (10,000,000) to Platform Treasury
+      const creatorRaw = BigInt(creatorTokens) * decFactor;
+      const treasuryRaw = BigInt(platformFeeTokens) * decFactor;
 
       const tx = new Transaction();
 
-      // 1. Platform Launch Fee: 0.01 SOL to Treasury
       if (treasuryPubkey.toBase58() !== DEFAULT_TREASURY) {
         tx.add(
           SystemProgram.transfer({
@@ -172,7 +239,6 @@ export default function CreateModal({ onClose }) {
         );
       }
 
-      // 2. Create SPL Mint Account
       tx.add(
         SystemProgram.createAccount({
           fromPubkey: creatorPubkey,
@@ -189,7 +255,6 @@ export default function CreateModal({ onClose }) {
         )
       );
 
-      // 3. Attach Metaplex On-Chain Token Metadata
       tx.add(
         new TransactionInstruction({
           keys: [
@@ -205,13 +270,12 @@ export default function CreateModal({ onClose }) {
         })
       );
 
-      // 4. Create Creator ATA & Mint Full 1B Supply to Creator
+      // Mint Creator Supply (1B) + 1% Platform Fee (10M) = 1.01B Total Supply
       tx.add(
         createAssociatedTokenAccountIdempotentInstruction(creatorPubkey, creatorAta, creatorPubkey, mintPubkey),
         createMintToInstruction(mintPubkey, creatorAta, creatorPubkey, creatorRaw)
       );
 
-      // 5. Create Treasury ATA & Mint +1% (10M) Supply to Platform Treasury
       if (treasuryRaw > 0n && treasuryPubkey.toBase58() !== DEFAULT_TREASURY) {
         tx.add(
           createAssociatedTokenAccountIdempotentInstruction(creatorPubkey, treasuryAta, treasuryPubkey, mintPubkey),
@@ -219,7 +283,6 @@ export default function CreateModal({ onClose }) {
         );
       }
 
-      // 6. Permanently Revoke Mint Authority so Total Supply (1.01B) is Locked Forever
       if (revokeMint) {
         tx.add(createSetAuthorityInstruction(mintPubkey, creatorPubkey, AuthorityType.MintTokens, null));
       }
@@ -245,7 +308,7 @@ export default function CreateModal({ onClose }) {
           name: cleanName,
           symbol: cleanSym,
         },
-        info: { imageUrl: imageUrl.trim() },
+        info: { imageUrl: effectiveLogo },
         priceUsd: 0.0000042,
         priceChange: { m5: 0, h1: 0, h6: 0, h24: 0 },
         volume: { h24: 0 },
@@ -271,7 +334,7 @@ export default function CreateModal({ onClose }) {
 
   return (
     <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 overflow-y-auto">
-      <div className="bg-[#08130e] border border-emerald-500/40 rounded-2xl max-w-lg w-full p-5 shadow-2xl relative my-auto">
+      <div className="bg-[#08130e] border border-emerald-500/40 rounded-2xl max-w-lg w-full p-5 shadow-2xl relative my-auto max-h-[92vh] overflow-y-auto">
         <button
           type="button"
           onClick={onClose}
@@ -285,8 +348,7 @@ export default function CreateModal({ onClose }) {
             <CheckCircle2 className="w-12 h-12 text-emerald-400 mx-auto" />
             <h3 className="text-xl font-black text-white">Token Launched on Solana!</h3>
             <p className="text-xs text-emerald-200/75">
-              Full <b>{creatorTokens.toLocaleString("en-US")}</b> tokens minted to your wallet +{" "}
-              <b>{platformFeeTokens.toLocaleString("en-US")}</b> (1%) ecosystem fee minted (Total Supply:{" "}
+              <b>{creatorTokens.toLocaleString("en-US")}</b> tokens minted to your wallet (Total Minted Supply:{" "}
               <b>{totalMintedSupply.toLocaleString("en-US")}</b>).
             </p>
             <div className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-3 text-left text-xs font-mono space-y-1.5">
@@ -313,14 +375,63 @@ export default function CreateModal({ onClose }) {
             </div>
           </div>
         ) : (
-          <form onSubmit={handleLaunch} className="space-y-3.5">
+          <form onSubmit={handleLaunch} className="space-y-3">
             <div className="flex items-center gap-2">
               <div className="w-9 h-9 rounded-xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400">
                 <Rocket className="w-5 h-5" />
               </div>
               <div>
                 <h2 className="text-base font-black text-white">Launch SPL Token on Solana</h2>
-                <p className="text-[11px] text-emerald-200/65">Full 1B Creator Supply + 1% Platform Fee (1.01B Total)</p>
+                <p className="text-[11px] text-emerald-200/65">Instant on-chain mint • Total supply {totalMintedSupply.toLocaleString("en-US")}</p>
+              </div>
+            </div>
+
+            {/* Auto Logo Preview + Photo Upload + Image URL */}
+            <div className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-3 flex items-center gap-3">
+              <img
+                src={effectiveLogo}
+                alt="Token Logo"
+                className="w-14 h-14 rounded-xl object-cover border border-emerald-500/40 shrink-0 bg-black"
+              />
+              <div className="flex-1 space-y-1.5 min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={handlePhotoUpload}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 font-bold text-[10px]"
+                  >
+                    <Upload className="w-3 h-3" />
+                    <span>Upload Photo</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setUploadedLogo("");
+                      setImageUrl("");
+                      setAutoSeed((s) => s + 1);
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#08130e] border border-emerald-900/70 text-emerald-200/80 hover:text-white font-bold text-[10px]"
+                  >
+                    <Wand2 className="w-3 h-3 text-emerald-400" />
+                    <span>Auto Logo</span>
+                  </button>
+                </div>
+                <input
+                  value={imageUrl}
+                  onChange={(e) => {
+                    setImageUrl(e.target.value);
+                    if (e.target.value.trim()) setUploadedLogo("");
+                  }}
+                  placeholder="Or paste logo image URL (https://...)"
+                  className="w-full bg-[#08130e] border border-emerald-900/60 focus:border-emerald-400 rounded-lg px-2.5 py-1 text-[11px] text-white outline-none"
+                />
               </div>
             </div>
 
@@ -346,16 +457,6 @@ export default function CreateModal({ onClose }) {
             </div>
 
             <div>
-              <label className="text-[10px] font-bold uppercase text-emerald-200/70">Logo Image URL (PNG / JPG / IPFS)</label>
-              <input
-                value={imageUrl}
-                onChange={(e) => setImageUrl(e.target.value)}
-                placeholder="https://..."
-                className="w-full mt-1 bg-[#040a07] border border-emerald-900/70 focus:border-emerald-400 rounded-lg px-3 py-2 text-xs text-white outline-none"
-              />
-            </div>
-
-            <div>
               <label className="text-[10px] font-bold uppercase text-emerald-200/70">Description</label>
               <textarea
                 rows={2}
@@ -366,9 +467,64 @@ export default function CreateModal({ onClose }) {
               />
             </div>
 
+            {/* Social Links: Website, X (Twitter), Telegram */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <div>
+                <label className="text-[10px] font-bold uppercase text-emerald-200/70 flex items-center gap-1">
+                  <Globe className="w-3 h-3 text-emerald-400" /> Website
+                </label>
+                <input
+                  value={website}
+                  onChange={(e) => setWebsite(e.target.value)}
+                  placeholder="https://..."
+                  className="w-full mt-1 bg-[#040a07] border border-emerald-900/70 focus:border-emerald-400 rounded-lg px-2.5 py-1.5 text-xs text-white outline-none"
+                />
+              </div>
+              <div>
+                <label className="text-[10px] font-bold uppercase text-emerald-200/70 flex items-center gap-1">
+                  <span className="font-black text-emerald-400">𝕏</span> X (Twitter)
+                </label>
+                <input
+                  value={twitter}
+                  onChange={(e) => setTwitter(e.target.value)}
+                  placeholder="https://x.com..."
+                  className="w-full mt-1 bg-[#040a07] border border-emerald-900/70 focus:border-emerald-400 rounded-lg px-2.5 py-1.5 text-xs text-white outline-none"
+                />
+              </div>
+              <div>
+                <label className="text-[10px] font-bold uppercase text-emerald-200/70 flex items-center gap-1">
+                  <Send className="w-3 h-3 text-emerald-400" /> Telegram
+                </label>
+                <input
+                  value={telegram}
+                  onChange={(e) => setTelegram(e.target.value)}
+                  placeholder="https://t.me..."
+                  className="w-full mt-1 bg-[#040a07] border border-emerald-900/70 focus:border-emerald-400 rounded-lg px-2.5 py-1.5 text-xs text-white outline-none"
+                />
+              </div>
+            </div>
+
             <div className="grid grid-cols-2 gap-2.5">
               <div>
-                <label className="text-[10px] font-bold uppercase text-emerald-200/70">Your Creator Supply</label>
+                <div className="flex items-center justify-between">
+                  <label className="text-[10px] font-bold uppercase text-emerald-200/70">Creator Supply</label>
+                  <div className="flex items-center gap-1">
+                    {[
+                      { label: "1B", val: "1000000000" },
+                      { label: "100M", val: "100000000" },
+                      { label: "10M", val: "10000000" },
+                    ].map((preset) => (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        onClick={() => setCreatorSupply(preset.val)}
+                        className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 font-bold text-[9px] hover:bg-emerald-500/30"
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
                 <input
                   type="number"
                   value={creatorSupply}
@@ -389,27 +545,7 @@ export default function CreateModal({ onClose }) {
               </div>
             </div>
 
-            {/* Transparent Supply Breakdown Card */}
-            <div className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-3 space-y-1.5 text-[11px]">
-              <div className="flex items-center justify-between text-emerald-200/75">
-                <span>Your Creator Allocation</span>
-                <span className="font-mono font-black text-white">{creatorTokens.toLocaleString("en-US")} {symbol.toUpperCase() || "TOKENS"}</span>
-              </div>
-              <div className="flex items-center justify-between text-emerald-200/75">
-                <span>Platform Ecosystem Fee (+1%)</span>
-                <span className="font-mono font-bold text-emerald-400">+{platformFeeTokens.toLocaleString("en-US")} {symbol.toUpperCase() || "TOKENS"}</span>
-              </div>
-              <div className="flex items-center justify-between border-t border-emerald-900/50 pt-1.5 text-emerald-200/75">
-                <span>Total Minted Supply (Locked)</span>
-                <span className="font-mono font-black text-white">{totalMintedSupply.toLocaleString("en-US")}</span>
-              </div>
-              <div className="flex items-center justify-between text-emerald-200/75">
-                <span>Network Launch Fee</span>
-                <span className="font-mono font-black text-emerald-300">0.01 SOL</span>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-4 text-[11px] text-emerald-200/80">
+            <div className="flex items-center gap-4 text-[11px] text-emerald-200/80 pt-0.5">
               <label className="inline-flex items-center gap-1.5 cursor-pointer">
                 <input type="checkbox" checked={revokeMint} onChange={(e) => setRevokeMint(e.target.checked)} className="accent-emerald-500" />
                 <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
