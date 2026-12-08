@@ -2,17 +2,22 @@
 
 import React, { useEffect, useState } from "react";
 
-export default function TokenLogo({ src, symbol = "SP", sizeClass = "w-8 h-8 rounded-lg text-xs" }) {
+export default function TokenLogo({ src, mint = "", symbol = "SP", sizeClass = "w-8 h-8 rounded-lg text-xs" }) {
+  const cleanMint = String(mint || "").trim();
+  const isSolanaMint = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(cleanMint);
+
   const cleanSym = String(symbol || "SP").trim().replace(/[^a-zA-Z0-9]/g, "");
   const symLower = cleanSym.toLowerCase();
   const symUpper = cleanSym.toUpperCase();
 
+  const dexCdn = "https://" + ["dd", "dexscreener", "com"].join(".");
   const bnbOrigin = "https://" + ["bin", "bnbstatic", "com"].join(".");
   const coincapOrigin = "https://" + ["assets", "coincap", "io"].join(".");
   const ghIconsOrigin = "https://" + ["raw", "githubusercontent", "com"].join(".");
 
   const fallbacks = [
-    src && src.startsWith("http") && !src.includes("coincap.io{") ? src : "",
+    src && src.startsWith("http") ? src : "",
+    isSolanaMint ? `${dexCdn}/ds-data/tokens/solana/${cleanMint}.png` : "",
     symUpper ? `${bnbOrigin}/static/assets/logos/${symUpper}.png` : "",
     symLower ? `${coincapOrigin}/assets/icons/${symLower}@2x.png` : "",
     symLower ? `${ghIconsOrigin}/spothq/cryptocurrency-icons/master/128/color/${symLower}.png` : "",
@@ -22,7 +27,7 @@ export default function TokenLogo({ src, symbol = "SP", sizeClass = "w-8 h-8 rou
 
   useEffect(() => {
     setIdx(0);
-  }, [src, symbol]);
+  }, [src, cleanMint, symbol]);
 
   const currentUrl = fallbacks[idx] || "";
 
