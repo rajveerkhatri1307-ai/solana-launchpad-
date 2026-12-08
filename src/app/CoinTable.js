@@ -8,7 +8,7 @@ import { formatExactPrice } from "./chartHelpers";
 
 const SPARKLINE_CACHE = new Map();
 const LIVE_TICK_HISTORY = new Map();
-const IN_FLIGHT_MINTS = new Set();
+const IN_FLIGHT_KEYS = new Set();
 
 function copyTextUniversal(text) {
   const value = String(text || "").trim();
@@ -163,18 +163,16 @@ export default function CoinTable({
   const latestListRef = useRef(list);
   latestListRef.current = list;
 
-  // Fetch sparklines for up to 35 visible Solana coins on current page (15m + 1m fallback for brand-new pools)
-  const visibleMintsKey = useMemo(
+  // Stable key covering both Solana mints and Binance spot symbols on current page
+  const visibleKeys = useMemo(
     () =>
       (list || [])
         .slice(0, 35)
-        .map((c) => c?.baseToken?.address || "")
-        .filter((a) => a.length >= 32)
-        .join(","),
+        .map((c) => `${c?.baseToken?.address || ""}:${c?.pairAddress || ""}`)
+        .join("|"),
     [list]
   );
 
-  // Record every live price tick for brand-new coins & trigger green/red price flash
   useEffect(() => {
     const nextFlashes = {};
     let changed = false;
@@ -212,21 +210,22 @@ export default function CoinTable({
     }
   }, [list]);
 
-  // Fetch genuine fluctuating candles (15m with 1m fallback for brand-new coins) once per page
+  // Fetch genuine 24h fluctuating candles for BOTH Solana pools (GeckoTerminal) AND Spot coins (Binance 1h klines)
   useEffect(() => {
-    if (!visibleMintsKey) return;
+    if (!visibleKeys) return;
     let cancelled = false;
 
     const gtOrigin = "https://" + ["api", "geckoterminal", "com"].join(".") + "/api/v2/networks/solana";
+    const bnKlinesUrl = "https://" + ["api", "binance", "com"].join(".") + "/api/v3/klines";
     const gtHeaders = { Accept: "application/json;version=20230302" };
 
     const candidates = (latestListRef.current || [])
       .filter((c) => {
-        const mint = c?.baseToken?.address || "";
+        const addr = c?.baseToken?.address || "";
+        if (!addr || Number(c?.priceUsd || 0) <= 0) return false;
         if (Array.isArray(c?.sparkline) && c.sparkline.length >= 10) return false;
-        if (!mint || mint.length < 32 || Number(c?.priceUsd || 0) <= 0) return false;
-        if (IN_FLIGHT_MINTS.has(mint)) return false;
-        const cached = SPARKLINE_CACHE.get(mint);
+        if (IN_FLIGHT_KEYS.has(addr)) return false;
+        const cached = SPARKLINE_CACHE.get(addr);
         return !cached || Date.now() - cached.ts > 300000;
       })
       .slice(0, 35);
@@ -234,58 +233,79 @@ export default function CoinTable({
     if (candidates.length === 0) return;
 
     (async () => {
-      for (let i = 0; i < candidates.length; i += 5) {
+      for (let i = 0; i < candidates.length; i += 6) {
         if (cancelled) return;
-        const chunk = candidates.slice(i, i + 5);
+        const chunk = candidates.slice(i, i + 6);
         const batchUpdates = {};
 
         await Promise.all(
           chunk.map(async (c) => {
-            const mint = c.baseToken.address;
-            IN_FLIGHT_MINTS.add(mint);
-            let pool = c.pairAddress || "";
+            const addr = c.baseToken.address;
+            const sym = String(c.baseToken?.symbol || "").toUpperCase();
+            const pair = String(c.pairAddress || "");
+            IN_FLIGHT_KEYS.add(addr);
 
             try {
-              if (!pool || pool === mint) {
-                const pRes = await fetch(`${gtOrigin}/tokens/${encodeURIComponent(mint)}/pools?page=1`, { headers: gtHeaders });
-                if (pRes.ok) {
-                  const pJson = await pRes.json();
-                  pool = pJson?.data?.[0]?.attributes?.address || "";
+              // Path A: Global Spot Coin (e.g. KAITOUSDT, ALLOUSDT, SOMIUSDT, INITUSDT, REZUSDT) -> Binance 24h 1h candles
+              if (addr.length < 32 && (pair.endsWith("USDT") || sym.length >= 2)) {
+                const bnSym = pair.endsWith("USDT") ? pair : `${sym}USDT`;
+                const kRes = await fetch(`${bnKlinesUrl}?symbol=${encodeURIComponent(bnSym)}&interval=1h&limit=24`);
+                if (kRes.ok) {
+                  const kRows = await kRes.json();
+                  if (Array.isArray(kRows) && kRows.length >= 4) {
+                    const closes = kRows.map((r) => Number(r[4])).filter((v) => v > 0);
+                    if (closes.length >= 4) {
+                      SPARKLINE_CACHE.set(addr, { pts: closes, ts: Date.now() });
+                      batchUpdates[addr] = closes;
+                      return;
+                    }
+                  }
                 }
               }
 
-              if (pool && pool !== mint) {
-                // Try 15m candles first; if brand-new (< 1h old), fall back to 1m candles so it still fluctuates!
-                let oRes = await fetch(
-                  `${gtOrigin}/pools/${encodeURIComponent(pool)}/ohlcv/minute?aggregate=15&limit=48`,
-                  { headers: gtHeaders }
-                );
-                let rows = oRes.ok ? (await oRes.json())?.data?.attributes?.ohlcv_list || [] : [];
-
-                if (rows.length < 5) {
-                  const oRes1m = await fetch(
-                    `${gtOrigin}/pools/${encodeURIComponent(pool)}/ohlcv/minute?aggregate=1&limit=48`,
-                    { headers: gtHeaders }
-                  );
-                  if (oRes1m.ok) {
-                    rows = (await oRes1m.json())?.data?.attributes?.ohlcv_list || [];
+              // Path B: Solana SPL Token -> GeckoTerminal 15m / 1m pool candles
+              if (addr.length >= 32) {
+                let pool = pair;
+                if (!pool || pool === addr) {
+                  const pRes = await fetch(`${gtOrigin}/tokens/${encodeURIComponent(addr)}/pools?page=1`, { headers: gtHeaders });
+                  if (pRes.ok) {
+                    const pJson = await pRes.json();
+                    pool = pJson?.data?.[0]?.attributes?.address || "";
                   }
                 }
 
-                if (rows.length >= 4) {
-                  const closes = rows
-                    .slice()
-                    .reverse()
-                    .map((r) => Number(r[4]))
-                    .filter((v) => v > 0);
-                  if (closes.length >= 4) {
-                    SPARKLINE_CACHE.set(mint, { pts: closes, ts: Date.now() });
-                    batchUpdates[mint] = closes;
+                if (pool && pool !== addr) {
+                  let oRes = await fetch(
+                    `${gtOrigin}/pools/${encodeURIComponent(pool)}/ohlcv/minute?aggregate=15&limit=48`,
+                    { headers: gtHeaders }
+                  );
+                  let rows = oRes.ok ? (await oRes.json())?.data?.attributes?.ohlcv_list || [] : [];
+
+                  if (rows.length < 5) {
+                    const oRes1m = await fetch(
+                      `${gtOrigin}/pools/${encodeURIComponent(pool)}/ohlcv/minute?aggregate=1&limit=48`,
+                      { headers: gtHeaders }
+                    );
+                    if (oRes1m.ok) {
+                      rows = (await oRes1m.json())?.data?.attributes?.ohlcv_list || [];
+                    }
+                  }
+
+                  if (rows.length >= 4) {
+                    const closes = rows
+                      .slice()
+                      .reverse()
+                      .map((r) => Number(r[4]))
+                      .filter((v) => v > 0);
+                    if (closes.length >= 4) {
+                      SPARKLINE_CACHE.set(addr, { pts: closes, ts: Date.now() });
+                      batchUpdates[addr] = closes;
+                    }
                   }
                 }
               }
             } catch {} finally {
-              IN_FLIGHT_MINTS.delete(mint);
+              IN_FLIGHT_KEYS.delete(addr);
             }
           })
         );
@@ -293,14 +313,14 @@ export default function CoinTable({
         if (!cancelled && Object.keys(batchUpdates).length > 0) {
           setRealSparks((prev) => ({ ...prev, ...batchUpdates }));
         }
-        await new Promise((r) => setTimeout(r, 250));
+        await new Promise((r) => setTimeout(r, 200));
       }
     })();
 
     return () => {
       cancelled = true;
     };
-  }, [visibleMintsKey]);
+  }, [visibleKeys]);
 
   const handleCopyCa = (e, addr, sym) => {
     e.preventDefault();
