@@ -5,6 +5,8 @@ export const dynamic = "force-dynamic";
 const CANDLE_CACHE = new Map();
 
 const TF_CONFIG = {
+  "15s": { gtType: "minute", gtAgg: 1, bnInt: "1m", pfTf: 1, sec: 15, subMinute: true },
+  "30s": { gtType: "minute", gtAgg: 1, bnInt: "1m", pfTf: 1, sec: 30, subMinute: true },
   "1m": { gtType: "minute", gtAgg: 1, bnInt: "1m", pfTf: 1, sec: 60 },
   "5m": { gtType: "minute", gtAgg: 5, bnInt: "5m", pfTf: 5, sec: 300 },
   "15m": { gtType: "minute", gtAgg: 15, bnInt: "15m", pfTf: 15, sec: 900 },
@@ -29,7 +31,6 @@ function sanitizeCandles(rawCandles) {
   );
   valid.sort((a, b) => a.time - b.time);
 
-  // Align open to previous close for continuous TradingView-grade candlesticks
   for (let i = 1; i < valid.length; i++) {
     valid[i].open = valid[i - 1].close;
     valid[i].high = Math.max(valid[i].high, valid[i].open, valid[i].close);
@@ -43,12 +44,12 @@ export async function GET(request) {
   const mint = String(searchParams.get("mint") || "").trim();
   const pair = String(searchParams.get("pair") || "").trim();
   const symbol = String(searchParams.get("symbol") || "").trim().toUpperCase();
-  const tf = TF_CONFIG[searchParams.get("tf")] ? searchParams.get("tf") : "15m";
+  const tf = TF_CONFIG[searchParams.get("tf")] ? searchParams.get("tf") : "1m";
   const cfg = TF_CONFIG[tf];
 
   const cacheKey = `${mint || symbol}_${pair}_${tf}`;
   const cached = CANDLE_CACHE.get(cacheKey);
-  if (cached && Date.now() - cached.ts < 8000) {
+  if (cached && Date.now() - cached.ts < 5000) {
     return NextResponse.json({ candles: cached.data, source: cached.source });
   }
 
@@ -59,11 +60,11 @@ export async function GET(request) {
   const bnKlines = "https://" + ["api", "binance", "com"].join(".") + "/api/v3/klines";
   const gtHeaders = { Accept: "application/json;version=20230302", "User-Agent": "Mozilla/5.0" };
 
-  // 1. Global Spot Coin -> Exact Binance Spot OHLCV
+  // 1. Global Spot Coin -> Exact Binance Spot Intraday OHLCV
   if (!isSolana) {
     const bnSym = pair.endsWith("USDT") ? pair : `${symbol}USDT`;
     try {
-      const res = await fetch(`${bnKlines}?symbol=${encodeURIComponent(bnSym)}&interval=${cfg.bnInt}&limit=120`, {
+      const res = await fetch(`${bnKlines}?symbol=${encodeURIComponent(bnSym)}&interval=${cfg.bnInt}&limit=150`, {
         cache: "no-store",
       });
       if (res.ok) {
@@ -89,7 +90,7 @@ export async function GET(request) {
     return NextResponse.json({ candles: [], source: "none" });
   }
 
-  // 2. Resolve Highest-Liquidity Solana Pool via DexScreener + GeckoTerminal
+  // 2. Resolve Primary Liquidity Pool via DexScreener + GeckoTerminal
   let poolAddr = pair && pair !== mint ? pair : "";
   if (!poolAddr) {
     try {
@@ -117,11 +118,29 @@ export async function GET(request) {
     } catch {}
   }
 
-  // 3. Primary DEX OHLCV via GeckoTerminal (powers CoinGecko DEX charts)
+  // 3. For 15s & 30s ultra-fast intraday timeframes, check real on-chain swaps first
+  if (cfg.subMinute) {
+    try {
+      const ocRes = await fetch(
+        `${origin}/api/onchain-candles?mint=${encodeURIComponent(mint)}&pool=${encodeURIComponent(poolAddr)}&tfSec=${cfg.sec}`,
+        { cache: "no-store" }
+      );
+      if (ocRes.ok) {
+        const ocJson = await ocRes.json();
+        const subCandles = sanitizeCandles(ocJson?.candles || []);
+        if (subCandles.length >= 2) {
+          CANDLE_CACHE.set(cacheKey, { data: subCandles, source: "onchain_intraday", ts: Date.now() });
+          return NextResponse.json({ candles: subCandles, source: "onchain_intraday" });
+        }
+      }
+    } catch {}
+  }
+
+  // 4. High-precision GeckoTerminal OHLCV (1m / 5m / 15m / 1h / 4h / 1d)
   if (poolAddr && poolAddr !== mint) {
     try {
       const oRes = await fetch(
-        `${gtOrigin}/pools/${encodeURIComponent(poolAddr)}/ohlcv/${cfg.gtType}?aggregate=${cfg.gtAgg}&limit=120`,
+        `${gtOrigin}/pools/${encodeURIComponent(poolAddr)}/ohlcv/${cfg.gtType}?aggregate=${cfg.gtAgg}&limit=150`,
         { headers: gtHeaders, cache: "no-store" }
       );
       if (oRes.ok) {
@@ -147,10 +166,10 @@ export async function GET(request) {
     } catch {}
   }
 
-  // 4. Pump.fun Native Candlesticks API for active Pump.fun bonding-curve tokens
+  // 5. Pump.fun Native Candlesticks API for active Pump.fun bonding-curve tokens
   try {
     const pfRes = await fetch(
-      `${pfV3}/candlesticks/${encodeURIComponent(mint)}?offset=0&limit=120&timeframe=${cfg.pfTf}`,
+      `${pfV3}/candlesticks/${encodeURIComponent(mint)}?offset=0&limit=150&timeframe=${cfg.pfTf}`,
       { headers: { Accept: "application/json", "User-Agent": "Mozilla/5.0" }, cache: "no-store" }
     );
     if (pfRes.ok) {
@@ -174,7 +193,7 @@ export async function GET(request) {
     }
   } catch {}
 
-  // 5. Direct On-Chain Solana Mainnet Swap Builder (real tx history — zero fake candles)
+  // 6. Direct On-Chain Solana Mainnet Swap Builder fallback (zero fake candles)
   try {
     const ocRes = await fetch(
       `${origin}/api/onchain-candles?mint=${encodeURIComponent(mint)}&pool=${encodeURIComponent(poolAddr)}&tfSec=${cfg.sec}`,
