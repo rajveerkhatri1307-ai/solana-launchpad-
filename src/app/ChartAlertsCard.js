@@ -70,7 +70,6 @@ export default function ChartAlertsCard({
         </div>
       )}
 
-      {/* Quick -5% to -50% and +5% to +50% Buttons */}
       <div className="space-y-1.5">
         <div className="grid grid-cols-4 gap-1">
           {DROP_PCTS.map((pct) => (
