@@ -26,19 +26,30 @@ function readU64LE(bytes, offset) {
 
 export function applyLiveTickToCandles(prevCandles, price, tf = "1m", volumeDelta = 0) {
   const p = Number(price || 0);
-  if (!Array.isArray(prevCandles) || prevCandles.length === 0 || p <= 0 || !Number.isFinite(p)) {
-    return prevCandles;
-  }
+  if (p <= 0 || !Number.isFinite(p)) return prevCandles;
 
   const bucketSec = TF_SECONDS[tf] || 60;
   const nowSec = Math.floor(Date.now() / 1000);
   const currentBucket = Math.floor(nowSec / bucketSec) * bucketSec;
 
+  // If no historical candles exist yet, start the first real-time live candle immediately
+  if (!Array.isArray(prevCandles) || prevCandles.length === 0) {
+    return [
+      {
+        time: currentBucket,
+        open: p,
+        high: p,
+        low: p,
+        close: p,
+        volume: Math.max(0, Number(volumeDelta || 0)),
+      },
+    ];
+  }
+
   const copy = [...prevCandles];
   const last = { ...copy[copy.length - 1] };
 
   if (currentBucket > last.time) {
-    // Open a brand-new intraday candle when the current timeframe bucket rolls over
     const openPrice = last.close > 0 ? last.close : p;
     copy.push({
       time: currentBucket,
@@ -74,7 +85,6 @@ export function useLiveCandleStream({ addr, symbol, pair, isSolana, onTick }) {
       const dexApi = "https://" + ["api", "dexscreener", "com"].join(".") + `/latest/dex/tokens/${addr}`;
       const bnSol = "https://" + ["api", "binance", "com"].join(".") + "/api/v3/ticker/price?symbol=SOLUSDT";
 
-      // 1. Sub-second Solana Mainnet WebSocket for Pump.fun bonding-curve tokens
       if (addr.endsWith("pump")) {
         try {
           const wsUrl = "wss://" + ["api", "mainnet-beta", "solana", "com"].join(".");
@@ -119,7 +129,6 @@ export function useLiveCandleStream({ addr, symbol, pair, isSolana, onTick }) {
         } catch {}
       }
 
-      // 2. Every-1.0s DexScreener poll for graduated PumpSwap / Raydium / Meteora pools
       const poll = async () => {
         if (closed) return;
         try {
@@ -142,6 +151,7 @@ export function useLiveCandleStream({ addr, symbol, pair, isSolana, onTick }) {
             if (p > 0 && typeof onTickRef.current === "function") {
               onTickRef.current({
                 price: p,
+                poolAddress: best?.pairAddress || "",
                 mcap: Number(best?.marketCap || best?.fdv || 0),
                 h24: best?.priceChange?.h24 !== undefined ? Number(best.priceChange.h24) : undefined,
                 stats: {
@@ -166,7 +176,6 @@ export function useLiveCandleStream({ addr, symbol, pair, isSolana, onTick }) {
         } catch {}
       };
     } else {
-      // 3. Global Spot Coins (BTC, ETH, SOL, etc.) -> Real-time Binance WebSocket Trade Stream
       const sym = String(pair || `${symbol}USDT`).toLowerCase();
       try {
         const bnWs = "wss://" + ["stream", "binance", "com"].join(".") + `:9443/ws/${sym}@trade`;
