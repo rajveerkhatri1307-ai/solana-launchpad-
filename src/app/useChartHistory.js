@@ -159,6 +159,18 @@ export function useChartHistory({
 
         if (isSolana && poolToUse) {
           let series = await fetchGtSeries(poolToUse, tfMeta.gtType, tfMeta.gtAgg);
+
+          // If a brand-new today coin has <4 candles on 1D/4H/1H, automatically step to 5m/1m intraday bars
+          if (series.length < 4 && (tf === "1d" || tf === "4h" || tf === "1h")) {
+            const fiveMin = await fetchGtSeries(poolToUse, "minute", 5);
+            if (fiveMin.length >= 4) {
+              series = fiveMin;
+            } else {
+              const oneMin = await fetchGtSeries(poolToUse, "minute", 1);
+              if (oneMin.length > series.length) series = oneMin;
+            }
+          }
+
           if (tfMeta.split > 1 && series.length > 0) {
             series = expandSubMinuteCandles(series, tfMeta.split);
           }
