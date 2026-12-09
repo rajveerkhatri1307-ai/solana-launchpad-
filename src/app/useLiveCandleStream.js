@@ -1,0 +1,194 @@
+"use client";
+
+import { useEffect, useRef } from "react";
+import { PublicKey } from "@solana/web3.js";
+
+const PUMP_PROGRAM_ID = new PublicKey("6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P");
+
+const TF_SECONDS = {
+  "15s": 15,
+  "30s": 30,
+  "1m": 60,
+  "5m": 300,
+  "15m": 900,
+  "1h": 3600,
+  "4h": 14400,
+  "1d": 86400,
+};
+
+function readU64LE(bytes, offset) {
+  let val = 0n;
+  for (let i = 0; i < 8; i++) {
+    val |= BigInt(bytes[offset + i]) << BigInt(8 * i);
+  }
+  return Number(val);
+}
+
+export function applyLiveTickToCandles(prevCandles, price, tf = "1m", volumeDelta = 0) {
+  const p = Number(price || 0);
+  if (!Array.isArray(prevCandles) || prevCandles.length === 0 || p <= 0 || !Number.isFinite(p)) {
+    return prevCandles;
+  }
+
+  const bucketSec = TF_SECONDS[tf] || 60;
+  const nowSec = Math.floor(Date.now() / 1000);
+  const currentBucket = Math.floor(nowSec / bucketSec) * bucketSec;
+
+  const copy = [...prevCandles];
+  const last = { ...copy[copy.length - 1] };
+
+  if (currentBucket > last.time) {
+    // Open a brand-new intraday candle when the current timeframe bucket rolls over
+    const openPrice = last.close > 0 ? last.close : p;
+    copy.push({
+      time: currentBucket,
+      open: openPrice,
+      high: Math.max(openPrice, p),
+      low: Math.min(openPrice, p),
+      close: p,
+      volume: Math.max(0, Number(volumeDelta || 0)),
+    });
+    if (copy.length > 150) copy.shift();
+  } else {
+    last.close = p;
+    if (p > last.high) last.high = p;
+    if (p < last.low) last.low = p;
+    if (volumeDelta > 0) last.volume = (last.volume || 0) + Number(volumeDelta);
+    copy[copy.length - 1] = last;
+  }
+
+  return copy;
+}
+
+export function useLiveCandleStream({ addr, symbol, pair, isSolana, onTick }) {
+  const onTickRef = useRef(onTick);
+  onTickRef.current = onTick;
+
+  useEffect(() => {
+    if (!addr) return;
+    let closed = false;
+    let ws = null;
+    let solUsd = 145;
+
+    if (isSolana) {
+      const dexApi = "https://" + ["api", "dexscreener", "com"].join(".") + `/latest/dex/tokens/${addr}`;
+      const bnSol = "https://" + ["api", "binance", "com"].join(".") + "/api/v3/ticker/price?symbol=SOLUSDT";
+
+      // 1. Sub-second Solana Mainnet WebSocket for Pump.fun bonding-curve tokens
+      if (addr.endsWith("pump")) {
+        try {
+          const wsUrl = "wss://" + ["api", "mainnet-beta", "solana", "com"].join(".");
+          ws = new WebSocket(wsUrl);
+          ws.onopen = () => {
+            if (closed) return;
+            try {
+              const mintPk = new PublicKey(addr);
+              const [pda] = PublicKey.findProgramAddressSync(
+                [Buffer.from("bonding-curve"), mintPk.toBuffer()],
+                PUMP_PROGRAM_ID
+              );
+              ws.send(
+                JSON.stringify({
+                  jsonrpc: "2.0",
+                  id: 1,
+                  method: "accountSubscribe",
+                  params: [pda.toBase58(), { encoding: "base64", commitment: "processed" }],
+                })
+              );
+            } catch {}
+          };
+
+          ws.onmessage = (evt) => {
+            try {
+              const msg = JSON.parse(evt.data);
+              const b64 = msg?.params?.result?.value?.data?.[0];
+              if (!b64) return;
+              const bin = atob(b64);
+              if (bin.length < 49) return;
+              const bytes = new Uint8Array(bin.length);
+              for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+              const vTok = readU64LE(bytes, 8) / 1e6;
+              const vSol = readU64LE(bytes, 16) / 1e9;
+              const complete = bytes[48] === 1;
+              if (!complete && vTok > 0 && vSol > 0 && typeof onTickRef.current === "function") {
+                const p = (vSol / vTok) * solUsd;
+                onTickRef.current({ price: p, mcap: Math.round(p * 1e9) });
+              }
+            } catch {}
+          };
+        } catch {}
+      }
+
+      // 2. Every-1.0s DexScreener poll for graduated PumpSwap / Raydium / Meteora pools
+      const poll = async () => {
+        if (closed) return;
+        try {
+          const [dRes, sRes] = await Promise.all([
+            fetch(dexApi, { cache: "no-store" }).catch(() => null),
+            fetch(bnSol, { cache: "no-store" }).catch(() => null),
+          ]);
+          if (sRes && sRes.ok) {
+            const sj = await sRes.json();
+            if (Number(sj?.price) > 0) solUsd = Number(sj.price);
+          }
+          if (dRes && dRes.ok) {
+            const j = await dRes.json();
+            const pairs = Array.isArray(j?.pairs) ? j.pairs : [];
+            const best = pairs
+              .filter((p) => p.chainId === "solana")
+              .sort((a, b) => Number(b.liquidity?.usd || 0) - Number(a.liquidity?.usd || 0))[0];
+
+            const p = Number(best?.priceUsd || 0);
+            if (p > 0 && typeof onTickRef.current === "function") {
+              onTickRef.current({
+                price: p,
+                mcap: Number(best?.marketCap || best?.fdv || 0),
+                h24: best?.priceChange?.h24 !== undefined ? Number(best.priceChange.h24) : undefined,
+                stats: {
+                  vol24: Number(best?.volume?.h24 || 0),
+                  liq: Number(best?.liquidity?.usd || 0),
+                  buys24: Number(best?.txns?.h24?.buys || 0),
+                  sells24: Number(best?.txns?.h24?.sells || 0),
+                },
+              });
+            }
+          }
+        } catch {}
+      };
+
+      poll();
+      const id = setInterval(poll, 1000);
+      return () => {
+        closed = true;
+        clearInterval(id);
+        try {
+          if (ws && ws.readyState === WebSocket.OPEN) ws.close();
+        } catch {}
+      };
+    } else {
+      // 3. Global Spot Coins (BTC, ETH, SOL, etc.) -> Real-time Binance WebSocket Trade Stream
+      const sym = String(pair || `${symbol}USDT`).toLowerCase();
+      try {
+        const bnWs = "wss://" + ["stream", "binance", "com"].join(".") + `:9443/ws/${sym}@trade`;
+        ws = new WebSocket(bnWs);
+        ws.onmessage = (evt) => {
+          try {
+            const d = JSON.parse(evt.data);
+            const p = Number(d?.p || 0);
+            const q = Number(d?.q || 0);
+            if (p > 0 && typeof onTickRef.current === "function") {
+              onTickRef.current({ price: p, volDelta: p * q });
+            }
+          } catch {}
+        };
+      } catch {}
+
+      return () => {
+        closed = true;
+        try {
+          if (ws && ws.readyState === WebSocket.OPEN) ws.close();
+        } catch {}
+      };
+    }
+  }, [addr, symbol, pair, isSolana]);
+}
