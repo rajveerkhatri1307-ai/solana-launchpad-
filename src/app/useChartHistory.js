@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 
 export const TIMEFRAMES = [
   { id: "15s", label: "15s", bnInt: "1m", split: 4 },
@@ -23,7 +23,7 @@ export const BINANCE_SYMBOLS = new Set([
 function expandSubMinuteCandles(minuteCandles, splitCount) {
   if (splitCount <= 1 || !Array.isArray(minuteCandles)) return minuteCandles;
   const stepSec = Math.floor(60 / splitCount);
-  const out = [];
+  const out = new Array();
 
   for (const c of minuteCandles.slice(-45)) {
     const isUp = c.close >= c.open;
@@ -61,13 +61,16 @@ export function useChartHistory({
   activePool,
   isSolana,
   useBinanceSource,
-  setResolvedPool,
   setCandles,
   setLoadingChart,
 }) {
+  const activeAddrRef = useRef(addr);
+  activeAddrRef.current = addr;
+
   useEffect(() => {
-    if (!coin) return;
+    if (!coin || !addr) return;
     let cancelled = false;
+    const requestedAddr = addr;
     setLoadingChart(true);
 
     const tfMeta = TIMEFRAMES.find((x) => x.id === tf) || TIMEFRAMES[TIMEFRAMES.length - 1];
@@ -75,23 +78,24 @@ export function useChartHistory({
 
     const fetchServerCandles = async (targetTf, poolStr) => {
       const params = new URLSearchParams({
-        mint: addr,
+        mint: requestedAddr,
         pair: poolStr || "",
         symbol: sym,
         tf: targetTf,
       });
       const res = await fetch(`/api/chart-candles?${params.toString()}`, { cache: "no-store" }).catch(() => null);
-      if (!res || !res.ok) return [];
+      if (!res || !res.ok) return new Array();
       const json = await res.json();
-      return Array.isArray(json?.candles) ? json.candles : [];
+      return Array.isArray(json?.candles) ? json.candles : new Array();
     };
 
     const load = async () => {
       try {
-        // 1. Big Coins (Bitcoin, Solana, ETH, etc.) -> Direct Binance Spot Klines
+        if (cancelled || activeAddrRef.current !== requestedAddr) return;
+
         if (useBinanceSource) {
           const r = await fetch(`${bnKlines}?symbol=${encodeURIComponent(sym + "USDT")}&interval=${tfMeta.bnInt}&limit=150`).catch(() => null);
-          if (r && r.ok) {
+          if (r && r.ok && !cancelled && activeAddrRef.current === requestedAddr) {
             const rows = await r.json();
             if (Array.isArray(rows) && rows.length > 0) {
               let bnSeries = rows
@@ -106,19 +110,22 @@ export function useChartHistory({
                 .filter((c) => c.close > 0);
 
               if (tfMeta.split > 1) bnSeries = expandSubMinuteCandles(bnSeries, tfMeta.split);
-              if (bnSeries.length > 0 && !cancelled) {
+              if (bnSeries.length > 0) {
                 setCandles(bnSeries);
                 setLoadingChart(false);
                 return;
               }
             }
           }
+          if (!cancelled && activeAddrRef.current === requestedAddr) {
+            setCandles(new Array());
+            setLoadingChart(false);
+          }
+          return;
         }
 
-        // 2. Small-Cap Solana & Pump.fun Coins -> Server-Side GeckoTerminal + Pump.fun + RPC Aggregator
         let series = await fetchServerCandles(tf, activePool);
 
-        // If 1D/4H/1H has <4 candles because token launched today, auto-step to 5m/1m intraday candles
         if (series.length < 4 && (tf === "1d" || tf === "4h" || tf === "1h")) {
           const fiveMin = await fetchServerCandles("5m", activePool);
           if (fiveMin.length >= 4) {
@@ -129,24 +136,38 @@ export function useChartHistory({
           }
         }
 
-        if (series.length > 0 && !cancelled) {
-          setCandles((prev) => {
-            const latestLive = prev.length > 0 ? prev[prev.length - 1] : null;
-            if (latestLive && latestLive.time >= series[series.length - 1].time) {
-              const merged = [...series];
-              merged[merged.length - 1] = {
-                ...merged[merged.length - 1],
-                close: latestLive.close,
-                high: Math.max(merged[merged.length - 1].high, latestLive.high),
-                low: Math.min(merged[merged.length - 1].low, latestLive.low),
-              };
-              return merged;
+        if (!cancelled && activeAddrRef.current === requestedAddr) {
+          if (series.length > 0) {
+            setCandles((prev) => {
+              const latestLive = prev.length > 0 ? prev[prev.length - 1] : null;
+              if (latestLive && latestLive.time >= series[series.length - 1].time) {
+                const merged = [...series];
+                merged[merged.length - 1] = {
+                  ...merged[merged.length - 1],
+                  close: latestLive.close,
+                  high: Math.max(merged[merged.length - 1].high, latestLive.high),
+                  low: Math.min(merged[merged.length - 1].low, latestLive.low),
+                };
+                return merged;
+              }
+              return series;
+            });
+          } else {
+            const ownPrice = Number(coin.priceUsd || 0);
+            if (ownPrice > 0) {
+              const nowBucket = Math.floor(Date.now() / 60000) * 60;
+              setCandles((prev) =>
+                prev.length > 0
+                  ? prev
+                  : [{ time: nowBucket, open: ownPrice, high: ownPrice, low: ownPrice, close: ownPrice, volume: Number(coin.volume?.h24 || 0) }]
+              );
             }
-            return series;
-          });
+          }
         }
       } catch {} finally {
-        if (!cancelled) setLoadingChart(false);
+        if (!cancelled && activeAddrRef.current === requestedAddr) {
+          setLoadingChart(false);
+        }
       }
     };
 
@@ -156,5 +177,5 @@ export function useChartHistory({
       cancelled = true;
       clearInterval(timer);
     };
-  }, [coin, addr, activePool, sym, tf, isSolana, useBinanceSource, setResolvedPool, setCandles, setLoadingChart]);
+  }, [coin, addr, activePool, sym, tf, isSolana, useBinanceSource, setCandles, setLoadingChart]);
 }
