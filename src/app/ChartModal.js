@@ -201,3 +201,100 @@ export default function ChartModal({
   };
 
   const dexUrl = "https://" + ["dexscreener", "com"].join(".") + `/solana/${addr}`;
+  return (
+    <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
+      <div className="bg-[#08130e] border border-emerald-500/40 rounded-2xl max-w-6xl w-full p-4 sm:p-5 shadow-2xl relative my-auto max-h-[95vh] overflow-y-auto space-y-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-emerald-900/60 pb-3">
+          <div className="flex items-center gap-3">
+            <TokenLogo src={coin.info?.imageUrl} mint={addr} symbol={sym} sizeClass="w-11 h-11 rounded-xl text-sm" />
+            <div>
+              <div className="flex items-center gap-2">
+                <h2 className="text-base sm:text-lg font-black text-white">{name}</h2>
+                <span className="text-xs font-mono text-emerald-300/80">${sym}</span>
+                <button
+                  type="button"
+                  onClick={() => onToggleWatch && onToggleWatch(addr)}
+                  className="p-1 rounded-lg bg-[#040a07] border border-emerald-900/70"
+                >
+                  <Star className={`w-3.5 h-3.5 ${isWatched ? "fill-yellow-400 text-yellow-400" : "text-gray-400"}`} />
+                </button>
+              </div>
+              <div className="flex flex-wrap items-center gap-2.5 text-xs font-mono mt-0.5">
+                <span className="text-emerald-400 font-black text-sm">{formatExactPrice(livePrice)}</span>
+                <span className={`font-bold ${liveH24 >= 0 ? "text-emerald-400" : "text-red-400"}`}>
+                  {liveH24 >= 0 ? "+" : ""}
+                  {liveH24.toFixed(2)}% (24h)
+                </span>
+                <span className="text-emerald-200/60">MCap: {formatMoney(liveMcap)}</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {isSolana && (
+              <>
+                <button
+                  type="button"
+                  onClick={handleCopy}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#040a07] border border-emerald-800/80 text-emerald-300 text-[11px] font-bold"
+                >
+                  {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>{copied ? "Copied CA" : `${addr.slice(0, 4)}..${addr.slice(-4)}`}</span>
+                </button>
+                <a
+                  href={dexUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#040a07] border border-emerald-800/80 text-emerald-300 text-[11px] font-bold"
+                >
+                  <span>DexScreener</span>
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+              </>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-2 rounded-lg bg-[#040a07] border border-emerald-900/70 text-emerald-200/75 hover:text-white"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        <div className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-3 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1">
+              {TIMEFRAMES.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setTf(item.id)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-black transition ${
+                    tf === item.id ? "bg-emerald-500 text-black" : "bg-[#08130e] text-emerald-200/75 hover:text-white"
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+            <span className="text-[10px] font-mono text-emerald-400/80 flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+              <span>1s Live Intraday Feed</span>
+            </span>
+          </div>
+          <CandlestickCanvas candles={candles} loading={loadingChart} supplyMultiplier={supplyMultiplier} />
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+          <div>
+            <ChartTradeTape stats={poolStats} />
+          </div>
+          <div className="lg:col-span-2">
+            <LiveTradesList mint={addr} pair={activePool} symbol={sym} isSolana={isSolana} />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
