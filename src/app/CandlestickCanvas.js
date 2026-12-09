@@ -1,18 +1,9 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
-import { RefreshCw, ZoomIn, ZoomOut, RotateCcw } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import { createChart, ColorType, CrosshairMode } from "lightweight-charts";
+import { RefreshCw, RotateCcw } from "lucide-react";
 import { formatExactPrice } from "./chartHelpers";
-
-function formatCandleTime(unixSec) {
-  if (!unixSec) return "";
-  const d = new Date(unixSec * 1000);
-  const hh = String(d.getHours()).padStart(2, "0");
-  const mm = String(d.getMinutes()).padStart(2, "0");
-  const mon = d.toLocaleString("en-US", { month: "short" });
-  const day = d.getDate();
-  return `${mon} ${day} ${hh}:${mm}`;
-}
 
 function formatMcapCompact(v) {
   const n = Number(v || 0);
@@ -23,104 +14,227 @@ function formatMcapCompact(v) {
   return "$" + n.toFixed(0);
 }
 
-function computeEma(values, period) {
-  if (!values.length) return [];
+function computeEmaSeries(candles, period) {
+  if (!Array.isArray(candles) || candles.length === 0) return [];
   const k = 2 / (period + 1);
-  const out = [values[0]];
-  for (let i = 1; i < values.length; i++) {
-    out.push(values[i] * k + out[i - 1] * (1 - k));
-  }
-  return out;
+  let prev = candles[0].close;
+  return candles.map((c, idx) => {
+    if (idx === 0) {
+      prev = c.close;
+    } else {
+      prev = c.close * k + prev * (1 - k);
+    }
+    return { time: c.time, value: prev };
+  });
 }
 
 export default function CandlestickCanvas({ candles = [], loading = false, supplyMultiplier = 0 }) {
-  const [hoverIdx, setHoverIdx] = useState(null);
+  const containerRef = useRef(null);
+  const chartRef = useRef(null);
+  const candleSeriesRef = useRef(null);
+  const areaSeriesRef = useRef(null);
+  const volSeriesRef = useRef(null);
+  const ema9Ref = useRef(null);
+  const ema21Ref = useRef(null);
+
   const [showEma, setShowEma] = useState(true);
   const [mcapMode, setMcapMode] = useState(false);
   const [chartStyle, setChartStyle] = useState("candles");
-  const [visibleCount, setVisibleCount] = useState(90);
+  const [ohlcReadout, setOhlcReadout] = useState(null);
 
   const mult = mcapMode && supplyMultiplier > 0 ? supplyMultiplier : 1;
   const fmtVal = (v) => (mcapMode && supplyMultiplier > 0 ? formatMcapCompact(v) : formatExactPrice(v));
 
-  const slicedCandles = useMemo(() => {
-    if (!Array.isArray(candles) || candles.length === 0) return [];
-    return candles.slice(-visibleCount);
-  }, [candles, visibleCount]);
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
 
-  const geo = useMemo(() => {
-    if (slicedCandles.length === 0) return null;
-    const w = 960;
-    const h = 380;
-    const volH = 62;
-    const priceH = h - volH - 18;
-
-    const scaled = slicedCandles.map((c) => ({
-      ...c,
-      open: c.open * mult,
-      high: c.high * mult,
-      low: c.low * mult,
-      close: c.close * mult,
-    }));
-
-    const closes = scaled.map((c) => c.close);
-    const ema9 = computeEma(closes, 9);
-    const ema21 = computeEma(closes, 21);
-
-    const maxP = Math.max(...scaled.map((c) => c.high));
-    const minP = Math.min(...scaled.map((c) => c.low));
-    const spanP = maxP - minP || maxP * 0.01 || 1;
-    const maxV = Math.max(...scaled.map((c) => c.volume || 0), 1);
-
-    const stepX = (w - 82) / scaled.length;
-    const bodyW = Math.max(3, Math.min(14, stepX * 0.68));
-    const toY = (val) => 12 + ((maxP - val) / spanP) * (priceH - 24);
-
-    const bars = scaled.map((c, i) => {
-      const cx = i * stepX + stepX / 2;
-      const yOpen = toY(c.open);
-      const yClose = toY(c.close);
-      return {
-        ...c,
-        cx,
-        yHigh: toY(c.high),
-        yLow: toY(c.low),
-        yClose,
-        yTop: Math.min(yOpen, yClose),
-        bodyH: Math.max(1.8, Math.abs(yClose - yOpen)),
-        isUp: c.close >= c.open,
-        vBarH: ((c.volume || 0) / maxV) * (volH - 8),
-        yEma9: toY(ema9[i]),
-        yEma21: toY(ema21[i]),
-      };
+    const chart = createChart(el, {
+      width: el.clientWidth || 800,
+      height: 390,
+      layout: {
+        background: { type: ColorType.Solid, color: "#030806" },
+        textColor: "#a7f3d0",
+        fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+        fontSize: 11,
+      },
+      grid: {
+        vertLines: { color: "rgba(16, 185, 129, 0.08)" },
+        horzLines: { color: "rgba(16, 185, 129, 0.08)" },
+      },
+      crosshair: {
+        mode: CrosshairMode.Normal,
+        vertLine: { color: "rgba(167, 243, 208, 0.35)", width: 1, style: 2 },
+        horzLine: { color: "rgba(167, 243, 208, 0.35)", width: 1, style: 2 },
+      },
+      rightPriceScale: {
+        borderColor: "rgba(16, 185, 129, 0.2)",
+        scaleMargins: { top: 0.08, bottom: 0.22 },
+      },
+      timeScale: {
+        borderColor: "rgba(16, 185, 129, 0.2)",
+        timeVisible: true,
+        secondsVisible: true,
+        rightOffset: 6,
+        barSpacing: 8,
+      },
+      localization: {
+        priceFormatter: (price) => fmtVal(price),
+      },
     });
 
-    const ema9Pts = bars.map((b) => `${b.cx.toFixed(1)},${b.yEma9.toFixed(1)}`).join(" ");
-    const ema21Pts = bars.map((b) => `${b.cx.toFixed(1)},${b.yEma21.toFixed(1)}`).join(" ");
-    const closeLinePts = bars.map((b) => `${b.cx.toFixed(1)},${b.yClose.toFixed(1)}`).join(" ");
-    const areaPts = `${bars[0].cx.toFixed(1)},${priceH} ${closeLinePts} ${bars[bars.length - 1].cx.toFixed(1)},${priceH}`;
-    const latestBar = bars[bars.length - 1];
+    const candleSeries = chart.addCandlestickSeries({
+      upColor: "#10b981",
+      downColor: "#ef4444",
+      borderUpColor: "#10b981",
+      borderDownColor: "#ef4444",
+      wickUpColor: "#10b981",
+      wickDownColor: "#ef4444",
+    });
 
-    return { w, h, priceH, maxP, minP, bodyW, bars, latestBar, ema9Pts, ema21Pts, closeLinePts, areaPts };
-  }, [slicedCandles, mult]);
+    const areaSeries = chart.addAreaSeries({
+      lineColor: "#10b981",
+      topColor: "rgba(16, 185, 129, 0.28)",
+      bottomColor: "rgba(16, 185, 129, 0.01)",
+      lineWidth: 2,
+      visible: false,
+    });
 
-  const active =
-    geo && hoverIdx !== null && geo.bars[hoverIdx]
-      ? geo.bars[hoverIdx]
-      : geo?.latestBar || null;
+    const volSeries = chart.addHistogramSeries({
+      priceFormat: { type: "volume" },
+      priceScaleId: "",
+    });
+    volSeries.priceScale().applyOptions({
+      scaleMargins: { top: 0.82, bottom: 0 },
+    });
+
+    const ema9 = chart.addLineSeries({
+      color: "#38bdf8",
+      lineWidth: 1.5,
+      priceLineVisible: false,
+      lastValueVisible: false,
+    });
+
+    const ema21 = chart.addLineSeries({
+      color: "#f59e0b",
+      lineWidth: 1.5,
+      priceLineVisible: false,
+      lastValueVisible: false,
+    });
+
+    chart.subscribeCrosshairMove((param) => {
+      if (!param || !param.time) return;
+      const bar = param.seriesData.get(candleSeries);
+      if (bar && typeof bar.open === "number") {
+        setOhlcReadout(bar);
+      }
+    });
+
+    chartRef.current = chart;
+    candleSeriesRef.current = candleSeries;
+    areaSeriesRef.current = areaSeries;
+    volSeriesRef.current = volSeries;
+    ema9Ref.current = ema9;
+    ema21Ref.current = ema21;
+
+    const handleResize = () => {
+      if (containerRef.current && chartRef.current) {
+        chartRef.current.applyOptions({ width: containerRef.current.clientWidth });
+      }
+    };
+    window.addEventListener("resize", handleResize);
+
+    return () => {
+      window.removeEventListener("resize", handleResize);
+      chart.remove();
+      chartRef.current = null;
+    };
+  }, []);
+  useEffect(() => {
+    if (chartRef.current) {
+      chartRef.current.applyOptions({
+        localization: { priceFormatter: (price) => fmtVal(price) },
+      });
+    }
+  }, [mcapMode, supplyMultiplier]);
+
+  useEffect(() => {
+    if (!candleSeriesRef.current || !areaSeriesRef.current) return;
+    candleSeriesRef.current.applyOptions({ visible: chartStyle === "candles" });
+    areaSeriesRef.current.applyOptions({ visible: chartStyle === "line" });
+  }, [chartStyle]);
+
+  useEffect(() => {
+    if (!ema9Ref.current || !ema21Ref.current) return;
+    ema9Ref.current.applyOptions({ visible: showEma });
+    ema21Ref.current.applyOptions({ visible: showEma });
+  }, [showEma]);
+
+  useEffect(() => {
+    if (!candleSeriesRef.current || !Array.isArray(candles) || candles.length === 0) return;
+
+    const dedup = new Map();
+    for (const c of candles) {
+      const t = Math.floor(Number(c.time || 0));
+      if (t > 0 && Number(c.close) > 0) {
+        dedup.set(t, {
+          time: t,
+          open: Number(c.open) * mult,
+          high: Number(c.high) * mult,
+          low: Number(c.low) * mult,
+          close: Number(c.close) * mult,
+          volume: Number(c.volume || 0),
+        });
+      }
+    }
+
+    const sorted = Array.from(dedup.values()).sort((a, b) => a.time - b.time);
+    if (sorted.length === 0) return;
+
+    candleSeriesRef.current.setData(sorted);
+    areaSeriesRef.current.setData(sorted.map((c) => ({ time: c.time, value: c.close })));
+    volSeriesRef.current.setData(
+      sorted.map((c) => ({
+        time: c.time,
+        value: c.volume,
+        color: c.close >= c.open ? "rgba(16, 185, 129, 0.35)" : "rgba(239, 68, 68, 0.35)",
+      }))
+    );
+
+    if (sorted.length >= 3) {
+      ema9Ref.current.setData(computeEmaSeries(sorted, 9));
+      ema21Ref.current.setData(computeEmaSeries(sorted, 21));
+    } else {
+      ema9Ref.current.setData([]);
+      ema21Ref.current.setData([]);
+    }
+
+    setOhlcReadout(sorted[sorted.length - 1]);
+  }, [candles, mult]);
+
+  const latest =
+    ohlcReadout ||
+    (candles.length > 0
+      ? {
+          open: candles[candles.length - 1].open * mult,
+          high: candles[candles.length - 1].high * mult,
+          low: candles[candles.length - 1].low * mult,
+          close: candles[candles.length - 1].close * mult,
+        }
+      : null);
+
   return (
-    <div className="space-y-2.5">
+    <div className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
-        {active ? (
+        {latest ? (
           <div className="flex flex-wrap items-center gap-3 text-emerald-200/80">
-            <span>O: <b className="text-white">{fmtVal(active.open)}</b></span>
-            <span>H: <b className="text-emerald-400">{fmtVal(active.high)}</b></span>
-            <span>L: <b className="text-red-400">{fmtVal(active.low)}</b></span>
-            <span>C: <b className="text-white">{fmtVal(active.close)}</b></span>
-            <span className="text-emerald-300/65">{formatCandleTime(active.time)}</span>
+            <span>O: <b className="text-white">{fmtVal(latest.open)}</b></span>
+            <span>H: <b className="text-emerald-400">{fmtVal(latest.high)}</b></span>
+            <span>L: <b className="text-red-400">{fmtVal(latest.low)}</b></span>
+            <span>C: <b className="text-white">{fmtVal(latest.close)}</b></span>
           </div>
         ) : (
-          <span />
+          <span className="text-emerald-200/50">TradingView Pro Engine</span>
         )}
 
         <div className="flex flex-wrap items-center gap-1.5">
@@ -161,174 +275,26 @@ export default function CandlestickCanvas({ candles = [], loading = false, suppl
             </button>
           )}
 
-          <div className="flex items-center bg-[#08130e] border border-emerald-900/60 rounded-lg p-0.5">
-            <button
-              type="button"
-              title="Zoom In"
-              onClick={() => setVisibleCount((c) => Math.max(25, c - 20))}
-              className="p-1 text-emerald-300 hover:text-white"
-            >
-              <ZoomIn className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              title="Zoom Out"
-              onClick={() => setVisibleCount((c) => Math.min(120, c + 20))}
-              className="p-1 text-emerald-300 hover:text-white"
-            >
-              <ZoomOut className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              title="Reset Zoom"
-              onClick={() => setVisibleCount(90)}
-              className="p-1 text-emerald-300 hover:text-white"
-            >
-              <RotateCcw className="w-3 h-3" />
-            </button>
-          </div>
+          <button
+            type="button"
+            title="Fit Chart to Screen"
+            onClick={() => chartRef.current?.timeScale().fitContent()}
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold bg-[#08130e] border border-emerald-900/60 text-emerald-300 hover:border-emerald-500"
+          >
+            <RotateCcw className="w-3 h-3" />
+            <span>Fit</span>
+          </button>
         </div>
       </div>
 
-      <div className="relative h-80 sm:h-96 w-full select-none bg-[#030806] rounded-xl border border-emerald-950/80 p-1">
-        {loading && candles.length === 0 ? (
-          <div className="h-full flex items-center justify-center gap-2 text-xs text-emerald-300/70">
+      <div className="relative w-full h-[390px] bg-[#030806] rounded-xl border border-emerald-950/80 overflow-hidden">
+        {loading && candles.length === 0 && (
+          <div className="absolute inset-0 z-10 flex items-center justify-center gap-2 text-xs text-emerald-300/75 bg-[#030806]/80">
             <RefreshCw className="w-4 h-4 animate-spin" />
-            <span>Loading verified on-chain OHLCV candles...</span>
+            <span>Loading real-time TradingView intraday candles...</span>
           </div>
-        ) : !geo ? (
-          <div className="h-full flex flex-col items-center justify-center text-center px-4 gap-1">
-            <span className="text-xs font-bold text-emerald-200/70">
-              Waiting for verified on-chain trades
-            </span>
-            <span className="text-[10px] text-emerald-200/45">
-              Zero synthetic or fake candles generated — real bars appear automatically once swaps occur.
-            </span>
-          </div>
-        ) : (
-          <svg
-            viewBox={`0 0 ${geo.w} ${geo.h}`}
-            className="w-full h-full overflow-visible"
-            onMouseLeave={() => setHoverIdx(null)}
-            onMouseMove={(e) => {
-              const rect = e.currentTarget.getBoundingClientRect();
-              const chartAreaW = rect.width * ((geo.w - 82) / geo.w);
-              const relX = Math.max(0, Math.min(chartAreaW, e.clientX - rect.left));
-              const idx = Math.min(geo.bars.length - 1, Math.floor((relX / chartAreaW) * geo.bars.length));
-              setHoverIdx(idx);
-            }}
-          >
-            {[0.1, 0.35, 0.6, 0.85].map((ratio) => {
-              const y = geo.priceH * ratio;
-              const pVal = geo.maxP - ratio * (geo.maxP - geo.minP);
-              return (
-                <g key={ratio}>
-                  <line x1={0} y1={y} x2={geo.w - 80} y2={y} stroke="rgba(16,185,129,0.10)" strokeDasharray="3 3" />
-                  <text x={geo.w - 4} y={y + 3} textAnchor="end" fill="rgba(167,243,208,0.5)" fontSize="9.5" fontFamily="monospace">
-                    {fmtVal(pVal)}
-                  </text>
-                </g>
-              );
-            })}
-
-            {chartStyle === "candles" ? (
-              geo.bars.map((b, i) => {
-                const color = b.isUp ? "#10b981" : "#ef4444";
-                return (
-                  <g key={i}>
-                    <line x1={b.cx} y1={b.yHigh} x2={b.cx} y2={b.yLow} stroke={color} strokeWidth="1.25" />
-                    <rect x={b.cx - geo.bodyW / 2} y={b.yTop} width={geo.bodyW} height={b.bodyH} fill={color} rx="1" />
-                  </g>
-                );
-              })
-            ) : (
-              <g>
-                <polygon points={geo.areaPts} fill={geo.latestBar?.isUp ? "rgba(16,185,129,0.14)" : "rgba(239,68,68,0.14)"} />
-                <polyline
-                  fill="none"
-                  stroke={geo.latestBar?.isUp ? "#10b981" : "#ef4444"}
-                  strokeWidth="2"
-                  strokeLinejoin="round"
-                  points={geo.closeLinePts}
-                />
-              </g>
-            )}
-
-            {geo.bars.map((b, i) => (
-              <rect
-                key={`v_${i}`}
-                x={b.cx - geo.bodyW / 2}
-                y={geo.h - b.vBarH}
-                width={geo.bodyW}
-                height={b.vBarH}
-                fill={b.isUp ? "rgba(16,185,129,0.32)" : "rgba(239,68,68,0.32)"}
-              />
-            ))}
-
-            {showEma && geo.bars.length >= 4 && (
-              <g>
-                <polyline fill="none" stroke="#38bdf8" strokeWidth="1.35" points={geo.ema9Pts} />
-                <polyline fill="none" stroke="#f59e0b" strokeWidth="1.35" points={geo.ema21Pts} />
-              </g>
-            )}
-
-            {geo.latestBar && (
-              <g>
-                <line
-                  x1={0}
-                  y1={geo.latestBar.yClose}
-                  x2={geo.w - 80}
-                  y2={geo.latestBar.yClose}
-                  stroke={geo.latestBar.isUp ? "#10b981" : "#ef4444"}
-                  strokeWidth="1"
-                  strokeDasharray="4 3"
-                />
-                <rect
-                  x={geo.w - 78}
-                  y={geo.latestBar.yClose - 9}
-                  width={78}
-                  height={18}
-                  rx="4"
-                  fill={geo.latestBar.isUp ? "#10b981" : "#ef4444"}
-                />
-                <text
-                  x={geo.w - 39}
-                  y={geo.latestBar.yClose + 3}
-                  textAnchor="middle"
-                  fill="#040a07"
-                  fontSize="8.5"
-                  fontWeight="bold"
-                  fontFamily="monospace"
-                >
-                  {fmtVal(geo.latestBar.close)}
-                </text>
-              </g>
-            )}
-
-            {hoverIdx !== null && geo.bars[hoverIdx] && (
-              <g>
-                <line
-                  x1={geo.bars[hoverIdx].cx}
-                  y1={0}
-                  x2={geo.bars[hoverIdx].cx}
-                  y2={geo.h}
-                  stroke="rgba(255,255,255,0.3)"
-                  strokeWidth="1"
-                  strokeDasharray="2 2"
-                />
-                <line
-                  x1={0}
-                  y1={geo.bars[hoverIdx].yClose}
-                  x2={geo.w - 80}
-                  y2={geo.bars[hoverIdx].yClose}
-                  stroke="rgba(255,255,255,0.2)"
-                  strokeWidth="1"
-                  strokeDasharray="2 2"
-                />
-              </g>
-            )}
-          </svg>
         )}
+        <div ref={containerRef} className="w-full h-full" />
       </div>
     </div>
   );
