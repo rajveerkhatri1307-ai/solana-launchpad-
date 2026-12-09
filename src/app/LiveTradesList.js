@@ -24,54 +24,15 @@ export default function LiveTradesList({ mint, pair, symbol = "TOKEN", isSolana 
     }
 
     let cancelled = false;
-    const gtOrigin = "https://" + ["api", "geckoterminal", "com"].join(".") + "/api/v2/networks/solana";
-    const dexApi = "https://" + ["api", "dexscreener", "com"].join(".") + `/latest/dex/tokens/${mint}`;
-
     const load = async () => {
       try {
-        let poolAddr = pair && pair !== mint ? pair : "";
-
-        if (!poolAddr) {
-          const dRes = await fetch(dexApi).catch(() => null);
-          if (dRes && dRes.ok) {
-            const dj = await dRes.json();
-            const best = (dj?.pairs || [])
-              .filter((p) => p.chainId === "solana")
-              .sort((a, b) => Number(b.liquidity?.usd || 0) - Number(a.liquidity?.usd || 0))[0];
-            if (best?.pairAddress) poolAddr = best.pairAddress;
-          }
-        }
-
-        if (poolAddr) {
-          const tRes = await fetch(`${gtOrigin}/pools/${encodeURIComponent(poolAddr)}/trades?trade_volume_in_usd_greater_than=0.1`).catch(() => null);
-          if (tRes && tRes.ok && !cancelled) {
-            const tj = await tRes.json();
-            const rows = Array.isArray(tj?.data) ? tj.data : [];
-            if (rows.length > 0) {
-              const parsed = rows.slice(0, 30).map((r) => {
-                const a = r.attributes || {};
-                const isBuy = a.kind === "buy";
-                return {
-                  sig: a.tx_hash || r.id,
-                  side: isBuy ? "BUY" : "SELL",
-                  usd: Number(a.volume_in_usd || 0),
-                  tokens: Number(isBuy ? a.to_token_amount : a.from_token_amount) || 0,
-                  price: Number(isBuy ? a.price_to_in_usd : a.price_from_in_usd) || 0,
-                  time: a.block_timestamp ? Math.floor(Date.parse(a.block_timestamp) / 1000) : Math.floor(Date.now() / 1000),
-                };
-              });
-              setTrades(parsed);
-              setLoading(false);
-              return;
-            }
-          }
-        }
-
-        const params = new URLSearchParams({ mint, pool: poolAddr });
+        const params = new URLSearchParams({ mint, pool: pair || "" });
         const res = await fetch(`/api/live-trades?${params.toString()}`, { cache: "no-store" });
         if (res.ok && !cancelled) {
           const json = await res.json();
-          setTrades(Array.isArray(json?.trades) ? json.trades : []);
+          if (Array.isArray(json?.trades)) {
+            setTrades(json.trades);
+          }
         }
       } catch {} finally {
         if (!cancelled) setLoading(false);
