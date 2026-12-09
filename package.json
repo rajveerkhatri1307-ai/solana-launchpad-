@@ -8,12 +8,15 @@
     "start": "next start"
   },
   "dependencies": {
+    "@coral-xyz/anchor": "^0.29.0",
+    "@mercurial-finance/dynamic-amm-sdk": "^1.4.2",
     "@solana/spl-token": "^0.4.9",
     "@solana/wallet-adapter-base": "^0.9.23",
     "@solana/wallet-adapter-react": "^0.15.35",
     "@solana/wallet-adapter-react-ui": "^0.9.35",
     "@solana/wallet-adapter-wallets": "^0.19.32",
     "@solana/web3.js": "^1.95.8",
+    "bn.js": "^5.2.1",
     "bs58": "^6.0.0",
     "clsx": "^2.0.0",
     "lightweight-charts": "^4.2.1",
