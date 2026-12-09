@@ -26,7 +26,6 @@ export async function GET(request) {
     const gtOrigin = "https://" + ["api", "geckoterminal", "com"].join(".") + "/api/v2/networks/solana";
     const gtHeaders = { Accept: "application/json;version=20230302", "User-Agent": "Mozilla/5.0" };
 
-    // 1. Try GeckoTerminal Real Pool Trades first (for graduated PumpSwap / Raydium / Meteora pools)
     if (pool && pool !== mint) {
       const tRes = await fetch(`${gtOrigin}/pools/${encodeURIComponent(pool)}/trades?trade_volume_in_usd_greater_than=1`, {
         headers: gtHeaders,
@@ -56,7 +55,6 @@ export async function GET(request) {
       }
     }
 
-    // 2. Direct Solana Mainnet RPC Transaction Parser (for active Pump.fun bonding-curve tokens)
     const mintPk = new PublicKey(mint);
     const [pda] = PublicKey.findProgramAddressSync(
       [Buffer.from("bonding-curve"), mintPk.toBuffer()],
