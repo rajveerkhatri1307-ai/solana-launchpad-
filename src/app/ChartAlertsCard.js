@@ -4,8 +4,8 @@ import React, { useState } from "react";
 import { Bell, Trash2 } from "lucide-react";
 import { formatExactPrice } from "./chartHelpers";
 
-const DROP_PCTS = [-5, -10, -25, -50];
-const PUMP_PCTS =;
+const DROP_PCTS = new Array(-5, -10, -25, -50);
+const PUMP_PCTS = new Array(5, 10, 25, 50);
 
 export default function ChartAlertsCard({
   addr,
