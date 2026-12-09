@@ -61,7 +61,7 @@ export default function ChartModal({
   watchlist = [],
   onToggleWatch,
 }) {
-  const [tf, setTf] = useState("5m");
+  const [tf, setTf] = useState("1m");
   const [candles, setCandles] = useState([]);
   const [loadingChart, setLoadingChart] = useState(true);
   const [livePrice, setLivePrice] = useState(0);
@@ -104,10 +104,10 @@ export default function ChartModal({
     const dexApi = "https://" + ["api", "dexscreener", "com"].join(".") + `/latest/dex/tokens/${addr}`;
     const gtOrigin = "https://" + ["api", "geckoterminal", "com"].join(".") + "/api/v2/networks/solana";
 
+    // Simple GET without custom headers avoids Safari/Chrome CORS preflight blocks
     const fetchGtSeries = async (poolAddr, gtType, gtAgg) => {
       const r = await fetch(
-        `${gtOrigin}/pools/${encodeURIComponent(poolAddr)}/ohlcv/${gtType}?aggregate=${gtAgg}&limit=150`,
-        { headers: { Accept: "application/json;version=20230302" }, cache: "no-store" }
+        `${gtOrigin}/pools/${encodeURIComponent(poolAddr)}/ohlcv/${gtType}?aggregate=${gtAgg}&limit=150`
       ).catch(() => null);
       if (!r || !r.ok) return [];
       const j = await r.json();
@@ -138,23 +138,30 @@ export default function ChartModal({
         let poolToUse = activePool;
 
         if (isSolana && !poolToUse) {
-          const dRes = await fetch(dexApi, { cache: "no-store" }).catch(() => null);
+          const [dRes, gtPoolsRes] = await Promise.all([
+            fetch(dexApi).catch(() => null),
+            fetch(`${gtOrigin}/tokens/${encodeURIComponent(addr)}/pools?page=1`).catch(() => null),
+          ]);
+
           if (dRes && dRes.ok) {
             const dj = await dRes.json();
             const best = (dj?.pairs || [])
               .filter((p) => p.chainId === "solana")
               .sort((a, b) => Number(b.liquidity?.usd || 0) - Number(a.liquidity?.usd || 0))[0];
-            if (best?.pairAddress) {
-              poolToUse = best.pairAddress;
-              if (!cancelled) setResolvedPool(best.pairAddress);
-            }
+            if (best?.pairAddress) poolToUse = best.pairAddress;
           }
+
+          if (!poolToUse && gtPoolsRes && gtPoolsRes.ok) {
+            const gj = await gtPoolsRes.json();
+            poolToUse = gj?.data?.[0]?.attributes?.address || "";
+          }
+
+          if (poolToUse && !cancelled) setResolvedPool(poolToUse);
         }
 
         if (isSolana && poolToUse) {
           let series = await fetchGtSeries(poolToUse, tfMeta.gtType, tfMeta.gtAgg);
 
-          // If user clicked 1D/4H/1H on a brand-new today coin (<3 bars), auto-step to 5m/1m intraday candles
           if (series.length < 3 && (tf === "1d" || tf === "4h" || tf === "1h")) {
             series = await fetchGtSeries(poolToUse, "minute", 5);
             if (series.length < 3) {
@@ -250,6 +257,7 @@ export default function ChartModal({
   };
 
   const dexUrl = "https://" + ["dexscreener", "com"].join(".") + `/solana/${addr}`;
+
   return (
     <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
       <div className="bg-[#08130e] border border-emerald-500/40 rounded-2xl max-w-6xl w-full p-4 sm:p-5 shadow-2xl relative my-auto max-h-[95vh] overflow-y-auto space-y-3.5">
