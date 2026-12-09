@@ -1,14 +1,17 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { X, Star, Copy, Check, ExternalLink } from "lucide-react";
 import TokenLogo from "./TokenLogo";
 import CandlestickCanvas from "./CandlestickCanvas";
 import ChartTradeTape from "./ChartTradeTape";
 import LiveTradesList from "./LiveTradesList";
+import { useLiveCandleStream, applyLiveTickToCandles } from "./useLiveCandleStream";
 import { formatExactPrice } from "./chartHelpers";
 
 const TIMEFRAMES = [
+  { id: "15s", label: "15s" },
+  { id: "30s", label: "30s" },
   { id: "1m", label: "1m" },
   { id: "5m", label: "5m" },
   { id: "15m", label: "15m" },
@@ -23,7 +26,7 @@ export default function ChartModal({
   watchlist = [],
   onToggleWatch,
 }) {
-  const [tf, setTf] = useState("15m");
+  const [tf, setTf] = useState("1m");
   const [candles, setCandles] = useState([]);
   const [loadingChart, setLoadingChart] = useState(true);
   const [livePrice, setLivePrice] = useState(0);
@@ -71,57 +74,33 @@ export default function ChartModal({
     };
 
     loadCandles();
-    const timer = setInterval(loadCandles, 10000);
+    const timer = setInterval(loadCandles, 8000);
     return () => {
       cancelled = true;
       clearInterval(timer);
     };
   }, [coin, addr, pair, sym, tf]);
 
-  useEffect(() => {
-    if (!coin || !isSolana) return;
-    const dexApi = "https://" + ["api", "dexscreener", "com"].join(".") + `/latest/dex/tokens/${addr}`;
+  const handleEverySecondTick = useCallback(
+    (tick) => {
+      if (!tick || !tick.price) return;
+      setLivePrice(tick.price);
+      if (tick.mcap > 0) setLiveMcap(tick.mcap);
+      if (tick.h24 !== undefined) setLiveH24(tick.h24);
+      if (tick.stats) setPoolStats(tick.stats);
 
-    const tick = async () => {
-      try {
-        const r = await fetch(dexApi, { cache: "no-store" });
-        if (!r.ok) return;
-        const j = await r.json();
-        const pairs = Array.isArray(j?.pairs) ? j.pairs : [];
-        const best = pairs
-          .filter((p) => p.chainId === "solana")
-          .sort((a, b) => Number(b.liquidity?.usd || 0) - Number(a.liquidity?.usd || 0))[0];
+      setCandles((prev) => applyLiveTickToCandles(prev, tick.price, tf, tick.volDelta || 0));
+    },
+    [tf]
+  );
 
-        const p = Number(best?.priceUsd || 0);
-        if (p > 0) {
-          setLivePrice(p);
-          if (best?.marketCap || best?.fdv) setLiveMcap(Number(best.marketCap || best.fdv));
-          if (best?.priceChange?.h24 !== undefined) setLiveH24(Number(best.priceChange.h24));
-          setPoolStats({
-            vol24: Number(best?.volume?.h24 || 0),
-            liq: Number(best?.liquidity?.usd || 0),
-            buys24: Number(best?.txns?.h24?.buys || 0),
-            sells24: Number(best?.txns?.h24?.sells || 0),
-          });
-
-          setCandles((prev) => {
-            if (!Array.isArray(prev) || prev.length === 0) return prev;
-            const copy = [...prev];
-            const last = { ...copy[copy.length - 1] };
-            last.close = p;
-            if (p > last.high) last.high = p;
-            if (p < last.low) last.low = p;
-            copy[copy.length - 1] = last;
-            return copy;
-          });
-        }
-      } catch {}
-    };
-
-    tick();
-    const id = setInterval(tick, 1200);
-    return () => clearInterval(id);
-  }, [coin, addr, isSolana]);
+  useLiveCandleStream({
+    addr: coin ? addr : "",
+    symbol: sym,
+    pair,
+    isSolana,
+    onTick: handleEverySecondTick,
+  });
 
   if (!coin) return null;
 
@@ -207,19 +186,25 @@ export default function ChartModal({
         </div>
 
         <div className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-3 space-y-2.5">
-          <div className="flex items-center gap-1">
-            {TIMEFRAMES.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setTf(item.id)}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-black transition ${
-                  tf === item.id ? "bg-emerald-500 text-black" : "bg-[#08130e] text-emerald-200/75 hover:text-white"
-                }`}
-              >
-                {item.label}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1">
+              {TIMEFRAMES.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setTf(item.id)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-black transition ${
+                    tf === item.id ? "bg-emerald-500 text-black" : "bg-[#08130e] text-emerald-200/75 hover:text-white"
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+            <span className="text-[10px] font-mono text-emerald-400/80 flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+              <span>1s Live Intraday Feed</span>
+            </span>
           </div>
           <CandlestickCanvas candles={candles} loading={loadingChart} supplyMultiplier={supplyMultiplier} />
         </div>
