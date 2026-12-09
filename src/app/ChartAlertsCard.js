@@ -4,6 +4,9 @@ import React, { useState } from "react";
 import { Bell, Trash2 } from "lucide-react";
 import { formatExactPrice } from "./chartHelpers";
 
+const DROP_PCTS = [-5, -10, -25, -50];
+const PUMP_PCTS =;
+
 export default function ChartAlertsCard({
   addr,
   sym,
@@ -17,9 +20,8 @@ export default function ChartAlertsCard({
 
   const coinAlerts = Array.isArray(alerts) ? alerts.filter((a) => a.addr === addr) : [];
 
-  const handleCreateAlert = (e) => {
-    e.preventDefault();
-    const target = Number(alertTarget);
+  const triggerAlertCreation = (targetPrice, labelSuffix = "") => {
+    const target = Number(targetPrice);
     if (!target || target <= 0) return;
 
     if (typeof Notification !== "undefined" && Notification.permission === "default") {
@@ -28,7 +30,7 @@ export default function ChartAlertsCard({
 
     if (onAddAlert) {
       onAddAlert({
-        id: `${addr}_${Date.now()}`,
+        id: `${addr}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         addr,
         symbol: sym,
         target,
@@ -36,19 +38,30 @@ export default function ChartAlertsCard({
         triggered: false,
       });
     }
-    setAlertTarget("");
-    setToast(`Alert set at ${formatExactPrice(target)}`);
+    setToast(`Alert set${labelSuffix}: ${formatExactPrice(target)}`);
     setTimeout(() => setToast(""), 2400);
   };
 
+  const handleCreateAlert = (e) => {
+    e.preventDefault();
+    triggerAlertCreation(alertTarget);
+    setAlertTarget("");
+  };
+
+  const handleQuickPct = (pct) => {
+    if (!livePrice || livePrice <= 0) return;
+    const calcTarget = livePrice * (1 + pct / 100);
+    triggerAlertCreation(calcTarget, ` (${pct > 0 ? `+${pct}%` : `${pct}%`})`);
+  };
+
   return (
-    <div className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-3 space-y-2">
+    <div className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-3 space-y-2.5">
       <div className="flex items-center justify-between">
         <span className="text-xs font-black text-white flex items-center gap-1.5">
           <Bell className="w-3.5 h-3.5 text-amber-400" />
           <span>Price Alerts</span>
         </span>
-        <span className="text-[10px] text-emerald-300/60">Live Notification</span>
+        <span className="text-[10px] text-emerald-300/60">Quick % or Custom</span>
       </div>
 
       {toast && (
@@ -56,6 +69,34 @@ export default function ChartAlertsCard({
           {toast}
         </div>
       )}
+
+      {/* Quick -5% to -50% and +5% to +50% Buttons */}
+      <div className="space-y-1.5">
+        <div className="grid grid-cols-4 gap-1">
+          {DROP_PCTS.map((pct) => (
+            <button
+              key={pct}
+              type="button"
+              onClick={() => handleQuickPct(pct)}
+              className="py-1 rounded bg-red-500/15 hover:bg-red-500/30 border border-red-500/30 text-red-300 font-mono font-bold text-[10px] transition"
+            >
+              {pct}%
+            </button>
+          ))}
+        </div>
+        <div className="grid grid-cols-4 gap-1">
+          {PUMP_PCTS.map((pct) => (
+            <button
+              key={pct}
+              type="button"
+              onClick={() => handleQuickPct(pct)}
+              className="py-1 rounded bg-emerald-500/15 hover:bg-emerald-500/30 border border-emerald-500/30 text-emerald-300 font-mono font-bold text-[10px] transition"
+            >
+              +{pct}%
+            </button>
+          ))}
+        </div>
+      </div>
 
       <form onSubmit={handleCreateAlert} className="flex gap-1.5">
         <input
