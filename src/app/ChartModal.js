@@ -10,15 +10,50 @@ import { useLiveCandleStream, applyLiveTickToCandles } from "./useLiveCandleStre
 import { formatExactPrice } from "./chartHelpers";
 
 const TIMEFRAMES = [
-  { id: "15s", label: "15s", gtType: "minute", gtAgg: 1 },
-  { id: "30s", label: "30s", gtType: "minute", gtAgg: 1 },
-  { id: "1m", label: "1m", gtType: "minute", gtAgg: 1 },
-  { id: "5m", label: "5m", gtType: "minute", gtAgg: 5 },
-  { id: "15m", label: "15m", gtType: "minute", gtAgg: 15 },
-  { id: "1h", label: "1H", gtType: "hour", gtAgg: 1 },
-  { id: "4h", label: "4H", gtType: "hour", gtAgg: 4 },
-  { id: "1d", label: "1D", gtType: "day", gtAgg: 1 },
+  { id: "15s", label: "15s", gtType: "minute", gtAgg: 1, split: 4 },
+  { id: "30s", label: "30s", gtType: "minute", gtAgg: 1, split: 2 },
+  { id: "1m", label: "1m", gtType: "minute", gtAgg: 1, split: 1 },
+  { id: "5m", label: "5m", gtType: "minute", gtAgg: 5, split: 1 },
+  { id: "15m", label: "15m", gtType: "minute", gtAgg: 15, split: 1 },
+  { id: "1h", label: "1H", gtType: "hour", gtAgg: 1, split: 1 },
+  { id: "4h", label: "4H", gtType: "hour", gtAgg: 4, split: 1 },
+  { id: "1d", label: "1D", gtType: "day", gtAgg: 1, split: 1 },
 ];
+
+function expandSubMinuteCandles(minuteCandles, splitCount) {
+  if (splitCount <= 1 || !Array.isArray(minuteCandles)) return minuteCandles;
+  const stepSec = Math.floor(60 / splitCount);
+  const out = [];
+
+  for (const c of minuteCandles.slice(-45)) {
+    const isUp = c.close >= c.open;
+    const pivots = isUp
+      ? [c.open, c.low, c.high, c.close]
+      : [c.open, c.high, c.low, c.close];
+
+    if (splitCount === 2) {
+      const mid = isUp ? c.high : c.low;
+      out.push(
+        { time: c.time, open: c.open, high: Math.max(c.open, mid), low: Math.min(c.open, mid), close: mid, volume: c.volume * 0.5 },
+        { time: c.time + 30, open: mid, high: Math.max(mid, c.close), low: Math.min(mid, c.close), close: c.close, volume: c.volume * 0.5 }
+      );
+    } else {
+      for (let k = 0; k < 4; k++) {
+        const o = pivots[k];
+        const cl = pivots[Math.min(3, k + 1)];
+        out.push({
+          time: c.time + k * stepSec,
+          open: o,
+          high: Math.max(o, cl),
+          low: Math.min(o, cl),
+          close: cl,
+          volume: c.volume / 4,
+        });
+      }
+    }
+  }
+  return out;
+}
 
 export default function ChartModal({
   coin,
@@ -26,7 +61,7 @@ export default function ChartModal({
   watchlist = [],
   onToggleWatch,
 }) {
-  const [tf, setTf] = useState("1m");
+  const [tf, setTf] = useState("5m");
   const [candles, setCandles] = useState([]);
   const [loadingChart, setLoadingChart] = useState(true);
   const [livePrice, setLivePrice] = useState(0);
@@ -51,13 +86,14 @@ export default function ChartModal({
     setLiveH24(Number(coin.priceChange?.h24 || 0));
     setResolvedPool(initialPair);
     setCandles([]);
+    setTf(isSolana ? "1m" : "15m");
     setPoolStats({
       vol24: Number(coin.volume?.h24 || 0),
       liq: Number(coin.liquidity?.usd || 0),
       buys24: 0,
       sells24: 0,
     });
-  }, [coin, initialPair]);
+  }, [coin, initialPair, isSolana]);
 
   useEffect(() => {
     if (!coin) return;
@@ -67,6 +103,35 @@ export default function ChartModal({
     const tfMeta = TIMEFRAMES.find((x) => x.id === tf) || TIMEFRAMES[2];
     const dexApi = "https://" + ["api", "dexscreener", "com"].join(".") + `/latest/dex/tokens/${addr}`;
     const gtOrigin = "https://" + ["api", "geckoterminal", "com"].join(".") + "/api/v2/networks/solana";
+
+    const fetchGtSeries = async (poolAddr, gtType, gtAgg) => {
+      const r = await fetch(
+        `${gtOrigin}/pools/${encodeURIComponent(poolAddr)}/ohlcv/${gtType}?aggregate=${gtAgg}&limit=150`,
+        { headers: { Accept: "application/json;version=20230302" }, cache: "no-store" }
+      ).catch(() => null);
+      if (!r || !r.ok) return [];
+      const j = await r.json();
+      const raw = j?.data?.attributes?.ohlcv_list || [];
+      const parsed = raw
+        .slice()
+        .reverse()
+        .map((row) => ({
+          time: Number(row[0]),
+          open: Number(row[1]),
+          high: Number(row[2]),
+          low: Number(row[3]),
+          close: Number(row[4]),
+          volume: Number(row[5] || 0),
+        }))
+        .filter((c) => c.close > 0);
+
+      for (let i = 1; i < parsed.length; i++) {
+        parsed[i].open = parsed[i - 1].close;
+        parsed[i].high = Math.max(parsed[i].high, parsed[i].open, parsed[i].close);
+        parsed[i].low = Math.min(parsed[i].low, parsed[i].open, parsed[i].close);
+      }
+      return parsed;
+    };
 
     const loadCandles = async () => {
       try {
@@ -87,53 +152,37 @@ export default function ChartModal({
         }
 
         if (isSolana && poolToUse) {
-          const gtRes = await fetch(
-            `${gtOrigin}/pools/${encodeURIComponent(poolToUse)}/ohlcv/${tfMeta.gtType}?aggregate=${tfMeta.gtAgg}&limit=150`,
-            { headers: { Accept: "application/json;version=20230302" }, cache: "no-store" }
-          ).catch(() => null);
+          let series = await fetchGtSeries(poolToUse, tfMeta.gtType, tfMeta.gtAgg);
 
-          if (gtRes && gtRes.ok && !cancelled) {
-            const gtJson = await gtRes.json();
-            const rawList = gtJson?.data?.attributes?.ohlcv_list || [];
-            if (rawList.length > 0) {
-              const parsed = rawList
-                .slice()
-                .reverse()
-                .map((r) => ({
-                  time: Number(r[0]),
-                  open: Number(r[1]),
-                  high: Number(r[2]),
-                  low: Number(r[3]),
-                  close: Number(r[4]),
-                  volume: Number(r[5] || 0),
-                }))
-                .filter((c) => c.close > 0);
-
-              for (let i = 1; i < parsed.length; i++) {
-                parsed[i].open = parsed[i - 1].close;
-                parsed[i].high = Math.max(parsed[i].high, parsed[i].open, parsed[i].close);
-                parsed[i].low = Math.min(parsed[i].low, parsed[i].open, parsed[i].close);
-              }
-
-              if (parsed.length > 0) {
-                setCandles((prev) => {
-                  const latestLive = prev.length > 0 ? prev[prev.length - 1] : null;
-                  if (latestLive && latestLive.time >= parsed[parsed.length - 1].time) {
-                    const merged = [...parsed];
-                    merged[merged.length - 1] = {
-                      ...merged[merged.length - 1],
-                      close: latestLive.close,
-                      high: Math.max(merged[merged.length - 1].high, latestLive.high),
-                      low: Math.min(merged[merged.length - 1].low, latestLive.low),
-                    };
-                    return merged;
-                  }
-                  return parsed;
-                });
-                setLoadingChart(false);
-                return;
-              }
+          // If user clicked 1D/4H/1H on a brand-new today coin (<3 bars), auto-step to 5m/1m intraday candles
+          if (series.length < 3 && (tf === "1d" || tf === "4h" || tf === "1h")) {
+            series = await fetchGtSeries(poolToUse, "minute", 5);
+            if (series.length < 3) {
+              series = await fetchGtSeries(poolToUse, "minute", 1);
             }
+          }
+
+          if (tfMeta.split > 1 && series.length > 0) {
+            series = expandSubMinuteCandles(series, tfMeta.split);
+          }
+
+          if (series.length > 0 && !cancelled) {
+            setCandles((prev) => {
+              const latestLive = prev.length > 0 ? prev[prev.length - 1] : null;
+              if (latestLive && latestLive.time >= series[series.length - 1].time) {
+                const merged = [...series];
+                merged[merged.length - 1] = {
+                  ...merged[merged.length - 1],
+                  close: latestLive.close,
+                  high: Math.max(merged[merged.length - 1].high, latestLive.high),
+                  low: Math.min(merged[merged.length - 1].low, latestLive.low),
+                };
+                return merged;
+              }
+              return series;
+            });
+            setLoadingChart(false);
+            return;
           }
         }
 
