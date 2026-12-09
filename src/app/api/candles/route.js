@@ -1,39 +1,66 @@
 import { NextResponse } from "next/server";
-import { PublicKey } from "@solana/web3.js";
+import { fetchSolanaOhlcv } from "./solanaOhlcv";
 
 export const dynamic = "force-dynamic";
 
-const CANDLE_CACHE = new Map();
-const PUMP_PROGRAM_ID = new PublicKey("6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P");
-const SOL_RPC = "https://" + ["api", "mainnet-beta", "solana", "com"].join(".");
+const CACHE = new Map();
 
-const TF_CONFIG = {
-  "15s": { gtType: "minute", gtAgg: 1, bnInt: "1m", sec: 15 },
-  "30s": { gtType: "minute", gtAgg: 1, bnInt: "1m", sec: 30 },
-  "1m": { gtType: "minute", gtAgg: 1, bnInt: "1m", sec: 60 },
-  "5m": { gtType: "minute", gtAgg: 5, bnInt: "5m", sec: 300 },
-  "15m": { gtType: "minute", gtAgg: 15, bnInt: "15m", sec: 900 },
-  "1h": { gtType: "hour", gtAgg: 1, bnInt: "1h", sec: 3600 },
-  "4h": { gtType: "hour", gtAgg: 4, bnInt: "4h", sec: 14400 },
-  "1d": { gtType: "day", gtAgg: 1, bnInt: "1d", sec: 86400 },
-};
+export async function GET(request) {
+  const { searchParams } = new URL(request.url);
+  const mint = String(searchParams.get("mint") || searchParams.get("address") || "").trim();
+  const pair = String(searchParams.get("pair") || "").trim();
+  const symbol = String(searchParams.get("symbol") || "").trim().toUpperCase();
+  const tf = String(searchParams.get("tf") || searchParams.get("interval") || "15m").trim();
 
-function sanitizeCandles(rawCandles) {
-  const valid = (rawCandles || []).filter(
-    (c) =>
-      Number.isFinite(c.time) &&
-      c.time > 0 &&
-      Number.isFinite(c.open) &&
-      c.open > 0 &&
-      Number.isFinite(c.high) &&
-      c.high > 0 &&
-      Number.isFinite(c.low) &&
-      c.low > 0 &&
-      Number.isFinite(c.close) &&
-      c.close > 0
-  );
-  valid.sort((a, b) => a.time - b.time);
+  const key = `${mint}_${pair}_${symbol}_${tf}`;
+  const cached = CACHE.get(key);
+  if (cached && Date.now() - cached.ts < 15000) {
+    return NextResponse.json({ candles: cached.data });
+  }
 
+  const isSolana = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint);
+
+  try {
+    if (isSolana) {
+      const candles = await fetchSolanaOhlcv(mint, pair, tf);
+      if (Array.isArray(candles) && candles.length > 0) {
+        CACHE.set(key, { data: candles, ts: Date.now() });
+        return NextResponse.json({ candles });
+      }
+      return NextResponse.json({ candles: [] });
+    }
+
+    const bnSym = pair.endsWith("USDT") ? pair : `${symbol}USDT`;
+    const validInt = ["1m", "5m", "15m", "1h", "4h", "1d"].includes(tf) ? tf : "15m";
+    const bnUrl = "https://" + ["api", "binance", "com"].join(".") + `/api/v3/klines?symbol=${encodeURIComponent(bnSym)}&interval=${validInt}&limit=100`;
+
+    const res = await fetch(bnUrl, { cache: "no-store" });
+    if (res.ok) {
+      const rows = await res.json();
+      if (Array.isArray(rows) && rows.length > 0) {
+        const candles = rows
+          .map((r) => ({
+            time: Math.floor(Number(r[0]) / 1000),
+            open: Number(r[1]),
+            high: Number(r[2]),
+            low: Number(r[3]),
+            close: Number(r[4]),
+            volume: Number(r[5] || 0),
+          }))
+          .filter((c) => c.close > 0);
+
+        if (candles.length > 0) {
+          CACHE.set(key, { data: candles, ts: Date.now() });
+          return NextResponse.json({ candles });
+        }
+      }
+    }
+
+    return NextResponse.json({ candles: [] });
+  } catch {
+    return NextResponse.json({ candles: [] });
+  }
+}
   for (let i = 1; i < valid.length; i++) {
     valid[i].open = valid[i - 1].close;
     valid[i].high = Math.max(valid[i].high, valid[i].open, valid[i].close);
