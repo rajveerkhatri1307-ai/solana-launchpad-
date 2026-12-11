@@ -3,14 +3,14 @@
 import { useEffect, useRef } from "react";
 
 export const TIMEFRAMES = [
-  { id: "15s", label: "15s", bnInt: "1m", split: 4 },
-  { id: "30s", label: "30s", bnInt: "1m", split: 2 },
-  { id: "1m", label: "1m", bnInt: "1m", split: 1 },
-  { id: "5m", label: "5m", bnInt: "5m", split: 1 },
-  { id: "15m", label: "15m", bnInt: "15m", split: 1 },
-  { id: "1h", label: "1H", bnInt: "1h", split: 1 },
-  { id: "4h", label: "4H", bnInt: "4h", split: 1 },
-  { id: "1d", label: "1D", bnInt: "1d", split: 1 },
+  { id: "15s", label: "15s", bnInt: "1m" },
+  { id: "30s", label: "30s", bnInt: "1m" },
+  { id: "1m", label: "1m", bnInt: "1m" },
+  { id: "5m", label: "5m", bnInt: "5m" },
+  { id: "15m", label: "15m", bnInt: "15m" },
+  { id: "1h", label: "1H", bnInt: "1h" },
+  { id: "4h", label: "4H", bnInt: "4h" },
+  { id: "1d", label: "1D", bnInt: "1d" },
 ];
 
 export const BINANCE_SYMBOLS = new Set([
@@ -19,39 +19,6 @@ export const BINANCE_SYMBOLS = new Set([
   "RENDER", "RNDR", "FET", "NEAR", "SUI", "APT", "ARB", "OP", "INJ", "TIA",
   "SEI", "ORDI", "WLD", "PENGU", "TRUMP", "MELANIA", "FARTCOIN", "POPCAT", "PNUT",
 ]);
-
-function expandSubMinuteCandles(minuteCandles, splitCount) {
-  if (splitCount <= 1 || !Array.isArray(minuteCandles)) return minuteCandles;
-  const stepSec = Math.floor(60 / splitCount);
-  const out = new Array();
-
-  for (const c of minuteCandles.slice(-45)) {
-    const isUp = c.close >= c.open;
-    const pivots = isUp ? [c.open, c.low, c.high, c.close] : [c.open, c.high, c.low, c.close];
-
-    if (splitCount === 2) {
-      const mid = isUp ? c.high : c.low;
-      out.push(
-        { time: c.time, open: c.open, high: Math.max(c.open, mid), low: Math.min(c.open, mid), close: mid, volume: c.volume * 0.5 },
-        { time: c.time + 30, open: mid, high: Math.max(mid, c.close), low: Math.min(mid, c.close), close: c.close, volume: c.volume * 0.5 }
-      );
-    } else {
-      for (let k = 0; k < 4; k++) {
-        const o = pivots[k];
-        const cl = pivots[Math.min(3, k + 1)];
-        out.push({
-          time: c.time + k * stepSec,
-          open: o,
-          high: Math.max(o, cl),
-          low: Math.min(o, cl),
-          close: cl,
-          volume: c.volume / 4,
-        });
-      }
-    }
-  }
-  return out;
-}
 
 export function useChartHistory({
   coin,
@@ -98,7 +65,7 @@ export function useChartHistory({
           if (r && r.ok && !cancelled && activeAddrRef.current === requestedAddr) {
             const rows = await r.json();
             if (Array.isArray(rows) && rows.length > 0) {
-              let bnSeries = rows
+              const bnSeries = rows
                 .map((row) => ({
                   time: Math.floor(Number(row[0]) / 1000),
                   open: Number(row[1]),
@@ -109,7 +76,6 @@ export function useChartHistory({
                 }))
                 .filter((c) => c.close > 0);
 
-              if (tfMeta.split > 1) bnSeries = expandSubMinuteCandles(bnSeries, tfMeta.split);
               if (bnSeries.length > 0) {
                 setCandles(bnSeries);
                 setLoadingChart(false);
@@ -126,9 +92,9 @@ export function useChartHistory({
 
         let series = await fetchServerCandles(tf, activePool);
 
-        if (series.length < 4 && (tf === "1d" || tf === "4h" || tf === "1h")) {
+        if (series.length < 5 && (tf === "1d" || tf === "4h" || tf === "1h")) {
           const fiveMin = await fetchServerCandles("5m", activePool);
-          if (fiveMin.length >= 4) {
+          if (fiveMin.length >= 5) {
             series = fiveMin;
           } else {
             const oneMin = await fetchServerCandles("1m", activePool);
