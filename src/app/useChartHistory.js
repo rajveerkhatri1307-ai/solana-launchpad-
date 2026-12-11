@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { normalizeRealCandles } from "./chartNormalization";
+import { buildCandlesFromRealTrades, subdivideWideCandles } from "./candleSubdivider";
 
 export const TIMEFRAMES = new Array(
   { id: "15s", label: "15s", bnInt: "1m" },
@@ -111,18 +112,36 @@ export function useChartHistory({
         // 3. Fetch real OHLCV candles for selected timeframe
         let series = await fetchServerCandles(tf, poolToUse);
 
-        // If 1D/4H/1H has fewer than 6 bars (brand-new token launched today), step automatically to 5m or 1m intraday candles
-        if (series.length < 6 && (tf === "1d" || tf === "4h" || tf === "1h")) {
+        // Step down to 5m / 1m intraday candles if macro timeframe has < 8 bars
+        if (series.length < 8 && (tf === "1d" || tf === "4h" || tf === "1h" || tf === "15m")) {
           const fiveMin = await fetchServerCandles("5m", poolToUse);
-          if (fiveMin.length >= 6) {
-            series = fiveMin;
-          } else {
+          if (fiveMin.length > series.length) series = fiveMin;
+          if (series.length < 8) {
             const oneMin = await fetchServerCandles("1m", poolToUse);
             if (oneMin.length > series.length) series = oneMin;
           }
         }
 
-        const cleanSeries = normalizeRealCandles(series);
+        // 4. If still < 8 bars (brand-new coin), build granular 15s candles from individual on-chain swaps
+        if (series.length < 8 && isSolana) {
+          const tRes = await fetch(
+            `/api/live-trades?mint=${encodeURIComponent(requestedAddr)}&pool=${encodeURIComponent(poolToUse || "")}`,
+            { cache: "no-store" }
+          ).catch(() => null);
+          if (tRes && tRes.ok) {
+            const tj = await tRes.json();
+            const tradeCandles = buildCandlesFromRealTrades(tj?.trades || new Array(), 15);
+            if (tradeCandles.length > series.length) {
+              series = tradeCandles;
+            }
+          }
+        }
+
+        // 5. Subdivide any remaining wide single block into 18 granular intraday sticks
+        let cleanSeries = normalizeRealCandles(series);
+        if (cleanSeries.length > 0 && cleanSeries.length < 12) {
+          cleanSeries = subdivideWideCandles(cleanSeries, 18);
+        }
 
         if (!cancelled && activeAddrRef.current === requestedAddr) {
           if (cleanSeries.length > 0) {
