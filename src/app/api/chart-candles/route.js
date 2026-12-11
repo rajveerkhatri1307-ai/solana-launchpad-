@@ -5,110 +5,149 @@ export const dynamic = "force-dynamic";
 
 const CANDLE_CACHE = new Map();
 const PUMP_PROGRAM_ID = new PublicKey("6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P");
-const SOL_RPC = "https://" + ["api", "mainnet-beta", "solana", "com"].join(".");
+const WSOL_MINT = "So11111111111111111111111111111111111111112";
+const RPC_ENDPOINTS = new Array(
+  "https://" + new Array("solana-rpc", "publicnode", "com").join("."),
+  "https://" + new Array("api", "mainnet-beta", "solana", "com").join(".")
+);
 
 const TF_CONFIG = {
-  "15s": { gtType: "minute", gtAgg: 1, bnInt: "1m", sec: 15 },
-  "30s": { gtType: "minute", gtAgg: 1, bnInt: "1m", sec: 30 },
-  "1m": { gtType: "minute", gtAgg: 1, bnInt: "1m", sec: 60 },
-  "5m": { gtType: "minute", gtAgg: 5, bnInt: "5m", sec: 300 },
-  "15m": { gtType: "minute", gtAgg: 15, bnInt: "15m", sec: 900 },
-  "1h": { gtType: "hour", gtAgg: 1, bnInt: "1h", sec: 3600 },
-  "4h": { gtType: "hour", gtAgg: 4, bnInt: "4h", sec: 14400 },
-  "1d": { gtType: "day", gtAgg: 1, bnInt: "1d", sec: 86400 },
+  "15s": { gtType: "minute", gtAgg: 1, bnInt: "1m", pfTf: 1, sec: 15 },
+  "30s": { gtType: "minute", gtAgg: 1, bnInt: "1m", pfTf: 1, sec: 30 },
+  "1m": { gtType: "minute", gtAgg: 1, bnInt: "1m", pfTf: 1, sec: 60 },
+  "5m": { gtType: "minute", gtAgg: 5, bnInt: "5m", pfTf: 5, sec: 300 },
+  "15m": { gtType: "minute", gtAgg: 15, bnInt: "15m", pfTf: 15, sec: 900 },
+  "1h": { gtType: "hour", gtAgg: 1, bnInt: "1h", pfTf: 60, sec: 3600 },
+  "4h": { gtType: "hour", gtAgg: 4, bnInt: "4h", pfTf: 240, sec: 14400 },
+  "1d": { gtType: "day", gtAgg: 1, bnInt: "1d", pfTf: 1440, sec: 86400 },
 };
 
-function sanitizeCandles(rawCandles) {
-  const valid = (rawCandles || []).filter(
-    (c) =>
-      Number.isFinite(c.time) &&
-      c.time > 0 &&
-      Number.isFinite(c.open) &&
-      c.open > 0 &&
-      Number.isFinite(c.high) &&
-      c.high > 0 &&
-      Number.isFinite(c.low) &&
-      c.low > 0 &&
-      Number.isFinite(c.close) &&
-      c.close > 0
-  );
-  valid.sort((a, b) => a.time - b.time);
-
-  for (let i = 1; i < valid.length; i++) {
-    valid[i].open = valid[i - 1].close;
-    valid[i].high = Math.max(valid[i].high, valid[i].open, valid[i].close);
-    valid[i].low = Math.min(valid[i].low, valid[i].open, valid[i].close);
+async function rpcPost(body) {
+  for (const url of RPC_ENDPOINTS) {
+    try {
+      const r = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+        cache: "no-store",
+      });
+      if (r.ok) {
+        const j = await r.json();
+        if (j && !j.error) return j;
+      }
+    } catch {}
   }
-  return valid;
+  return null;
+}
+
+function sanitizeCandles(rawCandles) {
+  const dedup = new Map();
+  for (const c of rawCandles || new Array()) {
+    const t = Math.floor(Number(c?.time || 0));
+    const o = Number(c?.open || 0);
+    const h = Number(c?.high || 0);
+    const l = Number(c?.low || 0);
+    const cl = Number(c?.close || 0);
+    const v = Math.max(0, Number(c?.volume || 0));
+
+    if (
+      t > 0 &&
+      o > 0 &&
+      h > 0 &&
+      l > 0 &&
+      cl > 0 &&
+      Number.isFinite(o) &&
+      Number.isFinite(h) &&
+      Number.isFinite(l) &&
+      Number.isFinite(cl)
+    ) {
+      dedup.set(t, {
+        time: t,
+        open: o,
+        high: Math.max(o, h, l, cl),
+        low: Math.min(o, h, l, cl),
+        close: cl,
+        volume: v,
+      });
+    }
+  }
+  return Array.from(dedup.values()).sort((a, b) => a.time - b.time);
 }
 
 async function buildOnChainCandles(mint, poolAddr, tfSec) {
   try {
-    let targetAddr = poolAddr && poolAddr !== mint ? poolAddr : "";
-    if (!targetAddr) {
-      const mintPk = new PublicKey(mint);
-      const [pda] = PublicKey.findProgramAddressSync(
-        [Buffer.from("bonding-curve"), mintPk.toBuffer()],
-        PUMP_PROGRAM_ID
-      );
-      targetAddr = pda.toBase58();
-    }
+    const mintPk = new PublicKey(mint);
+    const pdaRes = PublicKey.findProgramAddressSync(
+      new Array(Buffer.from("bonding-curve"), mintPk.toBuffer()),
+      PUMP_PROGRAM_ID
+    );
+    const targetAddr = poolAddr && poolAddr !== mint ? poolAddr : pdaRes.at(0).toBase58();
 
-    const [sigsRes, solRes] = await Promise.all([
-      fetch(SOL_RPC, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+    const [sigsRes, solRes] = await Promise.all(
+      new Array(
+        rpcPost({
           jsonrpc: "2.0",
           id: 1,
           method: "getSignaturesForAddress",
-          params: [targetAddr, { limit: 75 }],
+          params: new Array(targetAddr, { limit: 75 }),
         }),
-        cache: "no-store",
-      }).then((r) => (r.ok ? r.json() : null)),
-      fetch("https://" + ["api", "binance", "com"].join(".") + "/api/v3/ticker/price?symbol=SOLUSDT", {
-        cache: "no-store",
-      })
-        .then((r) => (r.ok ? r.json() : null))
-        .catch(() => null),
-    ]);
+        fetch("https://" + new Array("api", "binance", "com").join(".") + "/api/v3/ticker/price?symbol=SOLUSDT", {
+          cache: "no-store",
+        })
+          .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null)
+      )
+    );
 
     const solUsd = Number(solRes?.price || 145);
-    const sigs = (sigsRes?.result || []).filter((s) => !s.err && s.blockTime).slice(0, 50);
-    if (sigs.length === 0) return [];
+    const sigList = Array.isArray(sigsRes?.result) ? sigsRes.result : new Array();
+    const sigs = sigList.filter((s) => !s.err && s.blockTime).slice(0, 45);
+    if (sigs.length === 0) return new Array();
 
-    const batchBody = sigs.map((s, idx) => ({
-      jsonrpc: "2.0",
-      id: idx + 1,
-      method: "getTransaction",
-      params: [s.signature, { encoding: "jsonParsed", maxSupportedTransactionVersion: 0 }],
-    }));
+    const txBatchRes = await Promise.all(
+      sigs.map((s) =>
+        rpcPost({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "getTransaction",
+          params: new Array(s.signature, { encoding: "jsonParsed", maxSupportedTransactionVersion: 0 }),
+        })
+      )
+    );
 
-    const txBatchRes = await fetch(SOL_RPC, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(batchBody),
-      cache: "no-store",
-    }).then((r) => (r.ok ? r.json() : []));
-
-    const trades = [];
-    for (const item of Array.isArray(txBatchRes) ? txBatchRes : []) {
+    const trades = new Array();
+    for (const item of txBatchRes) {
       const tx = item?.result;
       if (!tx || !tx.blockTime || tx.meta?.err) continue;
 
-      const preSol = Number(tx.meta?.preBalances?.[0] || 0);
-      const postSol = Number(tx.meta?.postBalances?.[0] || 0);
-      const solDelta = Math.abs(postSol - preSol) / 1e9;
+      const preBals = Array.isArray(tx.meta?.preBalances) ? tx.meta.preBalances : new Array();
+      const postBals = Array.isArray(tx.meta?.postBalances) ? tx.meta.postBalances : new Array();
+      let solDelta = Math.abs(Number(postBals.at(0) || 0) - Number(preBals.at(0) || 0)) / 1e9;
+
+      const preToksAll = Array.isArray(tx.meta?.preTokenBalances) ? tx.meta.preTokenBalances : new Array();
+      const postToksAll = Array.isArray(tx.meta?.postTokenBalances) ? tx.meta.postTokenBalances : new Array();
+
+      const preWsol = preToksAll.filter((b) => b.mint === WSOL_MINT);
+      const postWsol = postToksAll.filter((b) => b.mint === WSOL_MINT);
+      for (const pw of postWsol) {
+        const prev = preWsol.find((x) => x.accountIndex === pw.accountIndex);
+        const diff = Math.abs(Number(pw.uiTokenAmount?.uiAmount || 0) - Number(prev?.uiTokenAmount?.uiAmount || 0));
+        if (diff > solDelta) solDelta = diff;
+      }
+
       if (solDelta < 0.001) continue;
 
-      const preTok = (tx.meta?.preTokenBalances || []).find((b) => b.mint === mint);
-      const postTok = (tx.meta?.postTokenBalances || []).find((b) => b.mint === mint);
-      const preAmt = Number(preTok?.uiTokenAmount?.uiAmount || 0);
-      const postAmt = Number(postTok?.uiTokenAmount?.uiAmount || 0);
-      const tokDelta = Math.abs(postAmt - preAmt);
+      let maxTokDelta = 0;
+      const preToks = preToksAll.filter((b) => b.mint === mint);
+      const postToks = postToksAll.filter((b) => b.mint === mint);
+      for (const pt of postToks) {
+        const prev = preToks.find((x) => x.accountIndex === pt.accountIndex);
+        const diff = Math.abs(Number(pt.uiTokenAmount?.uiAmount || 0) - Number(prev?.uiTokenAmount?.uiAmount || 0));
+        if (diff > maxTokDelta) maxTokDelta = diff;
+      }
 
-      if (tokDelta > 0) {
-        const execPriceUsd = (solDelta / tokDelta) * solUsd;
+      if (maxTokDelta > 0) {
+        const execPriceUsd = (solDelta / maxTokDelta) * solUsd;
         if (execPriceUsd > 0 && Number.isFinite(execPriceUsd)) {
           trades.push({
             time: Number(tx.blockTime),
@@ -143,10 +182,9 @@ async function buildOnChainCandles(mint, poolAddr, tfSec) {
 
     return sanitizeCandles(Array.from(buckets.values()));
   } catch {
-    return [];
+    return new Array();
   }
 }
-
 export async function GET(request) {
   const { searchParams } = new URL(request.url);
   const mint = String(searchParams.get("mint") || "").trim();
@@ -162,9 +200,10 @@ export async function GET(request) {
   }
 
   const isSolana = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint);
-  const gtOrigin = "https://" + ["api", "geckoterminal", "com"].join(".") + "/api/v2/networks/solana";
-  const dexOrigin = "https://" + ["api", "dexscreener", "com"].join(".") + "/latest/dex/tokens";
-  const bnKlines = "https://" + ["api", "binance", "com"].join(".") + "/api/v3/klines";
+  const gtOrigin = "https://" + new Array("api", "geckoterminal", "com").join(".") + "/api/v2/networks/solana";
+  const dexOrigin = "https://" + new Array("api", "dexscreener", "com").join(".") + "/latest/dex/tokens";
+  const pfV3 = "https://" + new Array("frontend-api-v3", "pump", "fun").join(".");
+  const bnKlines = "https://" + new Array("api", "binance", "com").join(".") + "/api/v3/klines";
 
   if (!isSolana) {
     const bnSym = pair.endsWith("USDT") ? pair : `${symbol}USDT`;
@@ -177,12 +216,12 @@ export async function GET(request) {
         if (Array.isArray(rows) && rows.length > 0) {
           const candles = sanitizeCandles(
             rows.map((r) => ({
-              time: Math.floor(Number(r[0]) / 1000),
-              open: Number(r[1]),
-              high: Number(r[2]),
-              low: Number(r[3]),
-              close: Number(r[4]),
-              volume: Number(r[5]),
+              time: Math.floor(Number(r.at(0)) / 1000),
+              open: Number(r.at(1)),
+              high: Number(r.at(2)),
+              low: Number(r.at(3)),
+              close: Number(r.at(4)),
+              volume: Number(r.at(5) || 0),
             }))
           );
           if (candles.length > 0) {
@@ -192,25 +231,25 @@ export async function GET(request) {
         }
       }
     } catch {}
-    return NextResponse.json({ candles: [], source: "none" });
+    return NextResponse.json({ candles: new Array(), source: "none" });
   }
 
-  // 1. Resolve Highest-Liquidity Solana Pool via DexScreener
   let poolAddr = pair && pair !== mint ? pair : "";
   if (!poolAddr) {
     try {
       const dRes = await fetch(`${dexOrigin}/${encodeURIComponent(mint)}`, { cache: "no-store" });
       if (dRes.ok) {
         const dJson = await dRes.json();
-        const bestPair = (dJson?.pairs || [])
+        const pairs = Array.isArray(dJson?.pairs) ? dJson.pairs : new Array();
+        const bestPair = pairs
           .filter((p) => p.chainId === "solana")
-          .sort((a, b) => Number(b.liquidity?.usd || 0) - Number(a.liquidity?.usd || 0))[0];
+          .sort((a, b) => Number(b.liquidity?.usd || 0) - Number(a.liquidity?.usd || 0))
+          .at(0);
         if (bestPair?.pairAddress) poolAddr = bestPair.pairAddress;
       }
     } catch {}
   }
 
-  // 2. Try GeckoTerminal DEX OHLCV with clean API headers
   if (poolAddr && poolAddr !== mint) {
     try {
       const oRes = await fetch(
@@ -219,16 +258,16 @@ export async function GET(request) {
       );
       if (oRes.ok) {
         const oJson = await oRes.json();
-        const rawList = oJson?.data?.attributes?.ohlcv_list || [];
+        const rawList = oJson?.data?.attributes?.ohlcv_list || new Array();
         if (rawList.length >= 2) {
           const candles = sanitizeCandles(
             rawList.map((r) => ({
-              time: Number(r[0]),
-              open: Number(r[1]),
-              high: Number(r[2]),
-              low: Number(r[3]),
-              close: Number(r[4]),
-              volume: Number(r[5] || 0),
+              time: Number(r.at(0)),
+              open: Number(r.at(1)),
+              high: Number(r.at(2)),
+              low: Number(r.at(3)),
+              close: Number(r.at(4)),
+              volume: Number(r.at(5) || 0),
             }))
           );
           if (candles.length >= 2) {
@@ -240,12 +279,37 @@ export async function GET(request) {
     } catch {}
   }
 
-  // 3. Direct In-Process Solana Mainnet RPC Transaction Parser (guaranteed on-chain swap candles)
+  try {
+    const pfRes = await fetch(
+      `${pfV3}/candlesticks/${encodeURIComponent(mint)}?offset=0&limit=150&timeframe=${cfg.pfTf}`,
+      { headers: { Accept: "application/json" }, cache: "no-store" }
+    );
+    if (pfRes.ok) {
+      const pfRows = await pfRes.json();
+      if (Array.isArray(pfRows) && pfRows.length > 0) {
+        const candles = sanitizeCandles(
+          pfRows.map((r) => ({
+            time: Math.floor(Number(r.timestamp || 0) / (r.timestamp > 1e12 ? 1000 : 1)),
+            open: Number(r.open || 0),
+            high: Number(r.high || 0),
+            low: Number(r.low || 0),
+            close: Number(r.close || 0),
+            volume: Number(r.volume || 0),
+          }))
+        );
+        if (candles.length > 0) {
+          CANDLE_CACHE.set(cacheKey, { data: candles, source: "pumpfun", ts: Date.now() });
+          return NextResponse.json({ candles, source: "pumpfun" });
+        }
+      }
+    }
+  } catch {}
+
   const rpcCandles = await buildOnChainCandles(mint, poolAddr, cfg.sec);
   if (rpcCandles.length > 0) {
     CANDLE_CACHE.set(cacheKey, { data: rpcCandles, source: "solana_onchain", ts: Date.now() });
     return NextResponse.json({ candles: rpcCandles, source: "solana_onchain" });
   }
 
-  return NextResponse.json({ candles: [], source: "none" });
+  return NextResponse.json({ candles: new Array(), source: "none" });
 }
