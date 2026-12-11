@@ -159,3 +159,175 @@ export default function CandlestickCanvas(props) {
       chartRef.current = null;
     };
   }, new Array());
+  useEffect(() => {
+    if (chartRef.current) {
+      chartRef.current.applyOptions({
+        localization: { priceFormatter: (price) => fmtVal(price) },
+      });
+    }
+  }, [mcapMode, supplyMultiplier]);
+
+  useEffect(() => {
+    if (!candleSeriesRef.current || !areaSeriesRef.current) return;
+    candleSeriesRef.current.applyOptions({ visible: chartStyle === "candles" });
+    areaSeriesRef.current.applyOptions({ visible: chartStyle === "line" });
+  }, [chartStyle]);
+
+  useEffect(() => {
+    if (!ema9Ref.current || !ema21Ref.current) return;
+    ema9Ref.current.applyOptions({ visible: showEma });
+    ema21Ref.current.applyOptions({ visible: showEma });
+  }, [showEma]);
+
+  useEffect(() => {
+    if (!candleSeriesRef.current) return;
+    if (candles.length === 0) {
+      candleSeriesRef.current.setData(new Array());
+      areaSeriesRef.current?.setData(new Array());
+      volSeriesRef.current?.setData(new Array());
+      ema9Ref.current?.setData(new Array());
+      ema21Ref.current?.setData(new Array());
+      setOhlcReadout(null);
+      didFitRef.current = false;
+      return;
+    }
+
+    const dedup = new Map();
+    for (const c of candles) {
+      const t = Math.floor(Number(c.time || 0));
+      if (t > 0 && Number(c.close) > 0) {
+        dedup.set(t, {
+          time: t,
+          open: Number(c.open) * mult,
+          high: Number(c.high) * mult,
+          low: Number(c.low) * mult,
+          close: Number(c.close) * mult,
+          volume: Number(c.volume || 0),
+        });
+      }
+    }
+
+    const sorted = Array.from(dedup.values()).sort((a, b) => a.time - b.time);
+    if (sorted.length === 0) return;
+
+    candleSeriesRef.current.setData(sorted);
+    areaSeriesRef.current.setData(sorted.map((c) => ({ time: c.time, value: c.close })));
+    volSeriesRef.current.setData(
+      sorted.map((c) => ({
+        time: c.time,
+        value: c.volume,
+        color: c.close >= c.open ? "rgba(14, 203, 129, 0.35)" : "rgba(246, 70, 93, 0.35)",
+      }))
+    );
+
+    if (sorted.length >= 3) {
+      ema9Ref.current.setData(computeEmaSeries(sorted, 9));
+      ema21Ref.current.setData(computeEmaSeries(sorted, 21));
+    } else {
+      ema9Ref.current.setData(new Array());
+      ema21Ref.current.setData(new Array());
+    }
+
+    if (!didFitRef.current && chartRef.current) {
+      if (sorted.length > 45) {
+        chartRef.current.timeScale().setVisibleLogicalRange({
+          from: sorted.length - 45,
+          to: sorted.length + 3,
+        });
+      } else {
+        chartRef.current.timeScale().fitContent();
+      }
+      didFitRef.current = true;
+    }
+
+    setOhlcReadout(sorted.at(-1));
+  }, [candles, mult]);
+
+  const lastCandle = candles.at(-1);
+  const latest =
+    ohlcReadout ||
+    (lastCandle
+      ? {
+          open: lastCandle.open * mult,
+          high: lastCandle.high * mult,
+          low: lastCandle.low * mult,
+          close: lastCandle.close * mult,
+        }
+      : null);
+
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
+        {latest ? (
+          <div className="flex flex-wrap items-center gap-3 text-emerald-200/80">
+            <span>O: <b className="text-white">{fmtVal(latest.open)}</b></span>
+            <span>H: <b className="text-emerald-400">{fmtVal(latest.high)}</b></span>
+            <span>L: <b className="text-red-400">{fmtVal(latest.low)}</b></span>
+            <span>C: <b className="text-white">{fmtVal(latest.close)}</b></span>
+          </div>
+        ) : (
+          <span className="text-emerald-200/50">TradingView Pro Engine</span>
+        )}
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex bg-[#08130e] border border-emerald-900/60 rounded-lg p-0.5 text-[10px] font-bold">
+            <button
+              type="button"
+              onClick={() => setChartStyle("candles")}
+              className={`px-2 py-0.5 rounded ${chartStyle === "candles" ? "bg-emerald-500 text-black" : "text-gray-400"}`}
+            >
+              Candles
+            </button>
+            <button
+              type="button"
+              onClick={() => setChartStyle("line")}
+              className={`px-2 py-0.5 rounded ${chartStyle === "line" ? "bg-emerald-500 text-black" : "text-gray-400"}`}
+            >
+              Line
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setShowEma((v) => !v)}
+            className={`px-2 py-1 rounded-lg text-[10px] font-bold border ${
+              showEma ? "bg-sky-500/20 border-sky-400/50 text-sky-300" : "bg-[#08130e] border-emerald-900/60 text-gray-400"
+            }`}
+          >
+            EMA 9/21
+          </button>
+
+          {supplyMultiplier > 0 && (
+            <button
+              type="button"
+              onClick={() => setMcapMode((m) => !m)}
+              className="px-2 py-1 rounded-lg text-[10px] font-bold bg-[#08130e] border border-emerald-900/60 text-emerald-300 hover:border-emerald-500"
+            >
+              {mcapMode ? "View: MCap" : "View: Price"}
+            </button>
+          )}
+
+          <button
+            type="button"
+            title="Fit Chart to Screen"
+            onClick={() => chartRef.current?.timeScale().fitContent()}
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold bg-[#08130e] border border-emerald-900/60 text-emerald-300 hover:border-emerald-500"
+          >
+            <RotateCcw className="w-3 h-3" />
+            <span>Fit</span>
+          </button>
+        </div>
+      </div>
+
+      <div className="relative w-full h-[410px] bg-[#030806] rounded-xl border border-emerald-950/80 overflow-hidden">
+        {loading && candles.length === 0 && (
+          <div className="absolute inset-0 z-10 flex items-center justify-center gap-2 text-xs text-emerald-300/75 bg-[#030806]/85">
+            <RefreshCw className="w-4 h-4 animate-spin" />
+            <span>Loading real-time TradingView candles...</span>
+          </div>
+        )}
+        <div ref={containerRef} className="w-full h-full" />
+      </div>
+    </div>
+  );
+}
