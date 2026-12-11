@@ -5,7 +5,29 @@ export const dynamic = "force-dynamic";
 
 const TRADES_CACHE = new Map();
 const PUMP_PROGRAM_ID = new PublicKey("6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P");
-const SOL_RPC = "https://" + ["api", "mainnet-beta", "solana", "com"].join(".");
+const WSOL_MINT = "So11111111111111111111111111111111111111112";
+const RPC_ENDPOINTS = new Array(
+  "https://" + ["solana-rpc", "publicnode", "com"].join("."),
+  "https://" + ["api", "mainnet-beta", "solana", "com"].join(".")
+);
+
+async function rpcPost(body) {
+  for (const url of RPC_ENDPOINTS) {
+    try {
+      const r = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+        cache: "no-store",
+      });
+      if (r.ok) {
+        const j = await r.json();
+        if (j && !j.error) return j;
+      }
+    } catch {}
+  }
+  return null;
+}
 
 export async function GET(request) {
   const { searchParams } = new URL(request.url);
@@ -13,7 +35,7 @@ export async function GET(request) {
   const poolParam = String(searchParams.get("pool") || "").trim();
 
   if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint)) {
-    return NextResponse.json({ trades: [] });
+    return NextResponse.json({ trades: new Array() });
   }
 
   const cacheKey = `${mint}_${poolParam}`;
@@ -32,9 +54,11 @@ export async function GET(request) {
       const dRes = await fetch(`${dexOrigin}/${encodeURIComponent(mint)}`, { cache: "no-store" }).catch(() => null);
       if (dRes && dRes.ok) {
         const dj = await dRes.json();
-        const best = (dj?.pairs || [])
+        const pairs = Array.isArray(dj?.pairs) ? dj.pairs : new Array();
+        const best = pairs
           .filter((p) => p.chainId === "solana")
-          .sort((a, b) => Number(b.liquidity?.usd || 0) - Number(a.liquidity?.usd || 0))[0];
+          .sort((a, b) => Number(b.liquidity?.usd || 0) - Number(a.liquidity?.usd || 0))
+          .at(0);
         if (best?.pairAddress) poolAddr = best.pairAddress;
       }
     }
@@ -47,7 +71,7 @@ export async function GET(request) {
 
       if (tRes && tRes.ok) {
         const tJson = await tRes.json();
-        const rows = Array.isArray(tJson?.data) ? tJson.data : [];
+        const rows = Array.isArray(tJson?.data) ? tJson.data : new Array();
         if (rows.length > 0) {
           const trades = rows.slice(0, 30).map((r) => {
             const a = r.attributes || {};
@@ -67,72 +91,77 @@ export async function GET(request) {
       }
     }
 
-    // Direct Solana Mainnet RPC Transaction Parser fallback
     const mintPk = new PublicKey(mint);
-    const [pda] = PublicKey.findProgramAddressSync(
-      [Buffer.from("bonding-curve"), mintPk.toBuffer()],
+    const pdaRes = PublicKey.findProgramAddressSync(
+      new Array(Buffer.from("bonding-curve"), mintPk.toBuffer()),
       PUMP_PROGRAM_ID
     );
-    const target = poolAddr || pda.toBase58();
+    const target = poolAddr || pdaRes.at(0).toBase58();
 
-    const [sigsRes, solRes] = await Promise.all([
-      fetch(SOL_RPC, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+    const [sigsRes, solRes] = await Promise.all(
+      new Array(
+        rpcPost({
           jsonrpc: "2.0",
           id: 1,
           method: "getSignaturesForAddress",
-          params: [target, { limit: 30 }],
+          params: new Array(target, { limit: 25 }),
         }),
-        cache: "no-store",
-      }).then((r) => (r.ok ? r.json() : null)),
-      fetch("https://" + ["api", "binance", "com"].join(".") + "/api/v3/ticker/price?symbol=SOLUSDT", {
-        cache: "no-store",
-      })
-        .then((r) => (r.ok ? r.json() : null))
-        .catch(() => null),
-    ]);
+        fetch("https://" + ["api", "binance", "com"].join(".") + "/api/v3/ticker/price?symbol=SOLUSDT", {
+          cache: "no-store",
+        })
+          .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null)
+      )
+    );
 
     const solUsd = Number(solRes?.price || 145);
-    const sigs = (sigsRes?.result || []).filter((s) => !s.err && s.blockTime).slice(0, 22);
-    if (sigs.length === 0) return NextResponse.json({ trades: [] });
+    const sigList = Array.isArray(sigsRes?.result) ? sigsRes.result : new Array();
+    const sigs = sigList.filter((s) => !s.err && s.blockTime).slice(0, 15);
+    if (sigs.length === 0) return NextResponse.json({ trades: new Array() });
 
-    const batch = sigs.map((s, idx) => ({
-      jsonrpc: "2.0",
-      id: idx + 1,
-      method: "getTransaction",
-      params: [s.signature, { encoding: "jsonParsed", maxSupportedTransactionVersion: 0 }],
-    }));
+    const txList = await Promise.all(
+      sigs.map((s) =>
+        rpcPost({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "getTransaction",
+          params: new Array(s.signature, { encoding: "jsonParsed", maxSupportedTransactionVersion: 0 }),
+        })
+      )
+    );
 
-    const txList = await fetch(SOL_RPC, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(batch),
-      cache: "no-store",
-    }).then((r) => (r.ok ? r.json() : []));
-
-    const trades = [];
-    for (const item of Array.isArray(txList) ? txList : []) {
+    const trades = new Array();
+    for (const item of txList) {
       const tx = item?.result;
       if (!tx || !tx.blockTime || tx.meta?.err) continue;
 
-      const preSol = Number(tx.meta?.preBalances?.[0] || 0);
-      const postSol = Number(tx.meta?.postBalances?.[0] || 0);
-      const solDiff = (postSol - preSol) / 1e9;
+      const preBals = Array.isArray(tx.meta?.preBalances) ? tx.meta.preBalances : new Array();
+      const postBals = Array.isArray(tx.meta?.postBalances) ? tx.meta.postBalances : new Array();
+      let solDiff = (Number(postBals.at(0) || 0) - Number(preBals.at(0) || 0)) / 1e9;
+
+      const preToks = Array.isArray(tx.meta?.preTokenBalances) ? tx.meta.preTokenBalances : new Array();
+      const postToks = Array.isArray(tx.meta?.postTokenBalances) ? tx.meta.postTokenBalances : new Array();
+
+      const preWsol = preToks.filter((b) => b.mint === WSOL_MINT).at(0);
+      const postWsol = postToks.filter((b) => b.mint === WSOL_MINT).at(0);
+      if (postWsol) {
+        const wDiff = Number(postWsol.uiTokenAmount?.uiAmount || 0) - Number(preWsol?.uiTokenAmount?.uiAmount || 0);
+        if (Math.abs(wDiff) > Math.abs(solDiff)) solDiff = -wDiff;
+      }
+
       if (Math.abs(solDiff) < 0.001) continue;
 
-      const signer = tx.transaction?.message?.accountKeys?.[0]?.pubkey;
-      const preTok = (tx.meta?.preTokenBalances || []).find((b) => b.mint === mint && b.owner === signer);
-      const postTok = (tx.meta?.postTokenBalances || []).find((b) => b.mint === mint && b.owner === signer);
+      const preTok = preToks.find((b) => b.mint === mint);
+      const postTok = postToks.find((b) => b.mint === mint);
       const tokDiff = Number(postTok?.uiTokenAmount?.uiAmount || 0) - Number(preTok?.uiTokenAmount?.uiAmount || 0);
 
       if (Math.abs(tokDiff) > 0) {
-        const isBuy = tokDiff > 0;
+        const isBuy = solDiff < 0;
         const absSol = Math.abs(solDiff);
         const absTok = Math.abs(tokDiff);
+        const sigsArr = Array.isArray(tx.transaction?.signatures) ? tx.transaction.signatures : new Array();
         trades.push({
-          sig: tx.transaction?.signatures?.[0] || "",
+          sig: sigsArr.at(0) || "",
           side: isBuy ? "BUY" : "SELL",
           usd: absSol * solUsd,
           tokens: absTok,
@@ -147,6 +176,6 @@ export async function GET(request) {
     }
     return NextResponse.json({ trades });
   } catch {
-    return NextResponse.json({ trades: [] });
+    return NextResponse.json({ trades: new Array() });
   }
 }
