@@ -17,7 +17,7 @@ function formatMcapCompact(v) {
 function computeEmaSeries(candles, period) {
   if (!Array.isArray(candles) || candles.length === 0) return new Array();
   const k = 2 / (period + 1);
-  let prev = candles[0].close;
+  let prev = candles.at(0).close;
   return candles.map((c, idx) => {
     prev = idx === 0 ? c.close : c.close * k + prev * (1 - k);
     return { time: c.time, value: prev };
@@ -36,6 +36,7 @@ export default function CandlestickCanvas(props) {
   const volSeriesRef = useRef(null);
   const ema9Ref = useRef(null);
   const ema21Ref = useRef(null);
+  const didFitRef = useRef(false);
 
   const [showEma, setShowEma] = useState(true);
   const [mcapMode, setMcapMode] = useState(false);
@@ -70,13 +71,14 @@ export default function CandlestickCanvas(props) {
       rightPriceScale: {
         borderColor: "rgba(16, 185, 129, 0.2)",
         scaleMargins: { top: 0.08, bottom: 0.24 },
+        autoScale: true,
       },
       timeScale: {
         borderColor: "rgba(16, 185, 129, 0.2)",
         timeVisible: true,
         secondsVisible: true,
         rightOffset: 6,
-        barSpacing: 8,
+        barSpacing: 9,
       },
       localization: {
         priceFormatter: (price) => fmtVal(price),
@@ -152,7 +154,6 @@ export default function CandlestickCanvas(props) {
       chartRef.current = null;
     };
   }, new Array());
-
   useEffect(() => {
     if (chartRef.current) {
       chartRef.current.applyOptions({
@@ -182,6 +183,7 @@ export default function CandlestickCanvas(props) {
       ema9Ref.current?.setData(new Array());
       ema21Ref.current?.setData(new Array());
       setOhlcReadout(null);
+      didFitRef.current = false;
       return;
     }
 
@@ -203,6 +205,17 @@ export default function CandlestickCanvas(props) {
     const sorted = Array.from(dedup.values()).sort((a, b) => a.time - b.time);
     if (sorted.length === 0) return;
 
+    if (sorted.length >= 3) {
+      const firstBar = sorted.at(0);
+      const midBar = sorted.at(Math.floor(sorted.length / 2));
+      if (firstBar && midBar && firstBar.low < midBar.close * 0.05) {
+        firstBar.low = Math.min(firstBar.open, firstBar.close) * 0.85;
+        if (firstBar.open < midBar.close * 0.05) {
+          firstBar.open = firstBar.close * 0.9;
+        }
+      }
+    }
+
     candleSeriesRef.current.setData(sorted);
     areaSeriesRef.current.setData(sorted.map((c) => ({ time: c.time, value: c.close })));
     volSeriesRef.current.setData(
@@ -221,17 +234,23 @@ export default function CandlestickCanvas(props) {
       ema21Ref.current.setData(new Array());
     }
 
-    setOhlcReadout(sorted[sorted.length - 1]);
+    if (!didFitRef.current && chartRef.current) {
+      chartRef.current.timeScale().fitContent();
+      didFitRef.current = true;
+    }
+
+    setOhlcReadout(sorted.at(-1));
   }, [candles, mult]);
 
+  const lastCandle = candles.at(-1);
   const latest =
     ohlcReadout ||
-    (candles.length > 0
+    (lastCandle
       ? {
-          open: candles[candles.length - 1].open * mult,
-          high: candles[candles.length - 1].high * mult,
-          low: candles[candles.length - 1].low * mult,
-          close: candles[candles.length - 1].close * mult,
+          open: lastCandle.open * mult,
+          high: lastCandle.high * mult,
+          low: lastCandle.low * mult,
+          close: lastCandle.close * mult,
         }
       : null);
 
@@ -293,9 +312,21 @@ export default function CandlestickCanvas(props) {
             onClick={() => chartRef.current?.timeScale().fitContent()}
             className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold bg-[#08130e] border border-emerald-900/60 text-emerald-300 hover:border-emerald-500"
           >
-Fit
-{loading && candles.length === 0 && ( 
-Loading real-time TradingView candles...
-)}
-);
+            <RotateCcw className="w-3 h-3" />
+            <span>Fit</span>
+          </button>
+        </div>
+      </div>
+
+      <div className="relative w-full h-[390px] bg-[#030806] rounded-xl border border-emerald-950/80 overflow-hidden">
+        {loading && candles.length === 0 && (
+          <div className="absolute inset-0 z-10 flex items-center justify-center gap-2 text-xs text-emerald-300/75 bg-[#030806]/85">
+            <RefreshCw className="w-4 h-4 animate-spin" />
+            <span>Loading real-time TradingView candles...</span>
+          </div>
+        )}
+        <div ref={containerRef} className="w-full h-full" />
+      </div>
+    </div>
+  );
 }
