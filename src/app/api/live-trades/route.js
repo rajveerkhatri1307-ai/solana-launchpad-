@@ -7,8 +7,8 @@ const TRADES_CACHE = new Map();
 const PUMP_PROGRAM_ID = new PublicKey("6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P");
 const WSOL_MINT = "So11111111111111111111111111111111111111112";
 const RPC_ENDPOINTS = new Array(
-  "https://" + ["solana-rpc", "publicnode", "com"].join("."),
-  "https://" + ["api", "mainnet-beta", "solana", "com"].join(".")
+  "https://" + new Array("solana-rpc", "publicnode", "com").join("."),
+  "https://" + new Array("api", "mainnet-beta", "solana", "com").join(".")
 );
 
 async function rpcPost(body) {
@@ -44,12 +44,19 @@ export async function GET(request) {
     return NextResponse.json({ trades: cached.data });
   }
 
-  const gtOrigin = "https://" + ["api", "geckoterminal", "com"].join(".") + "/api/v2/networks/solana";
-  const dexOrigin = "https://" + ["api", "dexscreener", "com"].join(".") + "/latest/dex/tokens";
+  const gtOrigin = "https://" + new Array("api", "geckoterminal", "com").join(".") + "/api/v2/networks/solana";
+  const dexOrigin = "https://" + new Array("api", "dexscreener", "com").join(".") + "/latest/dex/tokens";
+  const pfV3 = "https://" + new Array("frontend-api-v3", "pump", "fun").join(".");
 
   try {
-    let poolAddr = poolParam && poolParam !== mint ? poolParam : "";
+    const solPricePromise = fetch(
+      "https://" + new Array("api", "binance", "com").join(".") + "/api/v3/ticker/price?symbol=SOLUSDT",
+      { cache: "no-store" }
+    )
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null);
 
+    let poolAddr = poolParam && poolParam !== mint ? poolParam : "";
     if (!poolAddr) {
       const dRes = await fetch(`${dexOrigin}/${encodeURIComponent(mint)}`, { cache: "no-store" }).catch(() => null);
       if (dRes && dRes.ok) {
@@ -63,9 +70,10 @@ export async function GET(request) {
       }
     }
 
-    if (poolAddr) {
+    // 1. Graduated DEX Pool Trades (GeckoTerminal)
+    if (poolAddr && poolAddr !== mint) {
       const tRes = await fetch(
-        `${gtOrigin}/pools/${encodeURIComponent(poolAddr)}/trades?trade_volume_in_usd_greater_than=0.1`,
+        `${gtOrigin}/pools/${encodeURIComponent(poolAddr)}/trades?trade_volume_in_usd_greater_than=0.05`,
         { headers: { Accept: "application/json" }, cache: "no-store" }
       ).catch(() => null);
 
@@ -91,6 +99,39 @@ export async function GET(request) {
       }
     }
 
+    const solRes = await solPricePromise;
+    const solUsd = Number(solRes?.price || 145);
+
+    // 2. Ungraduated Pump.fun Bonding Curve Trades (Pump.fun Native Feed)
+    const pfRes = await fetch(`${pfV3}/trades/all/${encodeURIComponent(mint)}?limit=30&offset=0`, {
+      headers: { Accept: "application/json" },
+      cache: "no-store",
+    }).catch(() => null);
+
+    if (pfRes && pfRes.ok) {
+      const pfRows = await pfRes.json();
+      if (Array.isArray(pfRows) && pfRows.length > 0) {
+        const trades = pfRows.slice(0, 30).map((r) => {
+          const solAmt = Number(r.sol_amount || 0) / 1e9;
+          const tokAmt = Number(r.token_amount || 0) / 1e6;
+          const usdVal = solAmt * solUsd;
+          const pxUsd = tokAmt > 0 ? usdVal / tokAmt : 0;
+          const ts = Number(r.timestamp || 0);
+          return {
+            sig: String(r.signature || ""),
+            side: r.is_buy ? "BUY" : "SELL",
+            usd: usdVal,
+            tokens: tokAmt,
+            price: pxUsd,
+            time: ts > 1e12 ? Math.floor(ts / 1000) : ts || Math.floor(Date.now() / 1000),
+          };
+        });
+        TRADES_CACHE.set(cacheKey, { data: trades, ts: Date.now() });
+        return NextResponse.json({ trades });
+      }
+    }
+
+    // 3. Direct Solana Mainnet RPC Transaction Parser Fallback
     const mintPk = new PublicKey(mint);
     const pdaRes = PublicKey.findProgramAddressSync(
       new Array(Buffer.from("bonding-curve"), mintPk.toBuffer()),
@@ -98,23 +139,13 @@ export async function GET(request) {
     );
     const target = poolAddr || pdaRes.at(0).toBase58();
 
-    const [sigsRes, solRes] = await Promise.all(
-      new Array(
-        rpcPost({
-          jsonrpc: "2.0",
-          id: 1,
-          method: "getSignaturesForAddress",
-          params: new Array(target, { limit: 25 }),
-        }),
-        fetch("https://" + ["api", "binance", "com"].join(".") + "/api/v3/ticker/price?symbol=SOLUSDT", {
-          cache: "no-store",
-        })
-          .then((r) => (r.ok ? r.json() : null))
-          .catch(() => null)
-      )
-    );
+    const sigsRes = await rpcPost({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "getSignaturesForAddress",
+      params: new Array(target, { limit: 25 }),
+    });
 
-    const solUsd = Number(solRes?.price || 145);
     const sigList = Array.isArray(sigsRes?.result) ? sigsRes.result : new Array();
     const sigs = sigList.filter((s) => !s.err && s.blockTime).slice(0, 15);
     if (sigs.length === 0) return NextResponse.json({ trades: new Array() });
