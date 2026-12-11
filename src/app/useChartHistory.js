@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 
-export const TIMEFRAMES = [
+export const TIMEFRAMES = new Array(
   { id: "15s", label: "15s", bnInt: "1m" },
   { id: "30s", label: "30s", bnInt: "1m" },
   { id: "1m", label: "1m", bnInt: "1m" },
@@ -10,15 +10,17 @@ export const TIMEFRAMES = [
   { id: "15m", label: "15m", bnInt: "15m" },
   { id: "1h", label: "1H", bnInt: "1h" },
   { id: "4h", label: "4H", bnInt: "4h" },
-  { id: "1d", label: "1D", bnInt: "1d" },
-];
+  { id: "1d", label: "1D", bnInt: "1d" }
+);
 
-export const BINANCE_SYMBOLS = new Set([
-  "BTC", "ETH", "SOL", "BNB", "XRP", "DOGE", "ADA", "AVAX", "LINK", "DOT",
-  "SHIB", "PEPE", "WIF", "BONK", "FLOKI", "BOME", "JUP", "RAY", "PYTH", "JTO",
-  "RENDER", "RNDR", "FET", "NEAR", "SUI", "APT", "ARB", "OP", "INJ", "TIA",
-  "SEI", "ORDI", "WLD", "PENGU", "TRUMP", "MELANIA", "FARTCOIN", "POPCAT", "PNUT",
-]);
+export const BINANCE_SYMBOLS = new Set(
+  new Array(
+    "BTC", "ETH", "SOL", "BNB", "XRP", "DOGE", "ADA", "AVAX", "LINK", "DOT",
+    "SHIB", "PEPE", "WIF", "BONK", "FLOKI", "BOME", "JUP", "RAY", "PYTH", "JTO",
+    "RENDER", "RNDR", "FET", "NEAR", "SUI", "APT", "ARB", "OP", "INJ", "TIA",
+    "SEI", "ORDI", "WLD", "PENGU", "TRUMP", "MELANIA", "FARTCOIN", "POPCAT", "PNUT"
+  )
+);
 
 export function useChartHistory({
   coin,
@@ -40,8 +42,8 @@ export function useChartHistory({
     const requestedAddr = addr;
     setLoadingChart(true);
 
-    const tfMeta = TIMEFRAMES.find((x) => x.id === tf) || TIMEFRAMES[TIMEFRAMES.length - 1];
-    const bnKlines = "https://" + ["api", "binance", "com"].join(".") + "/api/v3/klines";
+    const tfMeta = TIMEFRAMES.find((x) => x.id === tf) || TIMEFRAMES.at(-1);
+    const bnKlines = "https://" + new Array("api", "binance", "com").join(".") + "/api/v3/klines";
 
     const fetchServerCandles = async (targetTf, poolStr) => {
       const params = new URLSearchParams({
@@ -67,12 +69,12 @@ export function useChartHistory({
             if (Array.isArray(rows) && rows.length > 0) {
               const bnSeries = rows
                 .map((row) => ({
-                  time: Math.floor(Number(row[0]) / 1000),
-                  open: Number(row[1]),
-                  high: Number(row[2]),
-                  low: Number(row[3]),
-                  close: Number(row[4]),
-                  volume: Number(row[5] || 0),
+                  time: Math.floor(Number(row.at(0)) / 1000),
+                  open: Number(row.at(1)),
+                  high: Number(row.at(2)),
+                  low: Number(row.at(3)),
+                  close: Number(row.at(4)),
+                  volume: Number(row.at(5) || 0),
                 }))
                 .filter((c) => c.close > 0);
 
@@ -105,15 +107,16 @@ export function useChartHistory({
         if (!cancelled && activeAddrRef.current === requestedAddr) {
           if (series.length > 0) {
             setCandles((prev) => {
-              const latestLive = prev.length > 0 ? prev[prev.length - 1] : null;
-              if (latestLive && latestLive.time >= series[series.length - 1].time) {
-                const merged = [...series];
-                merged[merged.length - 1] = {
-                  ...merged[merged.length - 1],
+              const latestLive = prev.length > 0 ? prev.at(-1) : null;
+              const lastFetched = series.at(-1);
+              if (latestLive && lastFetched && latestLive.time >= lastFetched.time) {
+                const merged = series.slice();
+                const updatedLast = Object.assign({}, lastFetched, {
                   close: latestLive.close,
-                  high: Math.max(merged[merged.length - 1].high, latestLive.high),
-                  low: Math.min(merged[merged.length - 1].low, latestLive.low),
-                };
+                  high: Math.max(lastFetched.high, latestLive.high),
+                  low: Math.min(lastFetched.low, latestLive.low),
+                });
+                merged.splice(merged.length - 1, 1, updatedLast);
                 return merged;
               }
               return series;
@@ -125,7 +128,14 @@ export function useChartHistory({
               setCandles((prev) =>
                 prev.length > 0
                   ? prev
-                  : [{ time: nowBucket, open: ownPrice, high: ownPrice, low: ownPrice, close: ownPrice, volume: Number(coin.volume?.h24 || 0) }]
+                  : new Array({
+                      time: nowBucket,
+                      open: ownPrice,
+                      high: ownPrice,
+                      low: ownPrice,
+                      close: ownPrice,
+                      volume: Number(coin.volume?.h24 || 0),
+                    })
               );
             }
           }
@@ -143,5 +153,5 @@ export function useChartHistory({
       cancelled = true;
       clearInterval(timer);
     };
-  }, [coin, addr, activePool, sym, tf, isSolana, useBinanceSource, setCandles, setLoadingChart]);
+  }, new Array(coin, addr, activePool, sym, tf, isSolana, useBinanceSource, setCandles, setLoadingChart));
 }
