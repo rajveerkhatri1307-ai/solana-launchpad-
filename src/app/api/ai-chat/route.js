@@ -210,8 +210,11 @@ async function geminiWebSearch(query) {
       body: JSON.stringify({
         contents: [{ role: "user", parts: [{ text: `Search the web and answer briefly with the key facts and dates: ${query}` }] }],
         tools: [{ google_search: {} }],
-        generationConfig: { maxOutputTokens: 1024 },
+        generationConfig: { maxOutputTokens: 2048 },
       }),
+      signal: AbortSignal.timeout(30000),
+    }).catch((e) => {
+      throw httpError(504, e?.name === "TimeoutError" ? "Web search timed out" : `Web search failed: ${e?.message}`);
     });
     const j = await res.json().catch(() => ({}));
     if (!res.ok) {
@@ -538,6 +541,7 @@ async function geminiStream(model, rawContents, onPart, plain = false) {
       tools: GEMINI_TOOLS,
       generationConfig: { maxOutputTokens: 4096, temperature: 0.7 },
     }),
+    signal: AbortSignal.timeout(90000),
   });
   if (!res.ok) {
     const j = await res.json().catch(() => ({}));
