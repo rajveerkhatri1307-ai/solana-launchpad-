@@ -8,7 +8,6 @@ import { formatExactPrice } from "./chartHelpers";
 import { queueBrowserSparks } from "./browserSparklines";
 
 const SPARKLINE_CACHE = new Map();
-const FIRST_ASKED = new Map(); // addr -> when this page first asked for its line
 const LIVE_TICK_HISTORY = new Map();
 const RESOLVED_AGES_CACHE = new Map();
 
@@ -312,10 +311,6 @@ export default function CoinTable({
       }));
 
     if (candidates.length === 0) return;
-    const now = Date.now();
-    candidates.forEach((x) => {
-      if (!FIRST_ASKED.has(x.addr)) FIRST_ASKED.set(x.addr, now);
-    });
 
     (async () => {
       try {
@@ -336,10 +331,9 @@ export default function CoinTable({
       } catch {}
       if (cancelled) return;
 
-      // Backup: Solana coins still missing 30s after we first asked are fetched by this browser
-      const stale = candidates.filter(
-        (x) => x.addr.length >= 32 && !SPARKLINE_CACHE.has(x.addr) && Date.now() - FIRST_ASKED.get(x.addr) > 30000
-      );
+      // This browser helps straight away, working from the BOTTOM of the page up
+      // while the server works from the top down
+      const stale = candidates.filter((x) => x.addr.length >= 32 && !SPARKLINE_CACHE.has(x.addr)).reverse();
       if (stale.length > 0) {
         queueBrowserSparks(
           stale,

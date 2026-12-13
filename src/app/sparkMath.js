@@ -44,3 +44,19 @@ export function finish(rows) {
   return downsample(rows).map((r) => [r.t, r.c]);
 }
 
+
+// Real executed trades -> price points. GeckoTerminal /pools/{pool}/trades gives the
+// last 300 swaps; for young coins that is their whole life.
+export function gtTradeRows(json) {
+  const list = Array.isArray(json?.data) ? json.data : [];
+  return list
+    .map((r) => {
+      const a = r?.attributes || {};
+      const isBuy = a.kind === "buy";
+      return {
+        t: a.block_timestamp ? Math.floor(Date.parse(a.block_timestamp) / 1000) : 0,
+        c: Number(isBuy ? a.price_to_in_usd : a.price_from_in_usd) || 0,
+      };
+    })
+    .filter((r) => r.t > 0 && r.c > 0);
+}

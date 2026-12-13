@@ -4,7 +4,7 @@
 // in the visitor's browser, for coins the server still has not delivered (data sites
 // often block or rate-limit shared hosting IPs). Each visitor has their own
 // GeckoTerminal allowance (~30 calls/min); this uses one call per coin at ~25/min.
-import { combine, finish, last24h } from "./sparkMath";
+import { combine, finish, last24h, gtTradeRows } from "./sparkMath";
 
 const GT = "https://api.geckoterminal.com/api/v2/networks/solana";
 const HEADERS = { Accept: "application/json;version=20230302" };
@@ -52,11 +52,11 @@ async function linePool(pool) {
   const base = `${GT}/pools/${encodeURIComponent(pool)}/ohlcv/minute`;
   const m5 = rowsOf(await gt(`${base}?aggregate=5&limit=288`));
   const day = last24h(m5);
-  if (day.length > 0 && day.length < 40) {
-    const m1 = rowsOf(await gt(`${base}?aggregate=1&limit=1000`));
-    if (m1.length) return finish(combine(m1, m5));
-  }
-  return finish(day);
+  if (day.length >= 40) return finish(day);
+  // Young coin: its last 300 real trades usually cover its whole life
+  const trades = gtTradeRows(await gt(`${GT}/pools/${encodeURIComponent(pool)}/trades`));
+  const merged = combine(trades, m5);
+  return finish(merged.length >= day.length ? merged : day);
 }
 
 async function work() {

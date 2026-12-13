@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { last24h, combine, finish } from "../../sparkMath";
+import { last24h, combine, finish, gtTradeRows } from "../../sparkMath";
 
 export const dynamic = "force-dynamic";
 
@@ -12,13 +12,15 @@ export const dynamic = "force-dynamic";
 //
 // GET /api/sparklines?status=1 shows the queue, cache and each data host's last reply.
 
-const LINE_TTL = 600000; // a 24h line barely changes in 10 min; live price is appended client-side
+const LINE_TTL = 600000; // refresh lines older than 10 min (live price is appended client-side)
+const STALE_MAX = 6 * 3600000; // ...but keep showing the last good line meanwhile
 const EMPTY_TTL = 180000; // no data yet: try again after 3 min
 const GT_GAP_MS = 2300; // ~26 calls/min
 
 const CACHE = new Map(); // addr -> { pts, ts }
 const POOLS = new Map(); // mint -> pool address
 const QUEUE = new Map(); // addr -> { addr, pair, wantedAt }
+const ASKED = new Map(); // addr -> { pair, at }: coins visitors are looking at
 const PAUSED = new Map(); // origin -> until
 const HOST_LOG = new Map(); // origin -> { status, at }
 const TRACES = new Map(); // addr -> steps of its last attempt (for coins that ended empty)
@@ -91,11 +93,11 @@ async function fromGecko(pool) {
   const base = `${GT}/pools/${encodeURIComponent(pool)}/ohlcv/minute`;
   const m5 = gtRows(await getJson(`${base}?aggregate=5&limit=288`, GT_HEADERS));
   const day = last24h(m5);
-  if (day.length > 0 && day.length < 40) {
-    const m1 = gtRows(await getJson(`${base}?aggregate=1&limit=1000`, GT_HEADERS));
-    if (m1.length) return finish(combine(m1, m5));
-  }
-  return finish(day);
+  if (day.length >= 40) return finish(day);
+  // Young coin: its last 300 real trades usually cover its whole life in fine detail
+  const trades = gtTradeRows(await getJson(`${GT}/pools/${encodeURIComponent(pool)}/trades`, GT_HEADERS));
+  const merged = combine(trades, m5);
+  return finish(merged.length >= day.length ? merged : day);
 }
 
 async function solanaLine(addr, pair) {
@@ -118,15 +120,34 @@ async function solanaLine(addr, pair) {
   return [];
 }
 
+// When nothing is missing, refresh lines that visitors looked at in the last 20 min
+function queueRefreshes() {
+  const now = Date.now();
+  let added = 0;
+  for (const [addr, { pair, at }] of ASKED) {
+    if (now - at > 1200000) {
+      ASKED.delete(addr);
+      continue;
+    }
+    const cached = CACHE.get(addr);
+    if (!cached || now - cached.ts > LINE_TTL - 60000) {
+      QUEUE.set(addr, { addr, pair, wantedAt: now + 1e7 + added });
+      added++;
+      if (added >= 20) break;
+    }
+  }
+  return added > 0;
+}
+
 async function runWorker() {
   if (workerRunning) return;
   workerRunning = true;
   try {
-    while (QUEUE.size > 0) {
+    while (QUEUE.size > 0 || queueRefreshes()) {
       // Oldest request first; drop coins nobody has asked about for 10 min
       const next = [...QUEUE.values()].sort((a, b) => a.wantedAt - b.wantedAt)[0];
       QUEUE.delete(next.addr);
-      if (Date.now() - next.wantedAt > 600000) continue;
+      if (next.wantedAt < Date.now() + 1e6 && Date.now() - next.wantedAt > 600000) continue;
       currentTrace = [];
       const pts = await solanaLine(next.addr, next.pair).catch(() => []);
       if (pts.length < 2) TRACES.set(next.addr, { at: new Date().toISOString(), steps: currentTrace });
@@ -135,7 +156,11 @@ async function runWorker() {
       if (TRACES.size > 30) TRACES.delete(TRACES.keys().next().value);
       const gtPaused = Date.now() < (PAUSED.get(new URL(GT).origin) || 0);
       // A paused data host is not "no data": leave it uncached so it is retried
-      if (pts.length >= 2 || !gtPaused) CACHE.set(next.addr, { pts, ts: Date.now() });
+      const prev = CACHE.get(next.addr);
+      if (pts.length >= 2) CACHE.set(next.addr, { pts, ts: Date.now() });
+      // Keep an older good line rather than replacing it with "no data"
+      else if (!gtPaused && !(prev?.pts?.length && Date.now() - prev.ts < STALE_MAX)) CACHE.set(next.addr, { pts, ts: Date.now() });
+      else if (prev) prev.ts = Date.now() - LINE_TTL + EMPTY_TTL;
       if (gtPaused) await sleep(5000);
     }
   } finally {
@@ -170,14 +195,15 @@ export async function POST(request) {
     items.forEach((item, idx) => {
       const addr = String(item?.addr || "").trim();
       if (!addr) return;
+      const pair = String(item?.pair || "").trim();
       const cached = CACHE.get(addr);
-      const ttl = cached?.pts?.length ? LINE_TTL : EMPTY_TTL;
-      if (cached && Date.now() - cached.ts < ttl) {
-        if (cached.pts.length) sparks[addr] = cached.pts;
-        return;
-      }
+      const age = cached ? Date.now() - cached.ts : Infinity;
+      if (cached?.pts?.length && age < STALE_MAX) sparks[addr] = cached.pts; // instant, even if old
+      if (addr.length >= 32) ASKED.set(addr, { pair, at: Date.now() });
+      const fresh = cached && age < (cached.pts.length ? LINE_TTL : EMPTY_TTL);
+      if (fresh || (cached?.pts?.length && addr.length >= 32)) return; // old Solana lines refresh in the background
       if (addr.length < 32) binance.push(item);
-      else toQueue.push({ addr, pair: String(item?.pair || "").trim(), idx });
+      else toQueue.push({ addr, pair, idx });
     });
 
     // Binance has no tight limit: answer those right away
