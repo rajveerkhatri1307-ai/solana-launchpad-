@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { WalletReadyState } from "@solana/wallet-adapter-base";
-import { X, Search, ShieldCheck, Download, Smartphone, ChevronRight, Crown } from "lucide-react";
+import { X, Search, ShieldCheck, Download, Smartphone, ChevronRight, Crown, IndianRupee, ExternalLink } from "lucide-react";
 
 // Popular Solana wallets. Installed ones appear automatically (Wallet Standard or adapters);
 // the rest are offered as install links so visitors can see every option.
@@ -16,7 +16,8 @@ const CATALOG = [
   { name: "Coinbase Wallet", url: "https://www.coinbase.com/wallet/downloads", color: "#0052ff" },
   { name: "Trust", url: "https://trustwallet.com/download", color: "#0500ff" },
   { name: "Magic Eden", url: "https://wallet.magiceden.io", color: "#e42575" },
-  { name: "Bitget Wallet", url: "https://web3.bitget.com/en/wallet-download", color: "#00f0ff" },
+  { name: "Bitget Wallet", url: "https://web3.bitget.com/en/wallet-download", color: "#00f0ff", upi: true, tag: "Buy with UPI" },
+  { name: "Zengo", url: "https://zengo.com/buy/solana-sol/buy-sol-with-upi/", color: "#1f2a44", upi: true, tag: "Buy with UPI" },
   { name: "Binance Wallet", url: "https://www.binance.com/en/web3wallet", color: "#f0b90b" },
   { name: "Glow", url: "https://glow.app", color: "#a855f7" },
   { name: "Exodus", url: "https://www.exodus.com/download", color: "#6b4cff" },
@@ -27,6 +28,16 @@ const CATALOG = [
   { name: "Nightly", url: "https://nightly.app/download", color: "#6067f9" },
   { name: "MathWallet", url: "https://mathwallet.org", color: "#000000" },
 ];
+
+// Ways for Indian users to get SOL with UPI. Wallets buy in-app through partners (KYC needed);
+// exchanges take a UPI deposit, then you withdraw SOL to your wallet. Bank limits apply.
+const UPI_WAYS = [
+  { name: "Bitget Wallet", kind: "Wallet · buy in-app", url: "https://web3.bitget.com/en/academy/how-to-buy-usdt-in-india", color: "#00f0ff" },
+  { name: "Zengo", kind: "Wallet · buy SOL in-app", url: "https://zengo.com/buy/solana-sol/buy-sol-with-upi/", color: "#1f2a44" },
+  { name: "Mudrex", kind: "Exchange · then send", url: "https://mudrex.com/buy-solana", color: "#3b5bdb" },
+  { name: "WazirX", kind: "Exchange · then send", url: "https://wazirx.com/blog/how-to-buy-solana-coins-in-india/", color: "#3067f0" },
+];
+const UPI_WALLETS = new Set(["bitget", "zengo"]);
 
 const norm = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "").replace(/wallet$/, "");
 
@@ -150,7 +161,10 @@ export default function WalletPickerModal({ open, onClose }) {
                     >
                       <Avatar icon={w.icon} name={w.name} />
                       <span className="flex-1 min-w-0">
-                        <span className="block text-white font-bold text-sm truncate">{w.name}</span>
+                        <span className="flex items-center gap-1.5 text-white font-bold text-sm truncate">
+                          {w.name}
+                          {UPI_WALLETS.has(norm(w.name)) && <span className="text-[8px] font-black text-orange-200 bg-orange-500/20 border border-orange-400/40 rounded px-1">UPI</span>}
+                        </span>
                         <span className="block text-[10px] text-emerald-200/50">{w.installed ? "Ready to connect" : "Connect with the app"}</span>
                       </span>
                       {connecting && pending === w.name ? (
@@ -180,6 +194,29 @@ export default function WalletPickerModal({ open, onClose }) {
                   </a>
                 ))}
               </div>
+            </section>
+          )}
+
+          {/* India: buy SOL with UPI */}
+          {!q && (
+            <section className="rounded-2xl border border-orange-400/25 bg-gradient-to-br from-orange-500/[0.08] via-white/[0.02] to-emerald-500/[0.08] p-3">
+              <p className="text-[10px] font-black tracking-widest text-orange-300 uppercase mb-0.5 flex items-center gap-1">
+                <IndianRupee className="w-3 h-3" /> Buy SOL with UPI
+              </p>
+              <p className="text-[10px] text-emerald-100/50 mb-2">Need SOL to launch? Pay with UPI in INR, then connect here.</p>
+              <div className="grid grid-cols-2 gap-1.5">
+                {UPI_WAYS.map((w) => (
+                  <a key={w.name} href={w.url} target="_blank" rel="noreferrer" className="group flex items-center gap-2 rounded-xl px-2.5 py-2 border border-orange-400/20 bg-black/30 hover:border-orange-400/60">
+                    <Avatar icon={wallets.find((x) => norm(x.adapter.name) === norm(w.name))?.adapter.icon} name={w.name} color={w.color} size={26} />
+                    <span className="flex-1 min-w-0">
+                      <span className="block text-[12px] font-bold text-white truncate">{w.name}</span>
+                      <span className="block text-[9px] text-orange-200/60 truncate">{w.kind}</span>
+                    </span>
+                    <ExternalLink className="w-3 h-3 text-orange-200/40 group-hover:text-orange-200 shrink-0" />
+                  </a>
+                ))}
+              </div>
+              <p className="text-[9px] text-emerald-100/40 mt-2 leading-relaxed">KYC is required. Some banks limit UPI payments for crypto. India taxes crypto gains at 30% with 1% TDS.</p>
             </section>
           )}
 
