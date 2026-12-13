@@ -82,21 +82,22 @@ export default function InteractiveChartCanvas({ bars, chartType, up, setHoverId
 
     chartApiRef.current = chart;
 
-    const unique = [];
-    let lastT = 0;
-    bars.forEach((b, i) => {
-      const rawT = b.t > 1e12 ? Math.floor(b.t / 1000) : b.t > 1e9 ? Math.floor(b.t) : 1700000000 + i * 60;
-      const t = rawT <= lastT ? lastT + 60 : rawT;
-      lastT = t;
-      unique.push({
+    // Real bars only: drop rows without a valid timestamp/price instead of inventing them
+    const byTime = new Map();
+    bars.forEach((b) => {
+      const t = b.t > 1e12 ? Math.floor(b.t / 1000) : Math.floor(Number(b.t || 0));
+      const o = Number(b.o), h = Number(b.h), l = Number(b.l), c = Number(b.c);
+      if (!(t > 1e9) || !(o > 0) || !(h > 0) || !(l > 0) || !(c > 0)) return;
+      byTime.set(t, {
         time: t,
-        open: Number(b.o),
-        high: Number(b.h),
-        low: Number(b.l),
-        close: Number(b.c),
+        open: o,
+        high: Math.max(o, h, l, c),
+        low: Math.min(o, h, l, c),
+        close: c,
         volume: Number(b.v || 0),
       });
     });
+    const unique = Array.from(byTime.values()).sort((a, b) => a.time - b.time);
 
     countRef.current = unique.length;
 

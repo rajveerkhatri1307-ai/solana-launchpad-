@@ -5,6 +5,7 @@ import { ExternalLink } from "lucide-react";
 import { formatExactPrice } from "./chartHelpers";
 
 function timeAgo(unixSec) {
+  if (!(Number(unixSec) > 0)) return "—";
   const diff = Math.max(1, Math.floor(Date.now() / 1000) - Number(unixSec || 0));
   if (diff < 60) return `${diff}s`;
   if (diff < 3600) return `${Math.floor(diff / 60)}m`;

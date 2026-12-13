@@ -81,8 +81,8 @@ export default function PumpSparkline({
         fill="none"
         stroke={strokeColor}
         strokeWidth="1.6"
-        strokeLinejoin="miter"
-        strokeMiterlimit="3"
+        strokeLinejoin="round"
+        strokeLinecap="round"
         points={linePoints}
       />
 

@@ -58,6 +58,9 @@ export function useSparklineSeries({ mint, pair, symbol, livePrice, initialPoint
     if (!key) return;
     let cancelled = false;
 
+    // Never keep showing the previous coin's line while this one loads
+    setPoints(Array.isArray(initialPoints) && initialPoints.length >= 8 ? initialPoints : new Array());
+
     const cached = CLIENT_SPARK_CACHE.get(key);
     if (cached && Date.now() - cached.ts < 25000 && cached.data.length >= 2) {
       setPoints(cached.data);

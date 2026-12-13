@@ -14,6 +14,16 @@ function formatMcapCompact(v) {
   return "$" + n.toFixed(0);
 }
 
+// Real decimal precision so sub-penny memecoin prices are never rounded into flat steps
+function priceFormatFor(sample, isMcap) {
+  if (isMcap) return { type: "price", precision: 0, minMove: 1 };
+  const v = Math.abs(Number(sample) || 0);
+  let precision = 2;
+  if (v > 0 && v < 1) precision = Math.min(12, Math.max(4, Math.ceil(-Math.log10(v)) + 3));
+  else if (v < 10) precision = 4;
+  return { type: "price", precision, minMove: Number((1 / Math.pow(10, precision)).toFixed(precision)) };
+}
+
 function computeEmaSeries(candles, period) {
   if (!Array.isArray(candles) || candles.length === 0) return new Array();
   const k = 2 / (period + 1);
@@ -28,6 +38,8 @@ export default function CandlestickCanvas(props) {
   const candles = Array.isArray(props.candles) ? props.candles : new Array();
   const loading = Boolean(props.loading);
   const supplyMultiplier = Number(props.supplyMultiplier || 0);
+  const intervalSec = Number(props.intervalSec || 60);
+  const barsByTimeRef = useRef(new Map());
 
   const containerRef = useRef(null);
   const chartRef = useRef(null);
@@ -131,12 +143,11 @@ export default function CandlestickCanvas(props) {
       lastValueVisible: false,
     });
 
+    // Works in both Candles and Line mode (hidden series report no data)
     chart.subscribeCrosshairMove((param) => {
       if (!param || !param.time) return;
-      const bar = param.seriesData.get(candleSeries);
-      if (bar && typeof bar.open === "number") {
-        setOhlcReadout(bar);
-      }
+      const bar = barsByTimeRef.current.get(param.time);
+      if (bar) setOhlcReadout(bar);
     });
 
     chartRef.current = chart;
@@ -184,6 +195,7 @@ export default function CandlestickCanvas(props) {
     if (candles.length === 0) {
       candleSeriesRef.current.setData(new Array());
       areaSeriesRef.current?.setData(new Array());
+      barsByTimeRef.current = new Map();
       volSeriesRef.current?.setData(new Array());
       ema9Ref.current?.setData(new Array());
       ema21Ref.current?.setData(new Array());
@@ -209,6 +221,13 @@ export default function CandlestickCanvas(props) {
 
     const sorted = Array.from(dedup.values()).sort((a, b) => a.time - b.time);
     if (sorted.length === 0) return;
+    barsByTimeRef.current = new Map(sorted.map((c) => [c.time, c]));
+
+    const fmt = priceFormatFor(sorted.at(-1).close, mult !== 1);
+    candleSeriesRef.current.applyOptions({ priceFormat: fmt });
+    areaSeriesRef.current.applyOptions({ priceFormat: fmt });
+    ema9Ref.current.applyOptions({ priceFormat: fmt });
+    ema21Ref.current.applyOptions({ priceFormat: fmt });
 
     candleSeriesRef.current.setData(sorted);
     areaSeriesRef.current.setData(sorted.map((c) => ({ time: c.time, value: c.close })));
@@ -242,6 +261,14 @@ export default function CandlestickCanvas(props) {
 
     setOhlcReadout(sorted.at(-1));
   }, [candles, mult]);
+
+  // Axis labels match the real interval: seconds only for sub-minute bars, dates for daily
+  useEffect(() => {
+    if (!chartRef.current) return;
+    chartRef.current.applyOptions({
+      timeScale: { timeVisible: intervalSec < 86400, secondsVisible: intervalSec < 60 },
+    });
+  }, [intervalSec]);
 
   const lastCandle = candles.at(-1);
   const latest =
@@ -324,6 +351,11 @@ export default function CandlestickCanvas(props) {
           <div className="absolute inset-0 z-10 flex items-center justify-center gap-2 text-xs text-emerald-300/75 bg-[#030806]/85">
             <RefreshCw className="w-4 h-4 animate-spin" />
             <span>Loading real-time TradingView candles...</span>
+          </div>
+        )}
+        {!loading && candles.length === 0 && (
+          <div className="absolute inset-0 z-10 flex items-center justify-center text-xs text-emerald-300/60 pointer-events-none">
+            <span>No real trade history yet - candles appear as soon as trades happen.</span>
           </div>
         )}
         <div ref={containerRef} className="w-full h-full" />

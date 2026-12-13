@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { getSolUsd } from "../solUsd";
 import { PublicKey } from "@solana/web3.js";
 
 export const dynamic = "force-dynamic";
@@ -91,15 +92,12 @@ async function buildOnChainCandles(mint, poolAddr, tfSec) {
           method: "getSignaturesForAddress",
           params: new Array(targetAddr, { limit: 75 }),
         }),
-        fetch("https://" + new Array("api", "binance", "com").join(".") + "/api/v3/ticker/price?symbol=SOLUSDT", {
-          cache: "no-store",
-        })
-          .then((r) => (r.ok ? r.json() : null))
-          .catch(() => null)
+        getSolUsd()
       )
     );
 
-    const solUsd = Number(solRes?.price || 145);
+    const solUsd = Number(solRes || 0);
+    if (!(solUsd > 0)) return new Array();
     const sigList = Array.isArray(sigsRes?.result) ? sigsRes.result : new Array();
     const sigs = sigList.filter((s) => !s.err && s.blockTime).slice(0, 45);
     if (sigs.length === 0) return new Array();
@@ -208,7 +206,7 @@ export async function GET(request) {
   if (!isSolana) {
     const bnSym = pair.endsWith("USDT") ? pair : `${symbol}USDT`;
     try {
-      const res = await fetch(`${bnKlines}?symbol=${encodeURIComponent(bnSym)}&interval=${cfg.bnInt}&limit=150`, {
+      const res = await fetch(`${bnKlines}?symbol=${encodeURIComponent(bnSym)}&interval=${cfg.bnInt}&limit=500`, {
         cache: "no-store",
       });
       if (res.ok) {
@@ -253,7 +251,7 @@ export async function GET(request) {
   if (poolAddr && poolAddr !== mint) {
     try {
       const oRes = await fetch(
-        `${gtOrigin}/pools/${encodeURIComponent(poolAddr)}/ohlcv/${cfg.gtType}?aggregate=${cfg.gtAgg}&limit=150`,
+        `${gtOrigin}/pools/${encodeURIComponent(poolAddr)}/ohlcv/${cfg.gtType}?aggregate=${cfg.gtAgg}&limit=500`,
         { headers: { Accept: "application/json" }, cache: "no-store" }
       );
       if (oRes.ok) {
@@ -281,7 +279,7 @@ export async function GET(request) {
 
   try {
     const pfRes = await fetch(
-      `${pfV3}/candlesticks/${encodeURIComponent(mint)}?offset=0&limit=150&timeframe=${cfg.pfTf}`,
+      `${pfV3}/candlesticks/${encodeURIComponent(mint)}?offset=0&limit=500&timeframe=${cfg.pfTf}`,
       { headers: { Accept: "application/json" }, cache: "no-store" }
     );
     if (pfRes.ok) {

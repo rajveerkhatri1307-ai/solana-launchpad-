@@ -27,24 +27,7 @@ async function fetchOneCoinTicks(mint, pair, symbol) {
       if (res && res.ok) {
         const rows = await res.json();
         if (Array.isArray(rows) && rows.length > 0) {
-          const pts = new Array();
-          for (const r of rows) {
-            const o = Number(r.at(1) || 0);
-            const h = Number(r.at(2) || 0);
-            const l = Number(r.at(3) || 0);
-            const c = Number(r.at(4) || 0);
-            if (c > 0) {
-              if (o > 0) pts.push(o);
-              if (c >= o) {
-                if (l > 0) pts.push(l);
-                if (h > 0) pts.push(h);
-              } else {
-                if (h > 0) pts.push(h);
-                if (l > 0) pts.push(l);
-              }
-              pts.push(c);
-            }
-          }
+          const pts = rows.map((r) => Number(r.at(4) || 0)).filter((v) => v > 0 && Number.isFinite(v));
           if (pts.length >= 4) {
             BATCH_CACHE.set(key, { data: pts, ts: Date.now() });
             return pts;
@@ -78,24 +61,7 @@ async function fetchOneCoinTicks(mint, pair, symbol) {
         const oj = await oRes.json();
         const raw = oj?.data?.attributes?.ohlcv_list || new Array();
         const ordered = raw.slice().reverse();
-        const pts = new Array();
-        for (const r of ordered) {
-          const o = Number(r.at(1) || 0);
-          const h = Number(r.at(2) || 0);
-          const l = Number(r.at(3) || 0);
-          const c = Number(r.at(4) || 0);
-          if (c > 0) {
-            if (o > 0) pts.push(o);
-            if (c >= o) {
-              if (l > 0) pts.push(l);
-              if (h > 0) pts.push(h);
-            } else {
-              if (h > 0) pts.push(h);
-              if (l > 0) pts.push(l);
-            }
-            pts.push(c);
-          }
-        }
+        const pts = ordered.map((r) => Number(r.at(4) || 0)).filter((v) => v > 0 && Number.isFinite(v));
         if (pts.length >= 4) {
           BATCH_CACHE.set(key, { data: pts, ts: Date.now() });
           return pts;
@@ -113,24 +79,7 @@ async function fetchOneCoinTicks(mint, pair, symbol) {
       const pfRows = await pfRes.json();
       if (Array.isArray(pfRows) && pfRows.length > 0) {
         const sorted = pfRows.slice().sort((a, b) => Number(a.timestamp || 0) - Number(b.timestamp || 0));
-        const pts = new Array();
-        for (const r of sorted) {
-          const o = Number(r.open || 0);
-          const h = Number(r.high || 0);
-          const l = Number(r.low || 0);
-          const c = Number(r.close || 0);
-          if (c > 0) {
-            if (o > 0) pts.push(o);
-            if (c >= o) {
-              if (l > 0) pts.push(l);
-              if (h > 0) pts.push(h);
-            } else {
-              if (h > 0) pts.push(h);
-              if (l > 0) pts.push(l);
-            }
-            pts.push(c);
-          }
-        }
+        const pts = sorted.map((r) => Number(r.close || 0)).filter((v) => v > 0 && Number.isFinite(v));
         if (pts.length >= 4) {
           BATCH_CACHE.set(key, { data: pts, ts: Date.now() });
           return pts;

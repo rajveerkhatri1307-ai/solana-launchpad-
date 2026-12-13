@@ -5,7 +5,7 @@ import { PublicKey } from "@solana/web3.js";
 
 const PUMP_PROGRAM_ID = new PublicKey("6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P");
 
-const TF_SECONDS = {
+export const TF_SECONDS = {
   "15s": 15,
   "30s": 30,
   "1m": 60,
@@ -59,7 +59,7 @@ export function applyLiveTickToCandles(prevCandles, price, tf = "1m", volumeDelt
       close: p,
       volume: Math.max(0, Number(volumeDelta || 0)),
     });
-    if (copy.length > 150) copy.shift();
+    if (copy.length > 1000) copy.shift();
   } else {
     last.close = p;
     if (p > last.high) last.high = p;
@@ -79,7 +79,7 @@ export function useLiveCandleStream({ addr, symbol, pair, isSolana, onTick }) {
     if (!addr) return;
     let closed = false;
     let ws = null;
-    let solUsd = 145;
+    let solUsd = 0; // never price trades with a guessed SOL rate
 
     if (isSolana) {
       const dexApi = "https://" + ["api", "dexscreener", "com"].join(".") + `/latest/dex/tokens/${addr}`;
@@ -120,7 +120,7 @@ export function useLiveCandleStream({ addr, symbol, pair, isSolana, onTick }) {
               const vTok = readU64LE(bytes, 8) / 1e6;
               const vSol = readU64LE(bytes, 16) / 1e9;
               const complete = bytes[48] === 1;
-              if (!complete && vTok > 0 && vSol > 0 && typeof onTickRef.current === "function") {
+              if (solUsd > 0 && !complete && vTok > 0 && vSol > 0 && typeof onTickRef.current === "function") {
                 const p = (vSol / vTok) * solUsd;
                 onTickRef.current({ price: p, mcap: Math.round(p * 1e9) });
               }
@@ -148,6 +148,11 @@ export function useLiveCandleStream({ addr, symbol, pair, isSolana, onTick }) {
               .sort((a, b) => Number(b.liquidity?.usd || 0) - Number(a.liquidity?.usd || 0))[0];
 
             const p = Number(best?.priceUsd || 0);
+            // Real SOL/USD from the pool itself when Binance is unreachable
+            const native = Number(best?.priceNative || 0);
+            if (p > 0 && native > 0 && String(best?.quoteToken?.symbol || "").toUpperCase() === "SOL") {
+              solUsd = p / native;
+            }
             if (p > 0 && typeof onTickRef.current === "function") {
               onTickRef.current({
                 price: p,

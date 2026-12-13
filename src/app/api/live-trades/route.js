@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { getSolUsd } from "../solUsd";
 import { PublicKey } from "@solana/web3.js";
 
 export const dynamic = "force-dynamic";
@@ -49,12 +50,7 @@ export async function GET(request) {
   const pfV3 = "https://" + new Array("frontend-api-v3", "pump", "fun").join(".");
 
   try {
-    const solPricePromise = fetch(
-      "https://" + new Array("api", "binance", "com").join(".") + "/api/v3/ticker/price?symbol=SOLUSDT",
-      { cache: "no-store" }
-    )
-      .then((r) => (r.ok ? r.json() : null))
-      .catch(() => null);
+    const solPricePromise = getSolUsd();
 
     let poolAddr = poolParam && poolParam !== mint ? poolParam : "";
     if (!poolAddr) {
@@ -90,7 +86,7 @@ export async function GET(request) {
               usd: Number(a.volume_in_usd || 0),
               tokens: Number(isBuy ? a.to_token_amount : a.from_token_amount) || 0,
               price: Number(isBuy ? a.price_to_in_usd : a.price_from_in_usd) || 0,
-              time: a.block_timestamp ? Math.floor(Date.parse(a.block_timestamp) / 1000) : Math.floor(Date.now() / 1000),
+              time: a.block_timestamp ? Math.floor(Date.parse(a.block_timestamp) / 1000) || 0 : 0,
             };
           });
           TRADES_CACHE.set(cacheKey, { data: trades, ts: Date.now() });
@@ -99,8 +95,9 @@ export async function GET(request) {
       }
     }
 
-    const solRes = await solPricePromise;
-    const solUsd = Number(solRes?.price || 145);
+    const solUsd = await solPricePromise;
+    // Without a real SOL price, SOL-denominated trades cannot be priced honestly
+    if (!(solUsd > 0)) return NextResponse.json({ trades: new Array() });
 
     // 2. Ungraduated Pump.fun Bonding Curve Trades (Pump.fun Native Feed)
     const pfRes = await fetch(`${pfV3}/trades/all/${encodeURIComponent(mint)}?limit=30&offset=0`, {
@@ -123,7 +120,7 @@ export async function GET(request) {
             usd: usdVal,
             tokens: tokAmt,
             price: pxUsd,
-            time: ts > 1e12 ? Math.floor(ts / 1000) : ts || Math.floor(Date.now() / 1000),
+            time: ts > 1e12 ? Math.floor(ts / 1000) : ts,
           };
         });
         TRADES_CACHE.set(cacheKey, { data: trades, ts: Date.now() });

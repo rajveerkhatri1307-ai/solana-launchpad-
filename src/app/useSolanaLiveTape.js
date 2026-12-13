@@ -17,7 +17,7 @@ export function useSolanaLiveTape(visibleCoins = [], solUsdPrice = 145, onOnchai
   const callbackRef = useRef(onOnchainTick);
   const solPriceRef = useRef(solUsdPrice);
   callbackRef.current = onOnchainTick;
-  solPriceRef.current = solUsdPrice > 0 ? solUsdPrice : 145;
+  solPriceRef.current = solUsdPrice > 0 ? solUsdPrice : 0;
 
   const mintKey = (visibleCoins || [])
     .slice(0, 15)
@@ -84,8 +84,8 @@ export function useSolanaLiveTape(visibleCoins = [], solUsdPrice = 145, onOnchai
             const vSol = readU64LE(bytes, 16) / 1e9;
             const complete = bytes[48] === 1;
 
-            if (!complete && vTok > 0 && vSol > 0 && typeof callbackRef.current === "function") {
-              const solUsd = solPriceRef.current;
+            const solUsd = solPriceRef.current;
+            if (solUsd > 0 && !complete && vTok > 0 && vSol > 0 && typeof callbackRef.current === "function") {
               const exactPriceUsd = (vSol / vTok) * solUsd;
               const exactMcapUsd = Math.round(exactPriceUsd * 1e9);
               callbackRef.current({

@@ -142,7 +142,7 @@ export default function MarketTerminal({
   const liveSolUsd = useMemo(() => {
     if (liveMap.SOL?.price > 0) return liveMap.SOL.price;
     const solObj = baseCoins.find((c) => (c.baseToken?.symbol || "").toUpperCase() === "SOL" && Number(c.priceUsd || 0) > 10);
-    return solObj ? Number(solObj.priceUsd) : 145;
+    return solObj ? Number(solObj.priceUsd) : 0;
   }, [liveMap.SOL, baseCoins]);
 
   const getTrueMcap = useCallback(

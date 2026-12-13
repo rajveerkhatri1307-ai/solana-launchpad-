@@ -3,6 +3,16 @@ import { NextResponse } from "next/server";
 export const dynamic = "force-dynamic";
 
 const SERVER_SPARK_CACHE = new Map();
+const DAY_SEC = 86400;
+
+// Real closes from the last 24h only, oldest -> newest
+function last24hCloses(rows) {
+  const cutoff = Math.floor(Date.now() / 1000) - DAY_SEC;
+  return rows
+    .filter((r) => r.t >= cutoff && r.c > 0 && Number.isFinite(r.c))
+    .sort((a, b) => a.t - b.t)
+    .map((r) => r.c);
+}
 
 export async function POST(request) {
   try {
@@ -67,11 +77,11 @@ export async function POST(request) {
           if (addr.length < 32) {
             const bnSym = pair.endsWith("USDT") ? pair : `${sym}USDT`;
             try {
-              const kRes = await fetch(`${bnKlines}?symbol=${encodeURIComponent(bnSym)}&interval=1h&limit=24`, { cache: "no-store" });
+              const kRes = await fetch(`${bnKlines}?symbol=${encodeURIComponent(bnSym)}&interval=15m&limit=96`, { cache: "no-store" });
               if (kRes.ok) {
                 const rows = await kRes.json();
                 if (Array.isArray(rows) && rows.length >= 4) {
-                  const closes = rows.map((r) => Number(r[4])).filter((v) => v > 0);
+                  const closes = last24hCloses(rows.map((r) => ({ t: Math.floor(Number(r[0]) / 1000), c: Number(r[4]) })));
                   if (closes.length >= 4) {
                     SERVER_SPARK_CACHE.set(addr, { pts: closes, ts: Date.now() });
                     sparks[addr] = closes;
@@ -98,22 +108,19 @@ export async function POST(request) {
             } catch {}
           }
 
+          // 15m bars cover a full day; young pools fall back to finer real bars
           for (const pool of poolCandidates) {
-            for (const agg of [15, 5, 1]) {
+            for (const [agg, limit] of [[15, 96], [5, 288], [1, 600]]) {
               try {
                 const oRes = await fetch(
-                  `${gtOrigin}/pools/${encodeURIComponent(pool)}/ohlcv/minute?aggregate=${agg}&limit=48`,
+                  `${gtOrigin}/pools/${encodeURIComponent(pool)}/ohlcv/minute?aggregate=${agg}&limit=${limit}`,
                   { headers: gtHeaders, cache: "no-store" }
                 );
                 if (!oRes.ok) continue;
                 const oJson = await oRes.json();
                 const rows = oJson?.data?.attributes?.ohlcv_list || [];
                 if (rows.length >= 4) {
-                  const closes = rows
-                    .slice()
-                    .reverse()
-                    .map((r) => Number(r[4]))
-                    .filter((v) => v > 0);
+                  const closes = last24hCloses(rows.map((r) => ({ t: Number(r[0]), c: Number(r[4]) })));
                   if (closes.length >= 4) {
                     SERVER_SPARK_CACHE.set(addr, { pts: closes, ts: Date.now() });
                     sparks[addr] = closes;
@@ -123,6 +130,29 @@ export async function POST(request) {
               } catch {}
             }
           }
+
+          // 3. Un-graduated Pump.fun bonding-curve coin -> real Pump.fun 5m candles
+          try {
+            const pfRes = await fetch(
+              `https://frontend-api-v3.pump.fun/candlesticks/${encodeURIComponent(addr)}?offset=0&limit=288&timeframe=5`,
+              { headers: { Accept: "application/json" }, cache: "no-store" }
+            );
+            if (pfRes.ok) {
+              const pfRows = await pfRes.json();
+              if (Array.isArray(pfRows)) {
+                const closes = last24hCloses(
+                  pfRows.map((r) => {
+                    const ts = Number(r.timestamp || 0);
+                    return { t: ts > 1e12 ? Math.floor(ts / 1000) : ts, c: Number(r.close || 0) };
+                  })
+                );
+                if (closes.length >= 4) {
+                  SERVER_SPARK_CACHE.set(addr, { pts: closes, ts: Date.now() });
+                  sparks[addr] = closes;
+                }
+              }
+            }
+          } catch {}
         })
       );
     }

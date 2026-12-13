@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { normalizeRealCandles } from "./chartNormalization";
-import { buildCandlesFromRealTrades, subdivideWideCandles } from "./candleSubdivider";
+import { buildCandlesFromRealTrades } from "./candleSubdivider";
 
 export const TIMEFRAMES = new Array(
   { id: "15s", label: "15s", bnInt: "1m" },
@@ -35,6 +35,7 @@ export function useChartHistory({
   setResolvedPool,
   setCandles,
   setLoadingChart,
+  setEffectiveTf,
 }) {
   const activeAddrRef = useRef(addr);
   activeAddrRef.current = addr;
@@ -67,7 +68,7 @@ export function useChartHistory({
 
         // 1. Big Market Cap Coins -> Direct Binance Spot Klines
         if (useBinanceSource) {
-          const r = await fetch(`${bnKlines}?symbol=${encodeURIComponent(sym + "USDT")}&interval=${tfMeta.bnInt}&limit=150`).catch(() => null);
+          const r = await fetch(`${bnKlines}?symbol=${encodeURIComponent(sym + "USDT")}&interval=${tfMeta.bnInt}&limit=500`).catch(() => null);
           if (r && r.ok && !cancelled && activeAddrRef.current === requestedAddr) {
             const rows = await r.json();
             if (Array.isArray(rows) && rows.length > 0) {
@@ -81,14 +82,25 @@ export function useChartHistory({
               }));
               const bnSeries = normalizeRealCandles(rawBn);
               if (bnSeries.length > 0) {
-                setCandles(bnSeries);
+                if (typeof setEffectiveTf === "function") setEffectiveTf(tfMeta.bnInt === "1m" ? "1m" : tf);
+                setCandles((prev) => {
+                  const lastFetched = bnSeries.at(-1);
+                  const liveSame = prev.find((c) => c.time === lastFetched.time);
+                  if (!liveSame) return bnSeries;
+                  const merged = bnSeries.slice();
+                  merged.splice(merged.length - 1, 1, Object.assign({}, lastFetched, {
+                    close: liveSame.close,
+                    high: Math.max(lastFetched.high, liveSame.high),
+                    low: Math.min(lastFetched.low, liveSame.low),
+                  }));
+                  return merged;
+                });
                 setLoadingChart(false);
                 return;
               }
             }
           }
           if (!cancelled && activeAddrRef.current === requestedAddr) {
-            setCandles(new Array());
             setLoadingChart(false);
           }
           return;
@@ -109,75 +121,78 @@ export function useChartHistory({
           }
         }
 
-        // 3. Fetch real OHLCV candles for selected timeframe
-        let series = await fetchServerCandles(tf, poolToUse);
-
-        // Step down to 5m / 1m intraday candles if macro timeframe has < 8 bars
-        if (series.length < 8 && (tf === "1d" || tf === "4h" || tf === "1h" || tf === "15m")) {
-          const fiveMin = await fetchServerCandles("5m", poolToUse);
-          if (fiveMin.length > series.length) series = fiveMin;
-          if (series.length < 8) {
-            const oneMin = await fetchServerCandles("1m", poolToUse);
-            if (oneMin.length > series.length) series = oneMin;
-          }
-        }
-
-        // 4. If still < 8 bars (brand-new coin), build granular 15s candles from individual on-chain swaps
-        if (series.length < 8 && isSolana) {
+        const fetchTradeCandles = async (bucketSec) => {
+          if (!isSolana) return new Array();
           const tRes = await fetch(
             `/api/live-trades?mint=${encodeURIComponent(requestedAddr)}&pool=${encodeURIComponent(poolToUse || "")}`,
             { cache: "no-store" }
           ).catch(() => null);
-          if (tRes && tRes.ok) {
-            const tj = await tRes.json();
-            const tradeCandles = buildCandlesFromRealTrades(tj?.trades || new Array(), 15);
+          if (!tRes || !tRes.ok) return new Array();
+          const tj = await tRes.json().catch(() => null);
+          return buildCandlesFromRealTrades(tj?.trades || new Array(), bucketSec);
+        };
+
+        let series = new Array();
+        let seriesTf = tf;
+
+        // 3a. Sub-minute timeframes: only real swaps can produce true 15s / 30s candles
+        if (tf === "15s" || tf === "30s") {
+          series = await fetchTradeCandles(tf === "15s" ? 15 : 30);
+          if (series.length < 2) {
+            series = await fetchServerCandles("1m", poolToUse);
+            seriesTf = "1m";
+          }
+        } else {
+          // 3b. Real OHLCV candles for the selected timeframe
+          series = await fetchServerCandles(tf, poolToUse);
+
+          // Young coin: macro timeframe has too few real bars -> use real 5m / 1m bars instead
+          if (series.length < 8 && (tf === "1d" || tf === "4h" || tf === "1h" || tf === "15m")) {
+            const fiveMin = await fetchServerCandles("5m", poolToUse);
+            if (fiveMin.length > series.length) {
+              series = fiveMin;
+              seriesTf = "5m";
+            }
+            if (series.length < 8) {
+              const oneMin = await fetchServerCandles("1m", poolToUse);
+              if (oneMin.length > series.length) {
+                series = oneMin;
+                seriesTf = "1m";
+              }
+            }
+          }
+
+          // 4. Brand-new coin: build 1m candles straight from individual on-chain swaps
+          if (series.length < 8 && isSolana) {
+            const tradeCandles = await fetchTradeCandles(60);
             if (tradeCandles.length > series.length) {
               series = tradeCandles;
+              seriesTf = "1m";
             }
           }
         }
 
-        // 5. Subdivide any remaining wide single block into 18 granular intraday sticks
-        let cleanSeries = normalizeRealCandles(series);
-        if (cleanSeries.length > 0 && cleanSeries.length < 12) {
-          cleanSeries = subdivideWideCandles(cleanSeries, 18);
-        }
+        // Only real candles are ever shown - no synthetic subdivision or placeholder bars
+        const cleanSeries = normalizeRealCandles(series);
 
         if (!cancelled && activeAddrRef.current === requestedAddr) {
-          if (cleanSeries.length > 0) {
-            setCandles((prev) => {
-              const latestLive = prev.length > 0 ? prev.at(-1) : null;
-              const lastFetched = cleanSeries.at(-1);
-              if (latestLive && lastFetched && latestLive.time >= lastFetched.time) {
-                const merged = cleanSeries.slice();
-                const updatedLast = Object.assign({}, lastFetched, {
-                  close: latestLive.close,
-                  high: Math.max(lastFetched.high, latestLive.high),
-                  low: Math.min(lastFetched.low, latestLive.low),
-                });
-                merged.splice(merged.length - 1, 1, updatedLast);
-                return merged;
-              }
-              return cleanSeries;
-            });
-          } else {
-            const ownPrice = Number(coin.priceUsd || 0);
-            if (ownPrice > 0) {
-              const nowBucket = Math.floor(Date.now() / 60000) * 60;
-              setCandles((prev) =>
-                prev.length > 0
-                  ? prev
-                  : new Array({
-                      time: nowBucket,
-                      open: ownPrice,
-                      high: ownPrice,
-                      low: ownPrice,
-                      close: ownPrice,
-                      volume: Number(coin.volume?.h24 || 0),
-                    })
-              );
+          if (typeof setEffectiveTf === "function") setEffectiveTf(seriesTf);
+          setCandles((prev) => {
+            if (cleanSeries.length === 0) return prev;
+            const lastFetched = cleanSeries.at(-1);
+            // Keep live-stream candles that are newer than the fetched history
+            const liveNewer = prev.filter((c) => c.time > lastFetched.time);
+            const liveSame = prev.find((c) => c.time === lastFetched.time);
+            const merged = cleanSeries.slice();
+            if (liveSame) {
+              merged.splice(merged.length - 1, 1, Object.assign({}, lastFetched, {
+                close: liveSame.close,
+                high: Math.max(lastFetched.high, liveSame.high),
+                low: Math.min(lastFetched.low, liveSame.low),
+              }));
             }
-          }
+            return merged.concat(liveNewer).slice(-1000);
+          });
         }
       } catch {} finally {
         if (!cancelled && activeAddrRef.current === requestedAddr) {
@@ -192,5 +207,5 @@ export function useChartHistory({
       cancelled = true;
       clearInterval(timer);
     };
-  }, new Array(coin, addr, activePool, sym, tf, isSolana, useBinanceSource, setResolvedPool, setCandles, setLoadingChart));
+  }, new Array(coin, addr, activePool, sym, tf, isSolana, useBinanceSource, setResolvedPool, setCandles, setLoadingChart, setEffectiveTf));
 }

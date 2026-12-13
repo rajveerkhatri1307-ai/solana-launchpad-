@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { getSolUsd } from "../solUsd";
 import { PublicKey } from "@solana/web3.js";
 
 export const dynamic = "force-dynamic";
@@ -149,8 +150,8 @@ export async function GET(request) {
         if (buf.length >= 49) {
           const vTok = readU64LE(buf, 8) / 1e6;
           const vSol = readU64LE(buf, 16) / 1e9;
-          const solUsd = Number(solRes?.price || 145);
-          if (vTok > 0 && vSol > 0) {
+          const solUsd = Number(solRes?.price || 0) || (await getSolUsd());
+          if (vTok > 0 && vSol > 0 && solUsd > 0) {
             const exactPrice = (vSol / vTok) * solUsd;
             const gtAttr = gtRes.status === "fulfilled" ? gtRes.value?.data?.attributes : null;
             map.set(q, {

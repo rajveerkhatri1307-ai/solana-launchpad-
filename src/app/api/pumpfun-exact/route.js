@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { getSolUsd } from "../solUsd";
 
 export const dynamic = "force-dynamic";
 
@@ -54,7 +55,7 @@ export async function GET() {
     fetch(`${dexBase}/latest/dex/search?q=pump`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
   ]);
 
-  const solUsd = Number(solRes?.price || 145);
+  const solUsd = Number(solRes?.price || 0) || (await getSolUsd());
   const map = new Map();
 
   // 1. Parse exact Pump.fun bonding-curve & graduated coins (1,000,000,000 exact supply math)

@@ -136,6 +136,39 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
       .catch(() => {});
   }, []);
 
+  // Poll real 1m candles for the freshly created pool (no placeholder bars)
+  const dashMint = livePoolDashboard?.coin?.baseToken?.address || "";
+  const dashPair = livePoolDashboard?.coin?.pairAddress || "";
+  useEffect(() => {
+    if (!dashMint) return;
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const qs = new URLSearchParams({ mint: dashMint, pair: dashPair !== dashMint ? dashPair : "", tf: "1m" });
+        const res = await fetch(`/api/chart-candles?${qs.toString()}`, { cache: "no-store" });
+        if (!res.ok) return;
+        const j = await res.json();
+        const realBars = (Array.isArray(j?.candles) ? j.candles : []).map((c) => ({
+          t: c.time,
+          o: c.open,
+          h: c.high,
+          l: c.low,
+          c: c.close,
+          v: c.volume,
+        }));
+        if (!cancelled && realBars.length > 0) {
+          setLivePoolDashboard((prev) => (prev ? { ...prev, bars: realBars } : prev));
+        }
+      } catch {}
+    };
+    load();
+    const id = setInterval(load, 15000);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
+  }, [dashMint, dashPair]);
+
   const cleanMint = mintAddress.trim();
   const isValidMint = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(cleanMint);
 
@@ -322,21 +355,9 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
 
       const resolvedMeta = tokenPreview || (await resolveTokenIdentity(connection, cleanMint, savedCoins));
 
-      const nowSec = Math.floor(Date.now() / 1000 / 60) * 60;
+      // Chart starts empty and fills with real on-chain candles once the pool trades
       const p0 = initialPriceUsd || 0.0000000018;
-      const initBars = Array.from({ length: 24 }, (_, idx) => {
-        const factor = 0.92 + (idx / 23) * 0.08;
-        const o = p0 * (factor - 0.01);
-        const c = idx === 23 ? p0 : p0 * factor;
-        return {
-          t: nowSec - (23 - idx) * 60,
-          o,
-          h: Math.max(o, c) * 1.015,
-          l: Math.min(o, c) * 0.985,
-          c,
-          v: idx === 23 ? startingLiquidityUsd : startingLiquidityUsd * 0.05,
-        };
-      });
+      const initBars = [];
 
       const listedEntry = {
         pairAddress: verifyCheck?.pairAddress || cleanMint,
