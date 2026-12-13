@@ -16,7 +16,12 @@ export const maxDuration = 60;
 // With no key the chat falls back to the offline answers in aiKnowledge.js.
 const MODEL = process.env.COPILOT_MODEL || "claude-opus-5-5";
 const GEMINI_BASE = process.env.GEMINI_BASE_URL || "https://generativelanguage.googleapis.com";
-const GEMINI_MODELS = process.env.GEMINI_MODEL ? [process.env.GEMINI_MODEL] : ["gemini-flash-latest", "gemini-2.5-flash"];
+// Tried in order; a model Google says is unavailable (404) is skipped from then on.
+const GEMINI_MODELS = process.env.GEMINI_MODEL
+  ? [process.env.GEMINI_MODEL, "gemini-flash-latest", "gemini-flash-lite-latest"]
+  : ["gemini-flash-latest", "gemini-3.5-flash-lite", "gemini-flash-lite-latest"];
+const deadModels = new Set();
+const liveModels = () => GEMINI_MODELS.filter((m) => !deadModels.has(m));
 const GROQ_BASE = process.env.GROQ_BASE_URL || "https://api.groq.com/openai/v1";
 const GROQ_MODELS = process.env.GROQ_MODEL ? [process.env.GROQ_MODEL] : ["openai/gpt-oss-120b", "llama-3.3-70b-versatile"];
 const DAILY_LIMIT = Number(process.env.COPILOT_DAILY_LIMIT || 1500);
@@ -211,14 +216,20 @@ async function geminiFetch(model, payload, timeoutMs, extraGen = {}) {
     const body = { ...payload, generationConfig: { ...extraGen, ...(thinking ? { thinkingConfig: thinking } : {}) } };
     const stream = payload._stream;
     delete body._stream;
+    // Give up if Google hasn't started answering within timeoutMs (stuck/overloaded requests)
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
     const res = await fetch(`${GEMINI_BASE}/v1beta/models/${model}:${stream ? "streamGenerateContent?alt=sse" : "generateContent"}`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(timeoutMs),
-    }).catch((e) => {
-      throw httpError(504, e?.name === "TimeoutError" ? "Gemini timed out" : `Gemini request failed: ${e?.message}`);
-    });
+      signal: ctrl.signal,
+    })
+      .catch((e) => {
+        throw httpError(504, e?.name === "AbortError" ? "Gemini timed out" : `Gemini request failed: ${e?.message}`);
+      })
+      .finally(() => clearTimeout(timer));
+    if (res.status === 404) deadModels.add(model);
     if (res.status === 400 && thinking && thinkingMode < 2) {
       const j = await res.clone().json().catch(() => ({}));
       if (/thinking/i.test(j?.error?.message || "")) {
@@ -232,20 +243,27 @@ async function geminiFetch(model, payload, timeoutMs, extraGen = {}) {
 
 async function geminiWebSearch(query) {
   let lastErr;
-  for (const model of GEMINI_MODELS) {
-    const res = await geminiFetch(
+  const models = liveModels();
+  for (const model of [...models.filter((m) => /lite/.test(m)), ...models.filter((m) => !/lite/.test(m))]) {
+    let res;
+    try {
+      res = await geminiFetch(
       model,
       {
         contents: [{ role: "user", parts: [{ text: `Search the web and answer briefly with the key facts and dates: ${query}` }] }],
         tools: [{ google_search: {} }],
       },
-      45000,
+      25000,
       { maxOutputTokens: 2048 }
-    );
+      );
+    } catch (e) {
+      lastErr = e;
+      continue;
+    }
     const j = await res.json().catch(() => ({}));
     if (!res.ok) {
       lastErr = httpError(res.status, j?.error?.message || `HTTP ${res.status}`);
-      if (res.status === 404 || res.status === 503 || res.status === 500) continue;
+      if ([404, 429, 500, 503, 504].includes(res.status)) continue;
       throw lastErr;
     }
     const cand = j.candidates?.[0];
@@ -523,7 +541,11 @@ async function readSse(res, onData) {
   const dec = new TextDecoder();
   let buf = "";
   for (;;) {
-    const { value, done } = await reader.read();
+    let idle;
+    const { value, done } = await Promise.race([
+      reader.read(),
+      new Promise((_, rej) => (idle = setTimeout(() => rej(httpError(504, "Stream stalled")), 45000))),
+    ]).finally(() => clearTimeout(idle));
     if (done) break;
     buf += dec.decode(value, { stream: true });
     let nl;
@@ -561,7 +583,7 @@ async function geminiStream(model, rawContents, onPart, plain = false) {
   const res = await geminiFetch(
     model,
     { _stream: true, systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] }, contents, tools: GEMINI_TOOLS },
-    90000,
+    35000,
     { maxOutputTokens: 4096, temperature: 0.7 }
   );
   if (!res.ok) {
@@ -582,9 +604,15 @@ async function runGemini(send, history, last, ctx) {
     ...history.map((m) => ({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] })),
     { role: "user", parts: [{ text: ctx }, { text: last.content }] },
   ];
-  let modelIdx = 0;
+  let model = liveModels()[0] || GEMINI_MODELS[0];
+  const tried = new Set();
   let plainMode = false;
-  let overloadRetries = 0;
+  let retries = 0;
+  // Next model to try after `model` failed; null when every model has been tried
+  const nextModel = () => {
+    tried.add(model);
+    return liveModels().find((m) => !tried.has(m)) || null;
+  };
   for (let turn = 0; turn < 6; turn++) {
     const parts = [];
     let wroteText = false;
@@ -602,27 +630,31 @@ async function runGemini(send, history, last, ctx) {
         }
       };
       try {
-        finish = await geminiStream(GEMINI_MODELS[modelIdx], contents, onPart, plainMode);
+        finish = await geminiStream(model, contents, onPart, plainMode);
       } catch (err) {
         // After a tool call, retry the same turn once with the results as plain text
         if (turn > 0 && !plainMode && !parts.length && err.status >= 400 && err.status < 500 && ![401, 403, 404, 429].includes(err.status)) {
           console.error("[ai-chat] gemini tool turn rejected, retrying as text:", String(err.message).slice(0, 200));
           plainMode = true;
-          finish = await geminiStream(GEMINI_MODELS[modelIdx], contents, onPart, true);
+          finish = await geminiStream(model, contents, onPart, true);
         } else throw err;
       }
     } catch (err) {
-      // That model name isn't available for this key: try the next one
-      if (!parts.length && (err.status === 404 || (err.status === 400 && /model/i.test(err.message))) && modelIdx < GEMINI_MODELS.length - 1) {
-        modelIdx++;
-        turn--;
-        continue;
-      }
-      // Google overloaded (503/500): switch to the other model, then wait and retry (up to 3 times)
-      if (!parts.length && (err.status === 503 || err.status === 500) && overloadRetries < 3) {
-        overloadRetries++;
-        if (turn === 0 && GEMINI_MODELS.length > 1) modelIdx = (modelIdx + 1) % GEMINI_MODELS.length;
-        else await new Promise((r) => setTimeout(r, 1500 * overloadRetries));
+      // Model retired (404), overloaded (500/503/504) or out of free quota (429): another
+      // model usually works. Before any answer text, switch; after a tool call, switch in
+      // plain-text mode (other models can't read this one's thought signatures).
+      const modelGone = err.status === 404 || (err.status === 400 && /model/i.test(err.message));
+      const busyErr = [429, 500, 503, 504].includes(err.status);
+      if (!parts.length && (modelGone || busyErr) && retries < 4) {
+        retries++;
+        console.error("[ai-chat] gemini", model, err.status, String(err.message).slice(0, 160));
+        const nm = nextModel();
+        if (nm) {
+          model = nm;
+          if (turn > 0) plainMode = true;
+        } else if (busyErr && err.status !== 429) {
+          await new Promise((r) => setTimeout(r, 2000));
+        } else throw err;
         turn--;
         continue;
       }

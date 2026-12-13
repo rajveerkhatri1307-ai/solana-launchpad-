@@ -371,19 +371,16 @@ export default function LaunchCopilot({ onOpenCreate, onNavigate, onOpenChart, s
           else if (ev.t === "w") patch((m) => (m.sources = [...(m.sources || []), ...ev.sources].slice(0, 6)));
           else if (ev.t === "a") patch((m) => (m.actions = [...(m.actions || []).filter((x) => x.section !== ev.section), { section: ev.section, label: ev.label }]));
           else if (ev.t === "e") {
-            if (!gotText) {
-              setMessages(history);
-              offline(q);
-            } else patch((m) => (m.text += `\n\n${ev.v}`));
+            // Live AI failed: say so and offer a one-tap retry (offline canned answers would be confusing)
+            const retry = `\n>> ${q.length > 70 ? q.slice(0, 67) + "..." : q}`;
+            if (!gotText) patch((m) => (m.text = `${ev.v} Tap below to ask again.${q.length <= 70 ? retry : ""}`));
+            else patch((m) => (m.text += `\n\n${ev.v}`));
           }
         }
       }
     } catch (e) {
       if (e?.name === "AbortError") patch((m) => (m.text = (m.text || "").trim() + (m.text ? "" : "Stopped.")));
-      else {
-        setMessages(history);
-        offline(q);
-      }
+      else patch((m) => (m.text = (m.text || "").trim() || "Connection lost. Check your internet and try again."));
     } finally {
       patch((m) => {
         m.streaming = false;
