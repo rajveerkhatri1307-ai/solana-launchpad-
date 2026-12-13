@@ -94,7 +94,7 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
 
   // Create charts once
   useEffect(() => {
-    const fmt = (p) => fmtRef.current(p);
+    const fmt = (p) => (p < 0 ? "" : fmtRef.current(p)); // space kept for volume bars sits below $0
     const main = createChart(mainEl.current, { ...baseOptions(mainEl.current, mainH, fmt), rightPriceScale: { borderColor: "rgba(16,185,129,0.22)", minimumWidth: SCALE_W, scaleMargins: { top: 0.08, bottom: 0.2 } } });
     const r = createChart(rsiEl.current, baseOptions(rsiEl.current, 110));
     const m = createChart(macdEl.current, baseOptions(macdEl.current, 120));
@@ -162,7 +162,7 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
   }, [mainH]);
 
   useEffect(() => {
-    charts.current.main?.applyOptions({ localization: { priceFormatter: (p) => fmtRef.current(p) } });
+    charts.current.main?.applyOptions({ localization: { priceFormatter: (p) => (p < 0 ? "" : fmtRef.current(p)) } });
   }, [mult]);
 
   // Only the bottom pane shows the time axis
