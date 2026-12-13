@@ -75,7 +75,7 @@ function formatAge(createdAt, nowTs, isGlobalSpot = false) {
 }
 
 // Pump.fun-style "Last 24h" line: dense real 5m closes, thin jagged stroke, soft fade fill
-function InteractiveMiniSparkline({ points, up }) {
+function InteractiveMiniSparkline({ points, times, up }) {
   const [hoverIdx, setHoverIdx] = useState(null);
   const gradId = "spk" + useId().replace(/[^a-zA-Z0-9]/g, "");
 
@@ -100,7 +100,11 @@ function InteractiveMiniSparkline({ points, up }) {
   const span = max - min;
   const toY = (v) => (span > 0 ? padTop + (1 - (v - min) / span) * (h - padTop - padBottom) : h / 2);
 
-  const coordsArr = points.map((v, i) => ({ x: (i / (points.length - 1)) * w, y: toY(v), v }));
+  // Place points by their real time when known, so quiet hours and sudden moves look true
+  const t0 = times ? times[0] : 0;
+  const tSpan = times ? times[times.length - 1] - t0 : 0;
+  const xAt = (i) => (times && tSpan > 0 ? ((times[i] - t0) / tSpan) * w : (i / (points.length - 1)) * w);
+  const coordsArr = points.map((v, i) => ({ x: xAt(i), y: toY(v), v, t: times ? times[i] : 0 }));
   const linePath = coordsArr.map((p, i) => `${i ? "L" : "M"}${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join("");
   const areaPath = `${linePath}L${w} ${h}L0 ${h}Z`;
   const color = up ? "#22c55e" : "#ef4444";
@@ -114,7 +118,11 @@ function InteractiveMiniSparkline({ points, up }) {
       onMouseMove={(e) => {
         const rect = e.currentTarget.getBoundingClientRect();
         const relX = Math.max(0, Math.min(w, e.clientX - rect.left));
-        setHoverIdx(Math.round((relX / w) * (coordsArr.length - 1)));
+        let best = 0;
+        for (let k = 1; k < coordsArr.length; k++) {
+          if (Math.abs(coordsArr[k].x - relX) < Math.abs(coordsArr[best].x - relX)) best = k;
+        }
+        setHoverIdx(best);
       }}
     >
       <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible block">
@@ -137,6 +145,11 @@ function InteractiveMiniSparkline({ points, up }) {
       {activePt && (
         <div className="absolute -top-6 left-1/2 -translate-x-1/2 bg-[#040a07] border border-emerald-500/60 text-white font-mono text-[9px] px-1.5 py-0.5 rounded shadow-lg pointer-events-none whitespace-nowrap z-20">
           {formatExactPrice(activePt.v)}
+          {activePt.t > 0 && (
+            <span className="text-emerald-300/60 ml-1">
+              {new Date(activePt.t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+            </span>
+          )}
         </div>
       )}
     </div>
@@ -398,13 +411,16 @@ export default function CoinTable({
                 SPARKLINE_CACHE.get(addr)?.pts ||
                 (!isSolMint && Array.isArray(c.sparkline) && c.sparkline.length >= 4 ? c.sparkline : null) ||
                 (mergedTickSeries.length >= 2 ? mergedTickSeries : null);
+              // Server lines are [unixSec, close] pairs; older sources are plain prices
+              const timed = Array.isArray(baseSeries) && Array.isArray(baseSeries[0]);
+              let seriesVals = Array.isArray(baseSeries) ? (timed ? baseSeries.map((p) => p[1]) : baseSeries) : [];
+              let seriesTimes = timed ? baseSeries.map((p) => p[0]) : null;
               // End the line exactly at the live price shown in the row
-              const realSeries =
-                Array.isArray(baseSeries) && baseSeries.length >= 2
-                  ? price > 0 && baseSeries.at(-1) !== price
-                    ? [...baseSeries, price]
-                    : baseSeries
-                  : null;
+              if (seriesVals.length >= 2 && price > 0 && seriesVals.at(-1) !== price) {
+                seriesVals = [...seriesVals, price];
+                if (seriesTimes) seriesTimes = [...seriesTimes, Math.max(seriesTimes.at(-1) + 1, Math.floor(nowTs / 1000))];
+              }
+              const realSeries = seriesVals.length >= 2 ? seriesVals : null;
               const seriesUp = realSeries ? realSeries.at(-1) >= realSeries[0] : up24;
 
               const observedMaxPrice = Array.isArray(realSeries) && realSeries.length > 0
@@ -485,7 +501,7 @@ export default function CoinTable({
                   </td>
 
                   <td className="py-2.5 px-2">
-                    <InteractiveMiniSparkline points={realSeries} up={seriesUp} />
+                    <InteractiveMiniSparkline points={realSeries} times={realSeries ? seriesTimes : null} up={seriesUp} />
                   </td>
 
                   <td className="py-2.5 px-2 text-right font-black text-white font-mono">

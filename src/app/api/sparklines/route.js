@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 
 export const dynamic = "force-dynamic";
 
-// Real "Last 24h" lines for the coin table: dense 5-minute closes (up to 288 points).
+// Real "Last 24h" lines for the coin table: 1-minute closes for the recent hours plus
+// 5-minute closes for the rest of the day, thinned to ~320 points keeping real highs/lows.
 // GeckoTerminal allows ~30 calls/min per server IP, so calls are spaced, pools are
 // remembered, results are cached for every visitor, and a 429 pauses GT instead of
 // failing every coin.
@@ -21,12 +22,48 @@ const BN = "https://api.binance.com/api/v3/klines";
 const PF = "https://frontend-api-v3.pump.fun";
 const GT_HEADERS = { Accept: "application/json;version=20230302", "User-Agent": "Mozilla/5.0" };
 
-function last24hCloses(rows) {
+const MAX_POINTS = 320;
+
+function last24h(rows) {
   const cutoff = Math.floor(Date.now() / 1000) - DAY_SEC;
-  return rows
-    .filter((r) => r.t >= cutoff && r.c > 0 && Number.isFinite(r.c))
-    .sort((a, b) => a.t - b.t)
-    .map((r) => r.c);
+  const byT = new Map();
+  for (const r of rows) if (r.t >= cutoff && r.c > 0 && Number.isFinite(r.c)) byT.set(r.t, r.c);
+  return Array.from(byT, ([t, c]) => ({ t, c })).sort((a, b) => a.t - b.t);
+}
+
+// 1m closes for the recent part of the day, 5m closes for the part 1m does not reach
+function combine(fine, coarse) {
+  const f = last24h(fine);
+  const start = f.length ? f[0].t : Infinity;
+  return last24h([...coarse.filter((r) => r.t < start), ...f]);
+}
+
+// Keep every bucket's real low and high in the order they happened, so spikes survive
+function downsample(rows) {
+  if (rows.length <= MAX_POINTS) return rows;
+  const buckets = MAX_POINTS / 2;
+  const size = rows.length / buckets;
+  const out = [];
+  for (let b = 0; b < buckets; b++) {
+    const slice = rows.slice(Math.floor(b * size), Math.floor((b + 1) * size));
+    if (!slice.length) continue;
+    let lo = slice[0];
+    let hi = slice[0];
+    for (const r of slice) {
+      if (r.c < lo.c) lo = r;
+      if (r.c > hi.c) hi = r;
+    }
+    if (lo === hi) out.push(lo);
+    else out.push(...(lo.t < hi.t ? [lo, hi] : [hi, lo]));
+  }
+  const last = rows[rows.length - 1];
+  if (out[out.length - 1] !== last) out.push(last);
+  return out;
+}
+
+// [[unixSec, close], ...] oldest -> newest
+function finish(rows) {
+  return downsample(rows).map((r) => [r.t, r.c]);
 }
 
 async function getJson(url, headers) {
@@ -49,29 +86,42 @@ async function gtJson(url) {
 
 async function fromBinance(sym, pair) {
   const bnSym = pair.endsWith("USDT") ? pair : `${sym}USDT`;
-  const rows = await getJson(`${BN}?symbol=${encodeURIComponent(bnSym)}&interval=5m&limit=288`);
-  if (!Array.isArray(rows)) return [];
-  return last24hCloses(rows.map((r) => ({ t: Math.floor(Number(r[0]) / 1000), c: Number(r[4]) })));
+  const q = `${BN}?symbol=${encodeURIComponent(bnSym)}`;
+  const [m1, m5] = await Promise.all([getJson(`${q}&interval=1m&limit=1000`), getJson(`${q}&interval=5m&limit=288`)]);
+  const map = (rows) => (Array.isArray(rows) ? rows.map((r) => ({ t: Math.floor(Number(r[0]) / 1000), c: Number(r[4]) })) : []);
+  return finish(combine(map(m1), map(m5)));
 }
 
 async function fromPumpFun(mint) {
-  const rows = await getJson(`${PF}/candlesticks/${encodeURIComponent(mint)}?offset=0&limit=288&timeframe=5`, {
-    Accept: "application/json",
-  });
-  if (!Array.isArray(rows)) return [];
-  return last24hCloses(
-    rows.map((r) => {
-      const ts = Number(r.timestamp || 0);
-      return { t: ts > 1e12 ? Math.floor(ts / 1000) : ts, c: Number(r.close || 0) };
-    })
-  );
+  const base = `${PF}/candlesticks/${encodeURIComponent(mint)}?offset=0`;
+  const hdr = { Accept: "application/json" };
+  const map = (rows) =>
+    Array.isArray(rows)
+      ? rows.map((r) => {
+          const ts = Number(r.timestamp || 0);
+          return { t: ts > 1e12 ? Math.floor(ts / 1000) : ts, c: Number(r.close || 0) };
+        })
+      : [];
+  const m1 = map(await getJson(`${base}&limit=1000&timeframe=1`, hdr));
+  const f = last24h(m1);
+  // Only ask for 5m bars when 1m history does not reach back a full day
+  const needOlder = f.length === 0 || f[0].t > Math.floor(Date.now() / 1000) - DAY_SEC + 600;
+  const m5 = needOlder && (m1.length >= 900 || m1.length === 0) ? map(await getJson(`${base}&limit=288&timeframe=5`, hdr)) : [];
+  return finish(combine(m1, m5));
 }
 
 async function fromGeckoPool(pool) {
-  const j = await gtJson(`${GT}/pools/${encodeURIComponent(pool)}/ohlcv/minute?aggregate=5&limit=288`);
-  const rows = j?.data?.attributes?.ohlcv_list;
-  if (!Array.isArray(rows)) return [];
-  return last24hCloses(rows.map((r) => ({ t: Number(r[0]), c: Number(r[4]) })));
+  const url = (agg, limit) => `${GT}/pools/${encodeURIComponent(pool)}/ohlcv/minute?aggregate=${agg}&limit=${limit}`;
+  const map = (j) => {
+    const rows = j?.data?.attributes?.ohlcv_list;
+    return Array.isArray(rows) ? rows.map((r) => ({ t: Number(r[0]), c: Number(r[4]) })) : [];
+  };
+  const m1 = map(await gtJson(url(1, 1000)));
+  const f = last24h(m1);
+  const needOlder = f.length === 0 || f[0].t > Math.floor(Date.now() / 1000) - DAY_SEC + 600;
+  // 1000 one-minute bars cover ~16.7h; older pools need 5m bars for the rest of the day
+  const m5 = needOlder && (m1.length >= 900 || m1.length === 0) ? map(await gtJson(url(5, 288))) : [];
+  return finish(combine(m1, m5));
 }
 
 async function findGeckoPool(mint) {
