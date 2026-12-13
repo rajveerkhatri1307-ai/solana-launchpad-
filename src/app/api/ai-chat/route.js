@@ -371,7 +371,7 @@ export async function POST(req) {
       const raw = (obj) => controller.enqueue(enc.encode(JSON.stringify(obj) + "\n"));
       let committed = false; // once the user has seen output, don't switch providers
       const send = (obj) => {
-        if (obj.t !== "s") committed = true;
+        if (obj.t === "d") committed = true; // only visible answer text locks in this provider
         raw(obj);
       };
       let lastErr = null;
@@ -394,7 +394,8 @@ export async function POST(req) {
           if (lastErr instanceof Anthropic.RateLimitError || st === 429) msg = "The AI is very busy right now. Please try again in a minute.";
           else if (lastErr instanceof Anthropic.AuthenticationError || st === 401 || st === 403 || /api key/i.test(lastErr.message || ""))
             msg = "The AI isn't set up correctly on the server (API key problem).";
-          raw({ t: "e", v: msg });
+          // short machine-readable cause (no secrets) to help diagnose from outside
+          raw({ t: "e", v: msg, code: `${lastErr.status || "err"}: ${String(lastErr.message || "").replace(/key=[^&\s]+/gi, "key=…").slice(0, 160)}` });
         }
       } finally {
         raw({ t: "done" });
@@ -510,7 +511,24 @@ async function readSse(res, onData) {
   }
 }
 
-async function geminiStream(model, contents, onPart) {
+function plainContents(contents) {
+  // Same conversation with tool calls/results flattened to text: always accepted by Gemini
+  const out = [];
+  for (const c of contents) {
+    if (c._plainResults !== undefined) out.push({ role: "user", parts: [{ text: `[Live data from pump.royal tools]\n${c._plainResults}\nUse this data to answer.` }] });
+    else if (c._plain !== undefined) out.push({ role: "model", parts: [{ text: c._plain || "Let me check that." }] });
+    else out.push({ role: c.role, parts: c.parts });
+  }
+  return out.reduce((acc, c) => {
+    const prev = acc[acc.length - 1];
+    if (prev && prev.role === c.role) prev.parts = [...prev.parts, ...c.parts];
+    else acc.push({ role: c.role, parts: [...c.parts] });
+    return acc;
+  }, []);
+}
+
+async function geminiStream(model, rawContents, onPart, plain = false) {
+  const contents = plain ? plainContents(rawContents) : rawContents.map(({ role, parts }) => ({ role, parts }));
   const res = await fetch(`${GEMINI_BASE}/v1beta/models/${model}:streamGenerateContent?alt=sse`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY },
@@ -540,12 +558,13 @@ async function runGemini(send, history, last, ctx) {
     { role: "user", parts: [{ text: ctx }, { text: last.content }] },
   ];
   let modelIdx = 0;
+  let plainMode = false;
   for (let turn = 0; turn < 6; turn++) {
     const parts = [];
     let wroteText = false;
     let finish;
     try {
-      finish = await geminiStream(GEMINI_MODELS[modelIdx], contents, (part) => {
+      const onPart = (part) => {
         parts.push(part);
         if (typeof part.text === "string" && !part.thought && part.text) {
           wroteText = true;
@@ -555,7 +574,17 @@ async function runGemini(send, history, last, ctx) {
           const label = TOOL_STATUS[part.functionCall.name];
           if (label) send({ t: "s", v: label });
         }
-      });
+      };
+      try {
+        finish = await geminiStream(GEMINI_MODELS[modelIdx], contents, onPart, plainMode);
+      } catch (err) {
+        // After a tool call, retry the same turn once with the results as plain text
+        if (turn > 0 && !plainMode && !parts.length && err.status >= 400 && err.status < 500 && ![401, 403, 404, 429].includes(err.status)) {
+          console.error("[ai-chat] gemini tool turn rejected, retrying as text:", String(err.message).slice(0, 200));
+          plainMode = true;
+          finish = await geminiStream(GEMINI_MODELS[modelIdx], contents, onPart, true);
+        } else throw err;
+      }
     } catch (err) {
       // That model name isn't available for this key: try the next one
       if (!parts.length && (err.status === 404 || (err.status === 400 && /model/i.test(err.message))) && modelIdx < GEMINI_MODELS.length - 1) {
@@ -576,15 +605,19 @@ async function runGemini(send, history, last, ctx) {
       return;
     }
 
-    contents.push({ role: "model", parts }); // echoed back unchanged (keeps thought signatures)
-    const responses = await Promise.all(
+    const results = await Promise.all(
       calls.map(async ({ functionCall: fc }) => {
         const r = await safeTool(fc.name, fc.args && typeof fc.args === "object" ? fc.args : {}, send);
-        const text = JSON.stringify(r.out);
-        return { functionResponse: { name: fc.name, response: text.length > 12000 ? { result: text.slice(0, 12000) } : r.out } };
+        let text = JSON.stringify(r.out ?? null);
+        if (text.length > 12000) text = text.slice(0, 12000);
+        const obj = r.out && typeof r.out === "object" && !Array.isArray(r.out) && text.length < 12000 ? r.out : { result: text };
+        return { fc, text, response: { functionResponse: { ...(fc.id ? { id: fc.id } : {}), name: fc.name, response: obj } } };
       })
     );
-    contents.push({ role: "user", parts: responses });
+    // Normal path: echo the model turn unchanged (keeps thought signatures) + function responses.
+    // If Gemini rejects that shape, the next turn retries with the results as plain text.
+    contents.push({ role: "model", parts, _plain: parts.filter((p) => p.text && !p.thought).map((p) => p.text).join("") });
+    contents.push({ role: "user", parts: results.map((r) => r.response), _plainResults: results.map((r) => `Result of ${r.fc.name}(${JSON.stringify(r.fc.args || {})}): ${r.text}`).join("\n") });
     if (wroteText) send({ t: "d", v: "\n\n" });
   }
 }
