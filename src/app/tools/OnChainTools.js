@@ -1,102 +1,136 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
-import { ShieldCheck, Flame, Send, Coins, Wallet, FileText } from "lucide-react";
-import { scanMintSafety as inspectTokenSafety, executeBurnTokens, executeBulkAirdrop, executeReclaimRent } from "../toolsActions";
-import { inspectWalletHoldings } from "./rpcScanners";
+import { ShieldOff, Snowflake, FileLock2, Flame, PlusCircle, Send, Coins, Wallet } from "lucide-react";
+import { ToolCard, Field, RunButton, Result, useRunner } from "./ui";
+import { revokeAuthority, lockMetadata, burnTokens, mintMore, airdropTokens, multiSendSol, reclaimRent, previewReclaim } from "./solanaTools";
 
 export default function OnChainTools() {
   const { connection } = useConnection();
   const wallet = useWallet();
+  const { busy, results, run } = useRunner();
 
-  const [scanMint, setScanMint] = useState("");
-  const [scanOut, setScanOut] = useState(null);
-  const [burnMint, setBurnMint] = useState("");
+  const [ca, setCa] = useState(""); // shared coin CA for tools 1-5
   const [burnAmt, setBurnAmt] = useState("");
+  const [mintAmt, setMintAmt] = useState("");
   const [dropMint, setDropMint] = useState("");
   const [dropList, setDropList] = useState("");
-  const [inspectAddr, setInspectAddr] = useState("");
-  const [walletOut, setWalletOut] = useState(null);
-  const [busy, setBusy] = useState("");
+  const [solList, setSolList] = useState("");
+  const [reclaimInfo, setReclaimInfo] = useState(null);
 
-  const run = async (tag, fn) => {
-    setBusy(tag);
-    try { await fn(); } catch (e) { alert(e.message || "Action failed"); } finally { setBusy(""); }
-  };
+  useEffect(() => {
+    setReclaimInfo(null);
+    if (!wallet.publicKey) return;
+    previewReclaim(connection, wallet.publicKey).then(setReclaimInfo).catch(() => {});
+  }, [connection, wallet.publicKey]);
+
+  const lines = (t) => String(t || "").split(/\r?\n/).filter((l) => l.trim()).length;
 
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
-      {/* 1. Token Safety Scanner */}
-      <div className="bg-[#08130e] border border-emerald-900/60 rounded-xl p-3.5 space-y-2.5">
-        <h3 className="font-black text-white flex items-center gap-1.5"><ShieldCheck className="w-4 h-4 text-emerald-400" /> 1. Token Safety Scanner</h3>
-        <input value={scanMint} onChange={(e) => setScanMint(e.target.value)} placeholder="Paste Token Mint (CA)..." className="w-full bg-[#040a07] border border-emerald-900/70 rounded-lg px-2.5 py-2 text-white outline-none" />
-        <button type="button" disabled={busy === "scan"} onClick={() => run("scan", async () => setScanOut(await inspectTokenSafety(connection, scanMint)))} className="w-full bg-emerald-500 text-black font-black py-2 rounded-lg">
-          {busy === "scan" ? "Scanning..." : "Verify Authorities"}
-        </button>
-        {scanOut && (
-          <div className="bg-[#040a07] rounded-lg p-2 text-[11px] space-y-1">
-            <p>Mint Auth: <b className={scanOut.mintRevoked ? "text-emerald-400" : "text-red-400"}>{scanOut.mintRevoked ? "REVOKED (Safe)" : "ACTIVE"}</b></p>
-            <p>Freeze Auth: <b className={scanOut.freezeRevoked ? "text-emerald-400" : "text-red-400"}>{scanOut.freezeRevoked ? "REVOKED (Safe)" : "ACTIVE"}</b></p>
-          </div>
-        )}
+    <div className="space-y-3 text-xs">
+      <div className="bg-[#08130e] border border-emerald-900/60 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center gap-2">
+        <Wallet className="w-4 h-4 text-emerald-400 shrink-0 hidden sm:block" />
+        <input
+          value={ca}
+          onChange={(e) => setCa(e.target.value)}
+          placeholder="Your coin's contract address (CA), used by tools 1–5..."
+          className="flex-1 bg-[#040a07] border border-emerald-900/70 focus:border-emerald-400 rounded-lg px-3 py-2 text-white font-mono outline-none"
+        />
+        {!wallet.publicKey && <span className="text-[11px] text-yellow-300 font-bold">Connect the wallet that created the coin.</span>}
       </div>
 
-      {/* 2. Token Supply Burner */}
-      <div className="bg-[#08130e] border border-emerald-900/60 rounded-xl p-3.5 space-y-2.5">
-        <h3 className="font-black text-white flex items-center gap-1.5"><Flame className="w-4 h-4 text-red-400" /> 2. Token Supply Burner</h3>
-        <p className="text-[10px] text-emerald-200/60">Permanently burns tokens strictly from your connected wallet balance.</p>
-        <input value={burnMint} onChange={(e) => setBurnMint(e.target.value)} placeholder="Token Mint (CA)..." className="w-full bg-[#040a07] border border-emerald-900/70 rounded-lg px-2.5 py-1.5 text-white outline-none" />
-        <input type="number" value={burnAmt} onChange={(e) => setBurnAmt(e.target.value)} placeholder="Amount to Burn..." className="w-full bg-[#040a07] border border-emerald-900/70 rounded-lg px-2.5 py-1.5 text-white outline-none" />
-        <button type="button" disabled={busy === "burn"} onClick={() => run("burn", async () => { await executeBurnTokens(connection, wallet, burnMint, burnAmt); alert("Tokens permanently burned!"); })} className="w-full bg-red-500 text-white font-black py-2 rounded-lg">
-          {busy === "burn" ? "Burning..." : "Burn From My Wallet"}
-        </button>
-      </div>
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+        <ToolCard n={1} icon={ShieldOff} title="Revoke Mint Authority" desc="Fixes the supply forever, so no more tokens can be minted. Traders and DexScreener check this first. Irreversible.">
+          <RunButton
+            busy={busy === "rm"}
+            onClick={() => run("rm", (s) => revokeAuthority(connection, wallet, ca, "mint", s), "Revoke mint authority permanently? No more tokens can ever be minted.")}
+          >
+            Revoke Mint Authority
+          </RunButton>
+          <Result state={results.rm} />
+        </ToolCard>
 
-      {/* 3. Multi-Wallet Airdropper */}
-      <div className="bg-[#08130e] border border-emerald-900/60 rounded-xl p-3.5 space-y-2">
-        <h3 className="font-black text-white flex items-center gap-1.5"><Send className="w-4 h-4 text-emerald-400" /> 3. Batch Airdropper (12/tx)</h3>
-        <input value={dropMint} onChange={(e) => setDropMint(e.target.value)} placeholder="Token Mint (CA)..." className="w-full bg-[#040a07] border border-emerald-900/70 rounded-lg px-2.5 py-1.5 text-white outline-none" />
-        <textarea rows={2} value={dropList} onChange={(e) => setDropList(e.target.value)} placeholder="walletAddress, amount (one per line)" className="w-full bg-[#040a07] border border-emerald-900/70 rounded-lg p-2 text-white outline-none" />
-        <button type="button" disabled={busy === "drop"} onClick={() => run("drop", async () => { await executeBulkAirdrop(connection, wallet, dropMint, dropList.split("\n").map((l) => l.trim()).filter(Boolean)); alert("Batch airdrop sent!"); })} className="w-full bg-emerald-500 text-black font-black py-2 rounded-lg">
-          {busy === "drop" ? "Sending..." : "Send Batch Airdrop"}
-        </button>
-      </div>
+        <ToolCard n={2} icon={Snowflake} iconCls="text-sky-400" title="Revoke Freeze Authority" desc="Removes your power to freeze holders' tokens. Required by Meteora and Raydium pools, and by most buyers. Irreversible.">
+          <RunButton
+            busy={busy === "rf"}
+            onClick={() => run("rf", (s) => revokeAuthority(connection, wallet, ca, "freeze", s), "Revoke freeze authority permanently?")}
+          >
+            Revoke Freeze Authority
+          </RunButton>
+          <Result state={results.rf} />
+        </ToolCard>
 
-      {/* 4. SOL Rent Reclaimer */}
-      <div className="bg-[#08130e] border border-emerald-900/60 rounded-xl p-3.5 space-y-2.5 flex flex-col justify-between">
-        <div className="space-y-1.5">
-          <h3 className="font-black text-white flex items-center gap-1.5"><Coins className="w-4 h-4 text-yellow-400" /> 4. SOL Rent Reclaimer</h3>
-          <p className="text-[11px] text-emerald-200/70">Closes empty 0-balance SPL token accounts in your wallet to recover ~0.002039 SOL per account.</p>
-        </div>
-        <button type="button" disabled={busy === "rent"} onClick={() => run("rent", async () => { const n = await executeReclaimRent(connection, wallet); alert(`Reclaimed rent from ${n} empty accounts!`); })} className="w-full bg-yellow-400 text-black font-black py-2 rounded-lg">
-          {busy === "rent" ? "Reclaiming..." : "Reclaim Empty Account SOL"}
-        </button>
-      </div>
+        <ToolCard n={3} icon={FileLock2} title="Make Metadata Immutable" desc="Locks the coin's name, ticker and logo forever, so they can't be swapped later. Irreversible.">
+          <RunButton
+            busy={busy === "lm"}
+            onClick={() => run("lm", (s) => lockMetadata(connection, wallet, ca, s), "Lock name, ticker and logo forever?")}
+          >
+            Lock Metadata Forever
+          </RunButton>
+          <Result state={results.lm} />
+        </ToolCard>
 
-      {/* 5. Live Wallet Holdings Inspector */}
-      <div className="bg-[#08130e] border border-emerald-900/60 rounded-xl p-3.5 space-y-2">
-        <h3 className="font-black text-white flex items-center gap-1.5"><Wallet className="w-4 h-4 text-emerald-400" /> 5. Wallet Holdings Scanner</h3>
-        <input value={inspectAddr} onChange={(e) => setInspectAddr(e.target.value)} placeholder="Any Solana Wallet Address..." className="w-full bg-[#040a07] border border-emerald-900/70 rounded-lg px-2.5 py-1.5 text-white outline-none" />
-        <button type="button" disabled={busy === "wal"} onClick={() => run("wal", async () => setWalletOut(await inspectWalletHoldings(connection, inspectAddr || wallet.publicKey?.toString())))} className="w-full bg-emerald-500/20 border border-emerald-500/50 text-emerald-300 font-black py-2 rounded-lg">
-          {busy === "wal" ? "Scanning..." : "Scan Wallet Balances"}
-        </button>
-        {walletOut && (
-          <div className="bg-[#040a07] rounded-lg p-2 text-[11px]">
-            <p>SOL: <b className="text-emerald-400">{walletOut.sol.toFixed(4)} SOL</b> • Token Accts: <b>{walletOut.totalAccounts}</b></p>
-          </div>
-        )}
-      </div>
+        <ToolCard n={4} icon={Flame} iconCls="text-red-400" title="Token Burner" desc="Permanently destroys tokens from your wallet, reducing total supply.">
+          <Field type="text" inputMode="decimal" value={burnAmt} onChange={(e) => setBurnAmt(e.target.value)} placeholder="Amount to burn" />
+          <RunButton
+            tone="red"
+            busy={busy === "burn"}
+            onClick={() => run("burn", (s) => burnTokens(connection, wallet, ca, burnAmt, s), `Burn ${burnAmt || "these"} tokens permanently?`)}
+          >
+            Burn From My Wallet
+          </RunButton>
+          <Result state={results.burn} />
+        </ToolCard>
 
-      {/* 6. Quick Authority Revoke Verifier */}
-      <div className="bg-[#08130e] border border-emerald-900/60 rounded-xl p-3.5 space-y-2 flex flex-col justify-between">
-        <div className="space-y-1">
-          <h3 className="font-black text-white flex items-center gap-1.5"><FileText className="w-4 h-4 text-emerald-400" /> 6. LP & Mint Audit Badge</h3>
-          <p className="text-[11px] text-emerald-200/70">Verify any SPL contract address before adding liquidity or sharing with DexScreener.</p>
-        </div>
-        <button type="button" onClick={() => { if (!scanMint) return alert("Enter a CA in Tool #1 first"); run("scan", async () => setScanOut(await inspectTokenSafety(connection, scanMint))); }} className="w-full bg-[#040a07] border border-emerald-700/70 text-emerald-300 font-black py-2 rounded-lg">
-          Run Instant Contract Audit
-        </button>
+        <ToolCard n={5} icon={PlusCircle} title="Mint More Supply" desc="Mints new tokens to your wallet. Only works while you still hold the mint authority.">
+          <Field type="text" inputMode="decimal" value={mintAmt} onChange={(e) => setMintAmt(e.target.value)} placeholder="Amount to mint" />
+          <RunButton busy={busy === "mint"} onClick={() => run("mint", (s) => mintMore(connection, wallet, ca, mintAmt, s))}>
+            Mint Tokens
+          </RunButton>
+          <Result state={results.mint} />
+        </ToolCard>
+
+        <ToolCard n={6} icon={Send} title="Token Airdropper" desc="Send any SPL token to up to 500 wallets. Missing token accounts are created automatically (~0.002 SOL each). One wallet approval.">
+          <Field value={dropMint} onChange={(e) => setDropMint(e.target.value)} placeholder="Token CA (blank = coin above)" />
+          <Field rows={4} value={dropList} onChange={(e) => setDropList(e.target.value)} placeholder={"wallet, amount (one per line)\n7xKX...AsU, 1000"} />
+          <RunButton busy={busy === "drop"} onClick={() => run("drop", (s) => airdropTokens(connection, wallet, dropMint.trim() || ca, dropList, s))}>
+            Send Airdrop{lines(dropList) ? ` (${lines(dropList)} wallets)` : ""}
+          </RunButton>
+          <Result state={results.drop} />
+        </ToolCard>
+
+        <ToolCard n={7} icon={Coins} iconCls="text-yellow-400" title="SOL Multi-Sender" desc="Pay team, KOLs or winners in SOL: up to 500 wallets, 18 per transaction, one wallet approval.">
+          <Field rows={4} value={solList} onChange={(e) => setSolList(e.target.value)} placeholder={"wallet, SOL amount (one per line)\n7xKX...AsU, 0.05"} />
+          <RunButton tone="yellow" busy={busy === "sol"} onClick={() => run("sol", (s) => multiSendSol(connection, wallet, solList, s))}>
+            Send SOL{lines(solList) ? ` (${lines(solList)} wallets)` : ""}
+          </RunButton>
+          <Result state={results.sol} />
+        </ToolCard>
+
+        <ToolCard n={8} icon={Coins} iconCls="text-yellow-400" title="SOL Rent Reclaimer" desc="Closes your empty token accounts (both SPL and Token-2022) and returns their rent SOL to you.">
+          {reclaimInfo && (
+            <p className="text-[11px] text-emerald-200/80 bg-[#040a07] rounded-lg p-2">
+              {reclaimInfo.count
+                ? <>Found <b className="text-white">{reclaimInfo.count}</b> empty accounts holding <b className="text-yellow-300">{reclaimInfo.sol.toFixed(5)} SOL</b>.</>
+                : "No empty token accounts in your wallet."}
+            </p>
+          )}
+          <RunButton
+            tone="yellow"
+            busy={busy === "rent"}
+            onClick={() =>
+              run("rent", async (s) => {
+                const out = await reclaimRent(connection, wallet, s);
+                previewReclaim(connection, wallet.publicKey).then(setReclaimInfo).catch(() => {});
+                return out;
+              })
+            }
+          >
+            Reclaim My SOL
+          </RunButton>
+          <Result state={results.rent} />
+        </ToolCard>
       </div>
     </div>
   );

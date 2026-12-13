@@ -18,9 +18,11 @@ const HTMLISH = /<!DOCTYPE|<html/i;
 
 // Runs fn(connection) on each RPC in turn until one succeeds. fn should only do reads
 // (and return problems as values): any throw is treated as "this server failed".
-export async function withRpc(fn) {
+// opts.skip: hosts to leave out (publicnode returns an empty list for getSignaturesForAddress)
+export async function withRpc(fn, opts = {}) {
   let lastErr = null;
-  for (const url of rpcUrls()) {
+  const skip = opts.skip || [];
+  for (const url of rpcUrls().filter((u) => !skip.some((h) => u.includes(h)))) {
     try {
       return await fn(new Connection(url, { commitment: "confirmed", disableRetryOnRateLimit: true }), url);
     } catch (err) {

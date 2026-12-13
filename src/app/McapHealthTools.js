@@ -30,7 +30,7 @@ export default function McapHealthTools() {
     <>
       <div className="bg-[#08130e] border border-emerald-900/60 rounded-xl p-3.5 space-y-2">
         <h3 className="font-black text-white flex items-center gap-1.5">
-          <TrendingUp className="w-4 h-4 text-emerald-400" /> 13. MCap Multiplier &amp; Target
+          <TrendingUp className="w-4 h-4 text-emerald-400" /> 15. MCap Multiplier &amp; Target
         </h3>
         <div className="grid grid-cols-3 gap-1.5">
           <div>
@@ -55,7 +55,7 @@ export default function McapHealthTools() {
 
       <div className="bg-[#08130e] border border-emerald-900/60 rounded-xl p-3.5 space-y-2">
         <h3 className="font-black text-white flex items-center gap-1.5">
-          <ShieldCheck className="w-4 h-4 text-yellow-400" /> 14. Liquidity-to-MCap Health
+          <ShieldCheck className="w-4 h-4 text-yellow-400" /> 16. Liquidity-to-MCap Health
         </h3>
         <div className="grid grid-cols-2 gap-2">
           <div>

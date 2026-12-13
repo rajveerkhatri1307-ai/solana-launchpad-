@@ -46,3 +46,12 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   (duplicates make Solana reject the transaction). Token-2022 mints are not supported.
 - A pool costs about 0.05 SOL in total (measured by simulation); the route simulates before
   returning transactions, and the page re-sends signed transactions until confirmed.
+
+## Tools tab (paid)
+
+- 27 tools in `src/app/tools/` (count in `tools/toolCount.js`); shared Solana logic in
+  `tools/solanaTools.js` simulates every transaction before the wallet signs.
+- The pass is verified on-chain by `/api/tools-pass`: a payment of exactly 0.015 SOL
+  (6 months) or 0.02 SOL (1 year) to `NEXT_PUBLIC_TREASURY_WALLET`. Phantom's Lighthouse,
+  Memo and ComputeBudget instructions are ignored. Skip publicnode there (it returns empty
+  signature history).

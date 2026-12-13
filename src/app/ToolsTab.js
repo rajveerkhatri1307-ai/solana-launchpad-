@@ -7,20 +7,19 @@ import OnChainTools from "./tools/OnChainTools";
 import ScannerTools from "./tools/ScannerTools";
 import PlannerTools from "./tools/PlannerTools";
 import GrowthTools from "./tools/GrowthTools";
+import { TOOL_COUNT } from "./tools/toolCount";
 
 const TABS = [
-  { id: "onchain", label: "1. On-Chain SPL (6)", icon: Wrench },
-  { id: "scanners", label: "2. Whale & Audit (6)", icon: Shield },
-  { id: "planners", label: "3. LP & Math (7)", icon: Calculator },
-  { id: "growth", label: "4. Launch & Logo Kit (5)", icon: Megaphone },
+  { id: "onchain", label: "Creator Actions (8)", icon: Wrench },
+  { id: "scanners", label: "Scan & Audit (6)", icon: Shield },
+  { id: "planners", label: "Calculators (7)", icon: Calculator },
+  { id: "growth", label: "Launch Kit (6)", icon: Megaphone },
 ];
 
 export default function ToolsTab() {
   const [cat, setCat] = useState("onchain");
 
-  return (
-    <ToolsGate>
-      <div className="space-y-3">
+  const nav = (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
             {TABS.map((t) => {
@@ -44,10 +43,14 @@ export default function ToolsTab() {
             })}
           </div>
           <span className="text-[11px] font-black text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 px-2.5 py-1 rounded-lg">
-            24 Pro Tools Unlocked
+            {TOOL_COUNT} Pro Tools
           </span>
         </div>
+  );
 
+  return (
+    <ToolsGate nav={nav}>
+      <div className="space-y-3">
         {cat === "onchain" && <OnChainTools />}
         {cat === "scanners" && <ScannerTools />}
         {cat === "planners" && <PlannerTools />}
