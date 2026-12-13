@@ -14,7 +14,6 @@ const CATALOG = [
   { name: "Backpack", url: "https://backpack.app/downloads", color: "#e33e3f" },
   { name: "OKX Wallet", url: "https://www.okx.com/web3", color: "#111111" },
   { name: "Coinbase Wallet", url: "https://www.coinbase.com/wallet/downloads", color: "#0052ff" },
-  { name: "Trust", url: "https://trustwallet.com/download", color: "#0500ff" },
   { name: "Magic Eden", url: "https://wallet.magiceden.io", color: "#e42575" },
   { name: "Binance Wallet", url: "https://www.binance.com/en/web3wallet", color: "#f0b90b" },
   { name: "Glow", url: "https://glow.app", color: "#a855f7" },
@@ -30,6 +29,7 @@ const CATALOG = [
 // Recommended for India: wallets where you can buy crypto inside the app and pay with UPI
 // (Google Pay, PhonePe, Paytm or any UPI app) through their payment partners. KYC needed.
 const RECOMMENDED = [
+  { name: "Trust", url: "https://trustwallet.com/download", guide: "https://trustwallet.com/blog/announcements/local-payment-methods", color: "#0500ff", note: "Buy crypto in the app with UPI or IMPS" },
   { name: "Bitget Wallet", url: "https://web3.bitget.com/en/wallet-download", guide: "https://web3.bitget.com/en/academy/how-to-buy-usdt-in-india", color: "#00f0ff", note: "Buy crypto in the app with UPI" },
   { name: "Zengo", url: "https://zengo.com", guide: "https://zengo.com/buy/solana-sol/buy-sol-with-upi/", color: "#1f2a44", note: "Buy SOL in the app with UPI" },
 ];
