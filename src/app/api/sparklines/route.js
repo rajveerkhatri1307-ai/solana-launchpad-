@@ -21,6 +21,8 @@ const POOLS = new Map(); // mint -> pool address
 const QUEUE = new Map(); // addr -> { addr, pair, wantedAt }
 const PAUSED = new Map(); // origin -> until
 const HOST_LOG = new Map(); // origin -> { status, at }
+const TRACES = new Map(); // addr -> steps of its last attempt (for coins that ended empty)
+let currentTrace = null;
 let workerRunning = false;
 let lastGtCall = 0;
 
@@ -33,7 +35,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function getJson(url, headers) {
   const origin = new URL(url).origin;
-  if (Date.now() < (PAUSED.get(origin) || 0)) return null;
+  if (Date.now() < (PAUSED.get(origin) || 0)) {
+    if (currentTrace) currentTrace.push(`paused ${origin}`);
+    return null;
+  }
   if (origin === new URL(GT).origin) {
     const wait = lastGtCall + GT_GAP_MS - Date.now();
     if (wait > 0) await sleep(wait);
@@ -42,11 +47,13 @@ async function getJson(url, headers) {
   try {
     const r = await fetch(url, { headers, cache: "no-store", signal: AbortSignal.timeout(6000) });
     HOST_LOG.set(origin, { status: r.status, at: new Date().toISOString() });
+    if (currentTrace) currentTrace.push(`${r.status} ${url.replace(/^https:\/\//, "").slice(0, 110)}`);
     if (r.status === 429) PAUSED.set(origin, Date.now() + 60000);
     if (r.status === 403) PAUSED.set(origin, Date.now() + 600000);
     return r.ok ? await r.json() : null;
   } catch (e) {
     HOST_LOG.set(origin, { status: String(e?.name || "error"), at: new Date().toISOString() });
+    if (currentTrace) currentTrace.push(`${e?.name || "error"} ${url.replace(/^https:\/\//, "").slice(0, 110)}`);
     return null;
   }
 }
@@ -96,13 +103,19 @@ async function solanaLine(addr, pair) {
     const pts = await fromPumpFun(addr);
     if (pts.length >= 2) return pts;
   }
-  let pool = POOLS.get(addr) || (pair && pair !== addr ? pair : "");
-  if (!pool) {
-    const j = await getJson(`${GT}/tokens/${encodeURIComponent(addr)}/pools?page=1`, GT_HEADERS);
-    pool = j?.data?.[0]?.attributes?.address || "";
-    if (pool) POOLS.set(addr, pool);
+  const known = POOLS.get(addr) || (pair && pair !== addr ? pair : "");
+  if (known) {
+    const pts = await fromGecko(known);
+    if (pts.length >= 2) return pts;
   }
-  return pool ? fromGecko(pool) : [];
+  // The pool we had may not be indexed by GeckoTerminal: ask it for the coin's own top pool
+  const j = await getJson(`${GT}/tokens/${encodeURIComponent(addr)}/pools?page=1`, GT_HEADERS);
+  const gtPool = j?.data?.[0]?.attributes?.address || "";
+  if (gtPool && gtPool !== known) {
+    POOLS.set(addr, gtPool);
+    return fromGecko(gtPool);
+  }
+  return [];
 }
 
 async function runWorker() {
@@ -114,7 +127,12 @@ async function runWorker() {
       const next = [...QUEUE.values()].sort((a, b) => a.wantedAt - b.wantedAt)[0];
       QUEUE.delete(next.addr);
       if (Date.now() - next.wantedAt > 600000) continue;
+      currentTrace = [];
       const pts = await solanaLine(next.addr, next.pair).catch(() => []);
+      if (pts.length < 2) TRACES.set(next.addr, { at: new Date().toISOString(), steps: currentTrace });
+      else TRACES.delete(next.addr);
+      currentTrace = null;
+      if (TRACES.size > 30) TRACES.delete(TRACES.keys().next().value);
       const gtPaused = Date.now() < (PAUSED.get(new URL(GT).origin) || 0);
       // A paused data host is not "no data": leave it uncached so it is retried
       if (pts.length >= 2 || !gtPaused) CACHE.set(next.addr, { pts, ts: Date.now() });
@@ -202,5 +220,6 @@ export async function GET(request) {
       [...PAUSED].filter(([, until]) => until > Date.now()).map(([h, until]) => [h, new Date(until).toISOString()])
     ),
     lastReplyByHost: Object.fromEntries(HOST_LOG),
+    emptyCoins: Object.fromEntries([...TRACES].slice(-12)),
   });
 }

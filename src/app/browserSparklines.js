@@ -37,12 +37,18 @@ const rowsOf = (j) => {
 };
 
 async function lineFor(addr, pair) {
-  let pool = pair && pair !== addr ? pair : "";
-  if (!pool) {
-    const j = await gt(`${GT}/tokens/${encodeURIComponent(addr)}/pools?page=1`);
-    pool = j?.data?.[0]?.attributes?.address || "";
+  const known = pair && pair !== addr ? pair : "";
+  if (known) {
+    const pts = await linePool(known);
+    if (pts.length >= 2) return pts;
   }
-  if (!pool) return [];
+  // The pool we had may not be indexed by GeckoTerminal: use the coin's own top pool
+  const j = await gt(`${GT}/tokens/${encodeURIComponent(addr)}/pools?page=1`);
+  const pool = j?.data?.[0]?.attributes?.address || "";
+  return pool && pool !== known ? linePool(pool) : [];
+}
+
+async function linePool(pool) {
   const base = `${GT}/pools/${encodeURIComponent(pool)}/ohlcv/minute`;
   const m5 = rowsOf(await gt(`${base}?aggregate=5&limit=288`));
   const day = last24h(m5);
