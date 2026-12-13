@@ -14,6 +14,7 @@ import { useChartHistory, TIMEFRAMES, BINANCE_SYMBOLS } from "./useChartHistory"
 import { formatExactPrice } from "./chartHelpers";
 import { cleanCandles, technicalRead, keyLevels, volumeProfile } from "./analyzerMath";
 import { fakeReason } from "./coinQuality";
+import { setChartFocus } from "./gtPriority";
 
 // Full-screen Coin Analyzer: opens when any coin is clicked. Every figure is real:
 // candles from Binance / GeckoTerminal / pump.fun / on-chain swaps, pool stats from
@@ -110,14 +111,17 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
     setPoolStats(null);
   }, [coin, initialPair]);
 
-  // Full-screen page: lock the page behind it and close on Escape
+  // Full-screen page: lock the page behind it, give its chart this browser's GeckoTerminal
+  // allowance, and close on Escape
   useEffect(() => {
     if (!coin) return;
+    setChartFocus(true);
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const onKey = (e) => e.key === "Escape" && onClose?.();
     window.addEventListener("keydown", onKey);
     return () => {
+      setChartFocus(false);
       document.body.style.overflow = prev;
       window.removeEventListener("keydown", onKey);
     };

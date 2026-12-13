@@ -143,10 +143,12 @@ export function useChartHistory({
         // so the chart asks directly too and keeps whichever real series is longer.
         const GT_TF = { "1m": ["minute", 1], "5m": ["minute", 5], "15m": ["minute", 15], "1h": ["hour", 1], "4h": ["hour", 4], "1d": ["day", 1] };
         const gtBase = "https://api.geckoterminal.com/api/v2/networks/solana";
-        const gtGet = (url) =>
+        const gtOnce = (url) =>
           fetch(url, { headers: { Accept: "application/json;version=20230302" }, signal: AbortSignal.timeout(10000) })
             .then((r) => (r.ok ? r.json() : null))
             .catch(() => null);
+        // One retry: a busy moment (429, which browsers report as a network error) often clears fast
+        const gtGet = async (url) => (await gtOnce(url)) || (await new Promise((r) => setTimeout(r, 2500)).then(() => gtOnce(url)));
         const browserCandles = async (wantTf) => {
           if (!isSolana || !GT_TF[wantTf]) return new Array();
           let pool = poolToUse || gtPoolRef.current;

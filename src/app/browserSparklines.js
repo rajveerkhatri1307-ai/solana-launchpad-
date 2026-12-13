@@ -1,4 +1,5 @@
 "use client";
+import { waitWhileChartOpen } from "./gtPriority";
 
 // Backup source for the coin table: fetches real 24h lines straight from GeckoTerminal
 // in the visitor's browser, for coins the server still has not delivered (data sites
@@ -41,6 +42,7 @@ let pausedUntil = 0;
 let lastCall = 0;
 
 async function gt(url) {
+  await waitWhileChartOpen();
   const wait = Math.max(pausedUntil, lastCall + GAP_MS) - Date.now();
   if (wait > 0) await new Promise((r) => setTimeout(r, wait));
   lastCall = Date.now();
@@ -49,6 +51,8 @@ async function gt(url) {
     if (r.status === 429) pausedUntil = Date.now() + 60000;
     return r.ok ? await r.json() : null;
   } catch {
+    // GeckoTerminal's 429 replies carry no CORS header, so a refusal surfaces as a network error
+    pausedUntil = Date.now() + 30000;
     return null;
   }
 }

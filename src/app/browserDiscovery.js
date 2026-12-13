@@ -1,6 +1,7 @@
 "use client";
 
 import { isGenuine } from "./coinQuality";
+import { waitWhileChartOpen } from "./gtPriority";
 
 // More real coins, found by each visitor's own browser. GeckoTerminal rate-limits Hostinger's
 // shared server address, so the server's lists miss many of the day's runners. A browser has
@@ -65,6 +66,7 @@ export function startBrowserDiscovery(onBatch, everyMs = 180000) {
   const run = async () => {
     for (const path of FEEDS) {
       if (stopped) return;
+      await waitWhileChartOpen();
       if (document.visibilityState === "visible") {
         try {
           const r = await fetch(`${GT}/${path}`, { headers: { Accept: "application/json;version=20230302" }, signal: AbortSignal.timeout(10000) });
