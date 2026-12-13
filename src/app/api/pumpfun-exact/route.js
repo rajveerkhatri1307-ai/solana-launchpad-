@@ -1,3 +1,4 @@
+import { observePrices } from "../priceObs";
 import { NextResponse } from "next/server";
 import { getSolUsd } from "../solUsd";
 
@@ -240,6 +241,7 @@ export async function GET() {
 
   if (list.length > 0) {
     EXACT_PUMP_CACHE = list;
+    observePrices(list);
     EXACT_PUMP_TS = Date.now();
   }
 

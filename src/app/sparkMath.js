@@ -1,6 +1,6 @@
 // Shared by the server route and the browser fetcher: real 24h closes, thinned for display.
 export const DAY_SEC = 86400;
-export const MAX_POINTS = 320;
+export const MAX_POINTS = 200;
 
 export function last24h(rows) {
   const cutoff = Math.floor(Date.now() / 1000) - DAY_SEC;
@@ -41,7 +41,7 @@ export function downsample(rows) {
 
 // [[unixSec, close], ...] oldest -> newest
 export function finish(rows) {
-  return downsample(rows).map((r) => [r.t, r.c]);
+  return downsample(rows).map((r) => [r.t, Number(r.c.toPrecision(6))]);
 }
 
 

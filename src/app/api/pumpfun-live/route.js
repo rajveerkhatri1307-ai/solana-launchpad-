@@ -1,3 +1,4 @@
+import { observePrices } from "../priceObs";
 import { NextResponse } from "next/server";
 
 export const dynamic = "force-dynamic";
@@ -212,6 +213,7 @@ export async function GET() {
 
   if (list.length > 0) {
     GAINERS_CACHE = list;
+    observePrices(list);
     GAINERS_CACHE_TS = Date.now();
   }
 

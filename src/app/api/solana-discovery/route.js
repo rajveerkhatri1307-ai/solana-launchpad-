@@ -1,3 +1,4 @@
+import { observePrices } from "../priceObs";
 import { NextResponse } from "next/server";
 
 export const revalidate = 20;
@@ -146,5 +147,6 @@ export async function GET() {
     } catch {}
   }
 
+  observePrices(coins);
   return NextResponse.json({ coins });
 }

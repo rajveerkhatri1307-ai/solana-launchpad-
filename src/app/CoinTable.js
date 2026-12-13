@@ -302,7 +302,8 @@ export default function CoinTable({
         const addr = c?.baseToken?.address || "";
         if (!addr || Number(c?.priceUsd || 0) <= 0) return false;
         const cached = SPARKLINE_CACHE.get(addr);
-        return !cached || Date.now() - cached.ts > 600000;
+        // Lines grow every minute on the server, so refresh them every 60s
+        return !cached || Date.now() - cached.ts > 60000;
       })
       .map((c) => ({
         addr: c.baseToken.address,
@@ -333,8 +334,8 @@ export default function CoinTable({
       } catch {}
       if (cancelled) return;
 
-      // This browser helps straight away (rows on screen are picked first by the queue)
-      const stale = candidates.filter((x) => x.addr.length >= 32 && !SPARKLINE_CACHE.has(x.addr));
+      // Rows on screen with no line yet: this browser also asks GeckoTerminal for full-day history
+      const stale = candidates.filter((x) => x.addr.length >= 32 && !SPARKLINE_CACHE.has(x.addr) && isOnScreen(x.addr));
       if (stale.length > 0) {
         queueBrowserSparks(
           stale,
