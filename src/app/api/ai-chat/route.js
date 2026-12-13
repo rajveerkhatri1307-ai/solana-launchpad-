@@ -245,7 +245,7 @@ async function geminiWebSearch(query) {
     const j = await res.json().catch(() => ({}));
     if (!res.ok) {
       lastErr = httpError(res.status, j?.error?.message || `HTTP ${res.status}`);
-      if (res.status === 404) continue;
+      if (res.status === 404 || res.status === 503 || res.status === 500) continue;
       throw lastErr;
     }
     const cand = j.candidates?.[0];
@@ -584,6 +584,7 @@ async function runGemini(send, history, last, ctx) {
   ];
   let modelIdx = 0;
   let plainMode = false;
+  let overloadRetries = 0;
   for (let turn = 0; turn < 6; turn++) {
     const parts = [];
     let wroteText = false;
@@ -614,6 +615,14 @@ async function runGemini(send, history, last, ctx) {
       // That model name isn't available for this key: try the next one
       if (!parts.length && (err.status === 404 || (err.status === 400 && /model/i.test(err.message))) && modelIdx < GEMINI_MODELS.length - 1) {
         modelIdx++;
+        turn--;
+        continue;
+      }
+      // Google overloaded (503/500): switch to the other model, then wait and retry (up to 3 times)
+      if (!parts.length && (err.status === 503 || err.status === 500) && overloadRetries < 3) {
+        overloadRetries++;
+        if (turn === 0 && GEMINI_MODELS.length > 1) modelIdx = (modelIdx + 1) % GEMINI_MODELS.length;
+        else await new Promise((r) => setTimeout(r, 1500 * overloadRetries));
         turn--;
         continue;
       }
