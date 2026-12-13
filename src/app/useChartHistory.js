@@ -40,6 +40,7 @@ export function useChartHistory({
   const activeAddrRef = useRef(addr);
   activeAddrRef.current = addr;
   const gtPoolRef = useRef("");
+  const fewBarsRef = useRef({}); // remembers which coin/timeframes lacked history
 
   useEffect(() => {
     if (!coin || !addr) return;
@@ -161,8 +162,16 @@ export function useChartHistory({
           if (!Array.isArray(rows)) return new Array();
           return rows.map((r) => ({ time: Number(r[0]), open: Number(r[1]), high: Number(r[2]), low: Number(r[3]), close: Number(r[4]), volume: Number(r[5] || 0) }));
         };
+        // The browser answer usually arrives in about a second; the server (often rate-limited
+        // on shared hosting) is only waited for when the browser got too few bars, and at most 12s
         const bothSources = async (wantTf) => {
-          const [srv, gt] = await Promise.all([fetchServerCandles(wantTf, poolToUse).catch(() => new Array()), browserCandles(wantTf)]);
+          const srvP = Promise.race([
+            fetchServerCandles(wantTf, poolToUse).catch(() => new Array()),
+            new Promise((res) => setTimeout(() => res(new Array()), 12000)),
+          ]);
+          const gt = await browserCandles(wantTf).catch(() => new Array());
+          if (gt.length >= 30) return gt;
+          const srv = await srvP;
           return gt.length > srv.length ? gt : srv;
         };
 
@@ -177,16 +186,22 @@ export function useChartHistory({
             seriesTf = "1m";
           }
         } else {
-          series = await bothSources(tf);
-          // Young coin: macro timeframe has too few real bars -> use real 5m / 1m bars instead
-          if (series.length < 8 && (tf === "1d" || tf === "4h" || tf === "1h" || tf === "15m")) {
-            for (const finer of ["5m", "1m"]) {
-              if (series.length >= 8) break;
-              const alt = await bothSources(finer);
-              if (alt.length > series.length) {
-                series = alt;
-                seriesTf = finer;
-              }
+          // Young coin: a long timeframe may have too few real bars, so the real 5m bars are
+          // fetched at the same time and used instead when needed
+          const macro = tf === "1d" || tf === "4h" || tf === "1h" || tf === "15m";
+          const needFiner = macro && (fewBarsRef.current[`${requestedAddr}:${tf}`] ?? true);
+          const [main, five] = await Promise.all([bothSources(tf), needFiner ? bothSources("5m") : Promise.resolve(new Array())]);
+          series = main;
+          if (macro) fewBarsRef.current[`${requestedAddr}:${tf}`] = main.length < 8;
+          if (series.length < 8 && five.length > series.length) {
+            series = five;
+            seriesTf = "5m";
+          }
+          if (series.length < 8 && macro) {
+            const one = await bothSources("1m");
+            if (one.length > series.length) {
+              series = one;
+              seriesTf = "1m";
             }
           }
           // Brand-new coin: build 1m candles straight from individual on-chain swaps
@@ -241,7 +256,7 @@ export function useChartHistory({
       }
     };
     guarded();
-    const timer = setInterval(guarded, 15000);
+    const timer = setInterval(guarded, 20000);
     return () => {
       cancelled = true;
       clearInterval(timer);
