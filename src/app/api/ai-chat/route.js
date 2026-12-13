@@ -7,11 +7,16 @@ export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
-// pump.royal AI Copilot, powered by Claude.
-// Needs ANTHROPIC_API_KEY in Hostinger's environment variables. Optional:
-//   COPILOT_MODEL        (default claude-opus-5-5)
+// pump.royal AI Copilot. Uses whichever AI key is set in Hostinger's environment variables:
+//   GEMINI_API_KEY     free key from Google AI Studio (aistudio.google.com/apikey), no card needed
+//   ANTHROPIC_API_KEY  paid Claude key (used instead of Gemini when set)
+// Optional:
+//   GEMINI_MODEL         (default: gemini-flash-latest, then gemini-2.5-flash)
+//   COPILOT_MODEL        Claude model (default claude-opus-5-5)
 //   COPILOT_DAILY_LIMIT  (max messages per day for the whole site, default 1500)
 const MODEL = process.env.COPILOT_MODEL || "claude-opus-5-5";
+const GEMINI_BASE = process.env.GEMINI_BASE_URL || "https://generativelanguage.googleapis.com";
+const GEMINI_MODELS = process.env.GEMINI_MODEL ? [process.env.GEMINI_MODEL] : ["gemini-flash-latest", "gemini-2.5-flash"];
 const DAILY_LIMIT = Number(process.env.COPILOT_DAILY_LIMIT || 1500);
 const PER_IP_PER_HOUR = 40;
 
@@ -62,7 +67,7 @@ Why people choose pump.royal (state these honestly; never invent competitor pric
 - search_coins: find Solana coins by name or ticker with live price, market cap and liquidity.
 - get_sol_price: live SOL/USD.
 - navigate: show the user a button to a section of the site or the create-coin form. Use it when your answer points them somewhere on pump.royal.
-- web_search: for current events, news, or facts you don't know. Prefer the site tools for coin data.
+- web_search (only when available): for current events, news, or facts you don't know. Prefer the site tools for coin data. If you have no web search, say you can't look up live news.
 The <site_context> block in the user's message is live data from the page they're on (their wallet, the coins on screen, their created coins). Use it naturally; don't recite it.
 
 # Rules
@@ -244,7 +249,8 @@ function contextBlock(ctx) {
 }
 
 export async function POST(req) {
-  if (!process.env.ANTHROPIC_API_KEY) return Response.json({ nokey: true });
+  const provider = process.env.ANTHROPIC_API_KEY ? "claude" : process.env.GEMINI_API_KEY ? "gemini" : null;
+  if (!provider) return Response.json({ nokey: true });
 
   const ip = (req.headers.get("x-forwarded-for") || "").split(",")[0].trim() || req.headers.get("x-real-ip") || "anon";
   const limited = allow(ip);
@@ -254,83 +260,21 @@ export async function POST(req) {
   const history = cleanHistory(body.messages);
   if (!history.length || history.at(-1).role !== "user") return Response.json({ error: "No question" }, { status: 400 });
   const last = history.pop();
-  const messages = [...history, { role: "user", content: [{ type: "text", text: contextBlock(body.context) }, { type: "text", text: last.content }] }];
-
-  const client = new Anthropic();
+  const ctx = contextBlock(body.context);
   const enc = new TextEncoder();
 
   const stream = new ReadableStream({
     async start(controller) {
       const send = (obj) => controller.enqueue(enc.encode(JSON.stringify(obj) + "\n"));
+      send({ t: "p", v: provider === "claude" ? "Claude" : "Gemini" });
       try {
-        let retries = 0;
-        for (let turn = 0; turn < 6; turn++) {
-          const s = client.beta.messages.stream({
-            model: MODEL,
-            max_tokens: 4096,
-            betas: ["server-side-fallback-2026-07-01"],
-            fallbacks: "default",
-            output_config: { effort: "low" },
-            system: [{ type: "text", text: SYSTEM_PROMPT, cache_control: { type: "ephemeral" } }],
-            tools: TOOLS,
-            messages,
-          });
-          let wroteText = false;
-          s.on("text", (t) => {
-            wroteText = true;
-            send({ t: "d", v: t });
-          });
-          s.on("streamEvent", (ev) => {
-            if (ev.type === "content_block_start" && (ev.content_block.type === "tool_use" || ev.content_block.type === "server_tool_use")) {
-              const label = TOOL_STATUS[ev.content_block.name];
-              if (label) send({ t: "s", v: label });
-            }
-          });
-
-          let msg;
-          try {
-            msg = await s.finalMessage();
-            retries = 0;
-          } catch (err) {
-            if (err instanceof Anthropic.APIError || retries++ >= 1) throw err;
-            continue; // unparseable tool input or dropped connection: re-issue this turn once
-          }
-
-          if (msg.stop_reason === "refusal") {
-            send({ t: "d", v: "\n\nI can't help with that one, but ask me anything about pump.royal or Solana." });
-            break;
-          }
-          if (msg.stop_reason === "pause_turn") {
-            messages.push({ role: "assistant", content: msg.content });
-            continue;
-          }
-          const uses = msg.content.filter((b) => b.type === "tool_use");
-          if (!uses.length || msg.stop_reason !== "tool_use") break;
-
-          messages.push({ role: "assistant", content: msg.content });
-          const results = await Promise.all(
-            uses.map(async (u) => {
-              const input = u.input && typeof u.input === "object" ? u.input : null;
-              if (!input) return { type: "tool_result", tool_use_id: u.id, is_error: true, content: JSON.stringify({ INVALID_JSON: String(u.input) }) };
-              if (u.name === "navigate" && SECTIONS.includes(input.section)) {
-                send({ t: "a", section: input.section, label: String(input.label || "Open").slice(0, 40) });
-              }
-              try {
-                const out = await runTool(u.name, input);
-                return { type: "tool_result", tool_use_id: u.id, content: JSON.stringify(out).slice(0, 12000) };
-              } catch (e) {
-                return { type: "tool_result", tool_use_id: u.id, is_error: true, content: `Tool failed: ${String(e?.message || e).slice(0, 300)}` };
-              }
-            })
-          );
-          messages.push({ role: "user", content: results });
-          if (wroteText) send({ t: "d", v: "\n\n" });
-        }
+        if (provider === "claude") await runClaude(send, history, last, ctx);
+        else await runGemini(send, history, last, ctx);
       } catch (err) {
         let msg = "The AI is having trouble right now. Please try again in a moment.";
-        if (err instanceof Anthropic.RateLimitError) msg = "The AI is very busy right now. Please try again in a minute.";
-        else if (err instanceof Anthropic.AuthenticationError) msg = "The AI isn't set up correctly on the server (API key problem).";
-        console.error("[ai-chat]", err?.status || "", String(err?.message || err).slice(0, 300));
+        if (err instanceof Anthropic.RateLimitError || err?.status === 429) msg = "The AI is very busy right now. Please try again in a minute.";
+        else if (err instanceof Anthropic.AuthenticationError || err?.status === 401 || err?.status === 403) msg = "The AI isn't set up correctly on the server (API key problem).";
+        console.error("[ai-chat]", provider, err?.status || "", String(err?.message || err).slice(0, 300));
         send({ t: "e", v: msg });
       } finally {
         send({ t: "done" });
@@ -342,4 +286,196 @@ export async function POST(req) {
   return new Response(stream, {
     headers: { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store", "X-Accel-Buffering": "no" },
   });
+}
+
+// Runs one tool call for either provider; shows navigate buttons in the chat.
+async function callTool(send, name, input) {
+  if (name === "navigate" && SECTIONS.includes(input?.section)) {
+    send({ t: "a", section: input.section, label: String(input.label || "Open").slice(0, 40) });
+  }
+  return runTool(name, input);
+}
+
+// ---------- Claude ----------
+async function runClaude(send, history, last, ctx) {
+  const client = new Anthropic();
+  const messages = [...history, { role: "user", content: [{ type: "text", text: ctx }, { type: "text", text: last.content }] }];
+  let retries = 0;
+  for (let turn = 0; turn < 6; turn++) {
+    const s = client.beta.messages.stream({
+      model: MODEL,
+      max_tokens: 4096,
+      betas: ["server-side-fallback-2026-07-01"],
+      fallbacks: "default",
+      output_config: { effort: "low" },
+      system: [{ type: "text", text: SYSTEM_PROMPT, cache_control: { type: "ephemeral" } }],
+      tools: TOOLS,
+      messages,
+    });
+    let wroteText = false;
+    s.on("text", (t) => {
+      wroteText = true;
+      send({ t: "d", v: t });
+    });
+    s.on("streamEvent", (ev) => {
+      if (ev.type === "content_block_start" && (ev.content_block.type === "tool_use" || ev.content_block.type === "server_tool_use")) {
+        const label = TOOL_STATUS[ev.content_block.name];
+        if (label) send({ t: "s", v: label });
+      }
+    });
+
+    let msg;
+    try {
+      msg = await s.finalMessage();
+      retries = 0;
+    } catch (err) {
+      if (err instanceof Anthropic.APIError || retries++ >= 1) throw err;
+      continue; // unparseable tool input or dropped connection: re-issue this turn once
+    }
+
+    if (msg.stop_reason === "refusal") {
+      send({ t: "d", v: "\n\nI can't help with that one, but ask me anything about pump.royal or Solana." });
+      return;
+    }
+    if (msg.stop_reason === "pause_turn") {
+      messages.push({ role: "assistant", content: msg.content });
+      continue;
+    }
+    const uses = msg.content.filter((b) => b.type === "tool_use");
+    if (!uses.length || msg.stop_reason !== "tool_use") return;
+
+    messages.push({ role: "assistant", content: msg.content });
+    const results = await Promise.all(
+      uses.map(async (u) => {
+        const input = u.input && typeof u.input === "object" ? u.input : null;
+        if (!input) return { type: "tool_result", tool_use_id: u.id, is_error: true, content: JSON.stringify({ INVALID_JSON: String(u.input) }) };
+        try {
+          const out = await callTool(send, u.name, input);
+          return { type: "tool_result", tool_use_id: u.id, content: JSON.stringify(out).slice(0, 12000) };
+        } catch (e) {
+          return { type: "tool_result", tool_use_id: u.id, is_error: true, content: `Tool failed: ${String(e?.message || e).slice(0, 300)}` };
+        }
+      })
+    );
+    messages.push({ role: "user", content: results });
+    if (wroteText) send({ t: "d", v: "\n\n" });
+  }
+}
+
+// ---------- Gemini (free tier) ----------
+const GEMINI_TOOLS = [
+  {
+    functionDeclarations: TOOLS.filter((t) => t.input_schema).map((t) => {
+      const props = t.input_schema.properties || {};
+      const decl = { name: t.name, description: t.description };
+      if (Object.keys(props).length) decl.parameters = { type: "object", properties: props, required: t.input_schema.required || [] };
+      return decl;
+    }),
+  },
+];
+const GEMINI_PROMPT =
+  SYSTEM_PROMPT + "\n\nYou have no web search in this deployment. For live coin data use lookup_token, search_coins and get_sol_price.";
+
+const httpError = (status, message) => Object.assign(new Error(message), { status });
+
+async function geminiStream(model, contents, onPart) {
+  const res = await fetch(`${GEMINI_BASE}/v1beta/models/${model}:streamGenerateContent?alt=sse`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: GEMINI_PROMPT }] },
+      contents,
+      tools: GEMINI_TOOLS,
+      generationConfig: { maxOutputTokens: 4096, temperature: 0.7 },
+    }),
+  });
+  if (!res.ok) {
+    const j = await res.json().catch(() => ({}));
+    throw httpError(res.status, j?.error?.message || `Gemini HTTP ${res.status}`);
+  }
+  const reader = res.body.getReader();
+  const dec = new TextDecoder();
+  let buf = "";
+  let finish = null;
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    let nl;
+    while ((nl = buf.indexOf("\n")) >= 0) {
+      const line = buf.slice(0, nl).trim();
+      buf = buf.slice(nl + 1);
+      if (!line.startsWith("data:")) continue;
+      let chunk;
+      try {
+        chunk = JSON.parse(line.slice(5).trim());
+      } catch {
+        continue;
+      }
+      const cand = chunk.candidates?.[0];
+      for (const part of cand?.content?.parts || []) onPart(part);
+      if (cand?.finishReason) finish = cand.finishReason;
+    }
+  }
+  return finish;
+}
+
+async function runGemini(send, history, last, ctx) {
+  const contents = [
+    ...history.map((m) => ({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] })),
+    { role: "user", parts: [{ text: ctx }, { text: last.content }] },
+  ];
+  let modelIdx = 0;
+  for (let turn = 0; turn < 6; turn++) {
+    const parts = [];
+    let wroteText = false;
+    let finish;
+    try {
+      finish = await geminiStream(GEMINI_MODELS[modelIdx], contents, (part) => {
+        parts.push(part);
+        if (typeof part.text === "string" && !part.thought && part.text) {
+          wroteText = true;
+          send({ t: "d", v: part.text });
+        }
+        if (part.functionCall) {
+          const label = TOOL_STATUS[part.functionCall.name];
+          if (label) send({ t: "s", v: label });
+        }
+      });
+    } catch (err) {
+      // Model name not available for this key: try the next one before giving up
+      if (!parts.length && (err.status === 404 || (err.status === 400 && /model/i.test(err.message))) && modelIdx < GEMINI_MODELS.length - 1) {
+        modelIdx++;
+        turn--;
+        continue;
+      }
+      throw err;
+    }
+
+    const calls = parts.filter((p) => p.functionCall);
+    if (!calls.length) {
+      if (!wroteText && /SAFETY|PROHIBITED|BLOCK/i.test(finish || "")) {
+        send({ t: "d", v: "I can't help with that one, but ask me anything about pump.royal or Solana." });
+      } else if (!wroteText) {
+        throw httpError(502, `Gemini returned no answer (${finish || "empty"})`);
+      }
+      return;
+    }
+
+    contents.push({ role: "model", parts }); // echoed back unchanged (keeps thought signatures)
+    const responses = await Promise.all(
+      calls.map(async ({ functionCall: fc }) => {
+        let out;
+        try {
+          out = await callTool(send, fc.name, fc.args && typeof fc.args === "object" ? fc.args : {});
+        } catch (e) {
+          out = { error: `Tool failed: ${String(e?.message || e).slice(0, 300)}` };
+        }
+        const text = JSON.stringify(out);
+        return { functionResponse: { name: fc.name, response: text.length > 12000 ? { result: text.slice(0, 12000) } : out } };
+      })
+    );
+    contents.push({ role: "user", parts: responses });
+    if (wroteText) send({ t: "d", v: "\n\n" });
+  }
 }

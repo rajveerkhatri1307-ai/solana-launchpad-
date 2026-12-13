@@ -98,6 +98,7 @@ export default function LaunchCopilot({ onOpenCreate, onNavigate, section = "mar
   const [copiedIdx, setCopiedIdx] = useState(-1);
   const [messages, setMessages] = useState([GREETING]);
   const [live, setLive] = useState(true);
+  const [provider, setProvider] = useState("");
   const endRef = useRef(null);
   const abortRef = useRef(null);
   const inputRef = useRef(null);
@@ -221,6 +222,7 @@ export default function LaunchCopilot({ onOpenCreate, onNavigate, section = "mar
             }
             patch((m) => (m.text += ev.v));
           } else if (ev.t === "s") setStatus(ev.v);
+          else if (ev.t === "p") setProvider(ev.v);
           else if (ev.t === "a") patch((m) => (m.actions = [...(m.actions || []).filter((x) => x.section !== ev.section), { section: ev.section, label: ev.label }]));
           else if (ev.t === "e") {
             if (!gotText) {
@@ -288,7 +290,7 @@ export default function LaunchCopilot({ onOpenCreate, onNavigate, section = "mar
           </div>
           <div>
             <p className="font-black text-white text-[13px] leading-none">Royal AI</p>
-            <p className="text-[9.5px] text-emerald-300/70 mt-0.5">{live ? "Live · powered by Claude · checks real on-chain data" : "Offline answers · live AI unavailable"}</p>
+            <p className="text-[9.5px] text-emerald-300/70 mt-0.5">{live ? `Live AI${provider ? ` · ${provider}` : ""} · checks real on-chain data` : "Offline answers · live AI unavailable"}</p>
           </div>
         </div>
         <div className="flex items-center gap-0.5">

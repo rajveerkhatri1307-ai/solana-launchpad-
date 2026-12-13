@@ -60,7 +60,8 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 
 - `LaunchCopilot.js` (chat UI) streams from `/api/ai-chat`, which runs Claude with live tools
   (token safety check, coin search, SOL price, page navigation, web search). Needs
-  `ANTHROPIC_API_KEY` on Hostinger; optional `COPILOT_MODEL`, `COPILOT_DAILY_LIMIT`.
+  `GEMINI_API_KEY` (free, Google AI Studio) or `ANTHROPIC_API_KEY` (paid Claude, preferred when set)
+  on Hostinger; optional `GEMINI_MODEL`, `COPILOT_MODEL`, `COPILOT_DAILY_LIMIT`.
   Without a key it falls back to the offline answers in `aiKnowledge.js`.
 - The site facts in the route's system prompt and in `aiKnowledge.js` must match the real
   fees and limits in the code; update them when prices change.
