@@ -50,13 +50,13 @@ export function getCopilotReply(rawInput, { solPrice = 0 } = {}) {
   }
   if (/(tool|burn|airdrop|rent|reclaim|revoke|scan|pass)/.test(low)) {
     return A(
-      "The **Tools** tab has 39 tools for **0.015 SOL (6 months)** or **0.02 SOL (1 year)**, unlocked on every device:\n- Revoke authorities, lock metadata, burn, mint, airdrop, SOL multi-send, rent reclaimer\n- Rug-check, top holders, holder CSV, wallet scanner, dev wallet finder, transaction inspector\n- Launch calculators, logo studio, ready-made X/Telegram posts, vanity wallets\nEvery transaction is test-run first, so a failing one never costs you.",
+      "The **Tools** tab has 47 tools for **0.015 SOL (6 months)** or **0.02 SOL (1 year)**, unlocked on every device:\n- Revoke authorities, lock metadata, burn, mint, airdrop, SOL multi-send, rent reclaimer\n- Rug-check, top holders, holder CSV, wallet scanner, dev wallet finder, transaction inspector\n- Launch calculators, logo studio, ready-made X/Telegram posts, vanity wallets\n- Holder distribution, bundle scanner, network fee monitor, QR codes, address identifier\nEvery transaction is test-run first, so a failing one never costs you.",
       [{ section: "tools", label: "Open Tools" }]
     );
   }
   if (/(best|why|better|compare|pump\.fun)/.test(low)) {
     return A(
-      "**Why pump.royal:**\n- **All-in-one:** create a coin, open a locked Meteora pool, chart it and run 39 creator tools in one place\n- **Low cost:** ~0.028 SOL per coin, ~0.05 SOL per pool\n- **You keep 100% of your supply**: no bonding curve to sell into\n- **Trust by default:** mint/freeze revoked, LP locked forever\n- **Real data only:** pro charts down to 15-second candles",
+      "**Why pump.royal:**\n- **All-in-one:** create a coin, open a locked Meteora pool, chart it and run 47 creator tools in one place\n- **Low cost:** ~0.028 SOL per coin, ~0.05 SOL per pool\n- **You keep 100% of your supply**: no bonding curve to sell into\n- **Trust by default:** mint/freeze revoked, LP locked forever\n- **Real data only:** pro charts down to 15-second candles",
       [{ section: "create", label: "Launch a Coin" }]
     );
   }

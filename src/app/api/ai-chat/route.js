@@ -7,16 +7,18 @@ export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
-// pump.royal AI Copilot. Uses whichever AI key is set in Hostinger's environment variables:
-//   GEMINI_API_KEY     free key from Google AI Studio (aistudio.google.com/apikey), no card needed
-//   ANTHROPIC_API_KEY  paid Claude key (used instead of Gemini when set)
-// Optional:
-//   GEMINI_MODEL         (default: gemini-flash-latest, then gemini-2.5-flash)
-//   COPILOT_MODEL        Claude model (default claude-opus-5-5)
-//   COPILOT_DAILY_LIMIT  (max messages per day for the whole site, default 1500)
+// pump.royal AI Copilot ("Royal AI"). Providers are tried in this order, using whichever keys
+// are set in Hostinger's environment variables:
+//   ANTHROPIC_API_KEY  paid Claude (best answers, built-in web search)
+//   GEMINI_API_KEY     free Google AI Studio key (aistudio.google.com/apikey); also powers free web search
+//   GROQ_API_KEY       free Groq key (console.groq.com/keys); backup when the others are busy
+// Optional: COPILOT_MODEL (Claude), GEMINI_MODEL, GROQ_MODEL, COPILOT_DAILY_LIMIT (default 1500/day).
+// With no key the chat falls back to the offline answers in aiKnowledge.js.
 const MODEL = process.env.COPILOT_MODEL || "claude-opus-5-5";
 const GEMINI_BASE = process.env.GEMINI_BASE_URL || "https://generativelanguage.googleapis.com";
 const GEMINI_MODELS = process.env.GEMINI_MODEL ? [process.env.GEMINI_MODEL] : ["gemini-flash-latest", "gemini-2.5-flash"];
+const GROQ_BASE = process.env.GROQ_BASE_URL || "https://api.groq.com/openai/v1";
+const GROQ_MODELS = process.env.GROQ_MODEL ? [process.env.GROQ_MODEL] : ["openai/gpt-oss-120b", "llama-3.3-70b-versatile"];
 const DAILY_LIMIT = Number(process.env.COPILOT_DAILY_LIMIT || 1500);
 const PER_IP_PER_HOUR = 40;
 
@@ -48,27 +50,33 @@ Meteora pool (Liquidity Pool page):
 
 King of the Hill: pin any Solana token to the #1 banner for 24 hours for **0.4 SOL** from the Pro Hub (or +1 SOL as a launch option).
 
-Tools tab (pay once, every tool unlocked for the paying wallet on every device): **0.015 SOL for 6 months** or **0.02 SOL for 1 year**. The pass is verified from the on-chain payment. 39 tools in five groups; non-paying visitors can preview them all:
+Tools tab (pay once, every tool unlocked for the paying wallet on every device): **0.015 SOL for 6 months** or **0.02 SOL for 1 year**. The pass is verified from the on-chain payment. 47 tools in six groups; non-paying visitors can preview them all:
 - Creator actions (1-8): revoke mint authority, revoke freeze authority, make metadata immutable, token burner, mint more supply, token airdropper (up to 500 wallets), SOL multi-sender, SOL rent reclaimer.
 - Scan & audit (9-14): full rug-check report scored /100, top holders & whales, holder snapshot CSV, live market analyzer, wallet scanner, share-links kit.
 - Calculators (15-21): market-cap multiplier/target, liquidity-to-mcap health, initial LP & market-cap simulator, price impact, airdrop cost, supply allocation, total launch budget.
 - Launch kit (22-27): 3D logo studio, X launch post, Telegram pinned post, token fact sheet, DexScreener/social bio, vanity wallet generator (runs in the browser; keys never leave it).
 - Advanced (28-39): update name/ticker/logo/links, dust sweeper, wrap/unwrap SOL, token approval revoker, transaction inspector, all-pools finder, dev wallet finder, bulk token checker (25 at once), trade profit calculator, burn impact calculator, unit converter, live launch checklist.
+- Pro utilities (40-47): holder distribution, early buyers / bundle scanner, multi-wallet balance checker, network & priority fee monitor, token metadata viewer, on-chain message (memo), QR code maker, address identifier.
 Every tool that sends a transaction test-runs it on Solana first, so a failing action never charges the user.
 
 Why people choose pump.royal (state these honestly; never invent competitor prices or statistics):
-- Everything in one place: create a coin, open a locked Meteora pool, chart and track it, and run 39 creator tools, without hopping between sites.
+- Everything in one place: create a coin, open a locked Meteora pool, chart and track it, and run 47 creator tools, without hopping between sites.
 - Low, transparent costs: ~0.028 SOL for a coin, ~0.05 SOL for a pool, flat-priced tools pass.
 - Creators keep their whole supply instead of selling into a bonding curve, and safety defaults (revoked authorities, permanently locked LP) build buyer trust.
 - Real market data only, with pro charts down to 15-second candles.
 
 # Tools you can use
-- lookup_token: live on-chain safety + market check for a token mint (CA). Use it whenever someone pastes a CA or asks if a coin is safe. Report the score and the key findings plainly.
-- search_coins: find Solana coins by name or ticker with live price, market cap and liquidity.
+- lookup_token: live on-chain safety + market check for a token mint (CA). Use it whenever someone pastes a CA or asks if a coin is safe. Report the score and the key findings plainly. The user also sees a live coin card with an Open Chart button, so don't repeat every number.
+- search_coins: find Solana coins by name or ticker with live price, market cap and liquidity (also shown to the user as coin cards).
 - get_sol_price: live SOL/USD.
 - navigate: show the user a button to a section of the site or the create-coin form. Use it when your answer points them somewhere on pump.royal.
-- web_search (only when available): for current events, news, or facts you don't know. Prefer the site tools for coin data. If you have no web search, say you can't look up live news.
+- web_search: current events, news, or facts you don't know. Prefer the site tools for coin data. Mention sources briefly.
 The <site_context> block in the user's message is live data from the page they're on (their wallet, the coins on screen, their created coins). Use it naturally; don't recite it.
+
+# Follow-up suggestions
+End every reply with one final line that starts with ">> " and holds 2-3 short questions the user is likely to ask you next, separated by " | ", written from the user's point of view in the user's language. Example:
+>> How much SOL do I need? | Open the Liquidity Pool | Is my coin safe?
+Never put anything after that line.
 
 # Rules
 - Never give financial advice or price predictions; say plainly that memecoins are very risky and people should only use money they can afford to lose. You can explain data, risks and mechanics.
@@ -78,12 +86,12 @@ The <site_context> block in the user's message is live data from the page they'r
 
 const SECTIONS = ["market", "home", "pool", "tools", "calculators", "portfolio", "create"];
 
-const TOOLS = [
+// Tool definitions (Claude format; converted for Gemini and Groq below)
+const FN_TOOLS = [
   {
     name: "lookup_token",
     description:
       "Live safety and market check for a Solana token by its mint address (CA): mint/freeze authority, metadata lock, holder concentration, liquidity, price, market cap, 24h volume, and a /100 safety score.",
-    eager_input_streaming: true,
     input_schema: {
       type: "object",
       properties: { mint: { type: "string", description: "The token's mint address (base58)" } },
@@ -94,7 +102,6 @@ const TOOLS = [
   {
     name: "search_coins",
     description: "Search Solana coins by name, ticker or address. Returns up to 6 matches with live price, market cap, liquidity, 24h change and the mint address.",
-    eager_input_streaming: true,
     input_schema: {
       type: "object",
       properties: { query: { type: "string", description: "Name, ticker or address" } },
@@ -105,14 +112,12 @@ const TOOLS = [
   {
     name: "get_sol_price",
     description: "Live SOL price in USD.",
-    eager_input_streaming: true,
     input_schema: { type: "object", properties: {}, additionalProperties: false },
   },
   {
     name: "navigate",
     description:
       "Show the user a button that takes them to a part of pump.royal. section: market (Home coin table), home (Pro Hub), pool (Liquidity Pool), tools (Tools tab), calculators (Simulators), portfolio (My Coins), create (opens the create-coin form).",
-    eager_input_streaming: true,
     input_schema: {
       type: "object",
       properties: {
@@ -123,8 +128,17 @@ const TOOLS = [
       additionalProperties: false,
     },
   },
-  { type: "web_search_20260318", name: "web_search", max_uses: 3 },
 ];
+const WEB_SEARCH_FN = {
+  name: "web_search",
+  description: "Search the web (Google) for current news, events or facts. Returns a short answer with sources.",
+  input_schema: {
+    type: "object",
+    properties: { query: { type: "string", description: "What to search for" } },
+    required: ["query"],
+    additionalProperties: false,
+  },
+};
 
 const TOOL_STATUS = {
   lookup_token: "Checking the token on Solana...",
@@ -134,7 +148,7 @@ const TOOL_STATUS = {
   web_search: "Searching the web...",
 };
 
-// ---------- limits (protect the site's API bill) ----------
+// ---------- limits (protect the free quotas / API bill) ----------
 const g = (globalThis.__copilot ||= { ips: new Map(), day: "", count: 0 });
 function allow(ip) {
   const today = new Date().toISOString().slice(0, 10);
@@ -156,15 +170,78 @@ function allow(ip) {
 // ---------- tool implementations (real data only) ----------
 const isMint = (s) => typeof s === "string" && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(s.trim());
 const round = (n, d = 2) => (Number.isFinite(n) ? Number(n.toFixed(d)) : null);
+const httpError = (status, message) => Object.assign(new Error(message), { status });
 
-async function runTool(name, input) {
+// Trimmed DexScreener pair: the same shape the site's chart modal uses, so cards can open charts
+function cardPair(p) {
+  if (!p?.pairAddress || !p.baseToken?.address) return null;
+  return {
+    chainId: p.chainId,
+    dexId: p.dexId,
+    url: p.url,
+    pairAddress: p.pairAddress,
+    baseToken: p.baseToken,
+    quoteToken: p.quoteToken,
+    priceNative: p.priceNative,
+    priceUsd: p.priceUsd,
+    txns: p.txns,
+    volume: p.volume,
+    priceChange: p.priceChange,
+    liquidity: p.liquidity,
+    fdv: p.fdv,
+    marketCap: p.marketCap,
+    pairCreatedAt: p.pairCreatedAt,
+    info: p.info?.imageUrl ? { imageUrl: p.info.imageUrl } : undefined,
+  };
+}
+
+async function bestPair(mint) {
+  const r = await fetch(`https://api.dexscreener.com/tokens/v1/solana/${mint}`, { cache: "no-store" });
+  const pairs = r.ok ? await r.json().catch(() => []) : [];
+  return (Array.isArray(pairs) ? pairs : []).sort((a, b) => Number(b.liquidity?.usd || 0) - Number(a.liquidity?.usd || 0))[0] || null;
+}
+
+async function geminiWebSearch(query) {
+  let lastErr;
+  for (const model of GEMINI_MODELS) {
+    const res = await fetch(`${GEMINI_BASE}/v1beta/models/${model}:generateContent`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY },
+      body: JSON.stringify({
+        contents: [{ role: "user", parts: [{ text: `Search the web and answer briefly with the key facts and dates: ${query}` }] }],
+        tools: [{ google_search: {} }],
+        generationConfig: { maxOutputTokens: 1024 },
+      }),
+    });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      lastErr = httpError(res.status, j?.error?.message || `HTTP ${res.status}`);
+      if (res.status === 404) continue;
+      throw lastErr;
+    }
+    const cand = j.candidates?.[0];
+    const answer = (cand?.content?.parts || []).map((p) => p.text || "").join("").trim();
+    const sources = (cand?.groundingMetadata?.groundingChunks || [])
+      .map((c) => c.web)
+      .filter(Boolean)
+      .slice(0, 5)
+      .map((w) => ({ title: w.title, url: w.uri }));
+    return { answer: answer || "No results.", sources };
+  }
+  throw lastErr || new Error("Web search unavailable");
+}
+
+async function runTool(name, input, send) {
   if (name === "get_sol_price") {
     const price = await getSolUsd();
     return price ? { sol_usd: round(price, 2) } : { error: "SOL price unavailable right now" };
   }
   if (name === "lookup_token") {
     if (!isMint(input?.mint)) return { error: "That isn't a valid Solana mint address." };
-    const r = await withRpc((conn) => rugReport(conn, input.mint.trim()));
+    const mint = input.mint.trim();
+    const [r, pair] = await Promise.all([withRpc((conn) => rugReport(conn, mint)), bestPair(mint).catch(() => null)]);
+    const card = cardPair(pair);
+    if (card) send({ t: "c", coins: [{ ...card, score: r.score }] });
     return {
       name: r.metadata?.name || r.market?.name || null,
       symbol: r.metadata?.symbol || r.market?.symbol || null,
@@ -188,7 +265,7 @@ async function runTool(name, input) {
           }
         : "No trading pool found",
       top10_wallets_pct: round(r.top10Pct, 1),
-      dexscreener: `https://dexscreener.com/solana/${input.mint.trim()}`,
+      dexscreener: `https://dexscreener.com/solana/${mint}`,
     };
   }
   if (name === "search_coins") {
@@ -201,26 +278,43 @@ async function runTool(name, input) {
       const k = p.baseToken?.address;
       if (k && (!best.has(k) || Number(p.liquidity?.usd || 0) > Number(best.get(k).liquidity?.usd || 0))) best.set(k, p);
     }
-    const out = [...best.values()]
-      .sort((a, b) => Number(b.liquidity?.usd || 0) - Number(a.liquidity?.usd || 0))
-      .slice(0, 6)
-      .map((p) => ({
-        name: p.baseToken?.name,
-        symbol: p.baseToken?.symbol,
-        mint: p.baseToken?.address,
-        price_usd: Number(p.priceUsd || 0),
-        market_cap_usd: Math.round(Number(p.marketCap || p.fdv || 0)),
-        liquidity_usd: Math.round(Number(p.liquidity?.usd || 0)),
-        change_24h_pct: p.priceChange?.h24 ?? null,
-        dex: p.dexId,
-      }));
+    const top = [...best.values()].sort((a, b) => Number(b.liquidity?.usd || 0) - Number(a.liquidity?.usd || 0)).slice(0, 6);
+    const cards = top.slice(0, 4).map(cardPair).filter(Boolean);
+    if (cards.length) send({ t: "c", coins: cards });
+    const out = top.map((p) => ({
+      name: p.baseToken?.name,
+      symbol: p.baseToken?.symbol,
+      mint: p.baseToken?.address,
+      price_usd: Number(p.priceUsd || 0),
+      market_cap_usd: Math.round(Number(p.marketCap || p.fdv || 0)),
+      liquidity_usd: Math.round(Number(p.liquidity?.usd || 0)),
+      change_24h_pct: p.priceChange?.h24 ?? null,
+      dex: p.dexId,
+    }));
     return out.length ? { results: out } : { results: [], note: "No Solana coins matched" };
   }
   if (name === "navigate") {
     if (!SECTIONS.includes(input?.section)) return { error: "Unknown section" };
+    send({ t: "a", section: input.section, label: String(input.label || "Open").slice(0, 40) });
     return { shown: true };
   }
+  if (name === "web_search") {
+    if (!process.env.GEMINI_API_KEY) return { error: "Web search isn't available right now." };
+    const q = String(input?.query || "").trim().slice(0, 200);
+    if (!q) return { error: "Empty search" };
+    const out = await geminiWebSearch(q);
+    if (out.sources.length) send({ t: "w", sources: out.sources });
+    return out;
+  }
   return { error: "Unknown tool" };
+}
+
+async function safeTool(name, input, send) {
+  try {
+    return { ok: true, out: await runTool(name, input, send) };
+  } catch (e) {
+    return { ok: false, out: { error: `Tool failed: ${String(e?.message || e).slice(0, 300)}` } };
+  }
 }
 
 // ---------- request handling ----------
@@ -238,6 +332,7 @@ function contextBlock(ctx) {
   const lines = [];
   lines.push(`Page section: ${String(c.section || "market").slice(0, 20)}`);
   lines.push(`Wallet: ${c.wallet ? `connected (${String(c.wallet).slice(0, 44)})` : "not connected"}`);
+  lines.push(`Today: ${new Date().toISOString().slice(0, 10)}`);
   if (Array.isArray(c.coins) && c.coins.length) {
     lines.push("Coins on the site's live table right now:");
     for (const coin of c.coins.slice(0, 15)) lines.push("- " + String(coin).slice(0, 160));
@@ -248,9 +343,17 @@ function contextBlock(ctx) {
   return `<site_context>\n${lines.join("\n")}\n</site_context>`;
 }
 
+function providers() {
+  const list = [];
+  if (process.env.ANTHROPIC_API_KEY) list.push({ id: "claude", label: "Claude", run: runClaude });
+  if (process.env.GEMINI_API_KEY) list.push({ id: "gemini", label: "Gemini", run: runGemini });
+  if (process.env.GROQ_API_KEY) list.push({ id: "groq", label: "Groq", run: runGroq });
+  return list;
+}
+
 export async function POST(req) {
-  const provider = process.env.ANTHROPIC_API_KEY ? "claude" : process.env.GEMINI_API_KEY ? "gemini" : null;
-  if (!provider) return Response.json({ nokey: true });
+  const chain = providers();
+  if (!chain.length) return Response.json({ nokey: true });
 
   const ip = (req.headers.get("x-forwarded-for") || "").split(",")[0].trim() || req.headers.get("x-real-ip") || "anon";
   const limited = allow(ip);
@@ -265,19 +368,36 @@ export async function POST(req) {
 
   const stream = new ReadableStream({
     async start(controller) {
-      const send = (obj) => controller.enqueue(enc.encode(JSON.stringify(obj) + "\n"));
-      send({ t: "p", v: provider === "claude" ? "Claude" : "Gemini" });
+      const raw = (obj) => controller.enqueue(enc.encode(JSON.stringify(obj) + "\n"));
+      let committed = false; // once the user has seen output, don't switch providers
+      const send = (obj) => {
+        if (obj.t !== "s") committed = true;
+        raw(obj);
+      };
+      let lastErr = null;
       try {
-        if (provider === "claude") await runClaude(send, history, last, ctx);
-        else await runGemini(send, history, last, ctx);
-      } catch (err) {
-        let msg = "The AI is having trouble right now. Please try again in a moment.";
-        if (err instanceof Anthropic.RateLimitError || err?.status === 429) msg = "The AI is very busy right now. Please try again in a minute.";
-        else if (err instanceof Anthropic.AuthenticationError || err?.status === 401 || err?.status === 403) msg = "The AI isn't set up correctly on the server (API key problem).";
-        console.error("[ai-chat]", provider, err?.status || "", String(err?.message || err).slice(0, 300));
-        send({ t: "e", v: msg });
+        for (const p of chain) {
+          raw({ t: "p", v: p.label });
+          try {
+            await p.run(send, history, last, ctx);
+            lastErr = null;
+            break;
+          } catch (err) {
+            lastErr = err;
+            console.error("[ai-chat]", p.id, err?.status || "", String(err?.message || err).slice(0, 300));
+            if (committed) break; // partial answer already shown
+          }
+        }
+        if (lastErr) {
+          let msg = "The AI is having trouble right now. Please try again in a moment.";
+          const st = lastErr.status;
+          if (lastErr instanceof Anthropic.RateLimitError || st === 429) msg = "The AI is very busy right now. Please try again in a minute.";
+          else if (lastErr instanceof Anthropic.AuthenticationError || st === 401 || st === 403 || /api key/i.test(lastErr.message || ""))
+            msg = "The AI isn't set up correctly on the server (API key problem).";
+          raw({ t: "e", v: msg });
+        }
       } finally {
-        send({ t: "done" });
+        raw({ t: "done" });
         controller.close();
       }
     },
@@ -288,15 +408,12 @@ export async function POST(req) {
   });
 }
 
-// Runs one tool call for either provider; shows navigate buttons in the chat.
-async function callTool(send, name, input) {
-  if (name === "navigate" && SECTIONS.includes(input?.section)) {
-    send({ t: "a", section: input.section, label: String(input.label || "Open").slice(0, 40) });
-  }
-  return runTool(name, input);
-}
-
 // ---------- Claude ----------
+const CLAUDE_TOOLS = [
+  ...FN_TOOLS.map((t) => ({ ...t, eager_input_streaming: true })),
+  { type: "web_search_20260318", name: "web_search", max_uses: 3 },
+];
+
 async function runClaude(send, history, last, ctx) {
   const client = new Anthropic();
   const messages = [...history, { role: "user", content: [{ type: "text", text: ctx }, { type: "text", text: last.content }] }];
@@ -309,7 +426,7 @@ async function runClaude(send, history, last, ctx) {
       fallbacks: "default",
       output_config: { effort: "low" },
       system: [{ type: "text", text: SYSTEM_PROMPT, cache_control: { type: "ephemeral" } }],
-      tools: TOOLS,
+      tools: CLAUDE_TOOLS,
       messages,
     });
     let wroteText = false;
@@ -329,7 +446,7 @@ async function runClaude(send, history, last, ctx) {
       msg = await s.finalMessage();
       retries = 0;
     } catch (err) {
-      if (err instanceof Anthropic.APIError || retries++ >= 1) throw err;
+      if (err instanceof Anthropic.APIError || retries++ >= 1 || wroteText) throw err;
       continue; // unparseable tool input or dropped connection: re-issue this turn once
     }
 
@@ -349,12 +466,8 @@ async function runClaude(send, history, last, ctx) {
       uses.map(async (u) => {
         const input = u.input && typeof u.input === "object" ? u.input : null;
         if (!input) return { type: "tool_result", tool_use_id: u.id, is_error: true, content: JSON.stringify({ INVALID_JSON: String(u.input) }) };
-        try {
-          const out = await callTool(send, u.name, input);
-          return { type: "tool_result", tool_use_id: u.id, content: JSON.stringify(out).slice(0, 12000) };
-        } catch (e) {
-          return { type: "tool_result", tool_use_id: u.id, is_error: true, content: `Tool failed: ${String(e?.message || e).slice(0, 300)}` };
-        }
+        const r = await safeTool(u.name, input, send);
+        return { type: "tool_result", tool_use_id: u.id, ...(r.ok ? {} : { is_error: true }), content: JSON.stringify(r.out).slice(0, 12000) };
       })
     );
     messages.push({ role: "user", content: results });
@@ -363,9 +476,10 @@ async function runClaude(send, history, last, ctx) {
 }
 
 // ---------- Gemini (free tier) ----------
+const ALL_FN = [...FN_TOOLS, WEB_SEARCH_FN];
 const GEMINI_TOOLS = [
   {
-    functionDeclarations: TOOLS.filter((t) => t.input_schema).map((t) => {
+    functionDeclarations: ALL_FN.map((t) => {
       const props = t.input_schema.properties || {};
       const decl = { name: t.name, description: t.description };
       if (Object.keys(props).length) decl.parameters = { type: "object", properties: props, required: t.input_schema.required || [] };
@@ -373,30 +487,11 @@ const GEMINI_TOOLS = [
     }),
   },
 ];
-const GEMINI_PROMPT =
-  SYSTEM_PROMPT + "\n\nYou have no web search in this deployment. For live coin data use lookup_token, search_coins and get_sol_price.";
 
-const httpError = (status, message) => Object.assign(new Error(message), { status });
-
-async function geminiStream(model, contents, onPart) {
-  const res = await fetch(`${GEMINI_BASE}/v1beta/models/${model}:streamGenerateContent?alt=sse`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY },
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: GEMINI_PROMPT }] },
-      contents,
-      tools: GEMINI_TOOLS,
-      generationConfig: { maxOutputTokens: 4096, temperature: 0.7 },
-    }),
-  });
-  if (!res.ok) {
-    const j = await res.json().catch(() => ({}));
-    throw httpError(res.status, j?.error?.message || `Gemini HTTP ${res.status}`);
-  }
+async function readSse(res, onData) {
   const reader = res.body.getReader();
   const dec = new TextDecoder();
   let buf = "";
-  let finish = null;
   for (;;) {
     const { value, done } = await reader.read();
     if (done) break;
@@ -406,17 +501,36 @@ async function geminiStream(model, contents, onPart) {
       const line = buf.slice(0, nl).trim();
       buf = buf.slice(nl + 1);
       if (!line.startsWith("data:")) continue;
-      let chunk;
+      const data = line.slice(5).trim();
+      if (data === "[DONE]") return;
       try {
-        chunk = JSON.parse(line.slice(5).trim());
-      } catch {
-        continue;
-      }
-      const cand = chunk.candidates?.[0];
-      for (const part of cand?.content?.parts || []) onPart(part);
-      if (cand?.finishReason) finish = cand.finishReason;
+        onData(JSON.parse(data));
+      } catch {}
     }
   }
+}
+
+async function geminiStream(model, contents, onPart) {
+  const res = await fetch(`${GEMINI_BASE}/v1beta/models/${model}:streamGenerateContent?alt=sse`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+      contents,
+      tools: GEMINI_TOOLS,
+      generationConfig: { maxOutputTokens: 4096, temperature: 0.7 },
+    }),
+  });
+  if (!res.ok) {
+    const j = await res.json().catch(() => ({}));
+    throw httpError(res.status, j?.error?.message || `Gemini HTTP ${res.status}`);
+  }
+  let finish = null;
+  await readSse(res, (chunk) => {
+    const cand = chunk.candidates?.[0];
+    for (const part of cand?.content?.parts || []) onPart(part);
+    if (cand?.finishReason) finish = cand.finishReason;
+  });
   return finish;
 }
 
@@ -443,7 +557,7 @@ async function runGemini(send, history, last, ctx) {
         }
       });
     } catch (err) {
-      // Model name not available for this key: try the next one before giving up
+      // That model name isn't available for this key: try the next one
       if (!parts.length && (err.status === 404 || (err.status === 400 && /model/i.test(err.message))) && modelIdx < GEMINI_MODELS.length - 1) {
         modelIdx++;
         turn--;
@@ -465,17 +579,88 @@ async function runGemini(send, history, last, ctx) {
     contents.push({ role: "model", parts }); // echoed back unchanged (keeps thought signatures)
     const responses = await Promise.all(
       calls.map(async ({ functionCall: fc }) => {
-        let out;
-        try {
-          out = await callTool(send, fc.name, fc.args && typeof fc.args === "object" ? fc.args : {});
-        } catch (e) {
-          out = { error: `Tool failed: ${String(e?.message || e).slice(0, 300)}` };
-        }
-        const text = JSON.stringify(out);
-        return { functionResponse: { name: fc.name, response: text.length > 12000 ? { result: text.slice(0, 12000) } : out } };
+        const r = await safeTool(fc.name, fc.args && typeof fc.args === "object" ? fc.args : {}, send);
+        const text = JSON.stringify(r.out);
+        return { functionResponse: { name: fc.name, response: text.length > 12000 ? { result: text.slice(0, 12000) } : r.out } };
       })
     );
     contents.push({ role: "user", parts: responses });
     if (wroteText) send({ t: "d", v: "\n\n" });
+  }
+}
+
+// ---------- Groq (free tier, OpenAI-compatible) ----------
+const GROQ_TOOLS = ALL_FN.map((t) => ({
+  type: "function",
+  function: { name: t.name, description: t.description, parameters: { type: "object", properties: t.input_schema.properties || {}, required: t.input_schema.required || [] } },
+}));
+
+async function runGroq(send, history, last, ctx) {
+  const messages = [
+    { role: "system", content: SYSTEM_PROMPT },
+    ...history.map((m) => ({ role: m.role, content: m.content })),
+    { role: "user", content: `${ctx}\n\n${last.content}` },
+  ];
+  let modelIdx = 0;
+  for (let turn = 0; turn < 6; turn++) {
+    const res = await fetch(`${GROQ_BASE}/chat/completions`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${process.env.GROQ_API_KEY}` },
+      body: JSON.stringify({ model: GROQ_MODELS[modelIdx], messages, tools: GROQ_TOOLS, stream: true, max_tokens: 4096, temperature: 0.7 }),
+    });
+    if (!res.ok) {
+      const j = await res.json().catch(() => ({}));
+      const err = httpError(res.status, j?.error?.message || `Groq HTTP ${res.status}`);
+      if ((res.status === 404 || /model/i.test(err.message)) && res.status !== 429 && modelIdx < GROQ_MODELS.length - 1) {
+        modelIdx++;
+        turn--;
+        continue;
+      }
+      throw err;
+    }
+    let text = "";
+    const calls = [];
+    let finish = null;
+    await readSse(res, (chunk) => {
+      const ch = chunk.choices?.[0];
+      const d = ch?.delta || {};
+      if (d.content) {
+        text += d.content;
+        send({ t: "d", v: d.content });
+      }
+      for (const tc of d.tool_calls || []) {
+        const slot = (calls[tc.index ?? calls.length] ||= { id: "", name: "", args: "" });
+        if (tc.id) slot.id = tc.id;
+        if (tc.function?.name) {
+          slot.name += tc.function.name;
+          const label = TOOL_STATUS[slot.name];
+          if (label) send({ t: "s", v: label });
+        }
+        if (tc.function?.arguments) slot.args += tc.function.arguments;
+      }
+      if (ch?.finish_reason) finish = ch.finish_reason;
+    });
+    const real = calls.filter((c) => c && c.name);
+    if (!real.length) {
+      if (!text) throw httpError(502, `Groq returned no answer (${finish || "empty"})`);
+      return;
+    }
+    messages.push({
+      role: "assistant",
+      content: text || null,
+      tool_calls: real.map((c, i) => ({ id: c.id || `call_${turn}_${i}`, type: "function", function: { name: c.name, arguments: c.args || "{}" } })),
+    });
+    const results = await Promise.all(
+      real.map(async (c, i) => {
+        let input = null;
+        try {
+          input = JSON.parse(c.args || "{}");
+        } catch {}
+        const r = input && typeof input === "object" ? await safeTool(c.name, input, send) : { out: { INVALID_JSON: c.args } };
+        return { role: "tool", tool_call_id: c.id || `call_${turn}_${i}`, content: JSON.stringify(r.out).slice(0, 12000) };
+      })
+    );
+    messages.push(...results);
+    if (text) send({ t: "d", v: "\n\n" });
   }
 }

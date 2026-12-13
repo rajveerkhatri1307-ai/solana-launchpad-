@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
-import { Bot, X, Send, Copy, Check, RotateCcw, Square, Sparkles, ArrowRight, Loader2, Maximize2, Minimize2 } from "lucide-react";
+import { Bot, X, Send, Copy, Check, RotateCcw, Square, Sparkles, ArrowRight, Loader2, Maximize2, Minimize2, Mic, MicOff, Volume2, VolumeX, LineChart, Globe, ShieldCheck } from "lucide-react";
 import { QUICK_PROMPTS, getCopilotReply } from "./aiKnowledge";
 
 const STORE_KEY = "pumproyal_copilot_chat_v2";
@@ -88,7 +88,84 @@ const fmtUsd = (n) => {
   return `$${v.toFixed(0)}`;
 };
 
-export default function LaunchCopilot({ onOpenCreate, onNavigate, section = "market", allCoins = [] }) {
+// The AI ends replies with ">> question | question": split that off as clickable follow-ups
+function splitFollowups(text, streaming) {
+  const t = String(text || "");
+  const m = t.match(/(^|\n)[ \t]*>>[^\n]*$/);
+  if (!m) {
+    if (streaming && /(^|\n)[ \t]*>?$/.test(t) && t.endsWith(">")) return { body: t.replace(/\n?[ \t]*>$/, ""), followups: [] };
+    return { body: t, followups: [] };
+  }
+  const body = t.slice(0, m.index).trimEnd();
+  const followups = streaming
+    ? []
+    : m[0]
+        .replace(/^\s*>>/, "")
+        .split("|")
+        .map((x) => x.trim().replace(/^["']|["']$/g, ""))
+        .filter((x) => x && x.length <= 90)
+        .slice(0, 3);
+  return { body, followups };
+}
+
+const plain = (t) => String(t || "").replace(/\*\*|`|#+\s/g, "").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/https?:\/\/\S+/g, "");
+
+function CoinCard({ c, onChart, onAsk }) {
+  const [copied, setCopied] = useState(false);
+  const ch = Number(c.priceChange?.h24);
+  const price = Number(c.priceUsd || 0);
+  const sym = c.baseToken?.symbol || "?";
+  return (
+    <div className="bg-[#08130e] border border-emerald-900/70 rounded-xl p-2 flex items-center gap-2">
+      {c.info?.imageUrl ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={c.info.imageUrl} alt="" className="w-8 h-8 rounded-lg object-cover shrink-0 bg-black" onError={(e) => (e.currentTarget.style.display = "none")} />
+      ) : (
+        <div className="w-8 h-8 rounded-lg bg-emerald-500/15 text-emerald-300 font-black text-[10px] flex items-center justify-center shrink-0">{sym.slice(0, 3)}</div>
+      )}
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-1.5">
+          <span className="text-white font-black truncate text-[12px]">{sym}</span>
+          {Number.isFinite(ch) && <span className={`text-[10px] font-bold ${ch >= 0 ? "text-emerald-400" : "text-red-400"}`}>{ch >= 0 ? "+" : ""}{ch.toFixed(1)}%</span>}
+          {c.score !== undefined && (
+            <span className={`inline-flex items-center gap-0.5 text-[9px] font-black px-1 rounded ${c.score >= 80 ? "bg-emerald-500/20 text-emerald-300" : c.score >= 50 ? "bg-yellow-500/20 text-yellow-300" : "bg-red-500/20 text-red-300"}`}>
+              <ShieldCheck className="w-2.5 h-2.5" />
+              {c.score}
+            </span>
+          )}
+        </div>
+        <div className="text-[10px] text-emerald-200/60 truncate">
+          {price ? (price < 0.01 ? `$${price.toPrecision(3)}` : `$${price.toLocaleString("en-US", { maximumFractionDigits: 4 })}`) : "—"} · MC {fmtUsd(c.marketCap || c.fdv)} · Liq {fmtUsd(c.liquidity?.usd)}
+        </div>
+      </div>
+      <div className="flex flex-col gap-1 shrink-0">
+        <button type="button" onClick={() => onChart(c)} className="inline-flex items-center gap-1 bg-emerald-500 hover:bg-emerald-400 text-black font-black text-[10px] px-2 py-0.5 rounded-md">
+          <LineChart className="w-3 h-3" /> Chart
+        </button>
+        <div className="flex gap-1">
+          <button
+            type="button"
+            onClick={() => {
+              navigator.clipboard?.writeText(c.baseToken?.address || "");
+              setCopied(true);
+              setTimeout(() => setCopied(false), 1200);
+            }}
+            className="text-[9.5px] font-bold text-emerald-300 hover:text-white px-1"
+          >
+            {copied ? "Copied" : "CA"}
+          </button>
+          {c.score === undefined && (
+            <button type="button" onClick={() => onAsk(`Is ${c.baseToken?.address} safe?`)} className="text-[9.5px] font-bold text-emerald-300 hover:text-white px-1">
+              Safety
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default function LaunchCopilot({ onOpenCreate, onNavigate, onOpenChart, section = "market", allCoins = [] }) {
   const wallet = useWallet();
   const [open, setOpen] = useState(false);
   const [big, setBig] = useState(false);
@@ -99,6 +176,70 @@ export default function LaunchCopilot({ onOpenCreate, onNavigate, section = "mar
   const [messages, setMessages] = useState([GREETING]);
   const [live, setLive] = useState(true);
   const [provider, setProvider] = useState("");
+  const [listening, setListening] = useState(false);
+  const [speakingIdx, setSpeakingIdx] = useState(-1);
+  const [canVoice, setCanVoice] = useState(false);
+  const recRef = useRef(null);
+  useEffect(() => {
+    setCanVoice(typeof window !== "undefined" && Boolean(window.SpeechRecognition || window.webkitSpeechRecognition));
+    return () => {
+      try {
+        window.speechSynthesis?.cancel();
+        recRef.current?.abort();
+      } catch {}
+    };
+  }, []);
+
+  const toggleMic = () => {
+    if (listening) {
+      recRef.current?.stop();
+      return;
+    }
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) return;
+    const rec = new SR();
+    rec.lang = navigator.language || "en-IN";
+    rec.interimResults = true;
+    rec.maxAlternatives = 1;
+    let finalText = "";
+    rec.onresult = (e) => {
+      let interim = "";
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        if (e.results[i].isFinal) finalText += e.results[i][0].transcript;
+        else interim += e.results[i][0].transcript;
+      }
+      setInput((finalText + interim).trim());
+    };
+    rec.onerror = () => setListening(false);
+    rec.onend = () => {
+      setListening(false);
+      if (finalText.trim()) send(finalText.trim());
+    };
+    recRef.current = rec;
+    setListening(true);
+    try {
+      rec.start();
+    } catch {
+      setListening(false);
+    }
+  };
+
+  const speak = (i, text) => {
+    const synth = typeof window !== "undefined" ? window.speechSynthesis : null;
+    if (!synth) return;
+    if (speakingIdx === i) {
+      synth.cancel();
+      setSpeakingIdx(-1);
+      return;
+    }
+    synth.cancel();
+    const u = new SpeechSynthesisUtterance(plain(text));
+    u.lang = /[\u0900-\u097F]/.test(text) ? "hi-IN" : navigator.language || "en-IN";
+    u.onend = () => setSpeakingIdx(-1);
+    u.onerror = () => setSpeakingIdx(-1);
+    setSpeakingIdx(i);
+    synth.speak(u);
+  };
   const endRef = useRef(null);
   const abortRef = useRef(null);
   const inputRef = useRef(null);
@@ -181,7 +322,10 @@ export default function LaunchCopilot({ onOpenCreate, onNavigate, section = "mar
       const res = await fetch("/api/ai-chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messages: history.filter((m) => !m.offline || m.role === "user").map((m) => ({ role: m.role, text: m.text })), context: buildContext() }),
+        body: JSON.stringify({
+          messages: history.filter((m) => !m.offline || m.role === "user").map((m) => ({ role: m.role, text: m.role === "assistant" ? splitFollowups(m.text).body : m.text })),
+          context: buildContext(),
+        }),
         signal: ctrl.signal,
       });
       const type = res.headers.get("content-type") || "";
@@ -223,6 +367,8 @@ export default function LaunchCopilot({ onOpenCreate, onNavigate, section = "mar
             patch((m) => (m.text += ev.v));
           } else if (ev.t === "s") setStatus(ev.v);
           else if (ev.t === "p") setProvider(ev.v);
+          else if (ev.t === "c") patch((m) => (m.coins = [...(m.coins || []).filter((x) => !ev.coins.some((y) => y.pairAddress === x.pairAddress)), ...ev.coins].slice(-6)));
+          else if (ev.t === "w") patch((m) => (m.sources = [...(m.sources || []), ...ev.sources].slice(0, 6)));
           else if (ev.t === "a") patch((m) => (m.actions = [...(m.actions || []).filter((x) => x.section !== ev.section), { section: ev.section, label: ev.label }]));
           else if (ev.t === "e") {
             if (!gotText) {
@@ -320,7 +466,7 @@ export default function LaunchCopilot({ onOpenCreate, onNavigate, section = "mar
               </div>
               <div className="min-w-0 max-w-[88%] space-y-1.5">
                 <div className="bg-[#040a07] border border-emerald-900/70 text-emerald-50/90 rounded-2xl rounded-tl-md px-3 py-2 text-[12px] leading-relaxed break-words">
-                  {m.text ? <Markdown text={m.text} /> : null}
+                  {m.text ? <Markdown text={splitFollowups(m.text, m.streaming).body} /> : null}
                   {m.streaming && !m.text && (
                     <span className="inline-flex items-center gap-1.5 text-emerald-300">
                       {status ? <Loader2 className="w-3 h-3 animate-spin" /> : null}
@@ -340,6 +486,22 @@ export default function LaunchCopilot({ onOpenCreate, onNavigate, section = "mar
                   )}
                   {m.streaming && m.text && !status && <span className="inline-block w-1.5 h-3 bg-emerald-400 ml-0.5 animate-pulse align-middle" />}
                 </div>
+                {(m.coins || []).length > 0 && (
+                  <div className="space-y-1.5">
+                    {m.coins.map((c) => (
+                      <CoinCard key={c.pairAddress} c={c} onAsk={(q) => send(q)} onChart={(pair) => { onOpenChart?.(pair); if (window.innerWidth < 640) setOpen(false); }} />
+                    ))}
+                  </div>
+                )}
+                {(m.sources || []).length > 0 && (
+                  <div className="flex flex-wrap gap-1">
+                    {m.sources.map((s, k) => (
+                      <a key={k} href={s.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 max-w-[180px] text-[10px] text-emerald-300/80 hover:text-white bg-[#08130e] border border-emerald-900/70 rounded-md px-1.5 py-0.5">
+                        <Globe className="w-2.5 h-2.5 shrink-0" /> <span className="truncate">{s.title || "Source"}</span>
+                      </a>
+                    ))}
+                  </div>
+                )}
                 {(m.actions || []).length > 0 && (
                   <div className="flex flex-wrap gap-1.5">
                     {m.actions.map((a) => (
@@ -355,18 +517,38 @@ export default function LaunchCopilot({ onOpenCreate, onNavigate, section = "mar
                   </div>
                 )}
                 {!m.streaming && m.text && i > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      navigator.clipboard?.writeText(m.text);
-                      setCopiedIdx(i);
-                      setTimeout(() => setCopiedIdx(-1), 1500);
-                    }}
-                    className="inline-flex items-center gap-1 text-[10px] text-emerald-400/70 hover:text-emerald-300 font-bold"
-                  >
-                    {copiedIdx === i ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-                    {copiedIdx === i ? "Copied" : "Copy"}
-                  </button>
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(splitFollowups(m.text).body);
+                        setCopiedIdx(i);
+                        setTimeout(() => setCopiedIdx(-1), 1500);
+                      }}
+                      className="inline-flex items-center gap-1 text-[10px] text-emerald-400/70 hover:text-emerald-300 font-bold"
+                    >
+                      {copiedIdx === i ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                      {copiedIdx === i ? "Copied" : "Copy"}
+                    </button>
+                    <button type="button" onClick={() => speak(i, splitFollowups(m.text).body)} className="inline-flex items-center gap-1 text-[10px] text-emerald-400/70 hover:text-emerald-300 font-bold">
+                      {speakingIdx === i ? <VolumeX className="w-3 h-3" /> : <Volume2 className="w-3 h-3" />}
+                      {speakingIdx === i ? "Stop" : "Listen"}
+                    </button>
+                  </div>
+                )}
+                {!m.streaming && i === messages.length - 1 && !busy && splitFollowups(m.text).followups.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 pt-0.5">
+                    {splitFollowups(m.text).followups.map((f) => (
+                      <button
+                        key={f}
+                        type="button"
+                        onClick={() => send(f)}
+                        className="text-[11px] font-bold px-2.5 py-1 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/25 border border-emerald-600/50 text-emerald-200 transition text-left"
+                      >
+                        {f}
+                      </button>
+                    ))}
+                  </div>
                 )}
               </div>
             </div>
@@ -408,9 +590,19 @@ export default function LaunchCopilot({ onOpenCreate, onNavigate, section = "mar
               send();
             }
           }}
-          placeholder="Ask anything, or paste a token address..."
+          placeholder={listening ? "Listening..." : "Ask anything, or paste a token address..."}
           className="flex-1 resize-none max-h-28 bg-[#08130e] border border-emerald-900/70 focus:border-emerald-400 rounded-xl px-3 py-2 text-[12px] text-white outline-none"
         />
+        {canVoice && !busy && (
+          <button
+            type="button"
+            onClick={toggleMic}
+            title={listening ? "Stop listening" : "Speak your question"}
+            className={`p-2.5 rounded-xl shrink-0 transition ${listening ? "bg-red-500 text-white animate-pulse" : "bg-[#08130e] border border-emerald-800/70 text-emerald-300 hover:text-white"}`}
+          >
+            {listening ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
+          </button>
+        )}
         {busy ? (
           <button type="button" onClick={() => abortRef.current?.abort()} title="Stop" className="bg-red-500 hover:bg-red-400 text-white p-2.5 rounded-xl shrink-0">
             <Square className="w-3.5 h-3.5" />

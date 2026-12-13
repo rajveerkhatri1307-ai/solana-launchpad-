@@ -49,7 +49,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 
 ## Tools tab (paid)
 
-- 39 tools in `src/app/tools/` (count and the "20+" display label in `tools/toolCount.js`); shared Solana logic in
+- 47 tools in `src/app/tools/` (count and the "20+" display label in `tools/toolCount.js`); shared Solana logic in
   `tools/solanaTools.js` simulates every transaction before the wallet signs.
 - The pass is verified on-chain by `/api/tools-pass`: a payment of exactly 0.015 SOL
   (6 months) or 0.02 SOL (1 year) to `NEXT_PUBLIC_TREASURY_WALLET`. Phantom's Lighthouse,
@@ -60,8 +60,10 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 
 - `LaunchCopilot.js` (chat UI) streams from `/api/ai-chat`, which runs Claude with live tools
   (token safety check, coin search, SOL price, page navigation, web search). Needs
-  `GEMINI_API_KEY` (free, Google AI Studio) or `ANTHROPIC_API_KEY` (paid Claude, preferred when set)
-  on Hostinger; optional `GEMINI_MODEL`, `COPILOT_MODEL`, `COPILOT_DAILY_LIMIT`.
+  `GEMINI_API_KEY` (free, Google AI Studio), `GROQ_API_KEY` (free, console.groq.com) and/or
+  `ANTHROPIC_API_KEY` (paid Claude) on Hostinger. Providers are tried in order Claude → Gemini → Groq;
+  web search uses Gemini's Google Search grounding (free) or Claude's web search tool. Optional
+  `GEMINI_MODEL`, `GROQ_MODEL`, `COPILOT_MODEL`, `COPILOT_DAILY_LIMIT`.
   Without a key it falls back to the offline answers in `aiKnowledge.js`.
 - The site facts in the route's system prompt and in `aiKnowledge.js` must match the real
   fees and limits in the code; update them when prices change.

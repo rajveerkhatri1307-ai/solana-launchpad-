@@ -1,13 +1,14 @@
 "use client";
 
 import React, { useState } from "react";
-import { Wrench, Shield, Calculator, Megaphone, Sparkles } from "lucide-react";
+import { Wrench, Shield, Calculator, Megaphone, Sparkles, Gauge } from "lucide-react";
 import ToolsGate from "./ToolsGate";
 import OnChainTools from "./tools/OnChainTools";
 import ScannerTools from "./tools/ScannerTools";
 import PlannerTools from "./tools/PlannerTools";
 import GrowthTools from "./tools/GrowthTools";
 import AdvancedTools from "./tools/AdvancedTools";
+import ProUtilityTools from "./tools/ProUtilityTools";
 import { TOOL_LABEL } from "./tools/toolCount";
 
 const TABS = [
@@ -16,6 +17,7 @@ const TABS = [
   { id: "planners", label: "Calculators (7)", icon: Calculator },
   { id: "growth", label: "Launch Kit (6)", icon: Megaphone },
   { id: "advanced", label: "Advanced (12)", icon: Sparkles },
+  { id: "pro", label: "Pro Utilities (8)", icon: Gauge },
 ];
 
 export default function ToolsTab() {
@@ -58,6 +60,7 @@ export default function ToolsTab() {
         {cat === "planners" && <PlannerTools />}
         {cat === "growth" && <GrowthTools />}
         {cat === "advanced" && <AdvancedTools />}
+        {cat === "pro" && <ProUtilityTools />}
       </div>
     </ToolsGate>
   );
