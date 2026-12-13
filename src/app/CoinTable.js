@@ -74,25 +74,6 @@ function formatAge(createdAt, nowTs, isGlobalSpot = false) {
   return `${Math.floor(diffDays / 365)}y`;
 }
 
-function getFallbackSeries(coin) {
-  const now = Number(coin?.priceUsd || 0);
-  if (!now || now <= 0) return null;
-
-  const h24 = Number(coin?.priceChange?.h24);
-  const h6 = Number(coin?.priceChange?.h6);
-  const h1 = Number(coin?.priceChange?.h1);
-  const m5 = Number(coin?.priceChange?.m5);
-
-  const pts = [];
-  if (Number.isFinite(h24) && h24 > -99.9) pts.push(now / (1 + h24 / 100));
-  if (Number.isFinite(h6) && h6 > -99.9) pts.push(now / (1 + h6 / 100));
-  if (Number.isFinite(h1) && h1 > -99.9) pts.push(now / (1 + h1 / 100));
-  if (Number.isFinite(m5) && m5 > -99.9) pts.push(now / (1 + m5 / 100));
-  pts.push(now);
-
-  return pts.length >= 2 ? pts : null;
-}
-
 function InteractiveMiniSparkline({ points, up }) {
   const [hoverIdx, setHoverIdx] = useState(null);
 
@@ -381,12 +362,9 @@ export default function CoinTable({
               const effectiveCreatedAt = c.createdAt || resolvedAges[addr] || RESOLVED_AGES_CACHE.get(addr) || null;
               const ageText = formatAge(effectiveCreatedAt, nowTs, addr.length < 32);
 
-              const liveTicks = LIVE_TICK_HISTORY.get(addr);
-              const baseFallback = getFallbackSeries(c) || [];
-              const mergedTickSeries =
-                liveTicks && liveTicks.length >= 3
-                  ? [...baseFallback.slice(0, -1), ...liveTicks]
-                  : baseFallback;
+              // Only real price history: API candles, or real prices observed live in this session
+              const liveTicks = LIVE_TICK_HISTORY.get(addr) || [];
+              const mergedTickSeries = liveTicks.length >= 3 ? liveTicks : [];
 
               const realSeries =
                 (Array.isArray(c.sparkline) && c.sparkline.length >= 4 && c.sparkline) ||

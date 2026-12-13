@@ -21,6 +21,7 @@ export default function ChartModal({
   onDeleteAlert,
 }) {
   const [tf, setTf] = useState("1d");
+  const [effectiveTf, setEffectiveTf] = useState("1d");
   const [tfMenuOpen, setTfMenuOpen] = useState(false);
   const [candles, setCandles] = useState([]);
   const [loadingChart, setLoadingChart] = useState(true);
@@ -50,6 +51,7 @@ export default function ChartModal({
     setResolvedPool(initialPair);
     setCandles([]);
     setTf("1d");
+    setEffectiveTf("1d");
     setTfMenuOpen(false);
     setPoolStats({
       vol24: Number(coin.volume?.h24 || 0),
@@ -58,6 +60,13 @@ export default function ChartModal({
       sells24: 0,
     });
   }, [coin, initialPair]);
+
+  // Switching timeframe must never mix bars of different intervals
+  useEffect(() => {
+    setCandles([]);
+    setLoadingChart(true);
+    setEffectiveTf(tf);
+  }, [tf]);
 
   useChartHistory({
     coin,
@@ -70,6 +79,7 @@ export default function ChartModal({
     setResolvedPool,
     setCandles,
     setLoadingChart,
+    setEffectiveTf,
   });
 
   const handleEverySecondTick = useCallback(
@@ -81,9 +91,9 @@ export default function ChartModal({
       if (tick.h24 !== undefined) setLiveH24(tick.h24);
       if (tick.stats) setPoolStats(tick.stats);
 
-      setCandles((prev) => applyLiveTickToCandles(prev, tick.price, tf, tick.volDelta || 0));
+      setCandles((prev) => applyLiveTickToCandles(prev, tick.price, effectiveTf, tick.volDelta || 0));
     },
-    [tf, resolvedPool]
+    [effectiveTf, resolvedPool]
   );
 
   useLiveCandleStream({
@@ -227,6 +237,13 @@ export default function ChartModal({
               <span>1s Live Intraday Feed</span>
             </span>
           </div>
+
+          {effectiveTf !== tf && candles.length > 0 && (
+            <div className="text-[10px] font-mono text-amber-300/80">
+              Not enough {activeTfObj.label} history yet - showing real{" "}
+              {(TIMEFRAMES.find((item) => item.id === effectiveTf) || activeTfObj).label} candles.
+            </div>
+          )}
 
           <CandlestickCanvas candles={candles} loading={loadingChart} supplyMultiplier={supplyMultiplier} />
         </div>

@@ -326,6 +326,11 @@ export default function CandlestickCanvas(props) {
             <span>Loading real-time TradingView candles...</span>
           </div>
         )}
+        {!loading && candles.length === 0 && (
+          <div className="absolute inset-0 z-10 flex items-center justify-center text-xs text-emerald-300/60 pointer-events-none">
+            <span>No real trade history yet - candles appear as soon as trades happen.</span>
+          </div>
+        )}
         <div ref={containerRef} className="w-full h-full" />
       </div>
     </div>
