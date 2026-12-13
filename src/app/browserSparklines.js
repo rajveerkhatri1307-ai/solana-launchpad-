@@ -11,6 +11,28 @@ const HEADERS = { Accept: "application/json;version=20230302" };
 const GAP_MS = 2400;
 
 const QUEUE = []; // [{ addr, pair }] in table order
+const ON_SCREEN = new Set(); // rows currently visible
+
+// Watches each row's chart cell so the coins the visitor is looking at load first
+let observer = null;
+export function watchRow(el) {
+  if (!el || typeof IntersectionObserver === "undefined") return;
+  if (!observer) {
+    observer = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) {
+          const addr = e.target.dataset.addr;
+          if (!addr) continue;
+          if (e.isIntersecting) ON_SCREEN.add(addr);
+          else ON_SCREEN.delete(addr);
+        }
+      },
+      { rootMargin: "300px 0px" }
+    );
+  }
+  observer.observe(el);
+}
+export const isOnScreen = (addr) => ON_SCREEN.has(addr);
 const QUEUED = new Set();
 const DONE = new Map(); // addr -> last attempt
 let running = false;
@@ -64,7 +86,10 @@ async function work() {
   running = true;
   try {
     while (QUEUE.length > 0) {
-      const { addr, pair, isWanted } = QUEUE.shift();
+      // Rows on screen first, then the rest in table order
+      let pick = QUEUE.findIndex((q) => ON_SCREEN.has(q.addr));
+      if (pick < 0) pick = 0;
+      const { addr, pair, isWanted } = QUEUE.splice(pick, 1)[0];
       QUEUED.delete(addr);
       if (!isWanted(addr)) continue; // server delivered it meanwhile
       DONE.set(addr, Date.now());

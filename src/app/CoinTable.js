@@ -5,7 +5,7 @@ import { Star, BarChart2, BadgeCheck, Copy, Check } from "lucide-react";
 import TokenLogo from "./TokenLogo";
 import { gradeCoin } from "./coinGrader";
 import { formatExactPrice } from "./chartHelpers";
-import { queueBrowserSparks } from "./browserSparklines";
+import { queueBrowserSparks, watchRow, isOnScreen } from "./browserSparklines";
 
 const SPARKLINE_CACHE = new Map();
 const LIVE_TICK_HISTORY = new Map();
@@ -288,7 +288,7 @@ export default function CoinTable({
   useEffect(() => {
     const id = setInterval(() => {
       if (typeof document === "undefined" || document.visibilityState === "visible") setSparkTick((t) => t + 1);
-    }, 15000);
+    }, 8000);
     return () => clearInterval(id);
   }, []);
 
@@ -317,7 +317,9 @@ export default function CoinTable({
         const res = await fetch("/api/sparklines", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ items: candidates.slice(0, 120) }),
+          body: JSON.stringify({
+            items: [...candidates.filter((x) => isOnScreen(x.addr)), ...candidates.filter((x) => !isOnScreen(x.addr))].slice(0, 120),
+          }),
         });
         if (res.ok && !cancelled) {
           const json = await res.json();
@@ -331,9 +333,8 @@ export default function CoinTable({
       } catch {}
       if (cancelled) return;
 
-      // This browser helps straight away, working from the BOTTOM of the page up
-      // while the server works from the top down
-      const stale = candidates.filter((x) => x.addr.length >= 32 && !SPARKLINE_CACHE.has(x.addr)).reverse();
+      // This browser helps straight away (rows on screen are picked first by the queue)
+      const stale = candidates.filter((x) => x.addr.length >= 32 && !SPARKLINE_CACHE.has(x.addr));
       if (stale.length > 0) {
         queueBrowserSparks(
           stale,
@@ -511,7 +512,7 @@ export default function CoinTable({
                     </div>
                   </td>
 
-                  <td className="py-2.5 px-2">
+                  <td className="py-2.5 px-2" data-addr={addr} ref={watchRow}>
                     <InteractiveMiniSparkline points={realSeries} times={realSeries ? seriesTimes : null} up={seriesUp} />
                   </td>
 
