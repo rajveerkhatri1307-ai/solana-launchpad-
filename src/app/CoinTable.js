@@ -118,7 +118,16 @@ function InteractiveMiniSparkline({ points, times, up }) {
   const tSpan = times ? times[times.length - 1] - t0 : 0;
   const xAt = (i) => (times && tSpan > 0 ? ((times[i] - t0) / tSpan) * w : (i / (points.length - 1)) * w);
   const coordsArr = points.map((v, i) => ({ x: xAt(i), y: toY(v), v, t: times ? times[i] : 0 }));
-  const linePath = coordsArr.map((p, i) => `${i ? "L" : "M"}${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join("");
+  // No trades for 30+ min means the price didn't move: hold it flat until the next real trade
+  // instead of drawing an invented diagonal across the gap
+  const linePath = coordsArr
+    .map((p, i) => {
+      const xy = `${p.x.toFixed(1)} ${p.y.toFixed(1)}`;
+      if (!i) return `M${xy}`;
+      const prev = coordsArr[i - 1];
+      return times && p.t - prev.t > 1800 ? `L${p.x.toFixed(1)} ${prev.y.toFixed(1)}L${xy}` : `L${xy}`;
+    })
+    .join("");
   const areaPath = `${linePath}L${w} ${h}L0 ${h}Z`;
   const color = up ? "#22c55e" : "#ef4444";
   const last = coordsArr[coordsArr.length - 1];
