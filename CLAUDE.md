@@ -37,6 +37,9 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   compute "gain since launch" as a 24h change. `src/app/coinQuality.js` (`isGenuine`) hides coins
   whose market cap isn't backed by liquidity/trading, and 1000%+ gains that trading didn't drive.
   GeckoTerminal no longer sorts pools by price change (only `h24_volume_usd_desc`, `h24_tx_count_desc`).
+- Bonding-curve coins (DexScreener `dexId: "pumpfun"`, GeckoTerminal dex `pump-fun`) are reported with $0
+  liquidity; tag them `onCurve` so `isGenuine` doesn't hide them (most 1000%+ runners are on the curve).
+  `browserDiscovery.js` adds GeckoTerminal trending/new pools fetched by each visitor's browser.
 - SOL/USD comes from `api/solUsd.js` (Binance → CoinGecko → DexScreener). Never fall back
   to a hard-coded SOL price.
 

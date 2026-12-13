@@ -15,6 +15,7 @@ import ComplianceFooter from "./ComplianceFooter";
 import MobileBottomNav from "./MobileBottomNav";
 import CreateModal from "./CreateModal";
 import CoinAnalyzer from "./CoinAnalyzer";
+import { startBrowserDiscovery } from "./browserDiscovery";
 import LaunchCopilot from "./LaunchCopilot";
 
 export default function HomePage() {
@@ -152,6 +153,9 @@ export default function HomePage() {
       setRefreshing(false);
     }
   }, [applyCoinBatch]);
+
+  // Each visitor's browser also finds the day's trending and new coins on GeckoTerminal
+  useEffect(() => startBrowserDiscovery(applyCoinBatch), [applyCoinBatch]);
 
   // Continuously poll newly generated daily Pump.fun & PumpSwap coins every 25s
   useEffect(() => {

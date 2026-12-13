@@ -53,7 +53,8 @@ export async function GET() {
     "gold", "ape", "wojak", "based", "meme", "sol",
   ];
 
-  const [gtResults, dexResults, boostsRes, profilesRes] = await Promise.all([
+  const feed = (path) => fetch(`${dexBase}/${path}`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : [])).catch(() => []);
+  const [gtResults, dexResults, boostsRes, profilesRes, boostsNew, adsRes, ctoRes] = await Promise.all([
     Promise.allSettled(
       gtUrls.map((u) =>
         fetch(u, { headers: gtHeaders, cache: "no-store" }).then((r) => (r.ok ? r.json() : null))
@@ -68,6 +69,9 @@ export async function GET() {
     ),
     fetch(`${dexBase}/token-boosts/top/v1`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : [])).catch(() => []),
     fetch(`${dexBase}/token-profiles/latest/v1`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : [])).catch(() => []),
+    feed("token-boosts/latest/v1"),
+    feed("ads/latest/v1"),
+    feed("community-takeovers/latest/v1"),
   ]);
 
   const map = new Map();
@@ -84,6 +88,7 @@ export async function GET() {
       const attr = pool.attributes || {};
       const baseId = pool.relationships?.base_token?.data?.id || "";
       const mint = baseId.replace("solana_", "");
+      const gtDex = pool.relationships?.dex?.data?.id || "";
       const price = Number(attr.base_token_price_usd || 0);
       const liq = Number(attr.reserve_in_usd || 0);
       const vol = Number(attr.volume_usd?.h24 || 0);
@@ -97,6 +102,8 @@ export async function GET() {
       const existing = map.get(mint);
       if (!existing || liq >= Number(existing.liquidity?.usd || 0)) {
         map.set(mint, {
+          dexId: gtDex === "pump-fun" ? "pumpfun" : gtDex,
+          onCurve: gtDex === "pump-fun",
           pairAddress: attr.address || existing?.pairAddress || mint,
           createdAt: attr.pool_created_at || existing?.createdAt || null,
           isPumpMarket: mint.endsWith("pump"),
@@ -136,6 +143,8 @@ export async function GET() {
     const existing = map.get(mint);
     if (!existing || liq >= Number(existing.liquidity?.usd || 0)) {
       map.set(mint, {
+        dexId: p.dexId || null,
+        onCurve: p.dexId === "pumpfun",
         pairAddress: p.pairAddress || existing?.pairAddress || mint,
         createdAt: p.pairCreatedAt || existing?.createdAt || null,
         isPumpMarket: mint.endsWith("pump"),
@@ -171,18 +180,16 @@ export async function GET() {
     .slice(0, 60)
     .map((c) => c.baseToken.address);
 
-  const boostMints = [...(Array.isArray(boostsRes) ? boostsRes : []), ...(Array.isArray(profilesRes) ? profilesRes : [])]
+  const boostMints = [boostsRes, profilesRes, boostsNew, adsRes, ctoRes]
+    .flatMap((x) => (Array.isArray(x) ? x : []))
     .filter((x) => x?.chainId === "solana" && x?.tokenAddress)
     .map((x) => x.tokenAddress);
 
-  const verifyMints = Array.from(new Set([...preSorted, ...boostMints])).slice(0, 90);
+  const verifyMints = Array.from(new Set([...boostMints, ...preSorted])).slice(0, 150);
 
   if (verifyMints.length > 0) {
-    const batches = [
-      verifyMints.slice(0, 30),
-      verifyMints.slice(30, 60),
-      verifyMints.slice(60, 90),
-    ].filter((b) => b.length > 0);
+    const batches = [];
+    for (let i = 0; i < verifyMints.length; i += 30) batches.push(verifyMints.slice(i, i + 30));
 
     await Promise.allSettled(
       batches.map(async (batch) => {

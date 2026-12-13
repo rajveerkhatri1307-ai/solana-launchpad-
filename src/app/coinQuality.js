@@ -31,7 +31,13 @@ export function fakeReason(c) {
   if (addr.length < 32) return null; // global CEX coins (Binance / CoinGecko)
   const price = Number(c?.priceUsd || 0);
   if (!(price > 0) || !Number.isFinite(price)) return "no price";
-  if (c?.onCurve) return null; // pump.fun bonding curve: price set by the curve, supply fixed
+  // pump.fun bonding curve: price set by the curve, supply fixed. DexScreener reports these
+  // with $0 liquidity, so recognise them by their market too, not only an explicit flag.
+  if (c?.onCurve || /^pump-?fun$/i.test(String(c?.dexId || ""))) {
+    // A curve starts near 28 SOL of market cap; far less means the price was read wrongly
+    const cap = Number(c?.marketCap || c?.fdv || 0);
+    return cap > 0 && cap < 500 ? "price not read correctly" : null;
+  }
 
   const liq = Number(c?.liquidity?.usd || 0);
   const mcap = Number(c?.marketCap || c?.fdv || 0);

@@ -603,7 +603,13 @@ export default function CoinTable({
                   </td>
 
                   <td className="py-2.5 px-2 text-right font-mono text-emerald-100/80 hidden xl:table-cell">
-                    {hasLiveStats && Number(c.liquidity?.usd) > 0 ? formatMoney(c.liquidity.usd) : "—"}
+                    {hasLiveStats && Number(c.liquidity?.usd) > 0 ? (
+                      formatMoney(c.liquidity.usd)
+                    ) : c.onCurve || c.dexId === "pumpfun" ? (
+                      <span title="Still on pump.fun's bonding curve: the curve itself is the market" className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-lime-500/15 text-lime-300 border border-lime-400/30">Bonding curve</span>
+                    ) : (
+                      "—"
+                    )}
                   </td>
 
                   <td className="py-2.5 pl-2 pr-3 text-right">

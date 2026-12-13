@@ -13,7 +13,6 @@ import CoinGrid from "./CoinGrid";
 
 const FILTERS = [
   { id: "trending", label: "Trending", icon: Flame },
-  { id: "gainers", label: "Top Gainers", icon: Rocket },
   { id: "new", label: "New", icon: Sparkles },
   { id: "mcap", label: "Big Market Cap", icon: Crown },
   { id: "movers", label: "Movers (1H)", icon: Zap },
@@ -181,13 +180,6 @@ export default function MarketTerminal({
       } // priced but not genuine (market cap not backed by liquidity/trading): not listed
     }
 
-    if (filter === "gainers") {
-      // Real gainers only (genuine liquidity/trading, a real 24h figure), 1000%+ coins first
-      return active
-        .filter((c) => c.priceChange?.h24 != null && Number(c.priceChange.h24) > 0 && isGenuine(c))
-        .sort((a, b) => Number(b.priceChange.h24) - Number(a.priceChange.h24));
-    }
-
     if (filter === "trending") {
       active.sort((a, b) => {
         if (a.isRoyalVerified && !b.isRoyalVerified) return -1;
@@ -260,16 +252,22 @@ export default function MarketTerminal({
       return c;
     });
 
-    if (filter === "mcap") {
-      updated.sort((a, b) => Number(b.marketCap || b.fdv || 0) - Number(a.marketCap || a.fdv || 0));
-      return updated;
-    }
+    // Live prices can change a row's figures after it was listed (e.g. a pool drained to $1):
+    // check again so a coin whose numbers stopped being genuine leaves the table
+    const shown = updated.filter((c) => c.isRoyalVerified || c.isLocalPool || !(Number(c.priceUsd) > 0) || isGenuine(c));
 
-    return updated;
+    if (filter === "mcap") {
+      shown.sort((a, b) => Number(b.marketCap || b.fdv || 0) - Number(a.marketCap || a.fdv || 0));
+    } else if (filter === "trending") {
+      // Keep the page ordered by the live 24h figures (they can differ from the list's)
+      shown.sort((a, b) => {
+        if (a.isRoyalVerified !== b.isRoyalVerified) return a.isRoyalVerified ? -1 : 1;
+        return Number(b.priceChange?.h24 ?? -Infinity) - Number(a.priceChange?.h24 ?? -Infinity);
+      });
+    }
+    return shown;
   }, [pageSlice, secondPriceMap, liveMap, filter]);
 
-  // Counted from the rows on screen, which carry the live prices
-  const thousandCount = filter === "gainers" ? visible.filter((c) => Number(c.priceChange?.h24) >= 1000).length : 0;
 
   const formatMoney = (n) => {
     const val = Number(n || 0);
@@ -370,17 +368,6 @@ export default function MarketTerminal({
         </div>
       ) : (
         <div>
-          {filter === "gainers" && !query.trim() && (
-            <div className="mb-2 rounded-xl border border-orange-400/30 bg-gradient-to-r from-orange-500/10 to-emerald-500/10 px-3 py-2 text-[11px] text-emerald-100/80 flex flex-wrap items-center gap-x-2 gap-y-1">
-              <Rocket className="w-3.5 h-3.5 text-orange-300" />
-              <span className="font-black text-white">
-                {thousandCount > 0 ? `${thousandCount} coin${thousandCount === 1 ? "" : "s"} up 1000%+ in 24h right now` : "No coin is up 1000%+ right now"}
-              </span>
-              <span className="text-emerald-200/60">
-                · real prices only. Coins whose market cap isn't backed by liquidity or trading are hidden.
-              </span>
-            </div>
-          )}
           {view === "grid" ? (
             <CoinGrid list={visible} formatMoney={formatMoney} onChart={onChart} watchlist={watchlist} onToggleWatch={onToggleWatch} />
           ) : (
