@@ -253,6 +253,7 @@ export async function POST(request) {
     const items = Array.isArray(body?.items) ? body.items.slice(0, 150) : [];
     const sparks = {};
     const binance = [];
+    const partial = [];
     const now = Date.now();
     drainListPrices(); // prices the coin-list routes just served
 
@@ -269,6 +270,8 @@ export async function POST(request) {
       ASKED.set(addr, { pair, at: now });
       const line = solanaLine(addr);
       if (line) sparks[addr] = line;
+      // Earlier hours not filled in yet: the visitor's browser may fill them for rows on screen
+      if (!BACKFILL.get(addr)?.pts?.length) partial.push(addr);
       const bf = BACKFILL.get(addr);
       if ((!bf || now - bf.ts > BACKFILL_TTL) && !QUEUE.has(addr)) QUEUE.set(addr, { addr, pair, order: now + idx });
     });
@@ -284,7 +287,7 @@ export async function POST(request) {
 
     recordPrices(); // at most once a minute, shared by all visitors
     runBackfill();
-    return NextResponse.json({ sparks, pending: QUEUE.size });
+    return NextResponse.json({ sparks, partial, pending: QUEUE.size });
   } catch {
     return NextResponse.json({ sparks: {}, pending: 0 });
   }

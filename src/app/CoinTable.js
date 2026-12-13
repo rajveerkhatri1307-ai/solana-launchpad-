@@ -8,6 +8,18 @@ import { formatExactPrice } from "./chartHelpers";
 import { queueBrowserSparks, watchRow, isOnScreen } from "./browserSparklines";
 
 const SPARKLINE_CACHE = new Map();
+const PARTIAL = new Set(); // server line holds only recently recorded prices so far
+const BROWSER_DAY = new Map(); // addr -> full-day [[t,c]] this browser fetched itself
+
+// Real earlier hours (fetched by this browser) + the server's recorded recent prices
+function withEarlierHours(addr, serverPts) {
+  const day = BROWSER_DAY.get(addr);
+  if (!day?.length) return serverPts;
+  if (!serverPts?.length) return day;
+  const first = serverPts[0][0];
+  const earlier = day.filter(([t]) => t < first - 30);
+  return earlier.length ? [...earlier, ...serverPts] : serverPts.length >= day.length ? serverPts : day;
+}
 const LIVE_TICK_HISTORY = new Map();
 const RESOLVED_AGES_CACHE = new Map();
 
@@ -325,6 +337,11 @@ export default function CoinTable({
         if (res.ok && !cancelled) {
           const json = await res.json();
           const map = json?.sparks || {};
+          (json?.partial || []).forEach((k) => PARTIAL.add(k));
+          Object.keys(map).forEach((k) => {
+            if (!(json?.partial || []).includes(k)) PARTIAL.delete(k);
+            map[k] = withEarlierHours(k, map[k]);
+          });
           const keys = Object.keys(map);
           if (keys.length > 0) {
             keys.forEach((k) => SPARKLINE_CACHE.set(k, { pts: map[k], ts: Date.now() }));
@@ -334,17 +351,17 @@ export default function CoinTable({
       } catch {}
       if (cancelled) return;
 
-      // Rows on screen with no line yet: this browser also asks GeckoTerminal for full-day history
-      const stale = candidates.filter((x) => x.addr.length >= 32 && !SPARKLINE_CACHE.has(x.addr) && isOnScreen(x.addr));
+      // Rows on screen with no line, or only the last few minutes of one: this browser asks
+      // GeckoTerminal for the full day itself (each visitor has their own request allowance)
+      const needDay = (addr) => !BROWSER_DAY.has(addr) && (!SPARKLINE_CACHE.has(addr) || PARTIAL.has(addr));
+      const stale = candidates.filter((x) => x.addr.length >= 32 && needDay(x.addr) && isOnScreen(x.addr));
       if (stale.length > 0) {
-        queueBrowserSparks(
-          stale,
-          (addr) => !SPARKLINE_CACHE.has(addr),
-          (addr, pts) => {
-            SPARKLINE_CACHE.set(addr, { pts, ts: Date.now() });
-            setRealSparks((prev) => ({ ...prev, [addr]: pts }));
-          }
-        );
+        queueBrowserSparks(stale, needDay, (addr, pts) => {
+          BROWSER_DAY.set(addr, pts);
+          const line = withEarlierHours(addr, SPARKLINE_CACHE.get(addr)?.pts || []);
+          SPARKLINE_CACHE.set(addr, { pts: line, ts: SPARKLINE_CACHE.get(addr)?.ts || Date.now() });
+          setRealSparks((prev) => ({ ...prev, [addr]: line }));
+        });
       }
     })();
 
