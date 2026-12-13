@@ -201,21 +201,47 @@ async function bestPair(mint) {
   return (Array.isArray(pairs) ? pairs : []).sort((a, b) => Number(b.liquidity?.usd || 0) - Number(a.liquidity?.usd || 0))[0] || null;
 }
 
+// Keep Gemini's "thinking" short so answers start in seconds. Newer models take thinkingLevel,
+// 2.5 models take thinkingBudget; whichever this key's model rejects is dropped and remembered.
+let thinkingMode = 0; // 0 = thinkingLevel low, 1 = thinkingBudget 0, 2 = none
+const THINKING = [{ thinkingLevel: "low" }, { thinkingBudget: 0 }, null];
+async function geminiFetch(model, payload, timeoutMs, extraGen = {}) {
+  for (;;) {
+    const thinking = THINKING[thinkingMode];
+    const body = { ...payload, generationConfig: { ...extraGen, ...(thinking ? { thinkingConfig: thinking } : {}) } };
+    const stream = payload._stream;
+    delete body._stream;
+    const res = await fetch(`${GEMINI_BASE}/v1beta/models/${model}:${stream ? "streamGenerateContent?alt=sse" : "generateContent"}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(timeoutMs),
+    }).catch((e) => {
+      throw httpError(504, e?.name === "TimeoutError" ? "Gemini timed out" : `Gemini request failed: ${e?.message}`);
+    });
+    if (res.status === 400 && thinking && thinkingMode < 2) {
+      const j = await res.clone().json().catch(() => ({}));
+      if (/thinking/i.test(j?.error?.message || "")) {
+        thinkingMode++;
+        continue;
+      }
+    }
+    return res;
+  }
+}
+
 async function geminiWebSearch(query) {
   let lastErr;
   for (const model of GEMINI_MODELS) {
-    const res = await fetch(`${GEMINI_BASE}/v1beta/models/${model}:generateContent`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY },
-      body: JSON.stringify({
+    const res = await geminiFetch(
+      model,
+      {
         contents: [{ role: "user", parts: [{ text: `Search the web and answer briefly with the key facts and dates: ${query}` }] }],
         tools: [{ google_search: {} }],
-        generationConfig: { maxOutputTokens: 2048 },
-      }),
-      signal: AbortSignal.timeout(30000),
-    }).catch((e) => {
-      throw httpError(504, e?.name === "TimeoutError" ? "Web search timed out" : `Web search failed: ${e?.message}`);
-    });
+      },
+      45000,
+      { maxOutputTokens: 2048 }
+    );
     const j = await res.json().catch(() => ({}));
     if (!res.ok) {
       lastErr = httpError(res.status, j?.error?.message || `HTTP ${res.status}`);
@@ -532,17 +558,12 @@ function plainContents(contents) {
 
 async function geminiStream(model, rawContents, onPart, plain = false) {
   const contents = plain ? plainContents(rawContents) : rawContents.map(({ role, parts }) => ({ role, parts }));
-  const res = await fetch(`${GEMINI_BASE}/v1beta/models/${model}:streamGenerateContent?alt=sse`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY },
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
-      contents,
-      tools: GEMINI_TOOLS,
-      generationConfig: { maxOutputTokens: 4096, temperature: 0.7 },
-    }),
-    signal: AbortSignal.timeout(90000),
-  });
+  const res = await geminiFetch(
+    model,
+    { _stream: true, systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] }, contents, tools: GEMINI_TOOLS },
+    90000,
+    { maxOutputTokens: 4096, temperature: 0.7 }
+  );
   if (!res.ok) {
     const j = await res.json().catch(() => ({}));
     throw httpError(res.status, j?.error?.message || `Gemini HTTP ${res.status}`);
