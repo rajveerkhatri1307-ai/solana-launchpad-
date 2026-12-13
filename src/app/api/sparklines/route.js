@@ -1,184 +1,206 @@
 import { NextResponse } from "next/server";
-import { last24h, combine, finish, DAY_SEC } from "../../sparkMath";
+import { last24h, combine, finish } from "../../sparkMath";
 
 export const dynamic = "force-dynamic";
 
-// Real "Last 24h" lines for the coin table: 1-minute closes for the recent hours plus
-// 5-minute closes for the rest of the day, thinned to ~320 points keeping real highs/lows.
-// GeckoTerminal allows ~30 calls/min per server IP, so calls are spaced, pools are
-// remembered, results are cached for every visitor, and a 429 pauses GT instead of
-// failing every coin.
+// Real "Last 24h" lines for the coin table.
+//
+// GeckoTerminal allows ~30 calls/min per server IP, and a page shows up to 100 coins.
+// So Solana coins go through ONE shared background queue paced under that limit:
+// a request returns whatever is cached at once and queues the rest; the table polls
+// every 15s, and every visitor shares the finished lines. Binance coins are instant.
+//
+// GET /api/sparklines?status=1 shows the queue, cache and each data host's last reply.
 
-const SPARK_TTL = 300000; // good lines: 5 min
-const EMPTY_TTL = 90000; // no data yet: retry after 90s
+const LINE_TTL = 600000; // a 24h line barely changes in 10 min; live price is appended client-side
+const EMPTY_TTL = 180000; // no data yet: try again after 3 min
+const GT_GAP_MS = 2300; // ~26 calls/min
 
-const SERVER_SPARK_CACHE = new Map(); // addr -> { pts, ts }
-const POOL_CACHE = new Map(); // mint -> pool address
+const CACHE = new Map(); // addr -> { pts, ts }
+const POOLS = new Map(); // mint -> pool address
+const QUEUE = new Map(); // addr -> { addr, pair, wantedAt }
+const PAUSED = new Map(); // origin -> until
+const HOST_LOG = new Map(); // origin -> { status, at }
+let workerRunning = false;
+let lastGtCall = 0;
 
 const GT = "https://api.geckoterminal.com/api/v2/networks/solana";
 const DEX = "https://api.dexscreener.com/latest/dex/tokens";
 const BN = "https://api.binance.com/api/v3/klines";
 const PF = "https://frontend-api-v3.pump.fun";
 const GT_HEADERS = { Accept: "application/json;version=20230302", "User-Agent": "Mozilla/5.0" };
-
-// Data sites often block shared hosting IPs: on 403/429 stop asking that host for a while
-// so the request returns quickly and the visitor's browser fills the gaps instead.
-const PAUSED = new Map(); // origin -> until
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function getJson(url, headers) {
   const origin = new URL(url).origin;
   if (Date.now() < (PAUSED.get(origin) || 0)) return null;
+  if (origin === new URL(GT).origin) {
+    const wait = lastGtCall + GT_GAP_MS - Date.now();
+    if (wait > 0) await sleep(wait);
+    lastGtCall = Date.now();
+  }
   try {
-    const r = await fetch(url, { headers, cache: "no-store", signal: AbortSignal.timeout(5000) });
-    if (r.status === 429) PAUSED.set(origin, Date.now() + 30000);
-    if (r.status === 403) PAUSED.set(origin, Date.now() + 300000);
+    const r = await fetch(url, { headers, cache: "no-store", signal: AbortSignal.timeout(6000) });
+    HOST_LOG.set(origin, { status: r.status, at: new Date().toISOString() });
+    if (r.status === 429) PAUSED.set(origin, Date.now() + 60000);
+    if (r.status === 403) PAUSED.set(origin, Date.now() + 600000);
     return r.ok ? await r.json() : null;
-  } catch {
+  } catch (e) {
+    HOST_LOG.set(origin, { status: String(e?.name || "error"), at: new Date().toISOString() });
     return null;
   }
 }
 
-const gtPaused = () => Date.now() < (PAUSED.get(new URL(GT).origin) || 0);
-
-async function gtJson(url) {
-  return getJson(url, GT_HEADERS);
-}
+const gtRows = (j) => {
+  const list = j?.data?.attributes?.ohlcv_list;
+  return Array.isArray(list) ? list.map((r) => ({ t: Number(r[0]), c: Number(r[4]) })) : [];
+};
 
 async function fromBinance(sym, pair) {
   const bnSym = pair.endsWith("USDT") ? pair : `${sym}USDT`;
-  const q = `${BN}?symbol=${encodeURIComponent(bnSym)}`;
-  const [m1, m5] = await Promise.all([getJson(`${q}&interval=1m&limit=1000`), getJson(`${q}&interval=5m&limit=288`)]);
-  const map = (rows) => (Array.isArray(rows) ? rows.map((r) => ({ t: Math.floor(Number(r[0]) / 1000), c: Number(r[4]) })) : []);
-  return finish(combine(map(m1), map(m5)));
+  const rows = await getJson(`${BN}?symbol=${encodeURIComponent(bnSym)}&interval=5m&limit=288`);
+  if (!Array.isArray(rows)) return [];
+  return finish(last24h(rows.map((r) => ({ t: Math.floor(Number(r[0]) / 1000), c: Number(r[4]) }))));
 }
 
 async function fromPumpFun(mint) {
-  const base = `${PF}/candlesticks/${encodeURIComponent(mint)}?offset=0`;
-  const hdr = { Accept: "application/json" };
-  const map = (rows) =>
-    Array.isArray(rows)
-      ? rows.map((r) => {
-          const ts = Number(r.timestamp || 0);
-          return { t: ts > 1e12 ? Math.floor(ts / 1000) : ts, c: Number(r.close || 0) };
-        })
-      : [];
-  const m1 = map(await getJson(`${base}&limit=1000&timeframe=1`, hdr));
-  const f = last24h(m1);
-  // Only ask for 5m bars when 1m history does not reach back a full day
-  const needOlder = f.length === 0 || f[0].t > Math.floor(Date.now() / 1000) - DAY_SEC + 600;
-  const m5 = needOlder && (m1.length >= 900 || m1.length === 0) ? map(await getJson(`${base}&limit=288&timeframe=5`, hdr)) : [];
-  return finish(combine(m1, m5));
+  const rows = await getJson(`${PF}/candlesticks/${encodeURIComponent(mint)}?offset=0&limit=288&timeframe=5`, {
+    Accept: "application/json",
+  });
+  if (!Array.isArray(rows)) return [];
+  return finish(
+    last24h(
+      rows.map((r) => {
+        const ts = Number(r.timestamp || 0);
+        return { t: ts > 1e12 ? Math.floor(ts / 1000) : ts, c: Number(r.close || 0) };
+      })
+    )
+  );
 }
 
-async function fromGeckoPool(pool) {
-  const url = (agg, limit) => `${GT}/pools/${encodeURIComponent(pool)}/ohlcv/minute?aggregate=${agg}&limit=${limit}`;
-  const map = (j) => {
-    const rows = j?.data?.attributes?.ohlcv_list;
-    return Array.isArray(rows) ? rows.map((r) => ({ t: Number(r[0]), c: Number(r[4]) })) : [];
-  };
-  const m1 = map(await gtJson(url(1, 1000)));
-  const f = last24h(m1);
-  const needOlder = f.length === 0 || f[0].t > Math.floor(Date.now() / 1000) - DAY_SEC + 600;
-  // 1000 one-minute bars cover ~16.7h; older pools need 5m bars for the rest of the day
-  const m5 = needOlder && (m1.length >= 900 || m1.length === 0) ? map(await gtJson(url(5, 288))) : [];
-  return finish(combine(m1, m5));
+// One call per coin: 5m bars cover the whole day. Only very young coins (few bars)
+// spend a second call on 1m detail.
+async function fromGecko(pool) {
+  const base = `${GT}/pools/${encodeURIComponent(pool)}/ohlcv/minute`;
+  const m5 = gtRows(await getJson(`${base}?aggregate=5&limit=288`, GT_HEADERS));
+  const day = last24h(m5);
+  if (day.length > 0 && day.length < 40) {
+    const m1 = gtRows(await getJson(`${base}?aggregate=1&limit=1000`, GT_HEADERS));
+    if (m1.length) return finish(combine(m1, m5));
+  }
+  return finish(day);
 }
 
-async function findGeckoPool(mint) {
-  const j = await gtJson(`${GT}/tokens/${encodeURIComponent(mint)}/pools?page=1`);
-  return j?.data?.[0]?.attributes?.address || "";
-}
-
-async function sparkFor(item) {
-  const addr = String(item?.addr || "").trim();
-  const sym = String(item?.sym || "").toUpperCase();
-  const pair = String(item?.pair || "").trim();
-
-  if (addr.length < 32) return fromBinance(sym, pair);
-
-  // Pump.fun coins: Pump.fun's own candles first (does not use GeckoTerminal quota)
+async function solanaLine(addr, pair) {
   if (addr.endsWith("pump")) {
     const pts = await fromPumpFun(addr);
     if (pts.length >= 2) return pts;
   }
+  let pool = POOLS.get(addr) || (pair && pair !== addr ? pair : "");
+  if (!pool) {
+    const j = await getJson(`${GT}/tokens/${encodeURIComponent(addr)}/pools?page=1`, GT_HEADERS);
+    pool = j?.data?.[0]?.attributes?.address || "";
+    if (pool) POOLS.set(addr, pool);
+  }
+  return pool ? fromGecko(pool) : [];
+}
 
-  const pools = [POOL_CACHE.get(addr), pair && pair !== addr ? pair : ""].filter(Boolean);
-  for (const pool of [...new Set(pools)]) {
-    const pts = await fromGeckoPool(pool);
-    if (pts.length >= 2) {
-      POOL_CACHE.set(addr, pool);
-      return pts;
+async function runWorker() {
+  if (workerRunning) return;
+  workerRunning = true;
+  try {
+    while (QUEUE.size > 0) {
+      // Oldest request first; drop coins nobody has asked about for 10 min
+      const next = [...QUEUE.values()].sort((a, b) => a.wantedAt - b.wantedAt)[0];
+      QUEUE.delete(next.addr);
+      if (Date.now() - next.wantedAt > 600000) continue;
+      const pts = await solanaLine(next.addr, next.pair).catch(() => []);
+      const gtPaused = Date.now() < (PAUSED.get(new URL(GT).origin) || 0);
+      // A paused data host is not "no data": leave it uncached so it is retried
+      if (pts.length >= 2 || !gtPaused) CACHE.set(next.addr, { pts, ts: Date.now() });
+      if (gtPaused) await sleep(5000);
     }
+  } finally {
+    workerRunning = false;
   }
+}
 
-  if (pools.length === 0) {
-    const pool = await findGeckoPool(addr);
-    if (pool) {
-      POOL_CACHE.set(addr, pool);
-      const pts = await fromGeckoPool(pool);
-      if (pts.length >= 2) return pts;
+async function resolvePools(mints) {
+  const unknown = mints.filter((m) => !POOLS.has(m)).slice(0, 30);
+  if (unknown.length === 0) return;
+  const dj = await getJson(`${DEX}/${unknown.join(",")}`);
+  const bestLiq = new Map();
+  (dj?.pairs || []).forEach((p) => {
+    if (p.chainId !== "solana") return;
+    const m = p.baseToken?.address;
+    const liq = Number(p.liquidity?.usd || 0);
+    if (m && p.pairAddress && liq >= (bestLiq.get(m) || 0)) {
+      bestLiq.set(m, liq);
+      POOLS.set(m, p.pairAddress);
     }
-  }
-
-  if (!addr.endsWith("pump")) {
-    const pts = await fromPumpFun(addr);
-    if (pts.length >= 2) return pts;
-  }
-  return [];
+  });
 }
 
 export async function POST(request) {
   try {
     const body = await request.json();
-    const items = Array.isArray(body?.items) ? body.items.slice(0, 40) : [];
+    const items = Array.isArray(body?.items) ? body.items.slice(0, 120) : [];
     const sparks = {};
-    const toFetch = [];
+    const binance = [];
+    const toQueue = [];
 
-    for (const item of items) {
+    items.forEach((item, idx) => {
       const addr = String(item?.addr || "").trim();
-      if (!addr) continue;
-      const cached = SERVER_SPARK_CACHE.get(addr);
-      const ttl = cached?.pts?.length ? SPARK_TTL : EMPTY_TTL;
+      if (!addr) return;
+      const cached = CACHE.get(addr);
+      const ttl = cached?.pts?.length ? LINE_TTL : EMPTY_TTL;
       if (cached && Date.now() - cached.ts < ttl) {
         if (cached.pts.length) sparks[addr] = cached.pts;
-      } else {
-        toFetch.push(item);
+        return;
       }
-    }
+      if (addr.length < 32) binance.push(item);
+      else toQueue.push({ addr, pair: String(item?.pair || "").trim(), idx });
+    });
 
-    // One DexScreener call resolves the most liquid pool for every unknown mint
-    const unknown = toFetch.map((x) => String(x.addr)).filter((a) => a.length >= 32 && !POOL_CACHE.has(a)).slice(0, 30);
-    if (unknown.length > 0) {
-      const dj = await getJson(`${DEX}/${unknown.join(",")}`);
-      const bestLiq = new Map();
-      (dj?.pairs || []).forEach((p) => {
-        if (p.chainId !== "solana") return;
-        const m = p.baseToken?.address;
-        const liq = Number(p.liquidity?.usd || 0);
-        if (m && p.pairAddress && liq >= (bestLiq.get(m) || 0)) {
-          bestLiq.set(m, liq);
-          POOL_CACHE.set(m, p.pairAddress);
-        }
-      });
-    }
-
-    // 3 at a time with a short gap keeps GeckoTerminal under its per-minute limit
-    for (let i = 0; i < toFetch.length; i += 3) {
-      const group = toFetch.slice(i, i + 3);
-      const results = await Promise.all(group.map((item) => sparkFor(item).catch(() => [])));
-      group.forEach((item, k) => {
+    // Binance has no tight limit: answer those right away
+    await Promise.all(
+      binance.map(async (item) => {
         const addr = String(item.addr).trim();
-        const pts = results[k];
-        // A GT pause is not "no data": leave uncached so the next call retries
-        if (pts.length === 0 && gtPaused()) return;
-        SERVER_SPARK_CACHE.set(addr, { pts, ts: Date.now() });
+        const pts = await fromBinance(String(item.sym || "").toUpperCase(), String(item.pair || "")).catch(() => []);
+        CACHE.set(addr, { pts, ts: Date.now() });
         if (pts.length) sparks[addr] = pts;
-      });
-      if (i + 3 < toFetch.length) await new Promise((r) => setTimeout(r, 400));
-    }
+      })
+    );
 
-    return NextResponse.json({ sparks });
+    // Solana: resolve pools in batches of 30 (DexScreener), then queue in table order
+    for (let i = 0; i < toQueue.length; i += 30) {
+      await resolvePools(toQueue.slice(i, i + 30).map((x) => x.addr));
+    }
+    const now = Date.now();
+    toQueue.forEach(({ addr, pair, idx }) => {
+      const existing = QUEUE.get(addr);
+      QUEUE.set(addr, { addr, pair, wantedAt: existing ? Math.min(existing.wantedAt, now) : now + idx });
+    });
+    runWorker();
+
+    return NextResponse.json({ sparks, pending: QUEUE.size });
   } catch {
-    return NextResponse.json({ sparks: {} });
+    return NextResponse.json({ sparks: {}, pending: 0 });
   }
+}
+
+export async function GET(request) {
+  const { searchParams } = new URL(request.url);
+  if (!searchParams.get("status")) return NextResponse.json({ ok: true });
+  const lines = [...CACHE.values()];
+  return NextResponse.json({
+    queue: QUEUE.size,
+    workerRunning,
+    cachedWithLine: lines.filter((c) => c.pts.length > 0).length,
+    cachedEmpty: lines.filter((c) => c.pts.length === 0).length,
+    pausedHosts: Object.fromEntries(
+      [...PAUSED].filter(([, until]) => until > Date.now()).map(([h, until]) => [h, new Date(until).toISOString()])
+    ),
+    lastReplyByHost: Object.fromEntries(HOST_LOG),
+  });
 }

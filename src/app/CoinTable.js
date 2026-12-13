@@ -5,9 +5,10 @@ import { Star, BarChart2, BadgeCheck, Copy, Check } from "lucide-react";
 import TokenLogo from "./TokenLogo";
 import { gradeCoin } from "./coinGrader";
 import { formatExactPrice } from "./chartHelpers";
-import { fillMissingSparks } from "./browserSparklines";
+import { queueBrowserSparks } from "./browserSparklines";
 
 const SPARKLINE_CACHE = new Map();
+const FIRST_ASKED = new Map(); // addr -> when this page first asked for its line
 const LIVE_TICK_HISTORY = new Map();
 const RESOLVED_AGES_CACHE = new Map();
 
@@ -283,16 +284,16 @@ export default function CoinTable({
     return () => clearInterval(timer);
   }, [priceFlashes]);
 
-  // Retry missing lines and refresh old ones every 30s
+  // Poll every 15s: the server fills its queue in the background
   const [sparkTick, setSparkTick] = useState(0);
   useEffect(() => {
     const id = setInterval(() => {
       if (typeof document === "undefined" || document.visibilityState === "visible") setSparkTick((t) => t + 1);
-    }, 30000);
+    }, 15000);
     return () => clearInterval(id);
   }, []);
 
-  // Load real 24h lines via server-cached /api/sparklines
+  // Load real 24h lines for EVERY row on the page via server-cached /api/sparklines
   useEffect(() => {
     if (!visibleKeys) return;
     let cancelled = false;
@@ -302,9 +303,8 @@ export default function CoinTable({
         const addr = c?.baseToken?.address || "";
         if (!addr || Number(c?.priceUsd || 0) <= 0) return false;
         const cached = SPARKLINE_CACHE.get(addr);
-        return !cached || Date.now() - cached.ts > 300000;
+        return !cached || Date.now() - cached.ts > 600000;
       })
-      .slice(0, 60)
       .map((c) => ({
         addr: c.baseToken.address,
         sym: c.baseToken?.symbol || "",
@@ -312,39 +312,42 @@ export default function CoinTable({
       }));
 
     if (candidates.length === 0) return;
+    const now = Date.now();
+    candidates.forEach((x) => {
+      if (!FIRST_ASKED.has(x.addr)) FIRST_ASKED.set(x.addr, now);
+    });
 
     (async () => {
-      for (let i = 0; i < candidates.length; i += 30) {
-        if (cancelled) return;
-        const chunk = candidates.slice(i, i + 30);
-        try {
-          const res = await fetch("/api/sparklines", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ items: chunk }),
-          });
-          if (res.ok && !cancelled) {
-            const json = await res.json();
-            const map = json?.sparks || {};
-            const keys = Object.keys(map);
-            if (keys.length > 0) {
-              keys.forEach((k) => SPARKLINE_CACHE.set(k, { pts: map[k], ts: Date.now() }));
-              setRealSparks((prev) => ({ ...prev, ...map }));
-            }
+      try {
+        const res = await fetch("/api/sparklines", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ items: candidates.slice(0, 120) }),
+        });
+        if (res.ok && !cancelled) {
+          const json = await res.json();
+          const map = json?.sparks || {};
+          const keys = Object.keys(map);
+          if (keys.length > 0) {
+            keys.forEach((k) => SPARKLINE_CACHE.set(k, { pts: map[k], ts: Date.now() }));
+            setRealSparks((prev) => ({ ...prev, ...map }));
           }
-        } catch {}
-      }
+        }
+      } catch {}
+      if (cancelled) return;
 
-      // Solana coins the server could not load: fetch them from this browser, top rows first
-      const missing = candidates.filter((x) => x.addr.length >= 32 && !SPARKLINE_CACHE.has(x.addr));
-      if (missing.length > 0 && !cancelled) {
-        await fillMissingSparks(
-          missing,
+      // Backup: Solana coins still missing 30s after we first asked are fetched by this browser
+      const stale = candidates.filter(
+        (x) => x.addr.length >= 32 && !SPARKLINE_CACHE.has(x.addr) && Date.now() - FIRST_ASKED.get(x.addr) > 30000
+      );
+      if (stale.length > 0) {
+        queueBrowserSparks(
+          stale,
+          (addr) => !SPARKLINE_CACHE.has(addr),
           (addr, pts) => {
             SPARKLINE_CACHE.set(addr, { pts, ts: Date.now() });
             setRealSparks((prev) => ({ ...prev, [addr]: pts }));
-          },
-          () => cancelled
+          }
         );
       }
     })();
