@@ -39,11 +39,16 @@ export function useChartHistory({
 }) {
   const activeAddrRef = useRef(addr);
   activeAddrRef.current = addr;
+  const gtPoolRef = useRef("");
 
   useEffect(() => {
     if (!coin || !addr) return;
     let cancelled = false;
     const requestedAddr = addr;
+    if (gtPoolRef.addr !== addr) {
+      gtPoolRef.addr = addr;
+      gtPoolRef.current = "";
+    }
     setLoadingChart(true);
 
     const tfMeta = TIMEFRAMES.find((x) => x.id === tf) || TIMEFRAMES.at(-1);
@@ -132,75 +137,64 @@ export function useChartHistory({
           return buildCandlesFromRealTrades(tj?.trades || new Array(), bucketSec);
         };
 
+        // Real GeckoTerminal candles fetched by this browser. The server's own GeckoTerminal
+        // allowance is shared by every visitor (and Hostinger's shared IP is often rate-limited),
+        // so the chart asks directly too and keeps whichever real series is longer.
+        const GT_TF = { "1m": ["minute", 1], "5m": ["minute", 5], "15m": ["minute", 15], "1h": ["hour", 1], "4h": ["hour", 4], "1d": ["day", 1] };
+        const gtBase = "https://api.geckoterminal.com/api/v2/networks/solana";
+        const gtGet = (url) =>
+          fetch(url, { headers: { Accept: "application/json;version=20230302" }, signal: AbortSignal.timeout(10000) })
+            .then((r) => (r.ok ? r.json() : null))
+            .catch(() => null);
+        const browserCandles = async (wantTf) => {
+          if (!isSolana || !GT_TF[wantTf]) return new Array();
+          let pool = poolToUse || gtPoolRef.current;
+          if (!pool) {
+            const pj = await gtGet(`${gtBase}/tokens/${encodeURIComponent(requestedAddr)}/pools?page=1`);
+            pool = pj?.data?.[0]?.attributes?.address || "";
+            gtPoolRef.current = pool;
+          }
+          if (!pool) return new Array();
+          const [type, agg] = GT_TF[wantTf];
+          const oj = await gtGet(`${gtBase}/pools/${encodeURIComponent(pool)}/ohlcv/${type}?aggregate=${agg}&limit=1000&token=${encodeURIComponent(requestedAddr)}`);
+          const rows = oj?.data?.attributes?.ohlcv_list;
+          if (!Array.isArray(rows)) return new Array();
+          return rows.map((r) => ({ time: Number(r[0]), open: Number(r[1]), high: Number(r[2]), low: Number(r[3]), close: Number(r[4]), volume: Number(r[5] || 0) }));
+        };
+        const bothSources = async (wantTf) => {
+          const [srv, gt] = await Promise.all([fetchServerCandles(wantTf, poolToUse).catch(() => new Array()), browserCandles(wantTf)]);
+          return gt.length > srv.length ? gt : srv;
+        };
+
         let series = new Array();
         let seriesTf = tf;
 
-        // 3a. Sub-minute timeframes: only real swaps can produce true 15s / 30s candles
         if (tf === "15s" || tf === "30s") {
+          // Sub-minute timeframes: only real swaps can produce true 15s / 30s candles
           series = await fetchTradeCandles(tf === "15s" ? 15 : 30);
           if (series.length < 2) {
-            series = await fetchServerCandles("1m", poolToUse);
+            series = await bothSources("1m");
             seriesTf = "1m";
           }
         } else {
-          // 3b. Real OHLCV candles for the selected timeframe
-          series = await fetchServerCandles(tf, poolToUse);
-
+          series = await bothSources(tf);
           // Young coin: macro timeframe has too few real bars -> use real 5m / 1m bars instead
           if (series.length < 8 && (tf === "1d" || tf === "4h" || tf === "1h" || tf === "15m")) {
-            const fiveMin = await fetchServerCandles("5m", poolToUse);
-            if (fiveMin.length > series.length) {
-              series = fiveMin;
-              seriesTf = "5m";
-            }
-            if (series.length < 8) {
-              const oneMin = await fetchServerCandles("1m", poolToUse);
-              if (oneMin.length > series.length) {
-                series = oneMin;
-                seriesTf = "1m";
+            for (const finer of ["5m", "1m"]) {
+              if (series.length >= 8) break;
+              const alt = await bothSources(finer);
+              if (alt.length > series.length) {
+                series = alt;
+                seriesTf = finer;
               }
             }
           }
-
-          // 4. Brand-new coin: build 1m candles straight from individual on-chain swaps
+          // Brand-new coin: build 1m candles straight from individual on-chain swaps
           if (series.length < 8 && isSolana) {
             const tradeCandles = await fetchTradeCandles(60);
             if (tradeCandles.length > series.length) {
               series = tradeCandles;
               seriesTf = "1m";
-            }
-          }
-        }
-
-        // 5. Server got nothing (data sites often block shared hosting IPs): ask GeckoTerminal
-        //    directly from this browser for the same real candles
-        if (series.length < 2 && isSolana) {
-          const gtTf = { "1m": ["minute", 1], "5m": ["minute", 5], "15m": ["minute", 15], "1h": ["hour", 1], "4h": ["hour", 4], "1d": ["day", 1] };
-          const want = gtTf[seriesTf] ? seriesTf : "1m";
-          let pool = poolToUse;
-          const gtBase = "https://api.geckoterminal.com/api/v2/networks/solana";
-          const gtGet = (url) =>
-            fetch(url, { headers: { Accept: "application/json;version=20230302" } })
-              .then((r) => (r.ok ? r.json() : null))
-              .catch(() => null);
-          if (!pool) {
-            const pj = await gtGet(`${gtBase}/tokens/${encodeURIComponent(requestedAddr)}/pools?page=1`);
-            pool = pj?.data?.[0]?.attributes?.address || "";
-          }
-          if (pool) {
-            const [type, agg] = gtTf[want];
-            const oj = await gtGet(`${gtBase}/pools/${encodeURIComponent(pool)}/ohlcv/${type}?aggregate=${agg}&limit=500`);
-            const rows = oj?.data?.attributes?.ohlcv_list;
-            if (Array.isArray(rows) && rows.length > 0) {
-              series = rows.map((r) => ({
-                time: Number(r[0]),
-                open: Number(r[1]),
-                high: Number(r[2]),
-                low: Number(r[3]),
-                close: Number(r[4]),
-                volume: Number(r[5] || 0),
-              }));
-              seriesTf = want;
             }
           }
         }
@@ -234,8 +228,20 @@ export function useChartHistory({
       }
     };
 
-    load();
-    const timer = setInterval(load, 8000);
+    // Live ticks update the last candle every second; history refreshes every 15s,
+    // never overlapping a refresh that is still running
+    let busy = false;
+    const guarded = async () => {
+      if (busy) return;
+      busy = true;
+      try {
+        await load();
+      } finally {
+        busy = false;
+      }
+    };
+    guarded();
+    const timer = setInterval(guarded, 15000);
     return () => {
       cancelled = true;
       clearInterval(timer);
