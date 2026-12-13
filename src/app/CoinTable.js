@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Star, BarChart2, BadgeCheck, Copy, Check } from "lucide-react";
 import TokenLogo from "./TokenLogo";
 import { gradeCoin } from "./coinGrader";
@@ -74,30 +74,37 @@ function formatAge(createdAt, nowTs, isGlobalSpot = false) {
   return `${Math.floor(diffDays / 365)}y`;
 }
 
+// Pump.fun-style "Last 24h" line: dense real 5m closes, thin jagged stroke, soft fade fill
 function InteractiveMiniSparkline({ points, up }) {
   const [hoverIdx, setHoverIdx] = useState(null);
+  const gradId = "spk" + useId().replace(/[^a-zA-Z0-9]/g, "");
 
   if (!Array.isArray(points) || points.length < 2) {
-    return <span className="text-[10px] text-emerald-200/30 font-mono">—</span>;
+    return (
+      <div className="w-[150px] h-[44px] flex items-center">
+        <div className="w-full h-px bg-gradient-to-r from-emerald-500/0 via-emerald-500/25 to-emerald-500/0 animate-pulse" />
+      </div>
+    );
   }
 
-  const min = Math.min(...points);
-  const max = Math.max(...points);
+  const w = 150;
+  const h = 44;
+  const padTop = 3;
+  const padBottom = 3;
+  let min = Infinity;
+  let max = -Infinity;
+  for (const v of points) {
+    if (v < min) min = v;
+    if (v > max) max = v;
+  }
   const span = max - min;
-  const w = 104;
-  const h = 30;
-  // Flat price sits mid-height instead of hugging the bottom edge
-  const toY = (v) => (span > 0 ? h - ((v - min) / span) * (h - 4) - 2 : h / 2);
+  const toY = (v) => (span > 0 ? padTop + (1 - (v - min) / span) * (h - padTop - padBottom) : h / 2);
 
-  const coordsArr = points.map((v, i) => {
-    const x = (i / (points.length - 1)) * w;
-    return { x, y: toY(v), v };
-  });
-  const openY = toY(points[0]);
-
-  const polylinePts = coordsArr.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
-  const areaCoords = `0,${h} ${polylinePts} ${w},${h}`;
-  const strokeColor = up ? "#4ade80" : "#f87171";
+  const coordsArr = points.map((v, i) => ({ x: (i / (points.length - 1)) * w, y: toY(v), v }));
+  const linePath = coordsArr.map((p, i) => `${i ? "L" : "M"}${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join("");
+  const areaPath = `${linePath}L${w} ${h}L0 ${h}Z`;
+  const color = up ? "#22c55e" : "#ef4444";
+  const last = coordsArr[coordsArr.length - 1];
   const activePt = hoverIdx !== null ? coordsArr[hoverIdx] : null;
 
   return (
@@ -107,18 +114,23 @@ function InteractiveMiniSparkline({ points, up }) {
       onMouseMove={(e) => {
         const rect = e.currentTarget.getBoundingClientRect();
         const relX = Math.max(0, Math.min(w, e.clientX - rect.left));
-        const idx = Math.round((relX / w) * (coordsArr.length - 1));
-        setHoverIdx(idx);
+        setHoverIdx(Math.round((relX / w) * (coordsArr.length - 1)));
       }}
     >
-      <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible">
-        <polygon fill={up ? "rgba(74,222,128,0.14)" : "rgba(248,113,113,0.14)"} points={areaCoords} />
-        <line x1={0} y1={openY} x2={w} y2={openY} stroke="rgba(167,243,208,0.22)" strokeWidth="1" strokeDasharray="2 3" />
-        <polyline fill="none" stroke={strokeColor} strokeWidth="1.55" strokeLinejoin="round" strokeLinecap="round" points={polylinePts} />
+      <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible block">
+        <defs>
+          <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={color} stopOpacity="0.32" />
+            <stop offset="100%" stopColor={color} stopOpacity="0" />
+          </linearGradient>
+        </defs>
+        <path d={areaPath} fill={`url(#${gradId})`} />
+        <path d={linePath} fill="none" stroke={color} strokeWidth="1.3" strokeLinejoin="round" strokeLinecap="round" />
+        {!activePt && <circle cx={last.x} cy={last.y} r="2" fill={color} />}
         {activePt && (
           <>
-            <line x1={activePt.x} y1={0} x2={activePt.x} y2={h} stroke="rgba(255,255,255,0.35)" strokeWidth="1" strokeDasharray="2 2" />
-            <circle cx={activePt.x} cy={activePt.y} r="2.8" fill={strokeColor} stroke="#040a07" strokeWidth="1" />
+            <line x1={activePt.x} y1={0} x2={activePt.x} y2={h} stroke="rgba(255,255,255,0.3)" strokeWidth="1" strokeDasharray="2 2" />
+            <circle cx={activePt.x} cy={activePt.y} r="2.8" fill={color} stroke="#040a07" strokeWidth="1" />
           </>
         )}
       </svg>
@@ -257,7 +269,16 @@ export default function CoinTable({
     return () => clearInterval(timer);
   }, [priceFlashes]);
 
-  // Load 24h fluctuating candles via server-cached /api/sparklines
+  // Retry missing lines and refresh old ones every 30s
+  const [sparkTick, setSparkTick] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => {
+      if (typeof document === "undefined" || document.visibilityState === "visible") setSparkTick((t) => t + 1);
+    }, 30000);
+    return () => clearInterval(id);
+  }, []);
+
+  // Load real 24h lines via server-cached /api/sparklines
   useEffect(() => {
     if (!visibleKeys) return;
     let cancelled = false;
@@ -304,7 +325,7 @@ export default function CoinTable({
     return () => {
       cancelled = true;
     };
-  }, [visibleKeys]);
+  }, [visibleKeys, sparkTick]);
 
   const handleCopyCa = (e, addr, sym) => {
     e.preventDefault();
