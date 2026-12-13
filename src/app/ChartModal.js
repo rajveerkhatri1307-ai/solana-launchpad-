@@ -7,7 +7,7 @@ import CandlestickCanvas from "./CandlestickCanvas";
 import ChartTradeTape from "./ChartTradeTape";
 import ChartAlertsCard from "./ChartAlertsCard";
 import LiveTradesList from "./LiveTradesList";
-import { useLiveCandleStream, applyLiveTickToCandles } from "./useLiveCandleStream";
+import { useLiveCandleStream, applyLiveTickToCandles, TF_SECONDS } from "./useLiveCandleStream";
 import { useChartHistory, TIMEFRAMES, BINANCE_SYMBOLS } from "./useChartHistory";
 import { formatExactPrice } from "./chartHelpers";
 
@@ -20,8 +20,8 @@ export default function ChartModal({
   onAddAlert,
   onDeleteAlert,
 }) {
-  const [tf, setTf] = useState("1d");
-  const [effectiveTf, setEffectiveTf] = useState("1d");
+  const [tf, setTf] = useState("5m");
+  const [effectiveTf, setEffectiveTf] = useState("5m");
   const [tfMenuOpen, setTfMenuOpen] = useState(false);
   const [candles, setCandles] = useState([]);
   const [loadingChart, setLoadingChart] = useState(true);
@@ -50,8 +50,8 @@ export default function ChartModal({
     setLiveH24(Number(coin.priceChange?.h24 || 0));
     setResolvedPool(initialPair);
     setCandles([]);
-    setTf("1d");
-    setEffectiveTf("1d");
+    setTf("5m");
+    setEffectiveTf("5m");
     setTfMenuOpen(false);
     setPoolStats({
       vol24: Number(coin.volume?.h24 || 0),
@@ -245,7 +245,12 @@ export default function ChartModal({
             </div>
           )}
 
-          <CandlestickCanvas candles={candles} loading={loadingChart} supplyMultiplier={supplyMultiplier} />
+          <CandlestickCanvas
+            candles={candles}
+            loading={loadingChart}
+            supplyMultiplier={supplyMultiplier}
+            intervalSec={TF_SECONDS[effectiveTf] || 60}
+          />
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">

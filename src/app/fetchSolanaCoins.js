@@ -58,7 +58,7 @@ export async function fetchSolanaCoins(onBackgroundReady) {
     cgRes.value.forEach((c) => {
       const sym = (c.symbol || "").toUpperCase();
       if (!sym) return;
-      const spark = Array.isArray(c.sparkline_in_7d?.price) ? c.sparkline_in_7d.price.slice(-48) : null;
+      const spark = Array.isArray(c.sparkline_in_7d?.price) ? c.sparkline_in_7d.price.slice(-25) : null;
       cgBySym.set(sym, {
         image: c.image || "",
         mcap: Number(c.market_cap || 0),

@@ -83,15 +83,17 @@ function InteractiveMiniSparkline({ points, up }) {
 
   const min = Math.min(...points);
   const max = Math.max(...points);
-  const span = max - min || 1;
+  const span = max - min;
   const w = 104;
   const h = 30;
+  // Flat price sits mid-height instead of hugging the bottom edge
+  const toY = (v) => (span > 0 ? h - ((v - min) / span) * (h - 4) - 2 : h / 2);
 
   const coordsArr = points.map((v, i) => {
     const x = (i / (points.length - 1)) * w;
-    const y = h - ((v - min) / span) * (h - 4) - 2;
-    return { x, y, v };
+    return { x, y: toY(v), v };
   });
+  const openY = toY(points[0]);
 
   const polylinePts = coordsArr.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
   const areaCoords = `0,${h} ${polylinePts} ${w},${h}`;
@@ -111,7 +113,8 @@ function InteractiveMiniSparkline({ points, up }) {
     >
       <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible">
         <polygon fill={up ? "rgba(74,222,128,0.14)" : "rgba(248,113,113,0.14)"} points={areaCoords} />
-        <polyline fill="none" stroke={strokeColor} strokeWidth="1.55" strokeLinejoin="round" points={polylinePts} />
+        <line x1={0} y1={openY} x2={w} y2={openY} stroke="rgba(167,243,208,0.22)" strokeWidth="1" strokeDasharray="2 3" />
+        <polyline fill="none" stroke={strokeColor} strokeWidth="1.55" strokeLinejoin="round" strokeLinecap="round" points={polylinePts} />
         {activePt && (
           <>
             <line x1={activePt.x} y1={0} x2={activePt.x} y2={h} stroke="rgba(255,255,255,0.35)" strokeWidth="1" strokeDasharray="2 2" />
@@ -263,7 +266,6 @@ export default function CoinTable({
       .filter((c) => {
         const addr = c?.baseToken?.address || "";
         if (!addr || Number(c?.priceUsd || 0) <= 0) return false;
-        if (Array.isArray(c?.sparkline) && c.sparkline.length >= 10) return false;
         const cached = SPARKLINE_CACHE.get(addr);
         return !cached || Date.now() - cached.ts > 300000;
       })
@@ -336,7 +338,7 @@ export default function CoinTable({
               <th className="py-2.5 px-2 text-right">Market Cap</th>
               {show1h && <th className="py-2.5 px-2 text-right hidden sm:table-cell">1H</th>}
               <th className="py-2.5 px-2 text-right">Change 24h</th>
-              <th className="py-2.5 px-2 text-right hidden md:table-cell">ATH</th>
+              <th className="py-2.5 px-2 text-right hidden md:table-cell">24H High</th>
               <th className="py-2.5 px-2 text-center hidden sm:table-cell">Age</th>
               <th className="py-2.5 px-2 text-right hidden lg:table-cell">Volume 24h</th>
               <th className="py-2.5 px-2 text-right hidden xl:table-cell">Liquidity</th>
@@ -366,11 +368,23 @@ export default function CoinTable({
               const liveTicks = LIVE_TICK_HISTORY.get(addr) || [];
               const mergedTickSeries = liveTicks.length >= 3 ? liveTicks : [];
 
-              const realSeries =
-                (Array.isArray(c.sparkline) && c.sparkline.length >= 4 && c.sparkline) ||
+              // 1. Real 24h candles fetched for this exact address
+              // 2. CoinGecko 24h line (global coins only - Solana tickers can collide with other coins)
+              // 3. Real prices observed live this session
+              const isSolMint = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(addr);
+              const baseSeries =
                 realSparks[addr] ||
                 SPARKLINE_CACHE.get(addr)?.pts ||
+                (!isSolMint && Array.isArray(c.sparkline) && c.sparkline.length >= 4 ? c.sparkline : null) ||
                 (mergedTickSeries.length >= 2 ? mergedTickSeries : null);
+              // End the line exactly at the live price shown in the row
+              const realSeries =
+                Array.isArray(baseSeries) && baseSeries.length >= 2
+                  ? price > 0 && baseSeries.at(-1) !== price
+                    ? [...baseSeries, price]
+                    : baseSeries
+                  : null;
+              const seriesUp = realSeries ? realSeries.at(-1) >= realSeries[0] : up24;
 
               const observedMaxPrice = Array.isArray(realSeries) && realSeries.length > 0
                 ? Math.max(...realSeries, price)
@@ -450,7 +464,7 @@ export default function CoinTable({
                   </td>
 
                   <td className="py-2.5 px-2">
-                    <InteractiveMiniSparkline points={realSeries} up={up24} />
+                    <InteractiveMiniSparkline points={realSeries} up={seriesUp} />
                   </td>
 
                   <td className="py-2.5 px-2 text-right font-black text-white font-mono">

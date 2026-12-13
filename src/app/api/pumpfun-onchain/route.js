@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { getSolUsd } from "../solUsd";
 import { PublicKey } from "@solana/web3.js";
 
 export const dynamic = "force-dynamic";
@@ -34,7 +35,7 @@ export async function POST(request) {
       fetch(bnSolUrl, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
     ]);
 
-    const solUsd = Number(solRes.status === "fulfilled" ? solRes.value?.price : 0) || 145;
+    const solUsd = Number(solRes.status === "fulfilled" ? solRes.value?.price : 0) || (await getSolUsd());
     const prices = {};
 
     if (dexRes.status === "fulfilled" && Array.isArray(dexRes.value?.pairs)) {
@@ -103,7 +104,7 @@ export async function POST(request) {
           const vSol = readU64LE(buf, 16) / 1e9;
           const complete = buf[48] === 1;
 
-          if (!complete && vTok > 0 && vSol > 0) {
+          if (solUsd > 0 && !complete && vTok > 0 && vSol > 0) {
             const exactPriceUsd = (vSol / vTok) * solUsd;
             const exactMcapUsd = Math.round(exactPriceUsd * 1e9);
             const baseStartUsd = 28 * solUsd;

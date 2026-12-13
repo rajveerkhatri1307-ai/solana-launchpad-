@@ -68,7 +68,7 @@ export function useChartHistory({
 
         // 1. Big Market Cap Coins -> Direct Binance Spot Klines
         if (useBinanceSource) {
-          const r = await fetch(`${bnKlines}?symbol=${encodeURIComponent(sym + "USDT")}&interval=${tfMeta.bnInt}&limit=150`).catch(() => null);
+          const r = await fetch(`${bnKlines}?symbol=${encodeURIComponent(sym + "USDT")}&interval=${tfMeta.bnInt}&limit=500`).catch(() => null);
           if (r && r.ok && !cancelled && activeAddrRef.current === requestedAddr) {
             const rows = await r.json();
             if (Array.isArray(rows) && rows.length > 0) {
@@ -191,7 +191,7 @@ export function useChartHistory({
                 low: Math.min(lastFetched.low, liveSame.low),
               }));
             }
-            return merged.concat(liveNewer).slice(-300);
+            return merged.concat(liveNewer).slice(-1000);
           });
         }
       } catch {} finally {

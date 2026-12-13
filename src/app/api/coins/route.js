@@ -43,7 +43,7 @@ export async function GET(request) {
         const sym = (c?.symbol || "CRYPTO").toUpperCase();
         const rawSpark = c?.sparkline_in_7d?.price;
         if (sym && Array.isArray(rawSpark) && rawSpark.length >= 16) {
-          sparkBySym.set(sym, rawSpark.filter((v) => Number.isFinite(Number(v))).slice(-48));
+          sparkBySym.set(sym, rawSpark.filter((v) => Number.isFinite(Number(v))).slice(-25));
         }
         if (!cgId || !price || !Number.isFinite(price) || map.has(cgId)) return;
         const vol = Number(c.total_volume || 0);

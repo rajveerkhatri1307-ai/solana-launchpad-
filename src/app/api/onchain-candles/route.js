@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { getSolUsd } from "../solUsd";
 import { PublicKey } from "@solana/web3.js";
 
 export const dynamic = "force-dynamic";
@@ -53,7 +54,8 @@ export async function GET(request) {
         .catch(() => null),
     ]);
 
-    const solUsd = Number(solRes?.price || 145);
+    const solUsd = Number(solRes?.price || 0) || (await getSolUsd());
+    if (!(solUsd > 0)) return NextResponse.json({ candles: [] });
     const sigs = (sigsRes?.result || []).filter((s) => !s.err && s.blockTime).slice(0, 40);
 
     if (sigs.length === 0) {
