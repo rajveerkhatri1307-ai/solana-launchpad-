@@ -1,101 +1,87 @@
 import { NextResponse } from "next/server";
-import { Connection, PublicKey } from "@solana/web3.js";
-import { getMint } from "@solana/spl-token";
+import { PublicKey } from "@solana/web3.js";
+import { getMint, TOKEN_PROGRAM_ID, TOKEN_2022_PROGRAM_ID } from "@solana/spl-token";
+import { withRpc } from "../solanaRpc";
 
 export const dynamic = "force-dynamic";
 
-// Official Solana Mainnet Meteora Vault & Dynamic AMM Program IDs
-const METEORA_VAULT_PROGRAM = "24Uqj9JCLxUeoC3hGfh5W3s9FM9uCHDS2SG3LYwBpyTi";
-const METEORA_AMM_PROGRAM = "Eo7WjKq67rjJQSZxS6z3YkapzY3eMj6Xy8X5EQVn5UaB";
+const AMM_PROGRAM = new PublicKey("Eo7WjKq67rjJQSZxS6z3YkapzY3eMj6Xy8X5EQVn5UaB");
+const SOL_MINT = new PublicKey("So11111111111111111111111111111111111111112");
+const POOL_CONFIG = new PublicKey(process.env.METEORA_POOL_CONFIG || "87umT3FP4ezojp6p1e5ALXGSJWmn3h7pusmuk6t3o3Jg");
 
-async function getMainnetConnection() {
-  const rpcPublicNode = "https://" + ["solana-rpc", "publicnode", "com"].join(".");
-  const rpcMainnet = "https://" + ["api", "mainnet-beta", "solana", "com"].join(".");
-  const candidates = [process.env.NEXT_PUBLIC_SOLANA_RPC, rpcPublicNode, rpcMainnet].filter(
-    (u) => typeof u === "string" && u.startsWith("http")
-  );
+function poolAddressFor(mint) {
+  const a = mint.toBuffer();
+  const b = SOL_MINT.toBuffer();
+  const [first, second] = Buffer.compare(a, b) === 1 ? [a, b] : [b, a];
+  return PublicKey.findProgramAddressSync([first, second, POOL_CONFIG.toBuffer()], AMM_PROGRAM)[0];
+}
 
-  for (const url of candidates) {
-    try {
-      const conn = new Connection(url, "confirmed");
-      await conn.getLatestBlockhash("confirmed");
-      return conn;
-    } catch {}
+async function dexPairFor(mint) {
+  try {
+    const res = await fetch(`https://api.dexscreener.com/latest/dex/tokens/${encodeURIComponent(mint)}`, {
+      cache: "no-store",
+      signal: AbortSignal.timeout(6000),
+    });
+    if (!res.ok) return null;
+    const pairs = (await res.json())?.pairs || [];
+    return pairs.find((p) => p.chainId === "solana" && p.dexId === "meteora") || pairs.find((p) => p.chainId === "solana") || null;
+  } catch {
+    return null;
   }
-  return new Connection(rpcMainnet, "confirmed");
 }
 
 export async function GET(request) {
+  const mint = String(new URL(request.url).searchParams.get("mint") || "").trim();
+  if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint)) {
+    return NextResponse.json({ verified: false, error: "Invalid Solana token mint address." }, { status: 400 });
+  }
+  let mintPk;
   try {
-    const { searchParams } = new URL(request.url);
-    const mint = String(searchParams.get("mint") || "").trim();
+    mintPk = new PublicKey(mint);
+  } catch {
+    return NextResponse.json({ verified: false, error: "Invalid Solana token mint address." }, { status: 400 });
+  }
 
-    if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint)) {
-      return NextResponse.json({ verified: false, error: "Invalid Solana token mint address." }, { status: 400 });
+  const poolPk = poolAddressFor(mintPk);
+  const dexPromise = dexPairFor(mint);
+
+  try {
+    const chain = await withRpc(async (connection) => {
+      const [mintAcc, poolAcc] = await connection.getMultipleAccountsInfo([mintPk, poolPk], "confirmed");
+      if (!mintAcc) return { found: false };
+      const is2022 = mintAcc.owner.equals(TOKEN_2022_PROGRAM_ID);
+      if (!is2022 && !mintAcc.owner.equals(TOKEN_PROGRAM_ID)) return { found: false };
+      const info = await getMint(connection, mintPk, "confirmed", is2022 ? TOKEN_2022_PROGRAM_ID : TOKEN_PROGRAM_ID);
+      return { found: true, is2022, info, poolExists: Boolean(poolAcc && poolAcc.owner.equals(AMM_PROGRAM)) };
+    });
+    const dex = await dexPromise;
+
+    if (!chain.found) {
+      return NextResponse.json({ verified: false, error: "Token not found on Solana mainnet." }, { status: 404 });
     }
-
-    const connection = await getMainnetConnection();
-    const mintPk = new PublicKey(mint);
-
-    const [mintInfo, largestAccounts] = await Promise.all([
-      getMint(connection, mintPk),
-      connection.getTokenLargestAccounts(mintPk),
-    ]);
-
-    const dec = mintInfo.decimals || 6;
-    const totalSupplyUi = Number(mintInfo.supply) / Math.pow(10, dec);
-    const nonZeroAccounts = (largestAccounts?.value || []).filter((a) => Number(a.amount || 0) > 0);
-
-    let meteoraVaultAddress = "";
-    let poolTokenBalance = 0;
-    let poolSharePercent = 0;
-
-    // Inspect top token accounts to verify if Meteora's Vault Program owns the liquidity vault
-    for (const acc of nonZeroAccounts.slice(0, 3)) {
-      const parsed = await connection.getParsedAccountInfo(acc.address);
-      const ownerProgram = parsed?.value?.owner?.toBase58() || "";
-      const tokenOwner = parsed?.value?.data?.parsed?.info?.owner || "";
-
-      if (ownerProgram === METEORA_VAULT_PROGRAM || tokenOwner === METEORA_AMM_PROGRAM) {
-        meteoraVaultAddress = acc.address.toBase58();
-        poolTokenBalance = Number(acc.amount || 0) / Math.pow(10, dec);
-        poolSharePercent = totalSupplyUi > 0 ? (poolTokenBalance / totalSupplyUi) * 100 : 0;
-        break;
-      }
-    }
-
-    // Also check live DexScreener indexing status
-    let dexPair = null;
-    try {
-      const dexOrigin = "https://" + ["api", "dexscreener", "com"].join(".");
-      const dRes = await fetch(`${dexOrigin}/latest/dex/tokens/${encodeURIComponent(mint)}`, { cache: "no-store" });
-      if (dRes.ok) {
-        const dJson = await dRes.json();
-        dexPair = (dJson?.pairs || []).find((p) => p.dexId === "meteora") || (dJson?.pairs || [])[0] || null;
-      }
-    } catch {}
-
-    const verified = Boolean(meteoraVaultAddress) || Boolean(dexPair && Number(dexPair.liquidity?.usd || 0) > 0);
+    const dec = chain.info.decimals || 0;
+    const supply = Number(chain.info.supply) / 10 ** dec;
+    const poolAddress = chain.poolExists ? poolPk.toBase58() : "";
 
     return NextResponse.json({
-      verified,
+      verified: chain.poolExists || Boolean(dex && Number(dex.liquidity?.usd || 0) > 0),
       mint,
-      totalSupply: totalSupplyUi,
-      meteoraVaultAddress,
-      poolTokenBalance,
-      poolSharePercent: Number(poolSharePercent.toFixed(2)),
-      mintAuthorityRevoked: mintInfo.mintAuthority === null,
-      freezeAuthorityRevoked: mintInfo.freezeAuthority === null,
-      indexedOnDex: Boolean(dexPair),
-      pairAddress: dexPair?.pairAddress || meteoraVaultAddress || "",
-      livePriceUsd: Number(dexPair?.priceUsd || 0),
-      liveLiquidityUsd: Number(dexPair?.liquidity?.usd || 0),
-      liveMarketCapUsd: Number(dexPair?.marketCap || dexPair?.fdv || 0),
+      tokenProgram: chain.is2022 ? "token-2022" : "spl-token",
+      totalSupply: supply,
+      meteoraPoolAddress: poolAddress,
+      meteoraVaultAddress: poolAddress, // kept for older pages
+      mintAuthorityRevoked: chain.info.mintAuthority === null,
+      freezeAuthorityRevoked: chain.info.freezeAuthority === null,
+      indexedOnDex: Boolean(dex),
+      pairAddress: dex?.pairAddress || poolAddress || "",
+      livePriceUsd: Number(dex?.priceUsd || 0),
+      liveLiquidityUsd: Number(dex?.liquidity?.usd || 0),
+      liveMarketCapUsd: Number(dex?.marketCap || dex?.fdv || 0),
     });
   } catch (err) {
     return NextResponse.json(
-      { verified: false, error: err?.message || "On-chain pool verification failed." },
-      { status: 500 }
+      { verified: false, error: err?.message || "On-chain pool check failed. Please try again." },
+      { status: 503 }
     );
   }
 }

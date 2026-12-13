@@ -211,6 +211,7 @@ export default function CreateModal({ onClose }) {
       const treasuryPubkey = getTreasuryPubkey();
 
       const rpcEndpoint =
+        process.env.NEXT_PUBLIC_SOLANA_RPC_URL || // the site's Helius RPC (set on Hostinger)
         process.env.NEXT_PUBLIC_SOLANA_RPC ||
         "https://" + ["api", "mainnet-beta", "solana", "com"].join(".");
       const connection = new Connection(rpcEndpoint, "confirmed");

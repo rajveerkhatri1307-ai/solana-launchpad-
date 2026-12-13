@@ -16,7 +16,7 @@ const FIXED_CREATOR_EQUITY_PERCENT = 20;
 const FIXED_TOTAL_SUPPLY = 1000000000;
 const FIXED_POOL_TOKENS = 800000000;
 const FIXED_FEE_SOL = 0.01;
-const ESTIMATED_NETWORK_RENT_SOL = 0.0235;
+const ESTIMATED_NETWORK_RENT_SOL = 0.03; // measured: vault + pool + LP accounts + lock escrow rent, plus priority fees
 const FINAL_TOTAL_PAYMENT_SOL = Number((FIXED_SOL_LIQUIDITY + FIXED_FEE_SOL + ESTIMATED_NETWORK_RENT_SOL).toFixed(4));
 
 async function resolveTokenIdentity(connection, mintStr, savedList = []) {
@@ -109,7 +109,7 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
   const [tokenPreview, setTokenPreview] = useState(null);
   const [poolVerifyStatus, setPoolVerifyStatus] = useState(null);
   const [loadingPreview, setLoadingPreview] = useState(false);
-  const [solPriceUsd, setSolPriceUsd] = useState(145);
+  const [solPriceUsd, setSolPriceUsd] = useState(0); // real price only; USD figures hidden until it loads
 
   const [creating, setCreating] = useState(false);
   const [statusText, setStatusText] = useState("");
@@ -128,12 +128,21 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
       }
     } catch {}
 
-    fetch("https://" + ["api", "binance", "com"].join(".") + "/api/v3/ticker/price?symbol=SOLUSDT")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (d?.price && Number(d.price) > 0) setSolPriceUsd(Number(d.price));
-      })
-      .catch(() => {});
+    // Real SOL price: Binance, then CoinGecko, then DexScreener (Binance is blocked in some countries)
+    (async () => {
+      const sources = [
+        ["https://api.binance.com/api/v3/ticker/price?symbol=SOLUSDT", (d) => d?.price],
+        ["https://api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=usd", (d) => d?.solana?.usd],
+        ["https://api.dexscreener.com/latest/dex/tokens/So11111111111111111111111111111111111111112", (d) => (d?.pairs || []).find((p) => p.quoteToken?.symbol === "USDC")?.priceUsd],
+      ];
+      for (const [url, pick] of sources) {
+        try {
+          const r = await fetch(url);
+          const v = Number(pick(r.ok ? await r.json() : null));
+          if (v > 0) return setSolPriceUsd(v);
+        } catch {}
+      }
+    })();
   }, []);
 
   // Poll real 1m candles for the freshly created pool (no placeholder bars)
@@ -240,40 +249,27 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
     } catch {}
   };
 
-  // Sign in wallet & broadcast directly via Alchemy RPC for 100% mobile + desktop reliability
-  const signAndBroadcastTx = async (tx) => {
-    const fresh = await connection.getLatestBlockhash("confirmed");
-    tx.recentBlockhash = fresh.blockhash;
-    tx.feePayer = publicKey;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-    let sig = "";
-    if (typeof signTransaction === "function") {
-      const signed = await signTransaction(tx);
-      sig = await connection.sendRawTransaction(signed.serialize(), {
-        skipPreflight: true,
-        maxRetries: 5,
-      });
-    } else {
-      sig = await sendTransaction(tx, connection, {
-        skipPreflight: true,
-        maxRetries: 5,
-      });
-    }
-
-    // Re-broadcast raw bytes every 3s while polling confirmation so mobile RPCs never drop it
-    for (let i = 0; i < 30; i++) {
-      await new Promise((r) => setTimeout(r, 1500));
-      const st = await connection.getSignatureStatuses([sig], { searchTransactionHistory: true });
-      const info = st?.value?.[0];
-      if (info?.err) {
-        throw new Error(`On-chain error: ${JSON.stringify(info.err)}`);
+  // Sends one signed transaction and keeps re-sending it every 2s until Solana confirms it,
+  // or until its blockhash expires (then it can never land, so the user isn't charged).
+  const sendUntilConfirmed = async (signedTx, lastValidBlockHeight, label) => {
+    const raw = signedTx.serialize();
+    const sig = await connection.sendRawTransaction(raw, { skipPreflight: true, maxRetries: 0 });
+    for (;;) {
+      await sleep(2000);
+      const info = (await connection.getSignatureStatuses([sig], { searchTransactionHistory: true }).catch(() => null))?.value?.[0];
+      if (info?.err) throw new Error(`${label} failed on-chain: ${JSON.stringify(info.err)}`);
+      if (info?.confirmationStatus === "confirmed" || info?.confirmationStatus === "finalized") return sig;
+      const height = await connection.getBlockHeight("confirmed").catch(() => 0);
+      if (height && height > lastValidBlockHeight) {
+        // One last look, in case it landed right at the end
+        const last = (await connection.getSignatureStatuses([sig], { searchTransactionHistory: true }).catch(() => null))?.value?.[0];
+        if (last && !last.err && last.confirmationStatus) return sig;
+        throw new Error(`${label} expired before the network picked it up, so nothing was charged. Please press the button again.`);
       }
-      if (info?.confirmationStatus === "confirmed" || info?.confirmationStatus === "finalized") {
-        return sig;
-      }
+      connection.sendRawTransaction(raw, { skipPreflight: true, maxRetries: 0 }).catch(() => {});
     }
-
-    throw new Error(`Transaction (${sig.slice(0, 8)}...) timed out waiting for confirmation. Please check Phantom activity.`);
   };
 
   const handleCreateOnSiteMeteoraPool = async (e) => {
@@ -291,59 +287,74 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
 
     setCreating(true);
     try {
-      setStatusText("Verifying wallet balance & simulating Meteora pool...");
-      const qs = new URLSearchParams({
-        creatorWallet: publicKey.toBase58(),
-        tokenMint: cleanMint,
-      });
-
-      const res = await fetch(`/api/meteora-pool?${qs.toString()}`, { cache: "no-store" });
-      const text = await res.text();
+      setStatusText("Checking your wallet and test-running the Meteora pool...");
       let json = null;
-      try { json = JSON.parse(text); } catch {}
-
-      if (!res.ok || (!json?.txBase64 && !Array.isArray(json?.txListBase64))) {
-        throw new Error(json?.error || `Server error (${res.status}): Could not prepare Meteora pool.`);
+      let res = null;
+      for (let attempt = 0; attempt < 2 && !json?.txListBase64; attempt++) {
+        res = await fetch("/api/meteora-pool", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          cache: "no-store",
+          body: JSON.stringify({ creatorWallet: publicKey.toBase58(), tokenMint: cleanMint }),
+        }).catch(() => null);
+        json = res ? await res.json().catch(() => null) : null;
+        if (res && res.status < 500) break; // a clear answer (ok or a reason): don't retry
+        if (!json?.txListBase64) await sleep(1500);
       }
 
-      const b64List = Array.isArray(json.txListBase64) && json.txListBase64.length > 0
-        ? json.txListBase64
-        : [json.txBase64];
+      if (res?.status === 409 && json?.exists) {
+        throw new Error(`This coin already has a live Meteora pool (${String(json.poolAddress).slice(0, 4)}...${String(json.poolAddress).slice(-4)}).`);
+      }
+      if (!json?.txListBase64?.length) {
+        throw new Error(json?.error || "Could not prepare the Meteora pool right now. Please try again in a moment.");
+      }
 
-      const txObjects = b64List.map((b64) => {
-        const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
-        return Transaction.from(bytes);
+      const txObjects = json.txListBase64.map((b64) => Transaction.from(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))));
+      const isLockOnly = json.mode === "lock";
+      const labels = txObjects.length > 1 ? ["Pool creation", "Liquidity lock"] : [isLockOnly ? "Liquidity lock" : "Pool creation"];
+
+      const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash("confirmed");
+      txObjects.forEach((t) => {
+        t.recentBlockhash = blockhash;
+        t.feePayer = publicKey;
       });
 
+      setStatusText(
+        txObjects.length > 1
+          ? `Approve the ${txObjects.length} pool transactions in your wallet (~${FINAL_TOTAL_PAYMENT_SOL} SOL total)...`
+          : isLockOnly
+          ? "Approve locking your pool liquidity in your wallet..."
+          : `Approve ~${FINAL_TOTAL_PAYMENT_SOL} SOL in your wallet...`
+      );
+
       let finalSig = "";
-      if (txObjects.length > 1 && typeof signAllTransactions === "function") {
-        setStatusText(`Approve ${txObjects.length} pool setup transactions in your wallet...`);
-        const fresh = await connection.getLatestBlockhash("confirmed");
-        txObjects.forEach((t) => {
-          t.recentBlockhash = fresh.blockhash;
-          t.feePayer = publicKey;
-        });
-        const signedAll = await signAllTransactions(txObjects);
-        for (let idx = 0; idx < signedAll.length; idx++) {
-          setStatusText(`Confirming step ${idx + 1} of ${signedAll.length} on Solana Mainnet...`);
-          const s = await connection.sendRawTransaction(signedAll[idx].serialize(), { skipPreflight: true, maxRetries: 5 });
-          for (let j = 0; j < 25; j++) {
-            await new Promise((r) => setTimeout(r, 1500));
-            const st = await connection.getSignatureStatuses([s], { searchTransactionHistory: true });
-            const info = st?.value?.[0];
-            if (info?.err) throw new Error(`Step ${idx + 1} failed: ${JSON.stringify(info.err)}`);
-            if (info?.confirmationStatus === "confirmed" || info?.confirmationStatus === "finalized") break;
-          }
-          finalSig = s;
-        }
-      } else {
+      if (typeof signAllTransactions === "function" || typeof signTransaction === "function") {
+        const signed =
+          typeof signAllTransactions === "function" ? await signAllTransactions(txObjects) : [];
         for (let idx = 0; idx < txObjects.length; idx++) {
+          const signedTx = signed[idx] || (await signTransaction(txObjects[idx]));
           setStatusText(
             txObjects.length > 1
-              ? `Approve step ${idx + 1} of ${txObjects.length} in your wallet...`
-              : `Approve ~${FINAL_TOTAL_PAYMENT_SOL} SOL in your wallet...`
+              ? `Confirming step ${idx + 1} of ${txObjects.length} (${labels[idx]}) on Solana...`
+              : `Confirming ${labels[idx].toLowerCase()} on Solana...`
           );
-          finalSig = await signAndBroadcastTx(txObjects[idx]);
+          try {
+            finalSig = await sendUntilConfirmed(signedTx, lastValidBlockHeight, labels[idx]);
+          } catch (stepErr) {
+            if (idx > 0) {
+              throw new Error(
+                "Your pool is live, but the liquidity lock step didn't go through. Press the button again to lock it."
+              );
+            }
+            throw stepErr;
+          }
+        }
+      } else {
+        // Wallets that can only sign-and-send
+        for (let idx = 0; idx < txObjects.length; idx++) {
+          setStatusText(`Approve step ${idx + 1} of ${txObjects.length} in your wallet...`);
+          finalSig = await sendTransaction(txObjects[idx], connection, { skipPreflight: true, maxRetries: 5 });
+          await connection.confirmTransaction({ signature: finalSig, blockhash, lastValidBlockHeight }, "confirmed");
         }
       }
 
@@ -356,14 +367,14 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
       const resolvedMeta = tokenPreview || (await resolveTokenIdentity(connection, cleanMint, savedCoins));
 
       // Chart starts empty and fills with real on-chain candles once the pool trades
-      const p0 = initialPriceUsd || 0.0000000018;
+      const p0 = initialPriceUsd; // 0.01 SOL / 800M tokens at the real SOL price (0 if unknown)
       const initBars = [];
 
       const listedEntry = {
-        pairAddress: verifyCheck?.pairAddress || cleanMint,
+        pairAddress: verifyCheck?.pairAddress || json.poolAddress || cleanMint,
         createdAt: new Date().toISOString(),
         isFresh: true,
-        isRoyalVerified: Boolean(verifyCheck?.verified ?? true),
+        isRoyalVerified: Boolean(verifyCheck?.verified),
         baseToken: {
           address: cleanMint,
           name: resolvedMeta.name,
@@ -372,7 +383,7 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
         info: { imageUrl: resolvedMeta.image },
         priceUsd: p0,
         priceChange: { m5: 0, h1: 0, h6: 0, h24: 0 },
-        volume: { h24: Number(startingLiquidityUsd.toFixed(2)) },
+        volume: { h24: 0 }, // brand-new pool: no trades yet
         liquidity: { usd: Number(startingLiquidityUsd.toFixed(2)) },
         marketCap: Number(startingMarketCapUsd.toFixed(2)),
       };
@@ -396,7 +407,7 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
         txSig: finalSig,
         coin: listedEntry,
         bars: initBars,
-        vaultAddress: verifyCheck?.meteoraVaultAddress || "",
+        vaultAddress: verifyCheck?.meteoraPoolAddress || json.poolAddress || "",
       });
 
       loadOnChainHolders(cleanMint);
@@ -704,7 +715,9 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
                 <Receipt className="w-4 h-4 text-emerald-400" /> Final Payment Summary (Fixed)
               </span>
               <span className="text-[10px] text-emerald-300 font-bold">
-                Start Price: {fmtTinyUsd(initialPriceUsd)} • MCap: ${startingMarketCapUsd.toFixed(2)}
+                {solPriceUsd > 0
+                  ? <>Start Price: {fmtTinyUsd(initialPriceUsd)} • MCap: ${startingMarketCapUsd.toFixed(2)}</>
+                  : <>Start Price: {initialPriceSol.toExponential(3)} SOL</>}
               </span>
             </div>
 
@@ -724,7 +737,7 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
               <div className="flex justify-between items-center pt-1.5 border-t border-emerald-900/70 font-black text-xs">
                 <span className="text-emerald-300">Final Total Payment Due:</span>
                 <span className="font-mono text-emerald-400 text-sm">
-                  ~{FINAL_TOTAL_PAYMENT_SOL} SOL <span className="text-[10px] text-emerald-200/60 font-normal">(~${finalTotalUsd.toFixed(2)})</span>
+                  ~{FINAL_TOTAL_PAYMENT_SOL} SOL {solPriceUsd > 0 && <span className="text-[10px] text-emerald-200/60 font-normal">(~${finalTotalUsd.toFixed(2)})</span>}
                 </span>
               </div>
             </div>
@@ -753,7 +766,7 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
             <li className="flex items-start gap-2">
               <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
               <span>
-                <b>80% Market Liquidity Pool:</b> <b>800,000,000</b> tokens + <b>0.01 SOL</b> go straight into the live Meteora pool for public trading.
+                <b>80% Market Liquidity Pool:</b> <b>800,000,000</b> tokens + <b>0.01 SOL</b> go straight into the live Meteora pool for public trading. The pool's liquidity is locked permanently, and traders pay a 1% swap fee.
               </span>
             </li>
             <li className="flex items-start gap-2">

@@ -1,217 +1,244 @@
 import { NextResponse } from "next/server";
-import { Connection, PublicKey, SystemProgram, Transaction, ComputeBudgetProgram, LAMPORTS_PER_SOL } from "@solana/web3.js";
-import { getMint, getAssociatedTokenAddress, getAccount } from "@solana/spl-token";
+import { PublicKey, SystemProgram, Transaction, ComputeBudgetProgram, LAMPORTS_PER_SOL } from "@solana/web3.js";
+import { getMint, getAssociatedTokenAddressSync, TOKEN_PROGRAM_ID, TOKEN_2022_PROGRAM_ID } from "@solana/spl-token";
 import BN from "bn.js";
-import AmmImpl from "@mercurial-finance/dynamic-amm-sdk";
+import AmmPkg from "@mercurial-finance/dynamic-amm-sdk";
+import { withRpc } from "../solanaRpc";
 
 export const dynamic = "force-dynamic";
 
+const AmmImpl = AmmPkg?.default || AmmPkg;
+const AMM_PROGRAM = new PublicKey("Eo7WjKq67rjJQSZxS6z3YkapzY3eMj6Xy8X5EQVn5UaB");
 const SOL_MINT = new PublicKey("So11111111111111111111111111111111111111112");
-const METEORA_PUBLIC_CONFIG = new PublicKey("FiENCCbPi3rFh5pW2AJ59HC53yM32eLaCjMKxRqanEJj");
-const DEFAULT_TREASURY = "6h18oT2y311f21A910d0f3A8245B559887C1D7D12345";
+const COMPUTE_BUDGET = ComputeBudgetProgram.programId.toBase58();
 
-// 100% Locked Pool Parameters
-const FIXED_SERVICE_FEE_SOL = 0.01;
-const FIXED_INITIAL_SOL = 0.01;
-const FIXED_POOL_TOKENS = 800000000;
-const MIN_REQUIRED_SOL = 0.044;
+// Meteora's public Dynamic AMM config: 1% trade fee, trading opens immediately.
+// (The old key in this file did not exist on mainnet, so every pool failed.)
+// Other public configs can be used through METEORA_POOL_CONFIG.
+const POOL_CONFIG = new PublicKey(process.env.METEORA_POOL_CONFIG || "87umT3FP4ezojp6p1e5ALXGSJWmn3h7pusmuk6t3o3Jg");
+const FALLBACK_TREASURY = "14jfSysw4Gds2Sznf7oP1AXLEC7ePJC79MG9gnGemAxj";
 
-async function getWorkingConnection(tokenAMint) {
-  const rpcPublicNode = "https://" + ["solana-rpc", "publicnode", "com"].join(".");
-  const rpcMainnet = "https://" + ["api", "mainnet-beta", "solana", "com"].join(".");
-  const rpcAnkr = "https://" + ["rpc", "ankr", "com"].join(".") + "/solana";
+const SERVICE_FEE_SOL = 0.01;
+const INITIAL_SOL = 0.01;
+const POOL_TOKENS = 800000000;
+// Measured by simulation: ~0.027 SOL rent for vault + pool + LP accounts + lock escrow,
+// plus 0.01 liquidity, 0.01 fee and priority fees.
+const MIN_REQUIRED_SOL = 0.05;
+const CU_LIMIT = 600000;
+const CU_PRICE = 250000; // micro-lamports per CU (~0.00015 SOL per transaction)
 
-  const candidates = [
-    process.env.NEXT_PUBLIC_SOLANA_RPC,
-    rpcPublicNode,
-    rpcMainnet,
-    rpcAnkr,
-  ].filter((u) => typeof u === "string" && u.startsWith("http"));
+const isAddr = (s) => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(s);
+const fail = (error, status = 400, extra = {}) => ({ error, status, ...extra });
 
-  let lastMsg = "Could not reach Solana Mainnet RPC.";
-  for (const url of candidates) {
-    try {
-      const conn = new Connection(url, "confirmed");
-      const mintInfo = await getMint(conn, tokenAMint);
-      return { connection: conn, mintInfo };
-    } catch (err) {
-      const raw = String(err?.message || "");
-      if (!raw.includes("<!DOCTYPE") && !raw.includes("<html")) {
-        lastMsg = raw;
-      }
-    }
-  }
-  throw new Error(lastMsg);
+function poolAddressFor(mint) {
+  const a = mint.toBuffer();
+  const b = SOL_MINT.toBuffer();
+  const [first, second] = Buffer.compare(a, b) === 1 ? [a, b] : [b, a];
+  return PublicKey.findProgramAddressSync([first, second, POOL_CONFIG.toBuffer()], AMM_PROGRAM)[0];
 }
 
-async function buildPoolResponse({ creatorWallet, tokenMint }) {
-  if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(creatorWallet)) {
-    return NextResponse.json({ error: "Invalid creator wallet address." }, { status: 400 });
-  }
-  if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(tokenMint)) {
-    return NextResponse.json({ error: "Invalid Solana SPL token contract address." }, { status: 400 });
-  }
-
-  const payerPubkey = new PublicKey(creatorWallet);
-  const tokenAMint = new PublicKey(tokenMint);
-
-  let connection;
-  let mintInfo;
+function treasury() {
   try {
-    const resolved = await getWorkingConnection(tokenAMint);
-    connection = resolved.connection;
-    mintInfo = resolved.mintInfo;
-  } catch (err) {
-    return NextResponse.json(
-      { error: `Token not found on Solana Mainnet (${err?.message || "check CA"}).` },
-      { status: 400 }
-    );
-  }
-
-  if (mintInfo.freezeAuthority) {
-    return NextResponse.json(
-      { error: "Freeze Authority is enabled on this token. Meteora requires Freeze Authority to be revoked." },
-      { status: 400 }
-    );
-  }
-
-  // 1. Verify creator holds enough SOL (~0.044 SOL) and >= 800,000,000 tokens before opening wallet
-  const [solLamports, userAta] = await Promise.all([
-    connection.getBalance(payerPubkey, "confirmed"),
-    getAssociatedTokenAddress(tokenAMint, payerPubkey),
-  ]);
-
-  const userSol = solLamports / LAMPORTS_PER_SOL;
-  if (userSol < MIN_REQUIRED_SOL) {
-    return NextResponse.json(
-      {
-        error: `Insufficient SOL balance: your wallet has ${userSol.toFixed(4)} SOL, but deploying the pool requires at least ${MIN_REQUIRED_SOL} SOL (0.01 SOL liquidity + 0.01 SOL fee + ~0.023 SOL Solana rent).`,
-      },
-      { status: 400 }
-    );
-  }
-
-  try {
-    const tokenAcc = await getAccount(connection, userAta, "confirmed");
-    const requiredRaw = BigInt(FIXED_POOL_TOKENS) * BigInt(Math.pow(10, mintInfo.decimals));
-    if (tokenAcc.amount < requiredRaw) {
-      const heldUi = Number(tokenAcc.amount) / Math.pow(10, mintInfo.decimals);
-      return NextResponse.json(
-        { error: `Insufficient token balance: you hold ${heldUi.toLocaleString("en-US")} tokens, need 800,000,000 (80%).` },
-        { status: 400 }
-      );
-    }
+    return new PublicKey((process.env.NEXT_PUBLIC_TREASURY_WALLET || "").trim() || FALLBACK_TREASURY);
   } catch {
-    return NextResponse.json(
-      { error: "Your connected wallet does not hold any of this token. Connect the creator wallet." },
-      { status: 400 }
-    );
+    return new PublicKey(FALLBACK_TREASURY);
   }
+}
 
-  // 2. Build official Meteora Constant Product Pool instructions
-  const tokenAAmountBN = new BN(FIXED_POOL_TOKENS).mul(new BN(10).pow(new BN(mintInfo.decimals)));
-  const tokenBAmountBN = new BN(Math.round(FIXED_INITIAL_SOL * LAMPORTS_PER_SOL));
-
-  const poolResult = await AmmImpl.createPermissionlessConstantProductPoolWithConfig2(
-    connection,
-    payerPubkey,
-    tokenAMint,
-    SOL_MINT,
-    tokenAAmountBN,
-    tokenBAmountBN,
-    METEORA_PUBLIC_CONFIG
+function withBudget(instructions, extra = []) {
+  return new Transaction().add(
+    ComputeBudgetProgram.setComputeUnitLimit({ units: CU_LIMIT }),
+    ComputeBudgetProgram.setComputeUnitPrice({ microLamports: CU_PRICE }),
+    ...extra,
+    // The SDK adds its own compute-budget instructions; two of the same kind make Solana
+    // reject the whole transaction, so only ours are kept.
+    ...instructions.filter((ix) => ix.programId.toBase58() !== COMPUTE_BUDGET)
   );
+}
 
-  const rawTxs = Array.isArray(poolResult) ? poolResult.filter(Boolean) : poolResult ? [poolResult] : [];
-  if (rawTxs.length === 0) {
-    return NextResponse.json({ error: "Meteora SDK returned no pool instructions." }, { status: 400 });
-  }
+function serialize(tx) {
+  return Buffer.from(tx.serialize({ requireAllSignatures: false, verifySignatures: false })).toString("base64");
+}
 
-  const treasuryAddr = process.env.NEXT_PUBLIC_TREASURY_WALLET || DEFAULT_TREASURY;
-  const feeIx = SystemProgram.transfer({
-    fromPubkey: payerPubkey,
-    toPubkey: new PublicKey(treasuryAddr),
-    lamports: Math.round(FIXED_SERVICE_FEE_SOL * LAMPORTS_PER_SOL),
-  });
-
-  const { blockhash } = await connection.getLatestBlockhash("confirmed");
-
-  // Try combining into a single atomic transaction first; if > 1232 bytes, keep split transactions
-  const allInstructions = rawTxs.flatMap((t) => t?.instructions || []);
-  const singleTx = new Transaction().add(
-    ComputeBudgetProgram.setComputeUnitLimit({ units: 600000 }),
-    ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 250000 }),
-    feeIx,
-    ...allInstructions
-  );
-  singleTx.recentBlockhash = blockhash;
-  singleTx.feePayer = payerPubkey;
-
-  let txListBase64 = [];
-  let serializedSingle = null;
+function fits(tx) {
   try {
-    serializedSingle = singleTx.serialize({ requireAllSignatures: false, verifySignatures: false });
-  } catch {}
+    return tx.serialize({ requireAllSignatures: false, verifySignatures: false }).length <= 1232;
+  } catch {
+    return false;
+  }
+}
 
-  if (serializedSingle && serializedSingle.length <= 1232) {
-    // Run on-chain simulation before sending to wallet so errors never fail silently
-    const sim = await connection.simulateTransaction(singleTx);
-    if (sim?.value?.err) {
-      const logs = (sim.value.logs || []).slice(-3).join(" | ");
-      return NextResponse.json(
-        { error: `Meteora simulation failed: ${JSON.stringify(sim.value.err)} ${logs ? `(${logs})` : ""}` },
-        { status: 400 }
-      );
+function explainSimulation(sim, walletSol) {
+  const logs = sim?.value?.logs || [];
+  const short = logs.find((l) => /insufficient lamports (\d+), need (\d+)/.test(l));
+  if (short) {
+    const [, have, need] = short.match(/insufficient lamports (\d+), need (\d+)/);
+    // The test stops at the first shortfall; later steps need more, so ask for the full amount
+    const more = Math.max((Number(need) - Number(have)) / LAMPORTS_PER_SOL, MIN_REQUIRED_SOL - walletSol) + 0.003;
+    return `Not enough SOL: add at least ${more.toFixed(3)} SOL to your wallet and try again.`;
+  }
+  if (logs.some((l) => /already in use/i.test(l))) return "A Meteora pool for this coin already exists.";
+  const detail = logs.filter((l) => /Error|failed|error:/i.test(l)).slice(-2).join(" | ");
+  return `Meteora rejected the pool in a test run, so nothing was sent to your wallet.${detail ? ` (${detail.slice(0, 220)})` : ""}`;
+}
+
+async function build(connection, payer, mint) {
+  // 1. The coin: must be a classic SPL token (Meteora Dynamic AMM pools don't support Token-2022)
+  const mintAcc = await connection.getAccountInfo(mint, "confirmed");
+  if (!mintAcc) return fail("This contract address was not found on Solana mainnet. Check the CA.");
+  if (mintAcc.owner.equals(TOKEN_2022_PROGRAM_ID)) {
+    return fail("This coin is a Token-2022 token. Meteora Dynamic AMM pools only support standard SPL tokens.");
+  }
+  if (!mintAcc.owner.equals(TOKEN_PROGRAM_ID)) return fail("This address is not an SPL token mint.");
+  const mintInfo = await getMint(connection, mint, "confirmed");
+  if (mintInfo.freezeAuthority) {
+    return fail("Freeze Authority is still enabled on this coin. Revoke it first (Tools tab), then create the pool.");
+  }
+
+  const poolAddress = poolAddressFor(mint);
+  const userAta = getAssociatedTokenAddressSync(mint, payer);
+  const [lamports, poolAcc, tokenBal] = await Promise.all([
+    connection.getBalance(payer, "confirmed"),
+    connection.getAccountInfo(poolAddress, "confirmed"),
+    connection.getTokenAccountBalance(userAta, "confirmed").catch((e) => {
+      if (/could not find account|Invalid param/i.test(String(e?.message))) return null; // no ATA = holds none
+      throw e;
+    }),
+  ]);
+  const sol = lamports / LAMPORTS_PER_SOL;
+
+  // 2. Pool already exists: finish locking the creator's liquidity if that step didn't land
+  if (poolAcc) {
+    const amm = await AmmImpl.create(connection, poolAddress);
+    const lpAta = getAssociatedTokenAddressSync(amm.poolState.lpMint, payer, true);
+    const lpBal = await connection.getTokenAccountBalance(lpAta, "confirmed").catch(() => null);
+    const lpRaw = new BN(lpBal?.value?.amount || "0");
+    if (lpRaw.gtn(0)) {
+      if (sol < 0.005) return fail(`Locking your liquidity needs about 0.005 SOL; your wallet has ${sol.toFixed(4)} SOL.`);
+      const lockTx = await amm.lockLiquidity(payer, lpRaw);
+      const tx = withBudget(lockTx.instructions);
+      return { mode: "lock", poolAddress: poolAddress.toBase58(), txs: [tx] };
     }
-    txListBase64 = [Buffer.from(serializedSingle).toString("base64")];
-  } else {
-    // Split cleanly into individual transactions under 1232 bytes
-    txListBase64 = rawTxs.map((subTx, idx) => {
-      const t = new Transaction().add(
-        ComputeBudgetProgram.setComputeUnitLimit({ units: 500000 }),
-        ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 250000 }),
-        ...(idx === 0 ? [feeIx] : []),
-        ...(subTx.instructions || [])
-      );
-      t.recentBlockhash = blockhash;
-      t.feePayer = payerPubkey;
-      const raw = t.serialize({ requireAllSignatures: false, verifySignatures: false });
-      return Buffer.from(raw).toString("base64");
+    return fail("A Meteora pool for this coin already exists and is live.", 409, {
+      poolAddress: poolAddress.toBase58(),
+      exists: true,
     });
   }
 
+  // 3. Balances, checked before the wallet opens (tokens first: wrong wallet is the usual cause)
+  const requiredRaw = BigInt(POOL_TOKENS) * 10n ** BigInt(mintInfo.decimals);
+  const heldRaw = BigInt(tokenBal?.value?.amount || "0");
+  if (heldRaw < requiredRaw) {
+    const held = Number(heldRaw) / 10 ** mintInfo.decimals;
+    return fail(
+      held > 0
+        ? `Not enough tokens: this wallet holds ${held.toLocaleString("en-US")}, and the pool needs 800,000,000 (80%).`
+        : "The connected wallet holds none of this coin. Connect the wallet that created it."
+    );
+  }
+  if (sol < MIN_REQUIRED_SOL) {
+    return fail(
+      `Not enough SOL: your wallet has ${sol.toFixed(4)} SOL, and creating the pool needs about ${MIN_REQUIRED_SOL} SOL ` +
+        `(0.01 SOL liquidity + 0.01 SOL fee + ~0.03 SOL Solana/Meteora account rent).`
+    );
+  }
+
+  // 4. Official Meteora constant-product pool, with the creator's LP locked forever
+  const created = await AmmImpl.createPermissionlessConstantProductPoolWithConfig2(
+    connection,
+    payer,
+    mint,
+    SOL_MINT,
+    new BN(requiredRaw.toString()),
+    new BN(Math.round(INITIAL_SOL * LAMPORTS_PER_SOL)),
+    POOL_CONFIG,
+    { lockLiquidity: true }
+  );
+  const parts = (Array.isArray(created) ? created : [created]).filter(Boolean);
+  if (!parts.length) return fail("Meteora returned no pool instructions. Please try again.", 502);
+
+  const feeIx = SystemProgram.transfer({
+    fromPubkey: payer,
+    toPubkey: treasury(),
+    lamports: Math.round(SERVICE_FEE_SOL * LAMPORTS_PER_SOL),
+  });
+  const { blockhash } = await connection.getLatestBlockhash("confirmed");
+
+  // One transaction if it fits, otherwise create pool first, then lock (signed together)
+  const single = withBudget(parts.flatMap((t) => t.instructions || []), [feeIx]);
+  single.recentBlockhash = blockhash;
+  single.feePayer = payer;
+  let txs = [single];
+  if (!fits(single)) {
+    txs = parts.map((p, i) => {
+      const t = withBudget(p.instructions || [], i === 0 ? [feeIx] : []);
+      t.recentBlockhash = blockhash;
+      t.feePayer = payer;
+      return t;
+    });
+  }
+
+  // 5. Test-run the first transaction on mainnet; nothing reaches the wallet if it would fail
+  const sim = await connection.simulateTransaction(txs[0]);
+  if (sim?.value?.err) return fail(explainSimulation(sim, sol));
+
+  return { mode: "create", poolAddress: poolAddress.toBase58(), txs };
+}
+
+async function handle({ creatorWallet, tokenMint }) {
+  if (!isAddr(creatorWallet)) return NextResponse.json({ error: "Invalid creator wallet address." }, { status: 400 });
+  if (!isAddr(tokenMint)) return NextResponse.json({ error: "Invalid Solana SPL token contract address." }, { status: 400 });
+
+  let payer;
+  let mint;
+  try {
+    payer = new PublicKey(creatorWallet);
+    mint = new PublicKey(tokenMint);
+  } catch {
+    return NextResponse.json({ error: "Invalid Solana address." }, { status: 400 });
+  }
+
+  const out = await withRpc((connection) => build(connection, payer, mint));
+  if (out.error) {
+    const { status, ...body } = out;
+    return NextResponse.json(body, { status });
+  }
+  const txListBase64 = out.txs.map(serialize);
   return NextResponse.json({
+    mode: out.mode,
+    poolAddress: out.poolAddress,
     txBase64: txListBase64[0],
     txListBase64,
   });
 }
 
-export async function GET(request) {
+async function respond(getParams) {
   try {
-    const { searchParams } = new URL(request.url);
-    return await buildPoolResponse({
-      creatorWallet: String(searchParams.get("creatorWallet") || "").trim(),
-      tokenMint: String(searchParams.get("tokenMint") || "").trim(),
-    });
+    return await handle(await getParams());
   } catch (err) {
     return NextResponse.json(
-      { error: err?.message || "Failed to construct Meteora pool transaction." },
+      { error: err?.message || "Could not prepare the Meteora pool. Please try again." },
       { status: 500 }
     );
   }
 }
 
+export async function GET(request) {
+  return respond(async () => {
+    const { searchParams } = new URL(request.url);
+    return {
+      creatorWallet: String(searchParams.get("creatorWallet") || "").trim(),
+      tokenMint: String(searchParams.get("tokenMint") || "").trim(),
+    };
+  });
+}
+
 export async function POST(request) {
-  try {
-    const body = await request.json();
-    return await buildPoolResponse({
+  return respond(async () => {
+    const body = await request.json().catch(() => ({}));
+    return {
       creatorWallet: String(body?.creatorWallet || "").trim(),
       tokenMint: String(body?.tokenMint || "").trim(),
-    });
-  } catch (err) {
-    return NextResponse.json(
-      { error: err?.message || "Failed to construct Meteora pool transaction." },
-      { status: 500 }
-    );
-  }
+    };
+  });
 }

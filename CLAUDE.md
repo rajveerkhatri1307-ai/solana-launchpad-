@@ -33,3 +33,16 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   `swap-api.pump.fun/v2/coins/{mint}/candles`) no longer work (404/410).
 - SOL/USD comes from `api/solUsd.js` (Binance → CoinGecko → DexScreener). Never fall back
   to a hard-coded SOL price.
+
+## Solana RPC and Meteora pools
+
+- Server routes get a connection via `withRpc()` in `src/app/api/solanaRpc.js`: the site's
+  Helius RPC (`NEXT_PUBLIC_SOLANA_RPC_URL`) first, then public servers. publicnode blocks
+  `getTokenLargestAccounts`/`getTokenAccountsByOwner`; api.mainnet-beta rate-limits them.
+- `/api/meteora-pool` uses Meteora's public Dynamic AMM config
+  `87umT3FP4ezojp6p1e5ALXGSJWmn3h7pusmuk6t3o3Jg` (1% fee, trades immediately), overridable
+  with `METEORA_POOL_CONFIG`. Pools lock the creator's LP (`lockLiquidity: true`), so they
+  need two transactions. Strip the SDK's compute-budget instructions before adding ours
+  (duplicates make Solana reject the transaction). Token-2022 mints are not supported.
+- A pool costs about 0.05 SOL in total (measured by simulation); the route simulates before
+  returning transactions, and the page re-sends signed transactions until confirmed.
