@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 
 export const dynamic = "force-dynamic";
 
+const IPFS_GATEWAYS = ["https://ipfs.io/ipfs/", "https://dweb.link/ipfs/", "https://gateway.pinata.cloud/ipfs/", "https://w3s.link/ipfs/"];
+
 export async function GET(request) {
   const { searchParams } = new URL(request.url);
   const rawUrl = String(searchParams.get("url") || "").trim();
@@ -11,19 +13,11 @@ export async function GET(request) {
 
   if (rawUrl) {
     if (rawUrl.startsWith("ipfs://")) {
-      const cid = rawUrl.slice(7);
-      candidates.push(
-        `https://ipfs.io{cid}`,
-        `https://dweb.link{cid}`,
-        `https://pinata.cloud{cid}`
-      );
+      const cid = rawUrl.slice(7).replace(/^ipfs\//, "");
+      candidates.push(...IPFS_GATEWAYS.map((g) => g + cid));
     } else if (rawUrl.includes("/ipfs/")) {
       const cidPath = rawUrl.split("/ipfs/")[1];
-      candidates.push(
-        rawUrl,
-        `https://ipfs.io{cidPath}`,
-        `https://dweb.link{cidPath}`
-      );
+      candidates.push(rawUrl, ...IPFS_GATEWAYS.map((g) => g + cidPath).filter((u) => u !== rawUrl));
     } else if (rawUrl.startsWith("http")) {
       candidates.push(rawUrl);
     }
@@ -39,11 +33,12 @@ export async function GET(request) {
     );
   }
 
-  for (const url of candidates) {
+  for (const url of [...new Set(candidates)]) {
     try {
       const res = await fetch(url, {
         headers: { "User-Agent": "Mozilla/5.0", Accept: "image/*,*/*;q=0.8" },
         cache: "force-cache",
+        signal: AbortSignal.timeout(6000), // one slow gateway must not stall the logo
       });
       if (res.ok) {
         const contentType = res.headers.get("content-type") || "image/png";

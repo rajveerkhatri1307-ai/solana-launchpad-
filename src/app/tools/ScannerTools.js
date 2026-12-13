@@ -114,7 +114,7 @@ export default function ScannerTools() {
           </div>
           <button
             type="button"
-            onClick={() => copyUrl("solscan", `https://solscan.io{cleanCa}`)}
+            onClick={() => copyUrl("solscan", `https://solscan.io/token/${cleanCa}`)}
             className="w-full inline-flex items-center justify-center gap-1 bg-[#040a07] border border-emerald-700/70 text-emerald-300 font-black py-2 rounded-lg"
           >
             <Copy className="w-3.5 h-3.5" /> {copiedLink === "solscan" ? "Copied Solscan URL!" : "Copy Solscan Link"}
@@ -131,7 +131,7 @@ export default function ScannerTools() {
           </div>
           <button
             type="button"
-            onClick={() => copyUrl("dex", `https://dexscreener.com{cleanCa}`)}
+            onClick={() => copyUrl("dex", `https://dexscreener.com/solana/${cleanCa}`)}
             className="w-full inline-flex items-center justify-center gap-1 bg-[#040a07] border border-emerald-700/70 text-emerald-300 font-black py-2 rounded-lg"
           >
             <Copy className="w-3.5 h-3.5" /> {copiedLink === "dex" ? "Copied DexScreener URL!" : "Copy DexScreener Link"}

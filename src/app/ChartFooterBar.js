@@ -7,9 +7,9 @@ export default function ChartFooterBar({ coin }) {
   const [usdAmt, setUsdAmt] = useState("100");
   const nowPrice = Number(coin?.priceUsd || 0);
   const c24 = Number(coin?.priceChange?.h24 || 0);
-  const c6 = Number(coin?.priceChange?.h6 || c24 * 0.5);
-  const c1 = Number(coin?.priceChange?.h1 || c24 * 0.15);
-  const c5m = Number(coin?.priceChange?.m5 || 0);
+  const c6 = (coin?.priceChange?.h6 == null ? null : Number(coin.priceChange.h6));
+  const c1 = (coin?.priceChange?.h1 == null ? null : Number(coin.priceChange.h1));
+  const c5m = (coin?.priceChange?.m5 == null ? null : Number(coin.priceChange.m5));
   const symbol = coin?.baseToken?.symbol || "CRYPTO";
 
   const estTokens =
@@ -30,9 +30,13 @@ export default function ChartFooterBar({ coin }) {
         {periods.map((p) => (
           <div key={p.label} className="bg-[#040a07] border border-emerald-900/60 rounded-xl p-2 text-center">
             <span className="text-[10px] text-emerald-200/50 block">{p.label}</span>
-            <b className={p.val >= 0 ? "text-emerald-400" : "text-red-400"}>
-              {p.val >= 0 ? "+" + p.val.toFixed(1) + "%" : p.val.toFixed(1) + "%"}
-            </b>
+            {p.val == null || !Number.isFinite(p.val) ? (
+              <b className="text-emerald-200/40">—</b>
+            ) : (
+              <b className={p.val >= 0 ? "text-emerald-400" : "text-red-400"}>
+                {p.val >= 0 ? "+" + p.val.toFixed(1) + "%" : p.val.toFixed(1) + "%"}
+              </b>
+            )}
           </div>
         ))}
       </div>

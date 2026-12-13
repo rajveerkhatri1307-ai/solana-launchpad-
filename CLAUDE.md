@@ -1,0 +1,35 @@
+# pump.royal
+
+All-in-one Solana token creation, Meteora liquidity provisioning and real-time trading
+terminal. Next.js 14 (App Router, `src/app/`), React 18, Tailwind, `@solana/web3.js`,
+`@solana/spl-token`, `@coral-xyz/anchor`, `@mercurial-finance/dynamic-amm-sdk`, Solana
+Wallet Adapter, TradingView `lightweight-charts`.
+
+Deployed on Hostinger, which auto-deploys from GitHub `main`
+(`rajveerkhatri1307-ai/solana-launchpad-`).
+
+## Core rules
+
+- **100% real market data.** Never generate synthetic candles, "staircase" subdivisions,
+  interpolated sparklines or invented price moves. Use only real Binance, GeckoTerminal,
+  DexScreener, pump.fun or Solana RPC execution data. If no real data exists yet, show an
+  empty/loading state, not a made-up chart.
+- **Keep Web3 SDK compatibility.** Keep the `package.json` override
+  `"xmlhttprequest-ssl": "2.1.2"` so Anchor and the Meteora Dynamic AMM SDK build on Hostinger.
+- **Verify the build.** Run `npm run build` with zero errors before pushing to `main`.
+  Don't commit `node_modules/`, `.next/` or a generated `package-lock.json`.
+
+## Market data notes
+
+- GeckoTerminal's free API allows ~30 requests/min per IP, and far fewer from Hostinger's
+  shared address. All server calls go through `src/gtGate.js` (installed in
+  `src/instrumentation.js`), which caches, de-duplicates and budgets them. Don't add
+  uncached GeckoTerminal calls.
+- Table sparklines (`/api/sparklines`): the server records each coin's real price every
+  minute (DexScreener, plus prices the coin-list routes serve via `api/priceObs.js`), and
+  fills earlier hours from GeckoTerminal 5m candles. Visitors' browsers fill the full day
+  for rows on screen (`browserSparklines.js`). Shared math is in `sparkMath.js`.
+- pump.fun's old candle endpoints (`frontend-api-v3.pump.fun/candlesticks`,
+  `swap-api.pump.fun/v2/coins/{mint}/candles`) no longer work (404/410).
+- SOL/USD comes from `api/solUsd.js` (Binance → CoinGecko → DexScreener). Never fall back
+  to a hard-coded SOL price.

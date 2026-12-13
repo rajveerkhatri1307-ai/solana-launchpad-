@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { ShieldCheck, Flame, Send, Coins, Wallet, FileText } from "lucide-react";
-import { inspectTokenSafety, executeBurnTokens, executeMultiAirdrop, executeReclaimRent } from "../toolsActions";
+import { scanMintSafety as inspectTokenSafety, executeBurnTokens, executeBulkAirdrop, executeReclaimRent } from "../toolsActions";
 import { inspectWalletHoldings } from "./rpcScanners";
 
 export default function OnChainTools() {
@@ -58,7 +58,7 @@ export default function OnChainTools() {
         <h3 className="font-black text-white flex items-center gap-1.5"><Send className="w-4 h-4 text-emerald-400" /> 3. Batch Airdropper (12/tx)</h3>
         <input value={dropMint} onChange={(e) => setDropMint(e.target.value)} placeholder="Token Mint (CA)..." className="w-full bg-[#040a07] border border-emerald-900/70 rounded-lg px-2.5 py-1.5 text-white outline-none" />
         <textarea rows={2} value={dropList} onChange={(e) => setDropList(e.target.value)} placeholder="walletAddress, amount (one per line)" className="w-full bg-[#040a07] border border-emerald-900/70 rounded-lg p-2 text-white outline-none" />
-        <button type="button" disabled={busy === "drop"} onClick={() => run("drop", async () => { await executeMultiAirdrop(connection, wallet, dropMint, dropList); alert("Batch airdrop sent!"); })} className="w-full bg-emerald-500 text-black font-black py-2 rounded-lg">
+        <button type="button" disabled={busy === "drop"} onClick={() => run("drop", async () => { await executeBulkAirdrop(connection, wallet, dropMint, dropList.split("\n").map((l) => l.trim()).filter(Boolean)); alert("Batch airdrop sent!"); })} className="w-full bg-emerald-500 text-black font-black py-2 rounded-lg">
           {busy === "drop" ? "Sending..." : "Send Batch Airdrop"}
         </button>
       </div>

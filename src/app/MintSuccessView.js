@@ -31,10 +31,10 @@ export default function MintSuccessView({ name, symbol, mintAddress }) {
         Open Meteora Pool (~0.02 SOL) <ExternalLink className="w-4 h-4" />
       </a>
       <div className="grid grid-cols-2 gap-2">
-        <a href={"https://solscan.io" + mintAddress + "#holders"} target="_blank" rel="noreferrer" className="flex items-center justify-center gap-1.5 bg-[#040a07] border border-emerald-800/60 font-bold py-2.5 rounded-xl text-emerald-400">
+        <a href={"https://solscan.io/token/" + mintAddress + "#holders"} target="_blank" rel="noreferrer" className="flex items-center justify-center gap-1.5 bg-[#040a07] border border-emerald-800/60 font-bold py-2.5 rounded-xl text-emerald-400">
           Solscan Holders <ExternalLink className="w-3.5 h-3.5" />
         </a>
-        <a href={"https://x.com" + shareText} target="_blank" rel="noreferrer" className="flex items-center justify-center gap-1.5 bg-[#040a07] border border-emerald-800/60 font-bold py-2.5 rounded-xl text-white">
+        <a href={"https://x.com/intent/tweet?text=" + shareText} target="_blank" rel="noreferrer" className="flex items-center justify-center gap-1.5 bg-[#040a07] border border-emerald-800/60 font-bold py-2.5 rounded-xl text-white">
           Share on X <Share2 className="w-3.5 h-3.5" />
         </a>
       </div>

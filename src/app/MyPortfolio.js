@@ -54,7 +54,7 @@ export default function MyPortfolio() {
                 <span className="text-emerald-400 font-black block">{Number(t.tokenAmount.uiAmount).toLocaleString()}</span>
                 <span className="text-[11px] text-emerald-200/50">{t.mint.slice(0, 6)}...{t.mint.slice(-4)}</span>
               </div>
-              <a href={"https://solscan.io" + t.mint} target="_blank" rel="noreferrer" className="text-emerald-400 hover:text-white">
+              <a href={"https://solscan.io/token/" + t.mint} target="_blank" rel="noreferrer" className="text-emerald-400 hover:text-white">
                 <ExternalLink className="w-4 h-4" />
               </a>
             </div>

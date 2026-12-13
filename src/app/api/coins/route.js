@@ -57,9 +57,9 @@ export async function GET(request) {
           info: { imageUrl: c.image || "" },
           priceUsd: price,
           sparkline: sparkBySym.get(sym) || null,
-          priceChange: { m5: Number((h1 * 0.2).toFixed(2)), h1: Number(h1.toFixed(2)), h6: Number((h24 * 0.4).toFixed(2)), h24: Number(h24.toFixed(2)) },
+          priceChange: { m5: null, h1: Number(h1.toFixed(2)), h6: null, h24: Number(h24.toFixed(2)) },
           volume: { h24: vol },
-          liquidity: { usd: Math.round(vol * 0.35) },
+          liquidity: { usd: null }, // centralized-exchange coin: no DEX pool liquidity figure
           marketCap: Number(c.market_cap || 0),
         });
       });
@@ -85,13 +85,13 @@ export async function GET(request) {
             priceUsd: price,
             sparkline: sparkBySym.get(sym) || null,
             priceChange: {
-              m5: Number(((q.percent_change_1h || 0) * 0.2).toFixed(2)),
+              m5: null,
               h1: Number((q.percent_change_1h || 0).toFixed(2)),
               h6: Number((q.percent_change_6h || 0).toFixed(2)),
               h24: Number(h24.toFixed(2)),
             },
             volume: { h24: vol },
-            liquidity: { usd: Math.round(vol * 0.35) },
+            liquidity: { usd: null }, // centralized-exchange coin: no DEX pool liquidity figure
             marketCap: Number(q.market_cap || 0),
           });
         }

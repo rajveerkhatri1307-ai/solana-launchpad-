@@ -9,11 +9,11 @@ function rewriteIpfsUrl(raw) {
   const s = String(raw || "").trim();
   if (!s) return "";
   if (s.startsWith("ipfs://")) {
-    return "https://ipfs.io" + s.slice(7);
+    return "https://ipfs.io/ipfs/" + s.slice(7).replace(/^ipfs\//, "");
   }
   const ipfsMatch = s.match(/\/ipfs\/([a-zA-Z0-9]+)/);
   if (ipfsMatch && !s.includes("ipfs.io")) {
-    return `https://ipfs.io{ipfsMatch[1]}`;
+    return `https://ipfs.io/ipfs/${ipfsMatch[1]}`;
   }
   return s.startsWith("http") ? s : "";
 }
@@ -45,7 +45,6 @@ export default function TokenLogo({ src, mint = "", symbol = "SP", sizeClass = "
 
     if (isSolanaMint) {
       const dexApi = "https://" + ["api", "dexscreener", "com"].join(".") + `/latest/dex/tokens/${cleanMint}`;
-      const gtTokenApi = "https://" + ["api", "geckoterminal", "com"].join(".") + `/api/v2/networks/solana/tokens/${cleanMint}`;
 
       fetch(dexApi)
         .then((r) => (r.ok ? r.json() : null))
@@ -55,19 +54,10 @@ export default function TokenLogo({ src, mint = "", symbol = "SP", sizeClass = "
           if (img && img.startsWith("http")) {
             RESOLVED_MINT_LOGOS.set(cleanMint, img);
             setFetchedLogo(img);
-            return "found";
           }
-          return fetch(gtTokenApi, { headers: { Accept: "application/json;version=20230302" } }).then((r2) =>
-            r2.ok ? r2.json() : null
-          );
-        })
-        .then((gtJson) => {
-          if (cancelled || !gtJson || gtJson === "found") return;
-          const gtImg = gtJson?.data?.attributes?.image_url || "";
-          if (gtImg && gtImg.startsWith("http") && !gtImg.includes("missing")) {
-            RESOLVED_MINT_LOGOS.set(cleanMint, gtImg);
-            setFetchedLogo(gtImg);
-          }
+          // No GeckoTerminal lookup here: its small per-visitor allowance is kept for the charts.
+          // The CDN fallbacks and /api/logo-proxy below cover the rest.
+          return null;
         })
         .catch(() => {});
     } else if (symUpper.length >= 2) {

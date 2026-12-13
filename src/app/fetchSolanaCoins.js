@@ -75,13 +75,13 @@ export async function fetchSolanaCoins(onBackgroundReady) {
           priceUsd: Number(c.current_price || 0),
           sparkline: spark,
           priceChange: {
-            m5: 0,
+            m5: null,
             h1: Number(Number(c.price_change_percentage_1h_in_currency || 0).toFixed(2)),
-            h6: 0,
+            h6: null,
             h24: Number(Number(c.price_change_percentage_24h_in_currency || 0).toFixed(2)),
           },
           volume: { h24: Number(c.total_volume || 0) },
-          liquidity: { usd: Math.round(Number(c.total_volume || 0) * 0.35) },
+          liquidity: { usd: null },
           marketCap: Number(c.market_cap || 0),
         });
       }
@@ -109,14 +109,14 @@ export async function fetchSolanaCoins(onBackgroundReady) {
         priceUsd: price,
         sparkline: extra?.spark || prev?.sparkline || null,
         priceChange: {
-          m5: 0,
-          h1: extra?.h1 ?? Number((pct24 * 0.15).toFixed(2)),
-          h6: Number((pct24 * 0.45).toFixed(2)),
+          m5: null,
+          h1: extra?.h1 ?? null, // only CoinGecko's real 1h change; never derived from 24h
+          h6: null,
           h24: Number(pct24.toFixed(2)),
         },
         volume: { h24: Math.round(vol) },
-        liquidity: { usd: Math.round(vol * 0.35) },
-        marketCap: extra?.mcap || Math.round(vol * 4),
+        liquidity: { usd: null },
+        marketCap: extra?.mcap || 0, // unknown without CoinGecko; shown as "—"
       });
     });
   }

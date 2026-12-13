@@ -15,7 +15,7 @@ export default function LiveTicker() {
     el.appendChild(widgetDiv);
 
     const script = document.createElement("script");
-    script.src = "https://tradingview.com";
+    script.src = "https://s3.tradingview.com/external-embedding/embed-widget-ticker-tape.js";
     script.type = "text/javascript";
     script.async = true;
     script.innerHTML = JSON.stringify({

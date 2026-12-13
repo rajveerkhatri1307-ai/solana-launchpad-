@@ -425,6 +425,7 @@ export default function CoinTable({
               const name = c.baseToken?.name || sym;
               const price = Number(c.priceUsd || 0);
               const mcap = Number(c.marketCap || c.fdv || 0);
+              const h1Known = c.priceChange?.h1 != null; // null = no real 1h figure from the source
               const h1 = Number(c.priceChange?.h1 || 0);
               const h24 = Number(c.priceChange?.h24 || 0);
               const hasLiveStats = price > 0;
@@ -549,7 +550,7 @@ export default function CoinTable({
 
                   {show1h && (
                     <td className={`py-2.5 px-2 text-right font-bold font-mono hidden sm:table-cell ${h1 >= 0 ? "text-emerald-400" : "text-red-400"}`}>
-                      {hasLiveStats ? `${h1 >= 0 ? "+" : ""}${h1.toFixed(1)}%` : "—"}
+                      {hasLiveStats && h1Known ? `${h1 >= 0 ? "+" : ""}${h1.toFixed(1)}%` : "—"}
                     </td>
                   )}
 
@@ -599,7 +600,7 @@ export default function CoinTable({
                   </td>
 
                   <td className="py-2.5 px-2 text-right font-mono text-emerald-100/80 hidden xl:table-cell">
-                    {hasLiveStats ? formatMoney(c.liquidity?.usd) : "—"}
+                    {hasLiveStats && Number(c.liquidity?.usd) > 0 ? formatMoney(c.liquidity.usd) : "—"}
                   </td>
 
                   <td className="py-2.5 pl-2 pr-3 text-right">

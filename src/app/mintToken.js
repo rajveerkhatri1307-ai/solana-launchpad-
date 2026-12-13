@@ -22,15 +22,15 @@ async function uploadToIpfs(imageFile, metaPayload) {
 
   const fd = new FormData();
   fd.append("file", imageFile);
-  const imgRes = await fetch("https://pinata.cloud", {
+  const imgRes = await fetch("https://api.pinata.cloud/pinning/pinFileToIPFS", {
     method: "POST",
     headers: { Authorization: `Bearer ${PINATA_JWT}` },
     body: fd,
   });
   const imgJson = await imgRes.json();
-  const imageUrl = imgJson.IpfsHash ? `https://pinata.cloud{imgJson.IpfsHash}` : "";
+  const imageUrl = imgJson.IpfsHash ? `https://gateway.pinata.cloud/ipfs/${imgJson.IpfsHash}` : "";
 
-  const jsonRes = await fetch("https://pinata.cloud", {
+  const jsonRes = await fetch("https://api.pinata.cloud/pinning/pinJSONToIPFS", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -39,7 +39,7 @@ async function uploadToIpfs(imageFile, metaPayload) {
     body: JSON.stringify({ ...metaPayload, image: imageUrl }),
   });
   const jsonOut = await jsonRes.json();
-  const uri = jsonOut.IpfsHash ? `https://pinata.cloud{jsonOut.IpfsHash}` : "https://pump.royal";
+  const uri = jsonOut.IpfsHash ? `https://gateway.pinata.cloud/ipfs/${jsonOut.IpfsHash}` : "https://pump.royal";
   return { uri, imageUrl };
 }
 

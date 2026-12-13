@@ -18,8 +18,8 @@ export default function GrowthTools() {
   };
 
   const cleanSym = (sym || "ROY").toUpperCase();
-  const xThread = `🚀 ${name} ($${cleanSym}) is LIVE on Solana!\n\n✅ 1,000,000,000 Fixed Supply\n✅ Mint & Freeze Authority REVOKED\n✅ 100% Community Fair Launch\n\nCA: ${ca}\nChart: https://dexscreener.com{ca}\n\n#Solana #Memecoin #$${cleanSym}`;
-  const tgPin = `👑 WELCOME TO ${name.toUpperCase()} ($${cleanSym}) 👑\n\n📜 Contract (CA):\n\`${ca}\`\n\n🛡️ Safety Verified:\n• Mint Authority: REVOKED\n• Freeze Authority: REVOKED\n• Supply: 1,000,000,000\n\n📊 Live Chart: https://dexscreener.com{ca}`;
+  const xThread = `🚀 ${name} ($${cleanSym}) is LIVE on Solana!\n\n✅ 1,000,000,000 Fixed Supply\n✅ Mint & Freeze Authority REVOKED\n✅ 100% Community Fair Launch\n\nCA: ${ca}\nChart: https://dexscreener.com/solana/${ca}\n\n#Solana #Memecoin #$${cleanSym}`;
+  const tgPin = `👑 WELCOME TO ${name.toUpperCase()} ($${cleanSym}) 👑\n\n📜 Contract (CA):\n\`${ca}\`\n\n🛡️ Safety Verified:\n• Mint Authority: REVOKED\n• Freeze Authority: REVOKED\n• Supply: 1,000,000,000\n\n📊 Live Chart: https://dexscreener.com/solana/${ca}`;
   const bioCopy = `${name} ($${cleanSym}) — Community-driven Solana SPL token. 1B fixed supply, authorities permanently revoked. CA: ${ca}`;
   const litepaper = `PROJECT: ${name} ($${cleanSym})\nCHAIN: Solana Mainnet (SPL Standard)\nSUPPLY: 1,000,000,000 (6 Decimals)\nSECURITY: Mint & Freeze Authorities Revoked at Genesis\nCONTRACT: ${ca}`;
 

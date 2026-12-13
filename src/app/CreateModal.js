@@ -229,8 +229,12 @@ export default function CreateModal({ onClose }) {
           telegram: telegram.trim(),
         }),
       });
-      const metaJson = await metaRes.json();
-      const metadataUri = metaJson?.uri || (effectiveLogo.startsWith("http") ? effectiveLogo : "https://pump.royal");
+      const metaJson = await metaRes.json().catch(() => ({}));
+      // Without real metadata the coin would have no name/logo in wallets and explorers: stop here
+      if (!metaRes.ok || !metaJson?.uri) {
+        throw new Error(metaJson?.error || "Could not upload the coin's metadata. Please try again.");
+      }
+      const metadataUri = metaJson.uri;
 
       setStatusMsg("Building SPL mint transaction...");
       const mintKeypair = Keypair.generate();
@@ -383,7 +387,7 @@ export default function CreateModal({ onClose }) {
             </div>
             <div className="flex items-center justify-center gap-2 pt-2">
               <a
-                href={`https://solscan.io{txSig}`}
+                href={`https://solscan.io/tx/${txSig}`}
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#040a07] border border-emerald-700 text-emerald-300 text-xs font-bold"

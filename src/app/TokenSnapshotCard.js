@@ -8,7 +8,7 @@ export default function TokenSnapshotCard() {
   const [mint, setMint] = useState("");
   const [copied, setCopied] = useState(false);
 
-  const cert = `🛡️ OFFICIAL SOLANA SPL LAUNCH CERTIFICATE\nToken: ${name}\nMint CA: ${mint || "EnterMintAddress"}\nMint Authority: REVOKED ✅\nFreeze Authority: REVOKED ✅\nVerify: https://solscan.io{mint || ""}`;
+  const cert = `🛡️ OFFICIAL SOLANA SPL LAUNCH CERTIFICATE\nToken: ${name}\nMint CA: ${mint || "EnterMintAddress"}\nMint Authority: REVOKED ✅\nFreeze Authority: REVOKED ✅\nVerify: https://solscan.io/token/${mint || ""}`;
 
   return (
     <div className="my-8 rounded-2xl bg-[#07150f] border border-emerald-800/60 p-6 text-xs">

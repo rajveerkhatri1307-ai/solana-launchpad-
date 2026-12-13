@@ -18,7 +18,7 @@ function readU64LE(buf, offset) {
 function cleanLogo(raw) {
   const s = String(raw || "").trim();
   if (!s || s.includes("missing")) return "";
-  if (s.startsWith("ipfs://")) return "https://ipfs.io" + s.slice(7);
+  if (s.startsWith("ipfs://")) return "https://ipfs.io/ipfs/" + s.slice(7).replace(/^ipfs\//, "");
   return s.startsWith("http") ? s : "";
 }
 
