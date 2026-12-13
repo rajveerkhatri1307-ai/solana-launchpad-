@@ -427,7 +427,8 @@ export default function CoinTable({
               const mcap = Number(c.marketCap || c.fdv || 0);
               const h1Known = c.priceChange?.h1 != null; // null = no real 1h figure from the source
               const h1 = Number(c.priceChange?.h1 || 0);
-              const h24 = Number(c.priceChange?.h24 || 0);
+              const h24Known = c.priceChange?.h24 != null && Number.isFinite(Number(c.priceChange.h24)) && Number(c.priceChange.h24) > -100;
+              const h24 = h24Known ? Number(c.priceChange.h24) : 0;
               const hasLiveStats = price > 0;
               const up24 = h24 >= 0;
               const isWatched = watchSet.has(addr);
@@ -556,8 +557,9 @@ export default function CoinTable({
 
                   {/* Both Change 24h and exact USD price flicker together on every tick */}
                   <td className="py-2.5 px-2 text-right font-black font-mono">
-                    {hasLiveStats ? (
+                    {hasLiveStats && h24Known ? (
                       <span
+                        title={h24 >= 1000 ? `${h24.toLocaleString("en-US", { maximumFractionDigits: 1 })}% in 24h (×${(1 + h24 / 100).toLocaleString("en-US", { maximumFractionDigits: 1 })})` : undefined}
                         className={`px-1.5 py-0.5 rounded transition-colors duration-200 ${
                           flashDir === "up"
                             ? "bg-emerald-500 text-black"
@@ -568,7 +570,8 @@ export default function CoinTable({
                             : "text-red-400"
                         }`}
                       >
-                        {`${up24 ? "+" : ""}${h24.toLocaleString("en-US", { maximumFractionDigits: 1 })}%`}
+                        {`${up24 ? "+" : ""}${h24.toLocaleString("en-US", { maximumFractionDigits: Math.abs(h24) >= 100 ? 0 : 1 })}%`}
+                        {h24 >= 1000 && <span className="ml-1 text-[9px] opacity-80">×{(1 + h24 / 100).toLocaleString("en-US", { maximumFractionDigits: 0 })}</span>}
                       </span>
                     ) : (
                       <span className="text-emerald-200/30">—</span>
@@ -596,7 +599,7 @@ export default function CoinTable({
                   </td>
 
                   <td className="py-2.5 px-2 text-right font-mono text-emerald-100/80 hidden lg:table-cell">
-                    {hasLiveStats ? formatMoney(c.volume?.h24) : "—"}
+                    {hasLiveStats && c.volume?.h24 != null && Number(c.volume.h24) > 0 ? formatMoney(c.volume.h24) : "—"}
                   </td>
 
                   <td className="py-2.5 px-2 text-right font-mono text-emerald-100/80 hidden xl:table-cell">

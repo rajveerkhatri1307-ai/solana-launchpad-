@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { RefreshCw, Search, LayoutGrid, List, Star, Flame, Crown, Zap, Sparkles } from "lucide-react";
+import { RefreshCw, Search, LayoutGrid, List, Star, Flame, Crown, Zap, Sparkles, Rocket } from "lucide-react";
+import { isGenuine } from "./coinQuality";
 import { useLiveExchangeStream } from "./useLiveExchangeStream";
 import { useEverySecondPrices, computeLiveGrowthRates } from "./useEverySecondPrices";
 import { useSolanaLiveTape } from "./useSolanaLiveTape";
@@ -12,6 +13,7 @@ import CoinGrid from "./CoinGrid";
 
 const FILTERS = [
   { id: "trending", label: "Trending", icon: Flame },
+  { id: "gainers", label: "Top Gainers", icon: Rocket },
   { id: "new", label: "New", icon: Sparkles },
   { id: "mcap", label: "Big Market Cap", icon: Crown },
   { id: "movers", label: "Movers (1H)", icon: Zap },
@@ -36,8 +38,6 @@ export default function MarketTerminal({
   const [remoteHits, setRemoteHits] = useState([]);
   const [searchingRemote, setSearchingRemote] = useState(false);
   const [page, setPage] = useState(1);
-  const [shuffleTick, setShuffleTick] = useState(0);
-  const [pauseUntil, setPauseUntil] = useState(0);
   const perPage = 100;
 
   const handleTicks = useCallback((updates) => {
@@ -53,8 +53,8 @@ export default function MarketTerminal({
         const growth = computeLiveGrowthRates(
           mint,
           data.priceUsd,
-          data.h24 ?? existing.h24 ?? 0,
-          data.h1 ?? existing.h1 ?? 0
+          data.h24 ?? existing.h24 ?? null,
+          data.h1 ?? existing.h1 ?? null
         );
         next[mint] = {
           ...existing,
@@ -66,17 +66,6 @@ export default function MarketTerminal({
       return next;
     });
   }, []);
-
-  useEffect(() => {
-    if (filter !== "trending" || query.trim().length > 0) return;
-    const id = setInterval(() => {
-      if (Date.now() < pauseUntil) return;
-      if (typeof document !== "undefined" && document.visibilityState === "visible") {
-        setShuffleTick((t) => t + 1);
-      }
-    }, 2800);
-    return () => clearInterval(id);
-  }, [filter, query, pauseUntil]);
 
   useEffect(() => {
     try {
@@ -129,13 +118,13 @@ export default function MarketTerminal({
       }
     };
 
-    localListedPools.forEach(upsert);
+    localListedPools.forEach((c) => upsert({ ...c, isLocalPool: true }));
     allCoins.forEach(upsert);
     return Array.from(map.values());
   }, [localListedPools, allCoins]);
 
   const pricedCoinsOnly = useMemo(
-    () => baseCoins.filter((c) => Number(c.priceUsd || 0) > 0),
+    () => baseCoins.filter((c) => Number(c.priceUsd || 0) > 0 && (isGenuine(c) || c.isRoyalVerified || c.isLocalPool)),
     [baseCoins]
   );
 
@@ -184,11 +173,19 @@ export default function MarketTerminal({
     const inactive = [];
     for (let i = 0; i < baseCoins.length; i++) {
       const c = baseCoins[i];
-      if (Number(c.priceUsd || 0) > 0 || c.isRoyalVerified) {
+      const priced = Number(c.priceUsd || 0) > 0;
+      if (c.isRoyalVerified || c.isLocalPool || (priced && isGenuine(c))) {
         active.push(c);
-      } else {
+      } else if (!priced) {
         inactive.push(c);
-      }
+      } // priced but not genuine (market cap not backed by liquidity/trading): not listed
+    }
+
+    if (filter === "gainers") {
+      // Real gainers only (genuine liquidity/trading, a real 24h figure), 1000%+ coins first
+      return active
+        .filter((c) => c.priceChange?.h24 != null && Number(c.priceChange.h24) > 0 && isGenuine(c))
+        .sort((a, b) => Number(b.priceChange.h24) - Number(a.priceChange.h24));
     }
 
     if (filter === "trending") {
@@ -230,8 +227,8 @@ export default function MarketTerminal({
         const liveGrowth = computeLiveGrowthRates(
           addr,
           solTick.priceUsd,
-          solTick.h24 ?? c.priceChange?.h24 ?? 0,
-          solTick.h1 ?? c.priceChange?.h1 ?? 0
+          solTick.h24 ?? c.priceChange?.h24 ?? null,
+          solTick.h1 ?? c.priceChange?.h1 ?? null
         );
         return {
           ...c,
@@ -244,6 +241,8 @@ export default function MarketTerminal({
             h24: liveGrowth.h24,
           },
           liquidity: solTick.liq ? { usd: solTick.liq } : c.liquidity,
+          volume: solTick.vol != null ? { h24: Number(solTick.vol) } : c.volume,
+          onCurve: solTick.onCurve ?? c.onCurve,
           marketCap: solTick.mcap > 0 ? solTick.mcap : c.marketCap,
         };
       }
@@ -266,26 +265,11 @@ export default function MarketTerminal({
       return updated;
     }
 
-    if (filter === "trending" && query.trim().length === 0 && shuffleTick > 0 && updated.length >= 8) {
-      const copy = [...updated];
-      const maxBlocks = Math.min(6, Math.floor(copy.length / 4));
-      const activeBlock = (shuffleTick - 1) % maxBlocks;
-      const startIdx = activeBlock * 4;
-      const blockItems = copy.slice(startIdx, startIdx + 4);
-
-      if (blockItems.length === 4 && !blockItems.some((x) => x.isRoyalVerified)) {
-        const cycle = Math.floor((shuffleTick - 1) / maxBlocks) % 2;
-        const shuffled =
-          cycle === 0
-            ? [blockItems[3], blockItems[1], blockItems[0], blockItems[2]]
-            : [blockItems[2], blockItems[3], blockItems[1], blockItems[0]];
-        copy.splice(startIdx, 4, ...shuffled);
-      }
-      return copy;
-    }
-
     return updated;
-  }, [pageSlice, secondPriceMap, liveMap, filter, query, shuffleTick]);
+  }, [pageSlice, secondPriceMap, liveMap, filter]);
+
+  // Counted from the rows on screen, which carry the live prices
+  const thousandCount = filter === "gainers" ? visible.filter((c) => Number(c.priceChange?.h24) >= 1000).length : 0;
 
   const formatMoney = (n) => {
     const val = Number(n || 0);
@@ -385,7 +369,18 @@ export default function MarketTerminal({
           No coins matched your filter.
         </div>
       ) : (
-        <div onTouchStart={() => setPauseUntil(Date.now() + 3500)}>
+        <div>
+          {filter === "gainers" && !query.trim() && (
+            <div className="mb-2 rounded-xl border border-orange-400/30 bg-gradient-to-r from-orange-500/10 to-emerald-500/10 px-3 py-2 text-[11px] text-emerald-100/80 flex flex-wrap items-center gap-x-2 gap-y-1">
+              <Rocket className="w-3.5 h-3.5 text-orange-300" />
+              <span className="font-black text-white">
+                {thousandCount > 0 ? `${thousandCount} coin${thousandCount === 1 ? "" : "s"} up 1000%+ in 24h right now` : "No coin is up 1000%+ right now"}
+              </span>
+              <span className="text-emerald-200/60">
+                · real prices only. Coins whose market cap isn't backed by liquidity or trading are hidden.
+              </span>
+            </div>
+          )}
           {view === "grid" ? (
             <CoinGrid list={visible} formatMoney={formatMoney} onChart={onChart} watchlist={watchlist} onToggleWatch={onToggleWatch} />
           ) : (

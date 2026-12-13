@@ -1,6 +1,7 @@
 import { observePrices } from "../priceObs";
 import { NextResponse } from "next/server";
 import { getSolUsd } from "../solUsd";
+import { curveFigures, isGenuine } from "../../coinQuality";
 
 export const dynamic = "force-dynamic";
 
@@ -66,37 +67,36 @@ export async function GET() {
       const mint = String(item?.mint || "").trim();
       if (!mint || mint.length < 32 || map.has(mint)) return;
 
+      // pump.fun's own live figures for the coin (24h change in basis points, USD volume,
+      // canonical pool liquidity). Missing ones stay null; never estimated.
+      const num = (v) => (v == null || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
+      const graduated = Boolean(item?.complete);
       const vSol = Number(item?.virtual_sol_reserves || 0) / 1e9;
       const vTok = Number(item?.virtual_token_reserves || 0) / 1e6;
-      const curvePriceUsd = vSol > 0 && vTok > 0 ? (vSol / vTok) * solUsd : 0;
-      const mcapUsd = Number(item?.usd_market_cap || 0) || (curvePriceUsd > 0 ? curvePriceUsd * 1e9 : 0);
-      const exactPrice = mcapUsd > 0 ? mcapUsd / 1e9 : curvePriceUsd;
-
-      if (!exactPrice || exactPrice <= 0) return;
-
-      // Exact gain since Pump.fun initial bonding curve start (~28 SOL / ~$4,060)
-      const baseStartMcap = 28 * solUsd;
-      const pctSinceLaunch = mcapUsd > baseStartMcap ? Number((((mcapUsd - baseStartMcap) / baseStartMcap) * 100).toFixed(1)) : 0;
+      const createdMs = Number(item?.created_timestamp || 0) || null;
+      const f = graduated ? null : curveFigures({ vSol, vTok, realSol: 0, solUsd });
+      const mcapUsd = num(item?.usd_market_cap) ?? num(item?.market_cap_usd) ?? f?.mcap ?? 0;
+      const supply = num(item?.total_supply) ? Number(item.total_supply) / 10 ** Number(item?.base_decimals ?? 6) : 1e9;
+      const price = num(item?.price_usd) || f?.priceUsd || (mcapUsd > 0 && supply > 0 ? mcapUsd / supply : 0);
+      if (!price || price <= 0) return;
+      const bps = num(item?.price_change_24h_bps);
+      const liqUsd = num(item?.canonical_pool_liquidity_usd);
 
       map.set(mint, {
-        pairAddress: item?.raydium_pool || item?.bonding_curve || mint,
-        createdAt: item?.created_timestamp || Date.now(),
+        pairAddress: item?.pool_address || item?.raydium_pool || item?.bonding_curve || mint,
+        createdAt: createdMs,
         isPumpMarket: true,
+        onCurve: !graduated,
         baseToken: {
           address: mint,
           name: String(item?.name || item?.symbol || "Pump Coin").slice(0, 28),
           symbol: String(item?.symbol || "PUMP").slice(0, 12),
         },
         info: { imageUrl: cleanLogo(item?.image_uri) },
-        priceUsd: exactPrice,
-        priceChange: {
-          m5: 0,
-          h1: Number((pctSinceLaunch * 0.25).toFixed(1)),
-          h6: Number((pctSinceLaunch * 0.6).toFixed(1)),
-          h24: pctSinceLaunch,
-        },
-        volume: { h24: Math.round(mcapUsd * 1.35) },
-        liquidity: { usd: Math.round((vSol > 0 ? vSol : 30) * solUsd * 2) },
+        priceUsd: price,
+        priceChange: { m5: null, h1: null, h6: null, h24: bps != null ? Number((bps / 100).toFixed(2)) : null },
+        volume: { h24: num(item?.volume_24h_usd) },
+        liquidity: { usd: liqUsd != null && liqUsd >= 1 ? Math.round(liqUsd) : null },
         marketCap: Math.round(mcapUsd),
       });
     });
@@ -120,8 +120,7 @@ export async function GET() {
       const h24 = Number(attr.price_change_percentage?.h24 || 0);
       const mcap = Number(attr.market_cap_usd || attr.fdv_usd || 0);
 
-      if (!mint || mint.length < 32 || !price || liq < 800 || h24 > 50000) return;
-      if (mcap > 0 && liq < mcap * 0.0025) return;
+      if (!mint || mint.length < 32 || !price) return;
 
       const meta = metaMap.get(baseId);
       const sym = (attr.name || "SOL").split("/").at(0)?.trim() || "SOL";
@@ -132,6 +131,7 @@ export async function GET() {
           pairAddress: attr.address || existing?.pairAddress || mint,
           createdAt: attr.pool_created_at || existing?.createdAt || null,
           isPumpMarket: mint.endsWith("pump"),
+          onCurve: false,
           baseToken: {
             address: mint,
             name: (meta?.name || existing?.baseToken?.name || sym).slice(0, 28),
@@ -147,7 +147,7 @@ export async function GET() {
           },
           volume: { h24: vol },
           liquidity: { usd: liq },
-          marketCap: mcap || Math.round(price * 1e9),
+          marketCap: mcap || (mint.endsWith("pump") ? Math.round(price * 1e9) : 0), // pump.fun supply is 1B
         });
       }
     });
@@ -163,8 +163,7 @@ export async function GET() {
       const liq = Number(p.liquidity?.usd || 0);
       const h24 = Number(p.priceChange?.h24 || 0);
       const mcap = Number(p.marketCap || p.fdv || 0);
-      if (!mint || mint.length < 32 || !price || liq < 800 || h24 > 50000) return;
-      if (mcap > 0 && liq < mcap * 0.0025) return;
+      if (!mint || mint.length < 32 || !price) return;
 
       const existing = map.get(mint);
       if (!existing || liq >= Number(existing.liquidity?.usd || 0)) {
@@ -172,6 +171,7 @@ export async function GET() {
           pairAddress: p.pairAddress || existing?.pairAddress || mint,
           createdAt: p.pairCreatedAt || existing?.createdAt || null,
           isPumpMarket: mint.endsWith("pump"),
+          onCurve: false,
           baseToken: {
             address: mint,
             name: (p.baseToken?.name || existing?.baseToken?.name || "SOL").slice(0, 28),
@@ -187,7 +187,7 @@ export async function GET() {
           },
           volume: { h24: Number(p.volume?.h24 || 0) },
           liquidity: { usd: liq },
-          marketCap: mcap || Math.round(price * 1e9),
+          marketCap: mcap || (mint.endsWith("pump") ? Math.round(price * 1e9) : 0), // pump.fun supply is 1B
         });
       }
     });
@@ -203,15 +203,19 @@ export async function GET() {
           const r = await fetch(`${dexBase}/latest/dex/tokens/${batch.join(",")}`, { cache: "no-store" });
           if (!r.ok) return;
           const j = await r.json();
+          const best = new Map(); // deepest pool per token
           (j?.pairs || []).forEach((p) => {
-            if (p.chainId !== "solana") return;
-            const mint = p.baseToken?.address;
+            if (p.chainId !== "solana" || !(Number(p.priceUsd) > 0)) return;
+            const m = p.baseToken?.address;
+            if (!best.has(m) || Number(p.liquidity?.usd || 0) > Number(best.get(m).liquidity?.usd || 0)) best.set(m, p);
+          });
+          best.forEach((p, mint) => {
             const price = Number(p.priceUsd || 0);
             const liq = Number(p.liquidity?.usd || 0);
             const mcap = Number(p.marketCap || p.fdv || 0);
             const existing = map.get(mint);
             if (!existing || !price) return;
-            if (mcap > 0 && liq < mcap * 0.0025) return;
+            const onCurve = p.dexId === "pumpfun";
 
             map.set(mint, {
               ...existing,
@@ -219,14 +223,16 @@ export async function GET() {
               createdAt: p.pairCreatedAt || existing.createdAt,
               info: { imageUrl: cleanLogo(p.info?.imageUrl) || existing.info.imageUrl },
               priceUsd: price,
+              onCurve,
+              // DexScreener's own figures for this pool (null where it has none)
               priceChange: {
-                m5: Number(p.priceChange?.m5 || existing.priceChange.m5 || 0),
-                h1: Number(p.priceChange?.h1 || existing.priceChange.h1 || 0),
-                h6: Number(p.priceChange?.h6 || existing.priceChange.h6 || 0),
-                h24: Number(p.priceChange?.h24 ?? existing.priceChange.h24 ?? 0),
+                m5: p.priceChange?.m5 ?? null,
+                h1: p.priceChange?.h1 ?? null,
+                h6: p.priceChange?.h6 ?? null,
+                h24: p.priceChange?.h24 ?? existing.priceChange.h24 ?? null,
               },
-              volume: { h24: Number(p.volume?.h24 || existing.volume.h24) },
-              liquidity: { usd: liq || existing.liquidity.usd },
+              volume: { h24: p.volume?.h24 ?? null },
+              liquidity: { usd: liq || existing.liquidity.usd || null },
               marketCap: mcap || existing.marketCap,
             });
           });
@@ -235,7 +241,7 @@ export async function GET() {
     );
   }
 
-  const list = Array.from(map.values()).sort(
+  const list = Array.from(map.values()).filter(isGenuine).sort(
     (a, b) => Number(b.priceChange?.h24 || 0) - Number(a.priceChange?.h24 || 0)
   );
 

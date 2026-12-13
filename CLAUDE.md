@@ -31,6 +31,12 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   for rows on screen (`browserSparklines.js`). Shared math is in `sparkMath.js`.
 - pump.fun's old candle endpoints (`frontend-api-v3.pump.fun/candlesticks`,
   `swap-api.pump.fun/v2/coins/{mint}/candles`) no longer work (404/410).
+- Coin table figures are the sources' own (pump.fun `price_change_24h_bps`, `volume_24h_usd`,
+  `canonical_pool_liquidity_usd`; DexScreener/GeckoTerminal pools). A missing figure stays `null`
+  and shows "—"; never derive 1h/6h from 24h, estimate volume/liquidity from market cap, or
+  compute "gain since launch" as a 24h change. `src/app/coinQuality.js` (`isGenuine`) hides coins
+  whose market cap isn't backed by liquidity/trading, and 1000%+ gains that trading didn't drive.
+  GeckoTerminal no longer sorts pools by price change (only `h24_volume_usd_desc`, `h24_tx_count_desc`).
 - SOL/USD comes from `api/solUsd.js` (Binance → CoinGecko → DexScreener). Never fall back
   to a hard-coded SOL price.
 

@@ -49,10 +49,10 @@ export async function POST(request) {
         if (!prices[mint] || liq >= (prices[mint].liq || 0)) {
           prices[mint] = {
             priceUsd: price,
-            mcap: mcap || Math.round(price * 1e9),
+            mcap: mcap || (mint.endsWith("pump") ? Math.round(price * 1e9) : 0),
             liq,
-            h1: Number(p.priceChange?.h1 || 0),
-            h24: Number(p.priceChange?.h24 || 0),
+            h1: p.priceChange?.h1 ?? null,
+            h24: p.priceChange?.h24 ?? null,
             imageUrl: p.info?.imageUrl || "",
             createdAt: p.pairCreatedAt || null,
             source: "dex",
@@ -102,22 +102,21 @@ export async function POST(request) {
           // Pump.fun BondingCurve layout: 8-byte discriminator + u64 virtualTokenReserves + u64 virtualSolReserves
           const vTok = readU64LE(buf, 8) / 1e6;
           const vSol = readU64LE(buf, 16) / 1e9;
+          const realSol = readU64LE(buf, 32) / 1e9; // SOL actually paid into the curve
           const complete = buf[48] === 1;
 
           if (solUsd > 0 && !complete && vTok > 0 && vSol > 0) {
             const exactPriceUsd = (vSol / vTok) * solUsd;
             const exactMcapUsd = Math.round(exactPriceUsd * 1e9);
-            const baseStartUsd = 28 * solUsd;
-            const gainPct = exactMcapUsd > baseStartUsd
-              ? Number((((exactMcapUsd - baseStartUsd) / baseStartUsd) * 100).toFixed(1))
-              : 0;
-
+            // Reserves give price, market cap and liquidity exactly; % changes need the coin's age,
+            // so they are left to the caller (which keeps the last real figures it has).
             prices[validMints[i]] = {
               priceUsd: exactPriceUsd,
               mcap: exactMcapUsd,
-              liq: Math.round(vSol * solUsd * 2),
-              h1: Number((gainPct * 0.25).toFixed(1)),
-              h24: gainPct,
+              liq: realSol > 0 ? Math.round(realSol * solUsd * 2) : null,
+              h1: null,
+              h24: null,
+              onCurve: true,
               source: "pump_curve",
             };
           }

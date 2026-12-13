@@ -5,28 +5,22 @@ import { useEffect, useRef } from "react";
 const BASELINE_24H_CACHE = new Map();
 const BASELINE_1H_CACHE = new Map();
 
-export function computeLiveGrowthRates(mint, livePrice, fallbackH24 = 0, fallbackH1 = 0) {
+// Keeps % changes live between data refreshes without inventing anything: a real figure
+// (DexScreener's own % change, passed with fresh=true) sets the reference price
+// (price now / (1 + change)); on-chain price ticks in between move the % with the price.
+// With no real figure yet, the change stays unknown (null).
+const okPct = (v) => v != null && Number.isFinite(Number(v)) && Number(v) > -100;
+export function computeLiveGrowthRates(mint, livePrice, h24 = null, h1 = null, fresh = false) {
   const p = Number(livePrice || 0);
-  if (!mint || p <= 0) {
-    return { h24: fallbackH24, h1: fallbackH1 };
-  }
-
-  let base24 = BASELINE_24H_CACHE.get(mint);
-  if (!base24 && Number.isFinite(fallbackH24) && fallbackH24 > -99.9) {
-    base24 = p / (1 + fallbackH24 / 100);
-    if (base24 > 0) BASELINE_24H_CACHE.set(mint, base24);
-  }
-
-  let base1 = BASELINE_1H_CACHE.get(mint);
-  if (!base1 && Number.isFinite(fallbackH1) && fallbackH1 > -99.9) {
-    base1 = p / (1 + fallbackH1 / 100);
-    if (base1 > 0) BASELINE_1H_CACHE.set(mint, base1);
-  }
-
-  const liveH24 = base24 && base24 > 0 ? Number((((p - base24) / base24) * 100).toFixed(2)) : fallbackH24;
-  const liveH1 = base1 && base1 > 0 ? Number((((p - base1) / base1) * 100).toFixed(2)) : fallbackH1;
-
-  return { h24: liveH24, h1: liveH1 };
+  if (!mint || !(p > 0)) return { h24: okPct(h24) ? Number(h24) : null, h1: okPct(h1) ? Number(h1) : null };
+  if ((fresh || !BASELINE_24H_CACHE.has(mint)) && okPct(h24)) BASELINE_24H_CACHE.set(mint, p / (1 + Number(h24) / 100));
+  if ((fresh || !BASELINE_1H_CACHE.has(mint)) && okPct(h1)) BASELINE_1H_CACHE.set(mint, p / (1 + Number(h1) / 100));
+  const b24 = BASELINE_24H_CACHE.get(mint);
+  const b1 = BASELINE_1H_CACHE.get(mint);
+  return {
+    h24: b24 > 0 ? Number(((p / b24 - 1) * 100).toFixed(2)) : null,
+    h1: b1 > 0 ? Number(((p / b1 - 1) * 100).toFixed(2)) : null,
+  };
 }
 
 export function useEverySecondPrices(visibleCoins = [], onPriceUpdates) {
@@ -65,28 +59,28 @@ export function useEverySecondPrices(visibleCoins = [], onPriceUpdates) {
         const dRes = await fetch(`${dexOrigin}/${solanaMints.join(",")}`, { cache: "no-store" }).catch(() => null);
         if (dRes && dRes.ok) {
           const dJson = await dRes.json();
+          const best = new Map(); // deepest pool per token
           (dJson?.pairs || []).forEach((pair) => {
             if (pair.chainId !== "solana") return;
             const mint = pair?.baseToken?.address;
             const p = Number(pair?.priceUsd || 0);
-            if (mint && p > 0 && Number.isFinite(p)) {
-              const prev = updates[mint];
-              if (!prev || Number(pair.liquidity?.usd || 0) >= Number(prev.liq || 0)) {
-                const rawH24 = Number(pair.priceChange?.h24 ?? 0);
-                const rawH1 = Number(pair.priceChange?.h1 ?? 0);
-                const growth = computeLiveGrowthRates(mint, p, rawH24, rawH1);
-
-                updates[mint] = {
-                  priceUsd: p,
-                  h1: growth.h1,
-                  h24: growth.h24,
-                  liq: Number(pair.liquidity?.usd ?? 0),
-                  mcap: Number(pair.marketCap || pair.fdv || 0),
-                  createdAt: pair.pairCreatedAt || null,
-                  imageUrl: pair.info?.imageUrl || "",
-                };
-              }
-            }
+            if (!mint || !(p > 0) || !Number.isFinite(p)) return;
+            if (!best.has(mint) || Number(pair.liquidity?.usd || 0) > Number(best.get(mint).liquidity?.usd || 0)) best.set(mint, pair);
+          });
+          best.forEach((pair, mint) => {
+            const p = Number(pair.priceUsd);
+            const growth = computeLiveGrowthRates(mint, p, pair.priceChange?.h24 ?? null, pair.priceChange?.h1 ?? null, true);
+            updates[mint] = {
+              priceUsd: p,
+              h1: growth.h1,
+              h24: growth.h24,
+              liq: Number(pair.liquidity?.usd ?? 0),
+              mcap: Number(pair.marketCap || pair.fdv || 0),
+              vol: pair.volume?.h24 ?? null,
+              onCurve: pair.dexId === "pumpfun",
+              createdAt: pair.pairCreatedAt || null,
+              imageUrl: pair.info?.imageUrl || "",
+            };
           });
         }
 
@@ -106,7 +100,7 @@ export function useEverySecondPrices(visibleCoins = [], onPriceUpdates) {
             const map = oJson?.prices || {};
             Object.entries(map).forEach(([mint, info]) => {
               if (info && info.priceUsd > 0 && !updates[mint]) {
-                const growth = computeLiveGrowthRates(mint, info.priceUsd, info.h24 || 0, info.h1 || 0);
+                const growth = computeLiveGrowthRates(mint, info.priceUsd, info.h24, info.h1, info.source === "dex");
                 updates[mint] = {
                   ...info,
                   h24: growth.h24,

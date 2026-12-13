@@ -19,7 +19,8 @@ export default function CoinGrid({ list, loading, formatMoney, onChart, watchlis
       {list.map((coin) => {
         const addr = coin.baseToken.address;
         const h1 = coin.priceChange?.h1 || 0;
-        const h24 = coin.priceChange?.h24 || 0;
+        const h24Known = coin.priceChange?.h24 != null && Number.isFinite(Number(coin.priceChange.h24));
+        const h24 = h24Known ? Number(coin.priceChange.h24) : 0;
         const sym = coin.baseToken?.symbol || "COIN";
         const starred = watchSet.has(addr);
 
@@ -53,7 +54,7 @@ export default function CoinGrid({ list, loading, formatMoney, onChart, watchlis
 
               <div className="flex items-center gap-1.5 shrink-0">
                 <span className={`text-[11px] font-black px-2 py-0.5 rounded ${h24 >= 0 ? "bg-emerald-500/15 text-emerald-400" : "bg-red-500/15 text-red-400"}`}>
-                  {h24 >= 0 ? "+" + h24.toFixed(1) + "%" : h24.toFixed(1) + "%"}
+                  {!h24Known ? "—" : `${h24 >= 0 ? "+" : ""}${h24.toLocaleString("en-US", { maximumFractionDigits: Math.abs(h24) >= 100 ? 0 : 1 })}%`}
                 </span>
                 {onToggleWatch && (
                   <button

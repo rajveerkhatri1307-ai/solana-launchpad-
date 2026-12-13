@@ -1,5 +1,6 @@
 import { observePrices } from "../priceObs";
 import { NextResponse } from "next/server";
+import { isGenuine } from "../../coinQuality";
 
 export const dynamic = "force-dynamic";
 
@@ -15,14 +16,8 @@ function normalizeLogoUrl(raw) {
   return s.startsWith("http") ? s : "";
 }
 
-function isAuthenticPool({ price, liq, vol, h24, mcap }) {
-  if (!price || price <= 0) return false;
-  if (liq < 1000 || vol < 300) return false;
-  if (h24 > 50000) return false;
-  if (mcap > 0 && liq < mcap * 0.003) return false;
-  if (mcap > 10000000 && vol < 25000) return false;
-  return true;
-}
+// A source's figure, or null when it has none (never a made-up 0)
+const num = (v) => (v == null || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
 
 export async function GET() {
   if (GAINERS_CACHE && Date.now() - GAINERS_CACHE_TS < 25000 && GAINERS_CACHE.length >= 60) {
@@ -45,10 +40,10 @@ export async function GET() {
     `${gtOrigin}/new_pools?include=base_token&page=1`,
     `${gtOrigin}/new_pools?include=base_token&page=2`,
     `${gtOrigin}/new_pools?include=base_token&page=3`,
-    `${gtOrigin}/pools?sort=h24_price_change_percentage_desc&include=base_token&page=1`,
-    `${gtOrigin}/pools?sort=h24_price_change_percentage_desc&include=base_token&page=2`,
-    `${gtOrigin}/pools?sort=h24_price_change_percentage_desc&include=base_token&page=3`,
-    `${gtOrigin}/pools?sort=h1_price_change_percentage_desc&include=base_token&page=1`,
+    // GeckoTerminal no longer sorts by price change; the most-traded pools are where real runners are
+    `${gtOrigin}/pools?sort=h24_volume_usd_desc&include=base_token&page=1`,
+    `${gtOrigin}/pools?sort=h24_volume_usd_desc&include=base_token&page=2`,
+    `${gtOrigin}/pools?sort=h24_tx_count_desc&include=base_token&page=1`,
   ];
 
   const dexQueries = [
@@ -92,11 +87,10 @@ export async function GET() {
       const price = Number(attr.base_token_price_usd || 0);
       const liq = Number(attr.reserve_in_usd || 0);
       const vol = Number(attr.volume_usd?.h24 || 0);
-      const h24 = Number(attr.price_change_percentage?.h24 || 0);
+      const h24 = num(attr.price_change_percentage?.h24);
       const mcap = Number(attr.market_cap_usd || attr.fdv_usd || 0);
 
-      if (!mint || mint.length < 32) return;
-      if (!isAuthenticPool({ price, liq, vol, h24, mcap })) return;
+      if (!mint || mint.length < 32 || !(price > 0)) return;
 
       const meta = metaMap.get(baseId);
       const sym = (attr.name || "SOL").split("/").at(0)?.trim() || "SOL";
@@ -114,9 +108,9 @@ export async function GET() {
           info: { imageUrl: normalizeLogoUrl(meta?.image_url) || existing?.info?.imageUrl || "" },
           priceUsd: price,
           priceChange: {
-            m5: Number(attr.price_change_percentage?.m5 || 0),
-            h1: Number(attr.price_change_percentage?.h1 || 0),
-            h6: Number(attr.price_change_percentage?.h6 || 0),
+            m5: num(attr.price_change_percentage?.m5),
+            h1: num(attr.price_change_percentage?.h1),
+            h6: num(attr.price_change_percentage?.h6),
             h24,
           },
           volume: { h24: vol },
@@ -134,14 +128,10 @@ export async function GET() {
     const price = Number(p.priceUsd || 0);
     const liq = Number(p.liquidity?.usd || 0);
     const vol = Number(p.volume?.h24 || 0);
-    const h24 = Number(p.priceChange?.h24 || 0);
+    const h24 = num(p.priceChange?.h24);
     const mcap = Number(p.marketCap || p.fdv || 0);
 
-    if (!mint || mint.length < 32) return;
-    if (!isAuthenticPool({ price, liq, vol, h24, mcap })) {
-      map.delete(mint);
-      return;
-    }
+    if (!mint || mint.length < 32 || !(price > 0)) return;
 
     const existing = map.get(mint);
     if (!existing || liq >= Number(existing.liquidity?.usd || 0)) {
@@ -157,9 +147,9 @@ export async function GET() {
         info: { imageUrl: normalizeLogoUrl(p.info?.imageUrl) || existing?.info?.imageUrl || "" },
         priceUsd: price,
         priceChange: {
-          m5: Number(p.priceChange?.m5 || 0),
-          h1: Number(p.priceChange?.h1 || 0),
-          h6: Number(p.priceChange?.h6 || 0),
+          m5: num(p.priceChange?.m5),
+          h1: num(p.priceChange?.h1),
+          h6: num(p.priceChange?.h6),
           h24,
         },
         volume: { h24: vol },
@@ -207,7 +197,7 @@ export async function GET() {
     );
   }
 
-  const list = Array.from(map.values()).sort(
+  const list = Array.from(map.values()).filter(isGenuine).sort(
     (a, b) => Number(b.priceChange?.h24 || 0) - Number(a.priceChange?.h24 || 0)
   );
 

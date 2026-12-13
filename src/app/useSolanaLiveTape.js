@@ -13,7 +13,7 @@ function readU64LE(bytes, offset) {
   return Number(val);
 }
 
-export function useSolanaLiveTape(visibleCoins = [], solUsdPrice = 145, onOnchainTick) {
+export function useSolanaLiveTape(visibleCoins = [], solUsdPrice = 0, onOnchainTick) {
   const callbackRef = useRef(onOnchainTick);
   const solPriceRef = useRef(solUsdPrice);
   callbackRef.current = onOnchainTick;
@@ -82,6 +82,7 @@ export function useSolanaLiveTape(visibleCoins = [], solUsdPrice = 145, onOnchai
 
             const vTok = readU64LE(bytes, 8) / 1e6;
             const vSol = readU64LE(bytes, 16) / 1e9;
+            const realSol = readU64LE(bytes, 32) / 1e9; // SOL actually in the curve
             const complete = bytes[48] === 1;
 
             const solUsd = solPriceRef.current;
@@ -92,7 +93,7 @@ export function useSolanaLiveTape(visibleCoins = [], solUsdPrice = 145, onOnchai
                 [mint]: {
                   priceUsd: exactPriceUsd,
                   mcap: exactMcapUsd,
-                  liq: Math.round(vSol * solUsd * 2),
+                  liq: realSol > 0 ? Math.round(realSol * solUsd * 2) : undefined,
                   ts: Date.now(),
                 },
               });
