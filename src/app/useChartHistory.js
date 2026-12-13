@@ -192,7 +192,15 @@ export function useChartHistory({
           // fetched at the same time and used instead when needed
           const macro = tf === "1d" || tf === "4h" || tf === "1h" || tf === "15m";
           const needFiner = macro && (fewBarsRef.current[`${requestedAddr}:${tf}`] ?? true);
-          const [main, five] = await Promise.all([bothSources(tf), needFiner ? bothSources("5m") : Promise.resolve(new Array())]);
+          // Browser answers first (about a second): if they already settle it, skip the slow server
+          const [gtMain, gtFive] = await Promise.all([
+            browserCandles(tf).catch(() => new Array()),
+            needFiner ? browserCandles("5m").catch(() => new Array()) : Promise.resolve(new Array()),
+          ]);
+          const settled = gtMain.length >= 8 || gtFive.length >= 30;
+          const [main, five] = settled
+            ? [gtMain, gtFive]
+            : await Promise.all([bothSources(tf), needFiner ? bothSources("5m") : Promise.resolve(new Array())]);
           series = main;
           if (macro) fewBarsRef.current[`${requestedAddr}:${tf}`] = main.length < 8;
           if (series.length < 8 && five.length > series.length) {
