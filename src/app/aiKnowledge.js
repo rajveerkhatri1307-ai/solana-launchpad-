@@ -17,6 +17,19 @@ export function getCopilotReply(rawInput, { solPrice = 0 } = {}) {
   const low = String(rawInput || "").toLowerCase();
   const usd = (sol) => (solPrice > 0 ? ` (about $${(sol * solPrice).toFixed(2)})` : "");
 
+  const words = low.replace(/[^a-z0-9\s.]/g, " ").trim();
+  if (/^(hi+|hello+|hey+|yo|hola|namaste|gm|good (morning|evening|afternoon)|sup|wassup|what'?s up)\b/.test(words) || /how (are|r) (you|u)|how you doing|how('?s| is) it going|kaise ho|kya haal/.test(low)) {
+    return A(
+      "Hey! I'm doing great, thanks for asking. 👋 I'm here to help you with anything on pump.royal: launching a coin, setting up a Meteora pool, our creator tools, or checking a token. What would you like to do?",
+      [{ section: "create", label: "Launch a Coin" }, { section: "tools", label: "See Tools" }]
+    );
+  }
+  if (/^(thanks|thank you|thx|ty|ok|okay|cool|nice|great|awesome|dhanyavad|shukriya)\b/.test(words)) {
+    return A("Anytime! Ask me whenever you need help with your coin, pool or tools.", []);
+  }
+  if (/(who are you|what are you|your name|kaun ho)/.test(low)) {
+    return A("I'm **Royal**, pump.royal's AI copilot. I help you launch Solana coins, set up Meteora pools, use the creator tools and check tokens for safety.", []);
+  }
   if (/[1-9A-HJ-NP-Za-km-z]{32,44}/.test(rawInput || "")) {
     return A(
       "I can't run a live check right now, but the **Rug-Check Report** (tool 9) in the Tools tab scores any token out of 100: authorities, metadata lock, whale concentration and liquidity.",
@@ -47,14 +60,14 @@ export function getCopilotReply(rawInput, { solPrice = 0 } = {}) {
       [{ section: "create", label: "Launch a Coin" }]
     );
   }
-  if (/(launch|create|mint|make|start|guide|how)/.test(low)) {
+  if (/(launch|create|mint|make (a |my )?(coin|token)|start|guide|steps?|kaise banaye|banana)/.test(low)) {
     return A(
       "**Launch in 4 steps:**\n1. Connect Phantom or Solflare (mainnet) with ~0.1 SOL\n2. Press **Launch**, add a logo, name and ticker\n3. Keep mint & freeze revoke on, approve one transaction (~0.028 SOL)\n4. Open the **Liquidity Pool** page to make it tradable (~0.05 SOL)",
       [{ section: "create", label: "Launch a Coin" }, { section: "pool", label: "Liquidity Pool" }]
     );
   }
   return A(
-    "I'm Royal, pump.royal's copilot. Ask me how to launch a coin, what it costs, how the Meteora pool works, which tools you get, or paste a token address to check it.",
-    []
+    "I'm in offline mode right now, so I can only answer questions about pump.royal. Try asking how to launch a coin, what it costs, how the Meteora pool works, or which tools you get.",
+    [{ section: "create", label: "Launch a Coin" }]
   );
 }
