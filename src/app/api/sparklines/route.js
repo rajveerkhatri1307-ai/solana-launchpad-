@@ -1,4 +1,7 @@
 import { NextResponse } from "next/server";
+import fs from "fs";
+import os from "os";
+import path from "path";
 import { last24h, combine, finish, gtTradeRows } from "../../sparkMath";
 
 export const dynamic = "force-dynamic";
@@ -26,6 +29,27 @@ const HOST_LOG = new Map(); // origin -> { status, at }
 const TRACES = new Map(); // addr -> steps of its last attempt (for coins that ended empty)
 let currentTrace = null;
 let workerRunning = false;
+
+// Lines survive server restarts: saved to disk every minute, loaded on start
+const DISK_FILE = path.join(os.tmpdir(), "pumproyal-sparklines.json");
+let lastSave = 0;
+try {
+  const saved = JSON.parse(fs.readFileSync(DISK_FILE, "utf8"));
+  for (const [addr, entry] of Object.entries(saved.lines || {})) {
+    if (entry?.pts?.length && Date.now() - entry.ts < 6 * 3600000) CACHE.set(addr, entry);
+  }
+  for (const [mint, pool] of Object.entries(saved.pools || {})) POOLS.set(mint, pool);
+} catch {}
+
+function saveToDisk() {
+  if (Date.now() - lastSave < 60000) return;
+  lastSave = Date.now();
+  const lines = {};
+  for (const [addr, entry] of CACHE) if (entry.pts.length) lines[addr] = entry;
+  fs.promises
+    .writeFile(DISK_FILE, JSON.stringify({ lines, pools: Object.fromEntries(POOLS) }))
+    .catch(() => {});
+}
 let lastGtCall = 0;
 
 const GT = "https://api.geckoterminal.com/api/v2/networks/solana";
@@ -157,7 +181,10 @@ async function runWorker() {
       const gtPaused = Date.now() < (PAUSED.get(new URL(GT).origin) || 0);
       // A paused data host is not "no data": leave it uncached so it is retried
       const prev = CACHE.get(next.addr);
-      if (pts.length >= 2) CACHE.set(next.addr, { pts, ts: Date.now() });
+      if (pts.length >= 2) {
+        CACHE.set(next.addr, { pts, ts: Date.now() });
+        saveToDisk();
+      }
       // Keep an older good line rather than replacing it with "no data"
       else if (!gtPaused && !(prev?.pts?.length && Date.now() - prev.ts < STALE_MAX)) CACHE.set(next.addr, { pts, ts: Date.now() });
       else if (prev) prev.ts = Date.now() - LINE_TTL + EMPTY_TTL;
@@ -240,6 +267,7 @@ export async function GET(request) {
   return NextResponse.json({
     queue: QUEUE.size,
     workerRunning,
+    savedFile: DISK_FILE,
     cachedWithLine: lines.filter((c) => c.pts.length > 0).length,
     cachedEmpty: lines.filter((c) => c.pts.length === 0).length,
     pausedHosts: Object.fromEntries(
