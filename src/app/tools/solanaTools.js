@@ -66,7 +66,7 @@ export async function getMintMeta(connection, mintStr) {
   };
 }
 
-function needWallet(wallet) {
+export function needWallet(wallet) {
   if (!wallet?.publicKey) throw new Error("Connect your wallet first.");
   if (typeof wallet.signAllTransactions !== "function" && typeof wallet.signTransaction !== "function" && typeof wallet.sendTransaction !== "function") {
     throw new Error("This wallet can't sign transactions here.");
@@ -133,7 +133,7 @@ export async function sendAll(connection, wallet, txs, onStatus = () => {}) {
   return sigs;
 }
 
-const newTx = (...ixs) => new Transaction().add(...PRIORITY, ...ixs);
+export const newTx = (...ixs) => new Transaction().add(...PRIORITY, ...ixs);
 
 // ---------- creator actions ----------
 
@@ -295,14 +295,29 @@ export async function readMetadata(connection, mint) {
   const name = str();
   const symbol = str();
   const uri = str();
-  o += 2; // seller fee bps
+  const sellerFeeBps = d.readUInt16LE(o);
+  o += 2;
+  let creators = null; // raw Borsh bytes of Vec<Creator>, kept as-is on updates
   if (d[o++] === 1) {
     const n = d.readUInt32LE(o);
+    creators = d.subarray(o, o + 4 + n * 34);
     o += 4 + n * 34;
   }
   o += 1; // primary sale happened
-  const isMutable = d[o] === 1;
-  return { pda, updateAuthority, name, symbol, uri, isMutable };
+  const isMutable = d[o++] === 1;
+  // Optional tail (editionNonce, tokenStandard, collection, uses): kept so updates don't erase them
+  let collection = null;
+  let uses = null;
+  try {
+    if (d[o++] === 1) o += 1; // edition nonce
+    if (d[o++] === 1) o += 1; // token standard
+    if (d[o++] === 1) {
+      collection = d.subarray(o, o + 33);
+      o += 33;
+    }
+    if (d[o++] === 1) uses = d.subarray(o, o + 17);
+  } catch {}
+  return { pda, updateAuthority, name, symbol, uri, isMutable, sellerFeeBps, creators, collection, uses };
 }
 
 export async function lockMetadata(connection, wallet, mintStr, onStatus) {

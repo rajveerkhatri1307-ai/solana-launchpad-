@@ -8,6 +8,7 @@
     "start": "next start"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.20.0",
     "@coral-xyz/anchor": "latest",
     "@mercurial-finance/dynamic-amm-sdk": "latest",
     "@solana/spl-token": "^0.4.9",

@@ -49,9 +49,18 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 
 ## Tools tab (paid)
 
-- 27 tools in `src/app/tools/` (count in `tools/toolCount.js`); shared Solana logic in
+- 39 tools in `src/app/tools/` (count and the "20+" display label in `tools/toolCount.js`); shared Solana logic in
   `tools/solanaTools.js` simulates every transaction before the wallet signs.
 - The pass is verified on-chain by `/api/tools-pass`: a payment of exactly 0.015 SOL
   (6 months) or 0.02 SOL (1 year) to `NEXT_PUBLIC_TREASURY_WALLET`. Phantom's Lighthouse,
   Memo and ComputeBudget instructions are ignored. Skip publicnode there (it returns empty
   signature history).
+
+## AI Copilot
+
+- `LaunchCopilot.js` (chat UI) streams from `/api/ai-chat`, which runs Claude with live tools
+  (token safety check, coin search, SOL price, page navigation, web search). Needs
+  `ANTHROPIC_API_KEY` on Hostinger; optional `COPILOT_MODEL`, `COPILOT_DAILY_LIMIT`.
+  Without a key it falls back to the offline answers in `aiKnowledge.js`.
+- The site facts in the route's system prompt and in `aiKnowledge.js` must match the real
+  fees and limits in the code; update them when prices change.

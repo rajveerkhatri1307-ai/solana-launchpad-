@@ -200,7 +200,7 @@ export default function HomePage() {
         onAddAlert={addAlert}
         onDeleteAlert={deleteAlert}
       />
-      <LaunchCopilot onOpenCreate={() => setShowCreate(true)} allCoins={allCoins} />
+      <LaunchCopilot onOpenCreate={() => setShowCreate(true)} onNavigate={setSection} section={section} allCoins={allCoins} />
     </div>
   );
 }

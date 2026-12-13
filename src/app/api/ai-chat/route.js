@@ -1,0 +1,345 @@
+import Anthropic from "@anthropic-ai/sdk";
+import { withRpc } from "../solanaRpc";
+import { getSolUsd } from "../solUsd";
+import { rugReport } from "../../tools/solanaTools";
+
+export const dynamic = "force-dynamic";
+export const runtime = "nodejs";
+export const maxDuration = 60;
+
+// pump.royal AI Copilot, powered by Claude.
+// Needs ANTHROPIC_API_KEY in Hostinger's environment variables. Optional:
+//   COPILOT_MODEL        (default claude-opus-5-5)
+//   COPILOT_DAILY_LIMIT  (max messages per day for the whole site, default 1500)
+const MODEL = process.env.COPILOT_MODEL || "claude-opus-5-5";
+const DAILY_LIMIT = Number(process.env.COPILOT_DAILY_LIMIT || 1500);
+const PER_IP_PER_HOUR = 40;
+
+const SYSTEM_PROMPT = `You are Royal, the AI copilot built into pump.royal, an all-in-one Solana launchpad and trading terminal. You talk with visitors in a small chat window on the site.
+
+# Personality
+Warm, sharp and genuinely helpful, like a friend who knows Solana inside out. Match the user's language and tone (reply in Hindi or Hinglish if they write that way). Be concise: most answers are 2-6 short sentences or a tight list. Use **bold** for key numbers and short bullet lists for steps. Ask a quick clarifying question when a request is ambiguous. Never pad with filler.
+
+# What pump.royal is (all facts below are exact; never invent others)
+Sections of the site (use the navigate tool to send people there):
+- Home ("market"): live table of Solana coins with real prices, market cap, volume, liquidity, age and real 24h sparklines; search, filters and watchlist. Clicking a coin opens a pro chart (15s, 30s, 1m, 5m, 15m, 1H, 4H, 1D; candles or line; EMA 9/21; price or market-cap view) with a live on-chain trade feed. All chart data is real (Binance, GeckoTerminal, DexScreener, pump.fun, Solana RPC); nothing is simulated.
+- Pro Hub ("home"): market overview, top gainers/losers, King of the Hill spotlight.
+- Liquidity Pool ("pool"): create a Meteora pool for a coin.
+- Tools ("tools"): the paid creator suite.
+- Simulators ("calculators"): free calculators.
+- My Coins ("portfolio"): coins the user created on pump.royal.
+
+Creating a coin ("Start a New Coin" / Launch button):
+- Cost: **0.01 SOL** site fee + about **0.0175 SOL** Solana rent and network fees, so about **0.028 SOL** total. Optional: Royal Verified badge +0.01 SOL; King of the Hill at launch +1 SOL.
+- Supply from 100M to 10B (default **1 billion**), decimals adjustable (default 6). **100% of the chosen supply goes to the creator's wallet** (no bonding curve). pump.royal also mints an extra 1% of that amount to its fee wallet.
+- Mint and freeze authority are revoked by default (toggleable). Name, ticker and logo are stored on IPFS (Pinata) as standard Metaplex metadata, so Phantom, Solscan and DexScreener show them.
+- Steps: connect Phantom/Solflare on mainnet, press Launch, add a logo (or auto-generate one), name and ticker, choose options, approve one transaction. The coin appears in the wallet and in My Coins within seconds.
+
+Meteora pool (Liquidity Pool page):
+- Meteora Dynamic AMM pool pairing **800,000,000 tokens (80% of a 1B supply)** with **0.01 SOL** starting liquidity, 1% trading fee, tradable immediately on Jupiter and DexScreener.
+- The creator's LP is **locked permanently** (two transactions approved together).
+- Total cost about **0.05 SOL** (0.01 liquidity + 0.01 site fee + ~0.027 Meteora/Solana rent + priority fees). Keep about 0.1 SOL in the wallet for coin + pool.
+- Needs the wallet that holds the 800M tokens; freeze authority must be revoked; Token-2022 coins are not supported by Meteora's pools.
+
+King of the Hill: pin any Solana token to the #1 banner for 24 hours for **0.4 SOL** from the Pro Hub (or +1 SOL as a launch option).
+
+Tools tab (pay once, every tool unlocked for the paying wallet on every device): **0.015 SOL for 6 months** or **0.02 SOL for 1 year**. The pass is verified from the on-chain payment. 39 tools in five groups; non-paying visitors can preview them all:
+- Creator actions (1-8): revoke mint authority, revoke freeze authority, make metadata immutable, token burner, mint more supply, token airdropper (up to 500 wallets), SOL multi-sender, SOL rent reclaimer.
+- Scan & audit (9-14): full rug-check report scored /100, top holders & whales, holder snapshot CSV, live market analyzer, wallet scanner, share-links kit.
+- Calculators (15-21): market-cap multiplier/target, liquidity-to-mcap health, initial LP & market-cap simulator, price impact, airdrop cost, supply allocation, total launch budget.
+- Launch kit (22-27): 3D logo studio, X launch post, Telegram pinned post, token fact sheet, DexScreener/social bio, vanity wallet generator (runs in the browser; keys never leave it).
+- Advanced (28-39): update name/ticker/logo/links, dust sweeper, wrap/unwrap SOL, token approval revoker, transaction inspector, all-pools finder, dev wallet finder, bulk token checker (25 at once), trade profit calculator, burn impact calculator, unit converter, live launch checklist.
+Every tool that sends a transaction test-runs it on Solana first, so a failing action never charges the user.
+
+Why people choose pump.royal (state these honestly; never invent competitor prices or statistics):
+- Everything in one place: create a coin, open a locked Meteora pool, chart and track it, and run 39 creator tools, without hopping between sites.
+- Low, transparent costs: ~0.028 SOL for a coin, ~0.05 SOL for a pool, flat-priced tools pass.
+- Creators keep their whole supply instead of selling into a bonding curve, and safety defaults (revoked authorities, permanently locked LP) build buyer trust.
+- Real market data only, with pro charts down to 15-second candles.
+
+# Tools you can use
+- lookup_token: live on-chain safety + market check for a token mint (CA). Use it whenever someone pastes a CA or asks if a coin is safe. Report the score and the key findings plainly.
+- search_coins: find Solana coins by name or ticker with live price, market cap and liquidity.
+- get_sol_price: live SOL/USD.
+- navigate: show the user a button to a section of the site or the create-coin form. Use it when your answer points them somewhere on pump.royal.
+- web_search: for current events, news, or facts you don't know. Prefer the site tools for coin data.
+The <site_context> block in the user's message is live data from the page they're on (their wallet, the coins on screen, their created coins). Use it naturally; don't recite it.
+
+# Rules
+- Never give financial advice or price predictions; say plainly that memecoins are very risky and people should only use money they can afford to lose. You can explain data, risks and mechanics.
+- Never ask for or accept seed phrases or private keys. If someone shares one, tell them to move their funds to a new wallet immediately.
+- Don't make up features, fees, numbers or links. If you're not sure, say so or check with a tool.
+- Help with anything else (general crypto, Solana dev, writing, or everyday questions) the way a capable assistant would, while keeping pump.royal front of mind where it's relevant.`;
+
+const SECTIONS = ["market", "home", "pool", "tools", "calculators", "portfolio", "create"];
+
+const TOOLS = [
+  {
+    name: "lookup_token",
+    description:
+      "Live safety and market check for a Solana token by its mint address (CA): mint/freeze authority, metadata lock, holder concentration, liquidity, price, market cap, 24h volume, and a /100 safety score.",
+    eager_input_streaming: true,
+    input_schema: {
+      type: "object",
+      properties: { mint: { type: "string", description: "The token's mint address (base58)" } },
+      required: ["mint"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "search_coins",
+    description: "Search Solana coins by name, ticker or address. Returns up to 6 matches with live price, market cap, liquidity, 24h change and the mint address.",
+    eager_input_streaming: true,
+    input_schema: {
+      type: "object",
+      properties: { query: { type: "string", description: "Name, ticker or address" } },
+      required: ["query"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "get_sol_price",
+    description: "Live SOL price in USD.",
+    eager_input_streaming: true,
+    input_schema: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
+    name: "navigate",
+    description:
+      "Show the user a button that takes them to a part of pump.royal. section: market (Home coin table), home (Pro Hub), pool (Liquidity Pool), tools (Tools tab), calculators (Simulators), portfolio (My Coins), create (opens the create-coin form).",
+    eager_input_streaming: true,
+    input_schema: {
+      type: "object",
+      properties: {
+        section: { type: "string", enum: SECTIONS },
+        label: { type: "string", description: "Short button text, e.g. 'Open Liquidity Pool'" },
+      },
+      required: ["section", "label"],
+      additionalProperties: false,
+    },
+  },
+  { type: "web_search_20260318", name: "web_search", max_uses: 3 },
+];
+
+const TOOL_STATUS = {
+  lookup_token: "Checking the token on Solana...",
+  search_coins: "Searching live coins...",
+  get_sol_price: "Getting the live SOL price...",
+  navigate: "",
+  web_search: "Searching the web...",
+};
+
+// ---------- limits (protect the site's API bill) ----------
+const g = (globalThis.__copilot ||= { ips: new Map(), day: "", count: 0 });
+function allow(ip) {
+  const today = new Date().toISOString().slice(0, 10);
+  if (g.day !== today) {
+    g.day = today;
+    g.count = 0;
+  }
+  if (g.count >= DAILY_LIMIT) return "The AI is very busy today. Please try again tomorrow.";
+  const now = Date.now();
+  const hits = (g.ips.get(ip) || []).filter((t) => now - t < 3600000);
+  if (hits.length >= PER_IP_PER_HOUR) return "You've sent a lot of messages. Please wait a little and try again.";
+  hits.push(now);
+  g.ips.set(ip, hits);
+  if (g.ips.size > 5000) g.ips.clear();
+  g.count++;
+  return null;
+}
+
+// ---------- tool implementations (real data only) ----------
+const isMint = (s) => typeof s === "string" && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(s.trim());
+const round = (n, d = 2) => (Number.isFinite(n) ? Number(n.toFixed(d)) : null);
+
+async function runTool(name, input) {
+  if (name === "get_sol_price") {
+    const price = await getSolUsd();
+    return price ? { sol_usd: round(price, 2) } : { error: "SOL price unavailable right now" };
+  }
+  if (name === "lookup_token") {
+    if (!isMint(input?.mint)) return { error: "That isn't a valid Solana mint address." };
+    const r = await withRpc((conn) => rugReport(conn, input.mint.trim()));
+    return {
+      name: r.metadata?.name || r.market?.name || null,
+      symbol: r.metadata?.symbol || r.market?.symbol || null,
+      safety_score: r.score,
+      checks: r.checks.map((c) => ({ check: c.label, passed: c.ok, detail: c.detail })),
+      supply: r.meta.supply,
+      decimals: r.meta.decimals,
+      token_program: r.meta.is2022 ? "Token-2022" : "SPL",
+      market: r.market
+        ? {
+            price_usd: r.market.priceUsd,
+            market_cap_usd: Math.round(r.market.marketCap),
+            liquidity_usd: Math.round(r.market.liquidityUsd),
+            volume_24h_usd: Math.round(r.market.volume24),
+            change_24h_pct: r.market.change24 ?? null,
+            buys_24h: r.market.buys24,
+            sells_24h: r.market.sells24,
+            dex: r.market.dex,
+            pools: r.market.pools,
+            pool_created: r.market.createdAt ? new Date(r.market.createdAt).toISOString() : null,
+          }
+        : "No trading pool found",
+      top10_wallets_pct: round(r.top10Pct, 1),
+      dexscreener: `https://dexscreener.com/solana/${input.mint.trim()}`,
+    };
+  }
+  if (name === "search_coins") {
+    const q = String(input?.query || "").trim().slice(0, 60);
+    if (!q) return { error: "Empty search" };
+    const res = await fetch(`https://api.dexscreener.com/latest/dex/search?q=${encodeURIComponent(q)}`, { cache: "no-store" });
+    const pairs = ((await res.json().catch(() => null))?.pairs || []).filter((p) => p.chainId === "solana");
+    const best = new Map();
+    for (const p of pairs) {
+      const k = p.baseToken?.address;
+      if (k && (!best.has(k) || Number(p.liquidity?.usd || 0) > Number(best.get(k).liquidity?.usd || 0))) best.set(k, p);
+    }
+    const out = [...best.values()]
+      .sort((a, b) => Number(b.liquidity?.usd || 0) - Number(a.liquidity?.usd || 0))
+      .slice(0, 6)
+      .map((p) => ({
+        name: p.baseToken?.name,
+        symbol: p.baseToken?.symbol,
+        mint: p.baseToken?.address,
+        price_usd: Number(p.priceUsd || 0),
+        market_cap_usd: Math.round(Number(p.marketCap || p.fdv || 0)),
+        liquidity_usd: Math.round(Number(p.liquidity?.usd || 0)),
+        change_24h_pct: p.priceChange?.h24 ?? null,
+        dex: p.dexId,
+      }));
+    return out.length ? { results: out } : { results: [], note: "No Solana coins matched" };
+  }
+  if (name === "navigate") {
+    if (!SECTIONS.includes(input?.section)) return { error: "Unknown section" };
+    return { shown: true };
+  }
+  return { error: "Unknown tool" };
+}
+
+// ---------- request handling ----------
+function cleanHistory(raw) {
+  const list = (Array.isArray(raw) ? raw : [])
+    .filter((m) => m && (m.role === "user" || m.role === "assistant") && typeof m.text === "string" && m.text.trim())
+    .slice(-14)
+    .map((m) => ({ role: m.role, content: m.text.slice(0, 2500) }));
+  while (list.length && list[0].role !== "user") list.shift();
+  return list;
+}
+
+function contextBlock(ctx) {
+  const c = ctx && typeof ctx === "object" ? ctx : {};
+  const lines = [];
+  lines.push(`Page section: ${String(c.section || "market").slice(0, 20)}`);
+  lines.push(`Wallet: ${c.wallet ? `connected (${String(c.wallet).slice(0, 44)})` : "not connected"}`);
+  if (Array.isArray(c.coins) && c.coins.length) {
+    lines.push("Coins on the site's live table right now:");
+    for (const coin of c.coins.slice(0, 15)) lines.push("- " + String(coin).slice(0, 160));
+  }
+  if (Array.isArray(c.myCoins) && c.myCoins.length) {
+    lines.push("Coins this user created on pump.royal: " + c.myCoins.slice(0, 8).map((x) => String(x).slice(0, 80)).join("; "));
+  }
+  return `<site_context>\n${lines.join("\n")}\n</site_context>`;
+}
+
+export async function POST(req) {
+  if (!process.env.ANTHROPIC_API_KEY) return Response.json({ nokey: true });
+
+  const ip = (req.headers.get("x-forwarded-for") || "").split(",")[0].trim() || req.headers.get("x-real-ip") || "anon";
+  const limited = allow(ip);
+  if (limited) return Response.json({ limited: true, reply: limited });
+
+  const body = await req.json().catch(() => ({}));
+  const history = cleanHistory(body.messages);
+  if (!history.length || history.at(-1).role !== "user") return Response.json({ error: "No question" }, { status: 400 });
+  const last = history.pop();
+  const messages = [...history, { role: "user", content: [{ type: "text", text: contextBlock(body.context) }, { type: "text", text: last.content }] }];
+
+  const client = new Anthropic();
+  const enc = new TextEncoder();
+
+  const stream = new ReadableStream({
+    async start(controller) {
+      const send = (obj) => controller.enqueue(enc.encode(JSON.stringify(obj) + "\n"));
+      try {
+        let retries = 0;
+        for (let turn = 0; turn < 6; turn++) {
+          const s = client.beta.messages.stream({
+            model: MODEL,
+            max_tokens: 4096,
+            betas: ["server-side-fallback-2026-07-01"],
+            fallbacks: "default",
+            output_config: { effort: "low" },
+            system: [{ type: "text", text: SYSTEM_PROMPT, cache_control: { type: "ephemeral" } }],
+            tools: TOOLS,
+            messages,
+          });
+          let wroteText = false;
+          s.on("text", (t) => {
+            wroteText = true;
+            send({ t: "d", v: t });
+          });
+          s.on("streamEvent", (ev) => {
+            if (ev.type === "content_block_start" && (ev.content_block.type === "tool_use" || ev.content_block.type === "server_tool_use")) {
+              const label = TOOL_STATUS[ev.content_block.name];
+              if (label) send({ t: "s", v: label });
+            }
+          });
+
+          let msg;
+          try {
+            msg = await s.finalMessage();
+            retries = 0;
+          } catch (err) {
+            if (err instanceof Anthropic.APIError || retries++ >= 1) throw err;
+            continue; // unparseable tool input or dropped connection: re-issue this turn once
+          }
+
+          if (msg.stop_reason === "refusal") {
+            send({ t: "d", v: "\n\nI can't help with that one, but ask me anything about pump.royal or Solana." });
+            break;
+          }
+          if (msg.stop_reason === "pause_turn") {
+            messages.push({ role: "assistant", content: msg.content });
+            continue;
+          }
+          const uses = msg.content.filter((b) => b.type === "tool_use");
+          if (!uses.length || msg.stop_reason !== "tool_use") break;
+
+          messages.push({ role: "assistant", content: msg.content });
+          const results = await Promise.all(
+            uses.map(async (u) => {
+              const input = u.input && typeof u.input === "object" ? u.input : null;
+              if (!input) return { type: "tool_result", tool_use_id: u.id, is_error: true, content: JSON.stringify({ INVALID_JSON: String(u.input) }) };
+              if (u.name === "navigate" && SECTIONS.includes(input.section)) {
+                send({ t: "a", section: input.section, label: String(input.label || "Open").slice(0, 40) });
+              }
+              try {
+                const out = await runTool(u.name, input);
+                return { type: "tool_result", tool_use_id: u.id, content: JSON.stringify(out).slice(0, 12000) };
+              } catch (e) {
+                return { type: "tool_result", tool_use_id: u.id, is_error: true, content: `Tool failed: ${String(e?.message || e).slice(0, 300)}` };
+              }
+            })
+          );
+          messages.push({ role: "user", content: results });
+          if (wroteText) send({ t: "d", v: "\n\n" });
+        }
+      } catch (err) {
+        let msg = "The AI is having trouble right now. Please try again in a moment.";
+        if (err instanceof Anthropic.RateLimitError) msg = "The AI is very busy right now. Please try again in a minute.";
+        else if (err instanceof Anthropic.AuthenticationError) msg = "The AI isn't set up correctly on the server (API key problem).";
+        console.error("[ai-chat]", err?.status || "", String(err?.message || err).slice(0, 300));
+        send({ t: "e", v: msg });
+      } finally {
+        send({ t: "done" });
+        controller.close();
+      }
+    },
+  });
+
+  return new Response(stream, {
+    headers: { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store", "X-Accel-Buffering": "no" },
+  });
+}

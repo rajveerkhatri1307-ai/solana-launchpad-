@@ -1,57 +1,60 @@
+// Offline answers for the AI Copilot, used only when the live AI (Claude) isn't reachable.
+// Every number here matches the site's real code; keep them in sync with the system prompt
+// in api/ai-chat/route.js.
+
 export const QUICK_PROMPTS = [
   "Why is pump.royal the best?",
-  "Full token creation guide",
-  "How to list on Meteora (~0.02 SOL)",
-  "Calculate Meteora price for 0.1 SOL",
-  "Generate viral coin + X tweet",
-  "Explain all free Creator Tools",
+  "How do I launch a coin?",
+  "How much SOL do I need?",
+  "How do I add liquidity on Meteora?",
+  "What tools do I get?",
+  "Is this coin safe? (paste a CA)",
 ];
 
-export function getCopilotReply(rawInput) {
-  const q = rawInput.trim();
-  const low = q.toLowerCase();
+const A = (text, actions = []) => ({ text, actions });
 
-  // 1. Live custom Meteora Initial Price calculator for ANY SOL number typed
-  const solMatch = low.match(/(\d+(\.\d+)?)\s*sol/);
-  if (solMatch && (low.includes("price") || low.includes("pool") || low.includes("meteora") || low.includes("initial") || low.includes("calc"))) {
-    const solAmt = parseFloat(solMatch[1]);
-    if (solAmt > 0) {
-      const initPrice = (solAmt / 960000000).toFixed(12).replace(/0+$/, "");
-      return `🧮 Meteora Pool Math for ${solAmt} SOL:\n• Base Tokens (96%): 960,000,000\n• Keep in Wallet (4%): 40,000,000\n• Exact Initial Price: ${initPrice} SOL\n• Recommended Bin Step: 100 (1%) | Base Fee: 1%`;
-    }
+export function getCopilotReply(rawInput, { solPrice = 0 } = {}) {
+  const low = String(rawInput || "").toLowerCase();
+  const usd = (sol) => (solPrice > 0 ? ` (about $${(sol * solPrice).toFixed(2)})` : "");
+
+  if (/[1-9A-HJ-NP-Za-km-z]{32,44}/.test(rawInput || "")) {
+    return A(
+      "I can't run a live check right now, but the **Rug-Check Report** (tool 9) in the Tools tab scores any token out of 100: authorities, metadata lock, whale concentration and liquidity.",
+      [{ section: "tools", label: "Open Tools" }]
+    );
   }
-
-  // 2. Viral Coin Idea + Ready-to-Post X Tweet Generator
-  if (low.includes("idea") || low.includes("name") || low.includes("viral") || low.includes("tweet") || low.includes("generate")) {
-    const packs = [
-      { name: "Emerald King", sym: "$EKING", lore: "The sovereign meme monarch of Solana—1B fixed supply, zero sniper curves." },
-      { name: "Turbo Chai", sym: "$CHAI", lore: "Fueling 24/7 Solana degen trading from India to the global charts." },
-      { name: "Royal Cat", sym: "$RCAT", lore: "Pure community liquidity, 100% revoked authorities, built on pump.royal." },
-      { name: "Quantum Pepe", sym: "$QPEPE", lore: "Next-gen Solana frog with locked 96/4 tokenomics and instant Meteora liquidity." },
-    ];
-    const p = packs[Math.floor(Math.random() * packs.length)];
-    return `✨ Viral Coin Pack:\n• Name: ${p.name} (${p.sym})\n• Story: ${p.lore}\n• X Post: "Just minted ${p.sym} (${p.name}) on @pumproyal — 1B fixed supply, Mint & Freeze 100% revoked! 🚀"\nTap 'Launch Now' at the top right of this chat to mint it!`;
+  if (/(cost|price|how much|fee|sol (do|will)|budget|kitna)/.test(low)) {
+    return A(
+      `**Coin:** 0.01 SOL site fee + ~0.0175 SOL Solana rent ≈ **0.028 SOL**${usd(0.028)}.\n**Meteora pool:** ≈ **0.05 SOL**${usd(0.05)} (0.01 SOL starting liquidity + 0.01 SOL fee + rent).\nKeep about **0.1 SOL** in your wallet for both. Optional: Royal Verified badge +0.01 SOL, King of the Hill +1 SOL at launch (or 0.4 SOL later from the Pro Hub).`,
+      [{ section: "create", label: "Launch a Coin" }]
+    );
   }
-
-  // 3. Why pump.royal beats competitors
-  if (low.includes("best") || low.includes("why") || low.includes("compare") || low.includes("pump.fun") || low.includes("smithii")) {
-    return `🏆 Why pump.royal Is #1:\n1. Lowest Cost: Just 0.01 SOL flat fee (10x–30x cheaper than Smithii/Orion).\n2. 100% Ownership: All 1,000,000,000 tokens land straight in YOUR wallet—no bonding-curve sniper bots like Pump.fun.\n3. Free Security: Mint & Freeze authorities revoked free + permanent Pinata IPFS logo storage.\n4. All-in-One Terminal: Live 400+ coin screener, My Coins portfolio, and free Burn, Airdrop & SOL Rent Reclaimer tools.`;
+  if (/(meteora|pool|liquidity|lp)/.test(low)) {
+    return A(
+      "On the **Liquidity Pool** page you create a Meteora pool in one go:\n- **800M tokens** (80% of a 1B supply) + **0.01 SOL** starting liquidity\n- 1% trading fee, tradable right away on Jupiter and DexScreener\n- Your LP is **locked permanently**, which buyers trust\n- About **0.05 SOL** total. Use the wallet that holds the tokens, and revoke freeze authority first.",
+      [{ section: "pool", label: "Open Liquidity Pool" }]
+    );
   }
-
-  // 4. Step-by-step creation guide
-  if (low.includes("guide") || low.includes("create") || low.includes("mint") || low.includes("step") || low.includes("how")) {
-    return `🚀 4-Step Launch Guide:\n1. Connect Phantom/Solflare on Mainnet (~0.03 SOL needed for 0.01 SOL fee + blockchain rent).\n2. Tap 'Start a New Coin', upload a photo (or tap 'Auto-Generate Logo'), and enter Name & Ticker.\n3. Tap 'Step 1: Prepare & Upload Logo', then 'Step 2: Approve in Phantom'.\n4. Your 1B tokens appear in Phantom & '💼 My Coins' in 10 seconds!`;
+  if (/(tool|burn|airdrop|rent|reclaim|revoke|scan|pass)/.test(low)) {
+    return A(
+      "The **Tools** tab has 39 tools for **0.015 SOL (6 months)** or **0.02 SOL (1 year)**, unlocked on every device:\n- Revoke authorities, lock metadata, burn, mint, airdrop, SOL multi-send, rent reclaimer\n- Rug-check, top holders, holder CSV, wallet scanner, dev wallet finder, transaction inspector\n- Launch calculators, logo studio, ready-made X/Telegram posts, vanity wallets\nEvery transaction is test-run first, so a failing one never costs you.",
+      [{ section: "tools", label: "Open Tools" }]
+    );
   }
-
-  // 5. Meteora Liquidity Guide (Meteora only, zero Raydium)
-  if (low.includes("meteora") || low.includes("pool") || low.includes("trade") || low.includes("liquid") || low.includes("bin")) {
-    return `💧 How to Open a Meteora Pool (~0.02 SOL Fee):\n1. Copy your Mint Address from Phantom or '💼 My Coins'.\n2. Open app.meteora.ag/pools/create inside Phantom's browser.\n3. Pair 960,000,000 of your tokens (96%) with your starting SOL (keep 40,000,000 / 4% in Phantom).\n4. Set Bin Step = 100 and Base Fee = 1%, then approve. Your coin trades live on Jupiter, Phantom & DexScreener within 30 seconds!`;
+  if (/(best|why|better|compare|pump\.fun)/.test(low)) {
+    return A(
+      "**Why pump.royal:**\n- **All-in-one:** create a coin, open a locked Meteora pool, chart it and run 39 creator tools in one place\n- **Low cost:** ~0.028 SOL per coin, ~0.05 SOL per pool\n- **You keep 100% of your supply**: no bonding curve to sell into\n- **Trust by default:** mint/freeze revoked, LP locked forever\n- **Real data only:** pro charts down to 15-second candles",
+      [{ section: "create", label: "Launch a Coin" }]
+    );
   }
-
-  // 6. All Free Tools Guide
-  if (low.includes("tool") || low.includes("burn") || low.includes("airdrop") || low.includes("rent") || low.includes("safety") || low.includes("portfolio")) {
-    return `🛠️ Free Built-In Tools:\n• 💼 My Coins: Tracks every token you created on pump.royal with 1-click CA copy & Meteora links.\n• 🛡️ Token Safety Scanner: Audits Mint/Freeze status & top-5 holder %.\n• 🔥 Token Burner: Permanently burns supply to boost buyer trust.\n• 🪂 Multi-Wallet Airdropper: Sends tokens to 10 wallets at once.\n• ♻️ Free SOL Rent Reclaimer: Closes empty token accounts to recover free SOL!`;
+  if (/(launch|create|mint|make|start|guide|how)/.test(low)) {
+    return A(
+      "**Launch in 4 steps:**\n1. Connect Phantom or Solflare (mainnet) with ~0.1 SOL\n2. Press **Launch**, add a logo, name and ticker\n3. Keep mint & freeze revoke on, approve one transaction (~0.028 SOL)\n4. Open the **Liquidity Pool** page to make it tradable (~0.05 SOL)",
+      [{ section: "create", label: "Launch a Coin" }, { section: "pool", label: "Liquidity Pool" }]
+    );
   }
-
-  return `I'm your pump.royal AI Specialist! Try asking:\n• "Calculate Meteora price for 0.25 SOL"\n• "Generate viral coin + X tweet"\n• "How to list on Meteora (~0.02 SOL)"\n• "Explain all free Creator Tools"`;
+  return A(
+    "I'm Royal, pump.royal's copilot. Ask me how to launch a coin, what it costs, how the Meteora pool works, which tools you get, or paste a token address to check it.",
+    []
+  );
 }

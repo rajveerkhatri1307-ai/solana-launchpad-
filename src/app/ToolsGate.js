@@ -6,7 +6,7 @@ import { SystemProgram, Transaction, TransactionInstruction, PublicKey, LAMPORTS
 import { Lock, Unlock, Sparkles, Clock, Loader2 } from "lucide-react";
 import { getTreasuryPubkey } from "./treasury";
 import { sendAll } from "./tools/solanaTools";
-import { TOOL_COUNT } from "./tools/toolCount";
+import { TOOL_LABEL } from "./tools/toolCount";
 
 const PLANS = [
   { id: "6m", label: "6 Months Pass", sol: 0.015, days: 180, badge: "" },
@@ -108,7 +108,7 @@ export default function ToolsGate({ children, nav = null }) {
       <div className="space-y-3">
         <div className="bg-emerald-500/15 border border-emerald-500/40 rounded-xl px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
           <span className="inline-flex items-center gap-1.5 text-emerald-300 font-black">
-            <Unlock className="w-3.5 h-3.5 text-emerald-400" /> {passInfo.plan} Active ({TOOL_COUNT} Pro Tools Unlocked)
+            <Unlock className="w-3.5 h-3.5 text-emerald-400" /> {passInfo.plan} Active ({TOOL_LABEL} Pro Tools Unlocked)
           </span>
           <span className="inline-flex items-center gap-1 text-[11px] text-emerald-200/80 font-bold">
             <Clock className="w-3 h-3 text-emerald-400" /> Valid until {expiryDate}
@@ -125,10 +125,10 @@ export default function ToolsGate({ children, nav = null }) {
       <div className="bg-gradient-to-r from-[#0a1f15] via-[#08130e] to-[#050d0a] border border-emerald-500/50 rounded-2xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-xl">
         <div className="space-y-1.5">
           <span className="inline-flex items-center gap-1 bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 font-black text-[10px] px-2 py-0.5 rounded-md">
-            <Sparkles className="w-3 h-3" /> CREATOR PRO SUITE ({TOOL_COUNT} TOOLS)
+            <Sparkles className="w-3 h-3" /> CREATOR PRO SUITE ({TOOL_LABEL} TOOLS)
           </span>
           <h2 className="font-black text-base text-white flex items-center gap-1.5">
-            <Lock className="w-4 h-4 text-emerald-400" /> Unlock {TOOL_COUNT} Pro Solana Creator Tools
+            <Lock className="w-4 h-4 text-emerald-400" /> Unlock {TOOL_LABEL} Pro Solana Creator Tools
           </h2>
           <p className="text-xs text-emerald-100/75 max-w-xl">
             Revoke authorities, lock metadata, burn, airdrop, multi-send SOL, reclaim rent, export holder snapshots, run full rug-check
@@ -190,7 +190,7 @@ export default function ToolsGate({ children, nav = null }) {
               <Lock className="w-3.5 h-3.5 text-emerald-400" /> Preview Mode
             </p>
             <p className="text-[11px] text-emerald-200/80">
-              Tap to unlock all {TOOL_COUNT} tools with the <b>{activePlan.label} ({activePlan.sol} SOL)</b>
+              Tap to unlock all {TOOL_LABEL} tools with the <b>{activePlan.label} ({activePlan.sol} SOL)</b>
             </p>
           </div>
         </div>
