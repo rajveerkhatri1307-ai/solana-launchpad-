@@ -583,7 +583,7 @@ async function geminiStream(model, rawContents, onPart, plain = false) {
   const res = await geminiFetch(
     model,
     { _stream: true, systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] }, contents, tools: GEMINI_TOOLS },
-    35000,
+    20000,
     { maxOutputTokens: 4096, temperature: 0.7 }
   );
   if (!res.ok) {
