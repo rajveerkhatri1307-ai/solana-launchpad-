@@ -40,6 +40,14 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 - SOL/USD comes from `api/solUsd.js` (Binance → CoinGecko → DexScreener). Never fall back
   to a hard-coded SOL price.
 
+## Coin Analyzer
+
+- Clicking any coin opens `CoinAnalyzer.js`, a full page with its own link (`/?coin=<mint>`; Back closes it).
+  Chart: `AnalyzerChart.js` (lightweight-charts v4: candles, volume, EMA 9/21/50, Bollinger, VWAP,
+  swing-point S/R levels, synced RSI and MACD panes). Indicators and the technical read are in
+  `analyzerMath.js`, computed only from the real candles shown. `/api/analyzer?mint=` returns on-chain
+  safety, top holders and every DexScreener pool (cached 2 min).
+
 ## Solana RPC and Meteora pools
 
 - Server routes get a connection via `withRpc()` in `src/app/api/solanaRpc.js`: the site's

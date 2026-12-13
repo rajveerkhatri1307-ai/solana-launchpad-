@@ -1,0 +1,74 @@
+import { NextResponse } from "next/server";
+import { withRpc } from "../solanaRpc";
+import { rugReport } from "../../tools/solanaTools";
+
+export const dynamic = "force-dynamic";
+
+// Real on-chain safety + holder snapshot and every DexScreener pool for one coin.
+// Cached per mint for 2 minutes so many viewers of the same coin cost one lookup.
+const CACHE = new Map();
+const TTL = 120000;
+
+async function pools(mint) {
+  const r = await fetch(`https://api.dexscreener.com/token-pairs/v1/solana/${mint}`, { cache: "no-store" });
+  const list = r.ok ? await r.json().catch(() => []) : [];
+  return (Array.isArray(list) ? list : [])
+    .filter((p) => p?.baseToken?.address === mint || p?.quoteToken?.address === mint)
+    .map((p) => ({
+      pair: p.pairAddress,
+      dex: p.dexId,
+      label: (p.labels || []).join(" "),
+      quote: p.baseToken?.address === mint ? p.quoteToken?.symbol : p.baseToken?.symbol,
+      priceUsd: p.priceUsd != null ? Number(p.priceUsd) : null,
+      liquidityUsd: p.liquidity?.usd != null ? Number(p.liquidity.usd) : null,
+      fdv: p.fdv != null ? Number(p.fdv) : null,
+      marketCap: p.marketCap != null ? Number(p.marketCap) : null,
+      volume: p.volume || {},
+      priceChange: p.priceChange || {},
+      txns: p.txns || {},
+      createdAt: p.pairCreatedAt || null,
+      url: p.url || null,
+      info: p.info || null,
+    }))
+    .sort((a, b) => (b.liquidityUsd || 0) - (a.liquidityUsd || 0));
+}
+
+export async function GET(req) {
+  const mint = new URL(req.url).searchParams.get("mint") || "";
+  if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint)) return NextResponse.json({ error: "bad mint" }, { status: 400 });
+  const hit = CACHE.get(mint);
+  if (hit && Date.now() - hit.at < TTL) return NextResponse.json(hit.data);
+
+  const [safety, poolList] = await Promise.all([
+    withRpc((conn) => rugReport(conn, mint)).catch((e) => ({ error: String(e?.message || e) })),
+    pools(mint).catch(() => []),
+  ]);
+
+  let s = null;
+  if (safety && !safety.error) {
+    s = {
+      score: safety.score,
+      // Token-2022 is the standard pump.fun now uses: say so plainly instead of "unknown"
+      checks: safety.checks.map((c) =>
+        c.label === "Standard SPL token" && safety.meta?.is2022
+          ? { label: "Token program", ok: null, detail: "Token-2022 (used by new pump.fun coins). Check extensions such as transfer fees." }
+          : c.label === "Metadata immutable" && !safety.metadata && safety.meta?.is2022
+          ? { ...c, detail: "Token-2022 metadata is stored on the mint; not checked here" }
+          : c
+      ),
+      top10Pct: safety.walletHolders?.length ? safety.top10Pct : null,
+      decimals: safety.meta?.decimals ?? null,
+      supply: safety.meta ? Number(safety.meta.supplyRaw) / 10 ** safety.meta.decimals : null,
+      is2022: Boolean(safety.meta?.is2022),
+      holders: (safety.holders || []).slice(0, 20).map((h) => ({ owner: h.owner, account: h.account, pct: h.pct, amount: h.amount })),
+      walletOwners: (safety.walletHolders || []).map((h) => h.owner),
+      metadata: safety.metadata ? { name: safety.metadata.name, symbol: safety.metadata.symbol, uri: safety.metadata.uri, isMutable: safety.metadata.isMutable } : null,
+    };
+  }
+  const data = { mint, safety: s, safetyError: safety?.error || null, pools: poolList, at: Date.now() };
+  if (s || poolList.length) {
+    CACHE.set(mint, { at: Date.now(), data });
+    if (CACHE.size > 500) CACHE.delete(CACHE.keys().next().value);
+  }
+  return NextResponse.json(data);
+}

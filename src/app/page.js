@@ -14,7 +14,7 @@ import CreatedCoinsPage from "./CreatedCoinsPage";
 import ComplianceFooter from "./ComplianceFooter";
 import MobileBottomNav from "./MobileBottomNav";
 import CreateModal from "./CreateModal";
-import ChartModal from "./ChartModal";
+import CoinAnalyzer from "./CoinAnalyzer";
 import LaunchCopilot from "./LaunchCopilot";
 
 export default function HomePage() {
@@ -28,6 +28,45 @@ export default function HomePage() {
   const [chartCoin, setChartCoin] = useState(null);
 
   const masterCoinsRef = useRef(new Map());
+
+  // The Coin Analyzer is a full page with its own link (?coin=<mint>): the browser's Back
+  // button closes it, and a shared link opens it straight away.
+  const closeAnalyzer = useCallback(() => {
+    if (typeof window !== "undefined" && window.history.state?.analyzer) window.history.back();
+    else {
+      setChartCoin(null);
+      if (typeof window !== "undefined" && new URLSearchParams(window.location.search).has("coin")) {
+        window.history.replaceState(null, "", window.location.pathname);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    const addr = chartCoin?.baseToken?.address;
+    if (!addr || typeof window === "undefined") return;
+    if (new URLSearchParams(window.location.search).get("coin") !== addr) {
+      window.history.pushState({ analyzer: true }, "", `${window.location.pathname}?coin=${encodeURIComponent(addr)}`);
+    }
+  }, [chartCoin]);
+
+  useEffect(() => {
+    const onPop = () => {
+      if (!new URLSearchParams(window.location.search).get("coin")) setChartCoin(null);
+    };
+    window.addEventListener("popstate", onPop);
+    const mint = new URLSearchParams(window.location.search).get("coin") || "";
+    if (/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint)) {
+      fetch(`https://api.dexscreener.com/tokens/v1/solana/${mint}`)
+        .then((r) => (r.ok ? r.json() : []))
+        .then((pairs) => {
+          const list = (Array.isArray(pairs) ? pairs : []).filter((p) => p?.baseToken?.address === mint);
+          list.sort((a, b) => Number(b.liquidity?.usd || 0) - Number(a.liquidity?.usd || 0));
+          setChartCoin(list[0] || { baseToken: { address: mint, symbol: "TOKEN", name: "Token" }, pairAddress: "", priceUsd: 0 });
+        })
+        .catch(() => setChartCoin({ baseToken: { address: mint, symbol: "TOKEN", name: "Token" }, pairAddress: "", priceUsd: 0 }));
+    }
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
   const isFetchingRef = useRef(false);
 
   useEffect(() => {
@@ -191,9 +230,9 @@ export default function HomePage() {
       <ComplianceFooter />
       <MobileBottomNav section={section} setSection={setSection} onOpenCreate={() => setShowCreate(true)} />
       {showCreate && <CreateModal onClose={() => setShowCreate(false)} />}
-      <ChartModal
+      <CoinAnalyzer
         coin={chartCoin}
-        onClose={() => setChartCoin(null)}
+        onClose={closeAnalyzer}
         watchlist={watchlist}
         onToggleWatch={toggleWatch}
         alerts={alerts}
