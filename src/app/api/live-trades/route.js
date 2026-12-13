@@ -90,7 +90,7 @@ export async function GET(request) {
               usd: Number(a.volume_in_usd || 0),
               tokens: Number(isBuy ? a.to_token_amount : a.from_token_amount) || 0,
               price: Number(isBuy ? a.price_to_in_usd : a.price_from_in_usd) || 0,
-              time: a.block_timestamp ? Math.floor(Date.parse(a.block_timestamp) / 1000) : Math.floor(Date.now() / 1000),
+              time: a.block_timestamp ? Math.floor(Date.parse(a.block_timestamp) / 1000) || 0 : 0,
             };
           });
           TRADES_CACHE.set(cacheKey, { data: trades, ts: Date.now() });
@@ -123,7 +123,7 @@ export async function GET(request) {
             usd: usdVal,
             tokens: tokAmt,
             price: pxUsd,
-            time: ts > 1e12 ? Math.floor(ts / 1000) : ts || Math.floor(Date.now() / 1000),
+            time: ts > 1e12 ? Math.floor(ts / 1000) : ts,
           };
         });
         TRADES_CACHE.set(cacheKey, { data: trades, ts: Date.now() });
