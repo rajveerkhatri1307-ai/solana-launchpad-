@@ -1,0 +1,46 @@
+// Shared by the server route and the browser fetcher: real 24h closes, thinned for display.
+export const DAY_SEC = 86400;
+export const MAX_POINTS = 320;
+
+export function last24h(rows) {
+  const cutoff = Math.floor(Date.now() / 1000) - DAY_SEC;
+  const byT = new Map();
+  for (const r of rows) if (r.t >= cutoff && r.c > 0 && Number.isFinite(r.c)) byT.set(r.t, r.c);
+  return Array.from(byT, ([t, c]) => ({ t, c })).sort((a, b) => a.t - b.t);
+}
+
+// 1m closes for the recent part of the day, 5m closes for the part 1m does not reach
+export function combine(fine, coarse) {
+  const f = last24h(fine);
+  const start = f.length ? f[0].t : Infinity;
+  return last24h([...coarse.filter((r) => r.t < start), ...f]);
+}
+
+// Keep every bucket's real low and high in the order they happened, so spikes survive
+export function downsample(rows) {
+  if (rows.length <= MAX_POINTS) return rows;
+  const buckets = MAX_POINTS / 2;
+  const size = rows.length / buckets;
+  const out = [];
+  for (let b = 0; b < buckets; b++) {
+    const slice = rows.slice(Math.floor(b * size), Math.floor((b + 1) * size));
+    if (!slice.length) continue;
+    let lo = slice[0];
+    let hi = slice[0];
+    for (const r of slice) {
+      if (r.c < lo.c) lo = r;
+      if (r.c > hi.c) hi = r;
+    }
+    if (lo === hi) out.push(lo);
+    else out.push(...(lo.t < hi.t ? [lo, hi] : [hi, lo]));
+  }
+  const last = rows[rows.length - 1];
+  if (out[out.length - 1] !== last) out.push(last);
+  return out;
+}
+
+// [[unixSec, close], ...] oldest -> newest
+export function finish(rows) {
+  return downsample(rows).map((r) => [r.t, r.c]);
+}
+

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { last24h, combine, finish, DAY_SEC } from "../../sparkMath";
 
 export const dynamic = "force-dynamic";
 
@@ -10,11 +11,9 @@ export const dynamic = "force-dynamic";
 
 const SPARK_TTL = 300000; // good lines: 5 min
 const EMPTY_TTL = 90000; // no data yet: retry after 90s
-const DAY_SEC = 86400;
 
 const SERVER_SPARK_CACHE = new Map(); // addr -> { pts, ts }
 const POOL_CACHE = new Map(); // mint -> pool address
-let GT_PAUSED_UNTIL = 0;
 
 const GT = "https://api.geckoterminal.com/api/v2/networks/solana";
 const DEX = "https://api.dexscreener.com/latest/dex/tokens";
@@ -22,65 +21,26 @@ const BN = "https://api.binance.com/api/v3/klines";
 const PF = "https://frontend-api-v3.pump.fun";
 const GT_HEADERS = { Accept: "application/json;version=20230302", "User-Agent": "Mozilla/5.0" };
 
-const MAX_POINTS = 320;
-
-function last24h(rows) {
-  const cutoff = Math.floor(Date.now() / 1000) - DAY_SEC;
-  const byT = new Map();
-  for (const r of rows) if (r.t >= cutoff && r.c > 0 && Number.isFinite(r.c)) byT.set(r.t, r.c);
-  return Array.from(byT, ([t, c]) => ({ t, c })).sort((a, b) => a.t - b.t);
-}
-
-// 1m closes for the recent part of the day, 5m closes for the part 1m does not reach
-function combine(fine, coarse) {
-  const f = last24h(fine);
-  const start = f.length ? f[0].t : Infinity;
-  return last24h([...coarse.filter((r) => r.t < start), ...f]);
-}
-
-// Keep every bucket's real low and high in the order they happened, so spikes survive
-function downsample(rows) {
-  if (rows.length <= MAX_POINTS) return rows;
-  const buckets = MAX_POINTS / 2;
-  const size = rows.length / buckets;
-  const out = [];
-  for (let b = 0; b < buckets; b++) {
-    const slice = rows.slice(Math.floor(b * size), Math.floor((b + 1) * size));
-    if (!slice.length) continue;
-    let lo = slice[0];
-    let hi = slice[0];
-    for (const r of slice) {
-      if (r.c < lo.c) lo = r;
-      if (r.c > hi.c) hi = r;
-    }
-    if (lo === hi) out.push(lo);
-    else out.push(...(lo.t < hi.t ? [lo, hi] : [hi, lo]));
-  }
-  const last = rows[rows.length - 1];
-  if (out[out.length - 1] !== last) out.push(last);
-  return out;
-}
-
-// [[unixSec, close], ...] oldest -> newest
-function finish(rows) {
-  return downsample(rows).map((r) => [r.t, r.c]);
-}
+// Data sites often block shared hosting IPs: on 403/429 stop asking that host for a while
+// so the request returns quickly and the visitor's browser fills the gaps instead.
+const PAUSED = new Map(); // origin -> until
 
 async function getJson(url, headers) {
+  const origin = new URL(url).origin;
+  if (Date.now() < (PAUSED.get(origin) || 0)) return null;
   try {
-    const r = await fetch(url, { headers, cache: "no-store", signal: AbortSignal.timeout(8000) });
-    if (r.status === 429 && url.startsWith(GT)) {
-      GT_PAUSED_UNTIL = Date.now() + 30000;
-      return null;
-    }
+    const r = await fetch(url, { headers, cache: "no-store", signal: AbortSignal.timeout(5000) });
+    if (r.status === 429) PAUSED.set(origin, Date.now() + 30000);
+    if (r.status === 403) PAUSED.set(origin, Date.now() + 300000);
     return r.ok ? await r.json() : null;
   } catch {
     return null;
   }
 }
 
+const gtPaused = () => Date.now() < (PAUSED.get(new URL(GT).origin) || 0);
+
 async function gtJson(url) {
-  if (Date.now() < GT_PAUSED_UNTIL) return null;
   return getJson(url, GT_HEADERS);
 }
 
@@ -210,7 +170,7 @@ export async function POST(request) {
         const addr = String(item.addr).trim();
         const pts = results[k];
         // A GT pause is not "no data": leave uncached so the next call retries
-        if (pts.length === 0 && Date.now() < GT_PAUSED_UNTIL) return;
+        if (pts.length === 0 && gtPaused()) return;
         SERVER_SPARK_CACHE.set(addr, { pts, ts: Date.now() });
         if (pts.length) sparks[addr] = pts;
       });

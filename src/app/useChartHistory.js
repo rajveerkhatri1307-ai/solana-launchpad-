@@ -172,6 +172,39 @@ export function useChartHistory({
           }
         }
 
+        // 5. Server got nothing (data sites often block shared hosting IPs): ask GeckoTerminal
+        //    directly from this browser for the same real candles
+        if (series.length < 2 && isSolana) {
+          const gtTf = { "1m": ["minute", 1], "5m": ["minute", 5], "15m": ["minute", 15], "1h": ["hour", 1], "4h": ["hour", 4], "1d": ["day", 1] };
+          const want = gtTf[seriesTf] ? seriesTf : "1m";
+          let pool = poolToUse;
+          const gtBase = "https://api.geckoterminal.com/api/v2/networks/solana";
+          const gtGet = (url) =>
+            fetch(url, { headers: { Accept: "application/json;version=20230302" } })
+              .then((r) => (r.ok ? r.json() : null))
+              .catch(() => null);
+          if (!pool) {
+            const pj = await gtGet(`${gtBase}/tokens/${encodeURIComponent(requestedAddr)}/pools?page=1`);
+            pool = pj?.data?.[0]?.attributes?.address || "";
+          }
+          if (pool) {
+            const [type, agg] = gtTf[want];
+            const oj = await gtGet(`${gtBase}/pools/${encodeURIComponent(pool)}/ohlcv/${type}?aggregate=${agg}&limit=500`);
+            const rows = oj?.data?.attributes?.ohlcv_list;
+            if (Array.isArray(rows) && rows.length > 0) {
+              series = rows.map((r) => ({
+                time: Number(r[0]),
+                open: Number(r[1]),
+                high: Number(r[2]),
+                low: Number(r[3]),
+                close: Number(r[4]),
+                volume: Number(r[5] || 0),
+              }));
+              seriesTf = want;
+            }
+          }
+        }
+
         // Only real candles are ever shown - no synthetic subdivision or placeholder bars
         const cleanSeries = normalizeRealCandles(series);
 

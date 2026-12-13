@@ -5,6 +5,7 @@ import { Star, BarChart2, BadgeCheck, Copy, Check } from "lucide-react";
 import TokenLogo from "./TokenLogo";
 import { gradeCoin } from "./coinGrader";
 import { formatExactPrice } from "./chartHelpers";
+import { fillMissingSparks } from "./browserSparklines";
 
 const SPARKLINE_CACHE = new Map();
 const LIVE_TICK_HISTORY = new Map();
@@ -333,6 +334,19 @@ export default function CoinTable({
           }
         } catch {}
       }
+
+      // Solana coins the server could not load: fetch them from this browser, top rows first
+      const missing = candidates.filter((x) => x.addr.length >= 32 && !SPARKLINE_CACHE.has(x.addr));
+      if (missing.length > 0 && !cancelled) {
+        await fillMissingSparks(
+          missing,
+          (addr, pts) => {
+            SPARKLINE_CACHE.set(addr, { pts, ts: Date.now() });
+            setRealSparks((prev) => ({ ...prev, [addr]: pts }));
+          },
+          () => cancelled
+        );
+      }
     })();
 
     return () => {
@@ -400,7 +414,7 @@ export default function CoinTable({
 
               // Only real price history: API candles, or real prices observed live in this session
               const liveTicks = LIVE_TICK_HISTORY.get(addr) || [];
-              const mergedTickSeries = liveTicks.length >= 3 ? liveTicks : [];
+              const mergedTickSeries = liveTicks.length >= 12 ? liveTicks : [];
 
               // 1. Real 24h candles fetched for this exact address
               // 2. CoinGecko 24h line (global coins only - Solana tickers can collide with other coins)
