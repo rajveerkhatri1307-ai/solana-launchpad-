@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Radio, Send, Copy, Check, Zap, TrendingUp, Flame, Sparkles, User, Pause, Play } from "lucide-react";
+import { Radio, Send, Copy, Check, Zap, TrendingUp, Flame, Sparkles, User, Pause, Play, ChevronUp, ChevronDown, MousePointer2 } from "lucide-react";
 import TokenLogo from "./TokenLogo";
 import { formatExactPrice } from "./chartHelpers";
 import { isGenuine } from "./coinQuality";
@@ -63,6 +63,7 @@ export default function HubCallouts({ coins = [], onChart }) {
   const [copied, setCopied] = useState("");
   const [paused, setPaused] = useState(false);
   const [hover, setHover] = useState(false);
+  const [atTop, setAtTop] = useState(true);
   const box = useRef(null);
   const [, tick] = useState(0);
 
@@ -81,6 +82,11 @@ export default function HubCallouts({ coins = [], onChart }) {
     () =>
       coins
         .filter((c) => Number(c.priceUsd) > 0 && (c.baseToken?.address || "").length >= 32 && isGenuine(c))
+        // never call a coin that is crashing (a rug's exit volume looks like a "volume spike")
+        .filter((c) => {
+          const h24 = num(c.priceChange?.h24), h1 = num(c.priceChange?.h1), m5 = num(c.priceChange?.m5);
+          return !(h24 != null && h24 <= -40) && !(h1 != null && h1 <= -20) && !(m5 != null && m5 <= -10);
+        })
         .map((c) => ({ coin: c, sig: signalsOf(c) }))
         .filter((x) => x.sig.length > 0)
         .sort((a, b) => b.sig[0].score + b.sig.length * 5 - (a.sig[0].score + a.sig.length * 5))
@@ -175,7 +181,8 @@ export default function HubCallouts({ coins = [], onChart }) {
   const KIND_CLS = { buys: "text-emerald-300", momentum: "text-amber-300", new: "text-sky-300", volume: "text-orange-300", mine: "text-fuchsia-300" };
 
   return (
-    <aside className="lg:col-span-1 bg-[#08130e] border border-emerald-500/40 rounded-2xl p-3 flex flex-col gap-2.5 shadow-xl lg:self-start lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)]">
+    // Stretches to the full height of the hub column beside it; the feed scrolls inside
+    <aside className="lg:col-span-1 bg-[#08130e] border border-emerald-500/40 rounded-2xl p-3 flex flex-col gap-2.5 shadow-xl min-h-0">
       <div className="flex items-center justify-between border-b border-emerald-900/60 pb-2">
         <span className="inline-flex items-center gap-1.5 font-black text-xs text-white">
           <Radio className="w-4 h-4 text-emerald-400 animate-pulse" /> Live Alpha Callouts
@@ -204,7 +211,15 @@ export default function HubCallouts({ coins = [], onChart }) {
         ))}
       </div>
 
-      <div ref={box} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)} onTouchStart={() => setHover(true)} className="flex-1 min-h-[320px] max-h-[640px] lg:max-h-none overflow-y-auto pr-0.5 space-y-1.5 callout-scroll">
+      <div className="relative flex-1 min-h-[420px] lg:min-h-0">
+        <div
+          ref={box}
+          onMouseEnter={() => setHover(true)}
+          onMouseLeave={() => setHover(false)}
+          onTouchStart={() => setHover(true)}
+          onScroll={(e) => setAtTop(e.currentTarget.scrollTop < 8)}
+          className="absolute inset-0 overflow-y-auto pr-1 space-y-1.5 callout-scroll"
+        >
         {items.length === 0 && <div className="text-[10px] text-emerald-200/50 text-center py-6">{tab === "mine" ? "Your calls appear here, with their result since you called." : "Waiting for live signals…"}</div>}
         {items.map((item) => {
           const c = item.coin;
@@ -251,6 +266,22 @@ export default function HubCallouts({ coins = [], onChart }) {
             </div>
           );
         })}
+              </div>
+        {/* scroll cue: fades at the edges, buttons to move the feed, live auto-scroll icon */}
+        <div className={`pointer-events-none absolute inset-x-0 top-0 h-6 bg-gradient-to-b from-[#08130e] to-transparent transition-opacity ${atTop ? "opacity-0" : "opacity-100"}`} />
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-[#08130e] to-transparent" />
+        <div className="absolute right-1.5 bottom-1.5 flex flex-col items-center gap-1 z-10">
+          <button type="button" title="Scroll up" onClick={() => box.current?.scrollBy({ top: -220, behavior: "smooth" })} className="p-1 rounded-full bg-[#040a07]/90 border border-emerald-500/40 text-emerald-300 hover:text-white">
+            <ChevronUp className="w-3 h-3" />
+          </button>
+          <span title={paused || hover ? "Auto-scroll paused" : "Auto-scrolling"} className="flex flex-col items-center px-1 py-1 rounded-full bg-[#040a07]/90 border border-emerald-500/40">
+            <MousePointer2 className="w-3 h-3 text-emerald-300 -rotate-90" />
+            <span className={`mt-0.5 w-1 h-1.5 rounded-full bg-emerald-400 ${paused || hover ? "" : "scroll-cue"}`} />
+          </span>
+          <button type="button" title="Scroll down" onClick={() => box.current?.scrollBy({ top: 220, behavior: "smooth" })} className="p-1 rounded-full bg-[#040a07]/90 border border-emerald-500/40 text-emerald-300 hover:text-white">
+            <ChevronDown className="w-3 h-3" />
+          </button>
+        </div>
       </div>
       <div className="text-[9px] text-emerald-200/40 leading-snug">Signals come from live market figures. &quot;Since call&quot; compares today&apos;s price with the price when the coin was first called in this browser. Not financial advice.</div>
     </aside>

@@ -9,6 +9,7 @@ import TradingViewTechnicalWidget from "./TradingViewTechnicalWidget";
 import TradingViewScreener from "./TradingViewScreener";
 import { formatExactPrice } from "./chartHelpers";
 import HubCallouts from "./HubCallouts";
+import HubTicker from "./HubTicker";
 import HubMultiChart from "./HubMultiChart";
 import MarketBreadth from "./MarketBreadth";
 import { InteractiveMiniSparkline } from "./CoinTable";
@@ -149,6 +150,7 @@ export default function HomeHubPage({ allCoins = [], onChart, onGoToTable }) {
 
   return (
     <div className="space-y-3 text-xs">
+      <HubTicker coins={mergedCoins} onChart={onChart} />
       <KingSpotlight allCoins={mergedCoins} onChart={onChart} />
 
       {/* Aligned 3/4 Pro Hub Terminal + 1/4 Live Alpha Callouts Column */}

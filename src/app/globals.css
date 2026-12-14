@@ -59,3 +59,11 @@ body {
 .callout-scroll { scrollbar-width: thin; scrollbar-color: rgba(16,185,129,0.35) transparent; }
 .callout-scroll::-webkit-scrollbar { width: 4px; }
 .callout-scroll::-webkit-scrollbar-thumb { background: rgba(16,185,129,0.35); border-radius: 4px; }
+
+/* Pro Hub: scroll cue dot and live ticker */
+@keyframes scrollCue { 0% { transform: translateY(-2px); opacity: 1; } 70% { transform: translateY(4px); opacity: 0; } 100% { opacity: 0; } }
+.scroll-cue { animation: scrollCue 1.4s ease-in-out infinite; }
+@keyframes hubTicker { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+.hub-ticker { animation: hubTicker 70s linear infinite; width: max-content; }
+.hub-ticker:hover { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) { .scroll-cue, .hub-ticker { animation: none; } }
