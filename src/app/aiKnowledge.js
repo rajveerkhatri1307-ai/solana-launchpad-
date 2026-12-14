@@ -44,8 +44,8 @@ export function getCopilotReply(rawInput, { solPrice = 0 } = {}) {
   }
   if (/(meteora|pool|liquidity|lp)/.test(low)) {
     return A(
-      "On the **Liquidity Pool** page you create a Meteora pool in one go:\n- **80% of total supply** (800M for a 1B coin; you keep 19%) + starting SOL you choose (0.01 to 5 SOL)\n- 1% trading fee; tradable in Phantom, Trust and other wallets through Jupiter, and the page checks this with a live Jupiter quote\n- More starting SOL = deeper pool, smaller price jumps, and Jupiter keeps routing it long-term\n- Your LP is **locked permanently**, which buyers trust\n- About **0.045 SOL** total (0.005 SOL pump.royal fee). Use the wallet that holds the tokens, and revoke freeze authority first.",
-      [{ section: "pool", label: "Open Liquidity Pool" }]
+      "On **My Coins & Liquidity**, press **Create Liquidity Pool** on your coin:\n- **79% of total supply** (790M for a 1B coin; you keep 20%, pump.royal 1%) + starting SOL you choose (0.01 to 5 SOL)\n- 1% trading fee; tradable in Phantom, Trust and other wallets through Jupiter, and the page checks this with a live Jupiter quote\n- More starting SOL = deeper pool, smaller price jumps, and Jupiter keeps routing it long-term\n- Not locked: the pool's LP tokens go to your wallet\n- About **0.045 SOL** total (0.005 SOL pump.royal fee). Use the wallet that holds the tokens, and revoke freeze authority first.",
+      [{ section: "portfolio", label: "Open My Coins & Liquidity" }]
     );
   }
   if (/(tool|burn|airdrop|rent|reclaim|revoke|scan|pass)/.test(low)) {
@@ -56,14 +56,14 @@ export function getCopilotReply(rawInput, { solPrice = 0 } = {}) {
   }
   if (/(best|why|better|compare|pump\.fun)/.test(low)) {
     return A(
-      "**Why pump.royal:**\n- **All-in-one:** create a coin, open a locked Meteora pool, chart it and run 47 creator tools in one place\n- **Low cost:** ~0.028 SOL per coin, ~0.045 SOL per pool\n- **You get 99% of your supply** (1% platform allocation): no bonding curve to sell into\n- **Trust by default:** mint/freeze revoked, LP locked forever\n- **Real data only:** pro charts down to 15-second candles",
+      "**Why pump.royal:**\n- **All-in-one:** create a coin, open a Meteora pool, chart it and run 47 creator tools in one place\n- **Low cost:** ~0.028 SOL per coin, ~0.045 SOL per pool\n- **You get 99% of your supply** (1% platform allocation): no bonding curve to sell into\n- **Trust by default:** mint/freeze revoked by default\n- **Real data only:** pro charts down to 15-second candles",
       [{ section: "create", label: "Launch a Coin" }]
     );
   }
   if (/(launch|create|mint|make (a |my )?(coin|token)|start|guide|steps?|kaise banaye|banana)/.test(low)) {
     return A(
-      "**Launch in 4 steps:**\n1. Connect Phantom or Solflare (mainnet) with ~0.1 SOL\n2. Press **Launch**, add a logo, name and ticker\n3. Keep mint & freeze revoke on, approve one transaction (~0.028 SOL)\n4. Open the **Liquidity Pool** page to make it tradable (~0.045 SOL)",
-      [{ section: "create", label: "Launch a Coin" }, { section: "pool", label: "Liquidity Pool" }]
+      "**Launch in 4 steps:**\n1. Connect Phantom or Solflare (mainnet) with ~0.1 SOL\n2. Press **Launch**, add a logo, name and ticker\n3. Keep mint & freeze revoke on, approve one transaction (~0.028 SOL)\n4. Press **Add Meteora Liquidity Now** (or Create Liquidity Pool on My Coins) to make it tradable (~0.045 SOL)",
+      [{ section: "create", label: "Launch a Coin" }, { section: "portfolio", label: "My Coins & Liquidity" }]
     );
   }
   return A(

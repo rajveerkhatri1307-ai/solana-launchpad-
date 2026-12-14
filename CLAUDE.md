@@ -58,18 +58,17 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   `getTokenLargestAccounts`/`getTokenAccountsByOwner`; api.mainnet-beta rate-limits them.
 - `/api/meteora-pool` uses Meteora's public Dynamic AMM config
   `87umT3FP4ezojp6p1e5ALXGSJWmn3h7pusmuk6t3o3Jg` (1% fee, trades immediately), overridable
-  with `METEORA_POOL_CONFIG`. Pools lock the creator's LP (`lockLiquidity: true`), so they
-  need two transactions. Strip the SDK's compute-budget instructions before adding ours
+  with `METEORA_POOL_CONFIG`. Pools do not lock the creator's LP (`lockLiquidity: false`): the LP tokens go to the creator's wallet. Strip the SDK's compute-budget instructions before adding ours
   (duplicates make Solana reject the transaction). Token-2022 mints are not supported.
 - Coin creation mints 99% of the chosen total supply to the creator and exactly 1% to the treasury
-  (`treasury.js`, never skipped). The pool takes 80% of total supply (800M for a 1B coin) plus starting SOL the
+  (`treasury.js`, never skipped). The pool takes 79% of total supply (790M for a 1B coin; creator keeps 20%) plus starting SOL the
   creator picks (0.01–5 SOL, `LIQUIDITY_OPTIONS` in the route and the page). The page checks tradeability with a
   live Jupiter quote (`lite-api.jup.ag`), which Phantom/Trust use for swaps.
 - pump.royal's pool fee is 0.005 SOL (`SERVICE_FEE_SOL` in the route, `FIXED_FEE_SOL` on the page). With 0.01 SOL
   liquidity a pool costs about 0.045 SOL in total (measured by simulation); the route simulates before
   returning transactions, and the page re-sends signed transactions until confirmed.
 
-- My Coins (`CreatedCoinsPage.js`) lists launched coins with real status from `/api/verify-pool`; a coin without a
+- There is no separate pool tab: My Coins & Liquidity (`CreatedCoinsPage.js`, section "portfolio"; "pool" renders it too) lists launched coins with real status from `/api/verify-pool`; a coin without a
   pool gets "Create Liquidity Pool" inline (embeds `MeteoraPoolPage` with `initialMint`), and the launch screen's
   "Add Meteora Liquidity Now" opens it there. `CoinLaunchDetails.js` (My Coins details and the post-pool screen)
   shows what wallets see (metadata, logo, authorities, pool, Jupiter quote, DexScreener), a real 5m chart, holders

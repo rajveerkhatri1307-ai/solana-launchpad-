@@ -9,14 +9,14 @@ import CoinLaunchDetails from "./CoinLaunchDetails";
 
 const TOKEN_METADATA_PROGRAM_ID = new PublicKey("metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s");
 
-// Locked pool & equity parameters. The creator picks the starting SOL; must match
+// Pool & equity parameters. The creator picks the starting SOL; must match
 // LIQUIDITY_OPTIONS in api/meteora-pool/route.js.
 const LIQUIDITY_OPTIONS = [0.01, 0.1, 0.25, 0.5, 1, 2, 5];
-const FIXED_POOL_PERCENT = 80;
+const FIXED_POOL_PERCENT = 79;
 const DEFAULT_TOTAL_SUPPLY = 1000000000; // 99% to the creator, 1% platform allocation
-const POOL_SHARE = 0.8; // 80% of total supply (same as the pool route)
+const POOL_SHARE = 0.79; // 79% of total supply (same as the pool route); creator keeps 20%, platform 1%
 const FIXED_FEE_SOL = 0.005; // must match SERVICE_FEE_SOL in api/meteora-pool/route.js
-const ESTIMATED_NETWORK_RENT_SOL = 0.03; // measured: vault + pool + LP accounts + lock escrow rent, plus priority fees
+const ESTIMATED_NETWORK_RENT_SOL = 0.03; // measured: vault + pool + LP account rent, plus priority fees
 const SOL_MINT = "So11111111111111111111111111111111111111112";
 const fmtTokens = (n) =>
   n >= 1e9 ? `${+(n / 1e9).toFixed(2)}B` : n >= 1e6 ? `${+(n / 1e6).toFixed(1)}M` : Math.round(n).toLocaleString("en-US");
@@ -244,7 +244,7 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart, initialMint = "
 
   const totalSupply = mintSupply > 0 ? mintSupply : DEFAULT_TOTAL_SUPPLY;
   const poolTokens = Math.floor(totalSupply * POOL_SHARE);
-  // What the creator keeps after the pool: their 99% (site coins) minus the pool's 80%
+  // What the creator keeps after the pool: their 99% (site coins) minus the pool's 79%
   const creatorKeeps = Math.max(0, Math.round(totalSupply * 0.99) - poolTokens);
   const creatorKeepsPct = Math.round((creatorKeeps / totalSupply) * 100);
   const FINAL_TOTAL_PAYMENT_SOL = Number((solLiquidity + FIXED_FEE_SOL + ESTIMATED_NETWORK_RENT_SOL).toFixed(4));
@@ -315,8 +315,7 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart, initialMint = "
       }
 
       const txObjects = json.txListBase64.map((b64) => Transaction.from(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))));
-      const isLockOnly = json.mode === "lock";
-      const labels = txObjects.length > 1 ? ["Pool creation", "Liquidity lock"] : [isLockOnly ? "Liquidity lock" : "Pool creation"];
+      const labels = txObjects.map((_, i) => (txObjects.length > 1 ? `Pool step ${i + 1}` : "Pool creation"));
 
       const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash("confirmed");
       txObjects.forEach((t) => {
@@ -327,8 +326,6 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart, initialMint = "
       setStatusText(
         txObjects.length > 1
           ? `Approve the ${txObjects.length} pool transactions in your wallet (~${FINAL_TOTAL_PAYMENT_SOL} SOL total)...`
-          : isLockOnly
-          ? "Approve locking your pool liquidity in your wallet..."
           : `Approve ~${FINAL_TOTAL_PAYMENT_SOL} SOL in your wallet...`
       );
 
@@ -346,11 +343,6 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart, initialMint = "
           try {
             finalSig = await sendUntilConfirmed(signedTx, lastValidBlockHeight, labels[idx]);
           } catch (stepErr) {
-            if (idx > 0) {
-              throw new Error(
-                "Your pool is live, but the liquidity lock step didn't go through. Press the button again to lock it."
-              );
-            }
             throw stepErr;
           }
         }
@@ -490,7 +482,7 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart, initialMint = "
                   <CheckCircle2 className="w-3 h-3" /> ON-CHAIN VERIFIED &amp; LISTED ON PUMP.ROYAL
                 </span>
                 <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-300">
-                  <Flame className="w-3 h-3 text-orange-400" /> 80% Pool / 19% Creator / 1% Platform
+                  <Flame className="w-3 h-3 text-orange-400" /> 79% Pool / 20% Creator / 1% Platform
                 </span>
               </div>
               <h2 className="font-black text-base text-white mt-1">
@@ -562,7 +554,7 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart, initialMint = "
             <Droplets className="w-5 h-5 text-emerald-400" /> Fixed-Price Meteora Liquidity Pool Launcher
           </h2>
           <p className="text-[11px] text-emerald-200/70 mt-0.5">
-            Standardized 1-Click Launch: <b>80% Market Pool ({fmtTokens(poolTokens)})</b> • <b>{creatorKeepsPct}% You Keep ({fmtTokens(creatorKeeps)})</b> • <b>1% Platform</b> • <b>{solLiquidity} SOL Liquidity</b> • <b>0.005 SOL Fee</b>.
+            Standardized 1-Click Launch: <b>{FIXED_POOL_PERCENT}% Market Pool ({fmtTokens(poolTokens)})</b> • <b>{creatorKeepsPct}% You Keep ({fmtTokens(creatorKeeps)})</b> • <b>1% Platform</b> • <b>{solLiquidity} SOL Liquidity</b> • <b>0.005 SOL Fee</b>.
           </p>
         </div>
 
@@ -580,7 +572,7 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart, initialMint = "
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <form onSubmit={handleCreateOnSiteMeteoraPool} className="lg:col-span-2 bg-[#08130e] border border-emerald-900/60 rounded-2xl p-4 space-y-3.5 shadow-lg">
           <h3 className="font-black text-sm text-white flex items-center gap-1.5">
-            <Lock className="w-4 h-4 text-emerald-400" /> 1. Paste Token Contract Address (All Pool Terms Fixed)
+            <Droplets className="w-4 h-4 text-emerald-400" /> 1. Choose Your Coin
           </h3>
 
           {errorMsg && (
@@ -662,14 +654,13 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart, initialMint = "
           )}
           {isValidMint && jupBanner}
 
-          {/* 100% Locked Equity & Liquidity Split */}
+          {/* Supply split */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             <div className="bg-[#040a07] border border-emerald-900/70 rounded-xl px-3 py-2 flex items-center justify-between">
               <div>
                 <span className="text-[9px] text-emerald-200/60 block">Starting Pool Liquidity</span>
-                <b className="text-white text-xs font-mono">{solLiquidity} SOL (Locked)</b>
+                <b className="text-white text-xs font-mono">{solLiquidity} SOL</b>
               </div>
-              <Lock className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
             </div>
 
             <div className="bg-[#040a07] border border-emerald-900/70 rounded-xl px-3 py-2 flex items-center justify-between">
@@ -677,7 +668,6 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart, initialMint = "
                 <span className="text-[9px] text-emerald-200/60 block">Market Liquidity Pool</span>
                 <b className="text-emerald-300 text-xs font-mono">{FIXED_POOL_PERCENT}% / {fmtTokens(poolTokens)} Tokens</b>
               </div>
-              <Lock className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
             </div>
 
             <div className="bg-[#040a07] border border-emerald-900/70 rounded-xl px-3 py-2 flex items-center justify-between">
@@ -685,7 +675,6 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart, initialMint = "
                 <span className="text-[9px] text-emerald-200/60 block">Your Share Equity</span>
                 <b className="text-yellow-300 text-xs font-mono">{creatorKeepsPct}% / {fmtTokens(creatorKeeps)} Kept</b>
               </div>
-              <Lock className="w-3.5 h-3.5 text-yellow-400 shrink-0" />
             </div>
           </div>
 
@@ -718,7 +707,7 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart, initialMint = "
             <p className="text-[10px] text-emerald-200/60 leading-relaxed">
               Every option is tradeable in Phantom, Trust and other wallets as soon as the pool is live (they swap through
               Jupiter). More SOL means smaller price jumps per trade, and Jupiter keeps routing a coin long-term only if its
-              pool stays deep enough (it re-checks pools after a coin's first weeks). Your SOL stays in the locked pool.
+              pool stays deep enough (it re-checks pools after a coin's first weeks). Your SOL goes into the pool, and the LP tokens (your share of the pool) stay in your wallet.
             </p>
           </div>
 
@@ -766,7 +755,7 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart, initialMint = "
             <span>
               {creating
                 ? statusText || "Deploying Fixed-Price Pool..."
-                : `Pay ~${FINAL_TOTAL_PAYMENT_SOL} SOL & Deploy Pool (80% Pool / ${creatorKeepsPct}% You Keep)`}
+                : `Pay ~${FINAL_TOTAL_PAYMENT_SOL} SOL & Deploy Pool (${FIXED_POOL_PERCENT}% Pool / ${creatorKeepsPct}% You Keep)`}
             </span>
           </button>
         </form>
@@ -780,7 +769,7 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart, initialMint = "
             <li className="flex items-start gap-2">
               <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
               <span>
-                <b>80% Market Liquidity Pool:</b> <b>{poolTokens.toLocaleString("en-US")}</b> tokens + <b>{solLiquidity} SOL</b> go straight into the live Meteora pool for public trading. The pool's liquidity is locked permanently, and traders pay a 1% swap fee.
+                <b>{FIXED_POOL_PERCENT}% Market Liquidity Pool:</b> <b>{poolTokens.toLocaleString("en-US")}</b> tokens + <b>{solLiquidity} SOL</b> go straight into the live Meteora pool for public trading. You receive the pool's LP tokens in your wallet (not locked), and traders pay a 1% swap fee.
               </span>
             </li>
             <li className="flex items-start gap-2">

@@ -194,7 +194,7 @@ export default function CoinLaunchDetails({ mint, name, symbol, logoUrl, onOpenA
           <Check
             state={pool ? Boolean(poolAddr || pool.pairAddress) : null}
             label="Liquidity pool live"
-            detail={poolAddr ? `Meteora pool ${short(poolAddr)} · LP locked` : pool?.pairAddress ? `Pool ${short(pool.pairAddress)}` : pool ? "No pool yet: not tradeable" : null}
+            detail={poolAddr ? `Meteora pool ${short(poolAddr)}` : pool?.pairAddress ? `Pool ${short(pool.pairAddress)}` : pool ? "No pool yet: not tradeable" : null}
           />
           <Check
             state={jup === null ? (pool && !poolAddr && !pool.pairAddress ? false : null) : jup === "checking" ? null : jup.ok}

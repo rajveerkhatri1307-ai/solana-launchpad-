@@ -99,7 +99,7 @@ export default function PlannerTools() {
 
         <ToolCard n={20} icon={PieChart} title="Supply Allocation Planner" desc="How your supply splits between the pool and your wallet.">
           <div className="bg-[#040a07] rounded-lg p-2 text-[11px] space-y-1">
-            <p>• Liquidity pool (locked): <b className="text-emerald-400">{lpTokens.toLocaleString("en-US")} ({num(lpPct, 80)}%)</b></p>
+            <p>• Liquidity pool: <b className="text-emerald-400">{lpTokens.toLocaleString("en-US")} ({num(lpPct, 80)}%)</b></p>
             <p>• Your wallet / marketing: <b className="text-white">{(sup - lpTokens).toLocaleString("en-US")} ({Math.max(0, 100 - num(lpPct, 80))}%)</b></p>
           </div>
           <p className="text-[10px] text-emerald-200/50">Uses the supply and % from tool 17.</p>

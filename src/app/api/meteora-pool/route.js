@@ -21,9 +21,9 @@ const FALLBACK_TREASURY = "14jfSysw4Gds2SzNf7oP1AXLEC7ePJC79MG9gnGemAxj";
 const SERVICE_FEE_SOL = 0.005; // pump.royal pool fee
 // Starting SOL the creator puts in the pool (their choice; more SOL = deeper, easier-to-trade pool)
 const LIQUIDITY_OPTIONS = [0.01, 0.1, 0.25, 0.5, 1, 2, 5];
-// The pool gets 80% of the coin's total supply (800M for a 1B coin). Coins made on pump.royal
-// give 99% to the creator and 1% to the platform, so the creator keeps 19%.
-const POOL_SHARE = 0.8;
+// The pool gets 79% of the coin's total supply (790M for a 1B coin). Coins made on pump.royal
+// give 99% to the creator and 1% to the platform, so the creator keeps 20%.
+const POOL_SHARE = 0.79;
 // Measured by simulation: ~0.027 SOL rent for vault + pool + LP accounts + lock escrow,
 // plus the 0.005 fee and priority fees, on top of the starting liquidity.
 const OVERHEAD_SOL = 0.035;
@@ -111,18 +111,8 @@ async function build(connection, payer, mint, initialSol) {
   ]);
   const sol = lamports / LAMPORTS_PER_SOL;
 
-  // 2. Pool already exists: finish locking the creator's liquidity if that step didn't land
+  // 2. Pool already exists
   if (poolAcc) {
-    const amm = await AmmImpl.create(connection, poolAddress);
-    const lpAta = getAssociatedTokenAddressSync(amm.poolState.lpMint, payer, true);
-    const lpBal = await connection.getTokenAccountBalance(lpAta, "confirmed").catch(() => null);
-    const lpRaw = new BN(lpBal?.value?.amount || "0");
-    if (lpRaw.gtn(0)) {
-      if (sol < 0.005) return fail(`Locking your liquidity needs about 0.005 SOL; your wallet has ${sol.toFixed(4)} SOL.`);
-      const lockTx = await amm.lockLiquidity(payer, lpRaw);
-      const tx = withBudget(lockTx.instructions);
-      return { mode: "lock", poolAddress: poolAddress.toBase58(), txs: [tx] };
-    }
     return fail("A Meteora pool for this coin already exists and is live.", 409, {
       poolAddress: poolAddress.toBase58(),
       exists: true,
@@ -139,7 +129,7 @@ async function build(connection, payer, mint, initialSol) {
     const held = Number(heldRaw) / 10 ** mintInfo.decimals;
     return fail(
       held > 0
-        ? `Not enough tokens: this wallet holds ${held.toLocaleString("en-US")}, and the pool needs ${poolTokens.toLocaleString("en-US")} (80%).`
+        ? `Not enough tokens: this wallet holds ${held.toLocaleString("en-US")}, and the pool needs ${poolTokens.toLocaleString("en-US")} (79%).`
         : "The connected wallet holds none of this coin. Connect the wallet that created it."
     );
   }
@@ -150,7 +140,8 @@ async function build(connection, payer, mint, initialSol) {
     );
   }
 
-  // 4. Official Meteora constant-product pool, with the creator's LP locked forever
+  // 4. Official Meteora constant-product pool. The creator's LP tokens stay in their wallet
+  // (not locked), so they keep full control of their liquidity.
   const created = await AmmImpl.createPermissionlessConstantProductPoolWithConfig2(
     connection,
     payer,
@@ -159,7 +150,7 @@ async function build(connection, payer, mint, initialSol) {
     new BN(requiredRaw.toString()),
     new BN(Math.round(initialSol * LAMPORTS_PER_SOL)),
     POOL_CONFIG,
-    { lockLiquidity: true }
+    { lockLiquidity: false }
   );
   const parts = (Array.isArray(created) ? created : [created]).filter(Boolean);
   if (!parts.length) return fail("Meteora returned no pool instructions. Please try again.", 502);
@@ -171,7 +162,7 @@ async function build(connection, payer, mint, initialSol) {
   });
   const { blockhash } = await connection.getLatestBlockhash("confirmed");
 
-  // One transaction if it fits, otherwise create pool first, then lock (signed together)
+  // One transaction if it fits, otherwise the SDK's steps in order (signed together)
   const single = withBudget(parts.flatMap((t) => t.instructions || []), [feeIx]);
   single.recentBlockhash = blockhash;
   single.feePayer = payer;

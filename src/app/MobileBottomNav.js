@@ -1,14 +1,14 @@
 "use client";
 
 import React from "react";
-import { Home, BarChart2, PlusCircle, Droplets, Wrench, Coins } from "lucide-react";
+import { Home, BarChart2, PlusCircle, Calculator, Wrench, Coins } from "lucide-react";
 
 export default function MobileBottomNav({ section, setSection, onOpenCreate }) {
   const items = [
     { id: "market", label: "Home", icon: Home },
     { id: "home", label: "Pro Hub", icon: BarChart2 },
     { id: "create", label: "Create", icon: PlusCircle, action: onOpenCreate },
-    { id: "pool", label: "Pool", icon: Droplets },
+    { id: "calculators", label: "Sims", icon: Calculator },
     { id: "tools", label: "Tools", icon: Wrench },
     { id: "portfolio", label: "My Coins", icon: Coins },
   ];

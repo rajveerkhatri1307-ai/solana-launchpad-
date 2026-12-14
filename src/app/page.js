@@ -7,7 +7,6 @@ import LiveTicker from "./LiveTicker";
 import HeroBanner from "./HeroBanner";
 import HomeHubPage from "./HomeHubPage";
 import MarketTerminal from "./MarketTerminal";
-import MeteoraPoolPage from "./MeteoraPoolPage";
 import ToolsTab from "./ToolsTab";
 import CalculatorsTab from "./CalculatorsTab";
 import CreatedCoinsPage from "./CreatedCoinsPage";
@@ -216,16 +215,9 @@ export default function HomePage() {
           />
         )}
 
-        {section === "pool" && (
-          <MeteoraPoolPage
-            onOpenCreate={() => setShowCreate(true)}
-            onChart={setChartCoin}
-          />
-        )}
-
         {section === "tools" && <ToolsTab />}
         {section === "calculators" && <CalculatorsTab />}
-        {section === "portfolio" && (
+        {(section === "portfolio" || section === "pool") && (
           <CreatedCoinsPage
             onOpenCreate={() => setShowCreate(true)}
             onChart={setChartCoin}

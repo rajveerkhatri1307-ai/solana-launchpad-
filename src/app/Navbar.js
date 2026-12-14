@@ -1,16 +1,15 @@
 "use client";
 
 import React from "react";
-import { Home, BarChart2, Droplets, Wrench, Calculator, Coins, Crown } from "lucide-react";
+import { Home, BarChart2, Wrench, Calculator, Coins, Crown } from "lucide-react";
 import { WalletMultiButton } from "@solana/wallet-adapter-react-ui";
 
 const NAV_ITEMS = [
   { id: "market", label: "Home", icon: Home },
   { id: "home", label: "Pro Hub", icon: BarChart2 },
-  { id: "pool", label: "Liquidity Pool", icon: Droplets },
   { id: "tools", label: "Tools", icon: Wrench },
   { id: "calculators", label: "Simulators", icon: Calculator },
-  { id: "portfolio", label: "My Coins", icon: Coins },
+  { id: "portfolio", label: "My Coins & Liquidity", icon: Coins },
 ];
 
 export default function Navbar({ section, setSection }) {
