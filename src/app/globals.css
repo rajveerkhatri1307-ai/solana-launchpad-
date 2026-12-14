@@ -54,3 +54,8 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .spark-draw, .spark-fade, .spark-ping, .spark-shimmer { animation: none; stroke-dashoffset: 0; }
 }
+
+/* Pro Hub callout feed: thin scrollbar */
+.callout-scroll { scrollbar-width: thin; scrollbar-color: rgba(16,185,129,0.35) transparent; }
+.callout-scroll::-webkit-scrollbar { width: 4px; }
+.callout-scroll::-webkit-scrollbar-thumb { background: rgba(16,185,129,0.35); border-radius: 4px; }

@@ -61,6 +61,13 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 - SOL/USD comes from `api/solUsd.js` (Binance → CoinGecko → DexScreener). Never fall back
   to a hard-coded SOL price.
 
+## Pro Hub
+
+- `HomeHubPage.js`: moonshot/pair cards with real 24h sparklines (`/api/sparklines`), `MarketBreadth.js` (shares and
+  money totals only, never coin counts), `HubMultiChart.js` (four `MiniCandleChart`s from GeckoTerminal pool candles in
+  the browser) and `HubCallouts.js` (auto-scrolling callouts; each lists the real figures that triggered it and the
+  move since the price recorded when first called; user calls must resolve to a real priced coin).
+
 ## Coin Analyzer
 
 - Clicking any coin opens `CoinAnalyzer.js`, a full page with its own link (`/?coin=<mint>`; Back closes it).

@@ -89,7 +89,7 @@ function formatAge(createdAt, nowTs, isGlobalSpot = false) {
 }
 
 // Pump.fun-style "Last 24h" line: dense real 5m closes, thin jagged stroke, soft fade fill
-function InteractiveMiniSparkline({ points, times, up }) {
+export function InteractiveMiniSparkline({ points, times, up }) {
   const [hoverIdx, setHoverIdx] = useState(null);
   const uid = "spk" + useId().replace(/[^a-zA-Z0-9]/g, "");
 
