@@ -44,7 +44,7 @@ export function getCopilotReply(rawInput, { solPrice = 0 } = {}) {
   }
   if (/(meteora|pool|liquidity|lp)/.test(low)) {
     return A(
-      "On the **Liquidity Pool** page you create a Meteora pool in one go:\n- **80% of your supply** (800M for a 1B coin) + starting SOL you choose (0.01 to 5 SOL)\n- 1% trading fee; tradable in Phantom, Trust and other wallets through Jupiter, and the page checks this with a live Jupiter quote\n- More starting SOL = deeper pool, smaller price jumps, and Jupiter keeps routing it long-term\n- Your LP is **locked permanently**, which buyers trust\n- About **0.05 SOL** total. Use the wallet that holds the tokens, and revoke freeze authority first.",
+      "On the **Liquidity Pool** page you create a Meteora pool in one go:\n- **80% of total supply** (800M for a 1B coin; you keep 19%) + starting SOL you choose (0.01 to 5 SOL)\n- 1% trading fee; tradable in Phantom, Trust and other wallets through Jupiter, and the page checks this with a live Jupiter quote\n- More starting SOL = deeper pool, smaller price jumps, and Jupiter keeps routing it long-term\n- Your LP is **locked permanently**, which buyers trust\n- About **0.05 SOL** total. Use the wallet that holds the tokens, and revoke freeze authority first.",
       [{ section: "pool", label: "Open Liquidity Pool" }]
     );
   }
@@ -56,7 +56,7 @@ export function getCopilotReply(rawInput, { solPrice = 0 } = {}) {
   }
   if (/(best|why|better|compare|pump\.fun)/.test(low)) {
     return A(
-      "**Why pump.royal:**\n- **All-in-one:** create a coin, open a locked Meteora pool, chart it and run 47 creator tools in one place\n- **Low cost:** ~0.028 SOL per coin, ~0.05 SOL per pool\n- **You keep 100% of your supply**: no bonding curve to sell into\n- **Trust by default:** mint/freeze revoked, LP locked forever\n- **Real data only:** pro charts down to 15-second candles",
+      "**Why pump.royal:**\n- **All-in-one:** create a coin, open a locked Meteora pool, chart it and run 47 creator tools in one place\n- **Low cost:** ~0.028 SOL per coin, ~0.05 SOL per pool\n- **You get 99% of your supply** (1% platform allocation): no bonding curve to sell into\n- **Trust by default:** mint/freeze revoked, LP locked forever\n- **Real data only:** pro charts down to 15-second candles",
       [{ section: "create", label: "Launch a Coin" }]
     );
   }

@@ -61,7 +61,8 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   with `METEORA_POOL_CONFIG`. Pools lock the creator's LP (`lockLiquidity: true`), so they
   need two transactions. Strip the SDK's compute-budget instructions before adding ours
   (duplicates make Solana reject the transaction). Token-2022 mints are not supported.
-- The pool takes 80% of the creator supply (total supply × 0.8/1.01; 800M for a 1B coin) plus starting SOL the
+- Coin creation mints 99% of the chosen total supply to the creator and exactly 1% to the treasury
+  (`treasury.js`, never skipped). The pool takes 80% of total supply (800M for a 1B coin) plus starting SOL the
   creator picks (0.01–5 SOL, `LIQUIDITY_OPTIONS` in the route and the page). The page checks tradeability with a
   live Jupiter quote (`lite-api.jup.ag`), which Phantom/Trust use for swaps.
 - With 0.01 SOL liquidity a pool costs about 0.05 SOL in total (measured by simulation); the route simulates before

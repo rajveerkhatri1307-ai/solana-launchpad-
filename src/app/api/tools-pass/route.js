@@ -12,9 +12,9 @@ export const dynamic = "force-dynamic";
 const PLANS = { 15000000: { id: "6m", label: "6 Months Pass", days: 180 }, 20000000: { id: "1y", label: "1 Year Pass", days: 365 } };
 const TREASURY = (() => {
   try {
-    return new PublicKey((process.env.NEXT_PUBLIC_TREASURY_WALLET || "").trim() || "14jfSysw4Gds2Sznf7oP1AXLEC7ePJC79MG9gnGemAxj").toBase58();
+    return new PublicKey((process.env.NEXT_PUBLIC_TREASURY_WALLET || "").trim() || "14jfSysw4Gds2SzNf7oP1AXLEC7ePJC79MG9gnGemAxj").toBase58();
   } catch {
-    return "14jfSysw4Gds2Sznf7oP1AXLEC7ePJC79MG9gnGemAxj";
+    return "14jfSysw4Gds2SzNf7oP1AXLEC7ePJC79MG9gnGemAxj";
   }
 })();
 const IGNORED_PROGRAMS = new Set([

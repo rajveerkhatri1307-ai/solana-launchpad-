@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useMemo, useRef, useState } from "react";
+import { getTreasuryPubkey as getSiteTreasury } from "./treasury";
 import {
   X,
   Rocket,
@@ -37,7 +38,6 @@ import {
 } from "@solana/spl-token";
 
 const TOKEN_METADATA_PROGRAM_ID = new PublicKey("metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s");
-const DEFAULT_TREASURY = "11111111111111111111111111111111";
 
 const MIN_SUPPLY = 100000000;
 const MAX_SUPPLY = 10000000000;
@@ -58,12 +58,10 @@ function formatSupplyLabel(num) {
   return num.toLocaleString("en-US");
 }
 
+// Your treasury wallet (Hostinger NEXT_PUBLIC_TREASURY_WALLET, with the real wallet as backup), so
+// the 1% allocation and fee are never skipped.
 function getTreasuryPubkey() {
-  const raw = String(process.env.NEXT_PUBLIC_TREASURY_WALLET || "").trim();
-  try {
-    if (raw && raw !== DEFAULT_TREASURY) return new PublicKey(raw);
-  } catch {}
-  return new PublicKey(DEFAULT_TREASURY);
+  return getSiteTreasury();
 }
 
 function buildThemedLogoDataUrl(symbol = "SPL", name = "Token", themeId = "emerald") {
@@ -172,9 +170,11 @@ export default function CreateModal({ onClose, onAddLiquidity }) {
 
   const effectiveLogo = uploadedLogo || imageUrl.trim() || themedPreviewUrl;
 
-  const creatorTokens = Math.min(MAX_SUPPLY, Math.max(MIN_SUPPLY, Math.floor(Number(creatorSupply) || DEFAULT_SUPPLY)));
-  const platformFeeTokens = Math.floor(creatorTokens * 0.01);
-  const totalMintedSupply = creatorTokens + platformFeeTokens;
+  // Total supply is what the creator picks; exactly 1% of it goes to the platform treasury
+  // and 99% to the creator (e.g. 1B: 10M to pump.royal, 990M to the creator).
+  const totalMintedSupply = Math.min(MAX_SUPPLY, Math.max(MIN_SUPPLY, Math.floor(Number(creatorSupply) || DEFAULT_SUPPLY)));
+  const platformFeeTokens = Math.floor(totalMintedSupply / 100);
+  const creatorTokens = totalMintedSupply - platformFeeTokens;
 
   const totalSolFee = Number((0.01 + (royalVerified ? 0.01 : 0) + (kingOfHill ? 1.0 : 0)).toFixed(2));
 
@@ -267,7 +267,7 @@ export default function CreateModal({ onClose, onAddLiquidity }) {
 
       const tx = new Transaction();
 
-      if (treasuryPubkey.toBase58() !== DEFAULT_TREASURY) {
+      {
         tx.add(
           SystemProgram.transfer({
             fromPubkey: creatorPubkey,
@@ -313,7 +313,7 @@ export default function CreateModal({ onClose, onAddLiquidity }) {
         createMintToInstruction(mintPubkey, creatorAta, creatorPubkey, creatorRaw)
       );
 
-      if (treasuryRaw > 0n && treasuryPubkey.toBase58() !== DEFAULT_TREASURY) {
+      if (treasuryRaw > 0n) {
         tx.add(
           createAssociatedTokenAccountIdempotentInstruction(creatorPubkey, treasuryAta, treasuryPubkey, mintPubkey),
           createMintToInstruction(mintPubkey, treasuryAta, creatorPubkey, treasuryRaw)
@@ -536,11 +536,11 @@ export default function CreateModal({ onClose, onAddLiquidity }) {
             <div className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-3 space-y-2">
               <div className="flex items-center justify-between">
                 <label className="text-[10px] font-bold uppercase text-emerald-200/75">
-                  Creator Supply (100M – 10B)
+                  Total Supply (100M – 10B) · 99% to you, 1% platform
                 </label>
                 <span className="text-xs font-black font-mono text-emerald-400">
-                  {creatorTokens.toLocaleString("en-US")} ({formatSupplyLabel(creatorTokens)})
-                  {creatorTokens === DEFAULT_SUPPLY && (
+                  {totalMintedSupply.toLocaleString("en-US")} ({formatSupplyLabel(totalMintedSupply)})
+                  {totalMintedSupply === DEFAULT_SUPPLY && (
                     <span className="ml-1.5 text-[9px] bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 px-1.5 py-0.5 rounded">
                       Recommended
                     </span>
@@ -553,7 +553,7 @@ export default function CreateModal({ onClose, onAddLiquidity }) {
                 min={MIN_SUPPLY}
                 max={MAX_SUPPLY}
                 step={100000000}
-                value={creatorTokens}
+                value={totalMintedSupply}
                 onChange={(e) => setCreatorSupply(Number(e.target.value))}
                 className="w-full accent-emerald-500 cursor-pointer h-2 bg-[#08130e] rounded-lg"
               />
@@ -567,7 +567,7 @@ export default function CreateModal({ onClose, onAddLiquidity }) {
                     { label: "5B", val: 5000000000 },
                     { label: "10B", val: 10000000000 },
                   ].map((p) => {
-                    const isSelected = creatorTokens === p.val;
+                    const isSelected = totalMintedSupply === p.val;
                     return (
                       <button
                         key={p.label}

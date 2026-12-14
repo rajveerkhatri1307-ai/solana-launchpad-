@@ -21,10 +21,9 @@ const FALLBACK_TREASURY = "14jfSysw4Gds2SzNf7oP1AXLEC7ePJC79MG9gnGemAxj";
 const SERVICE_FEE_SOL = 0.01;
 // Starting SOL the creator puts in the pool (their choice; more SOL = deeper, easier-to-trade pool)
 const LIQUIDITY_OPTIONS = [0.01, 0.1, 0.25, 0.5, 1, 2, 5];
-// The pool gets 80% of the coin's creator supply. Coins made on pump.royal mint the creator's
-// supply plus a 1% platform allocation, so 80% of creator supply = total supply x 0.8 / 1.01
-// (exactly 800M for the default 1B coin).
-const POOL_SHARE = 0.8 / 1.01;
+// The pool gets 80% of the coin's total supply (800M for a 1B coin). Coins made on pump.royal
+// give 99% to the creator and 1% to the platform, so the creator keeps 19%.
+const POOL_SHARE = 0.8;
 // Measured by simulation: ~0.027 SOL rent for vault + pool + LP accounts + lock escrow,
 // plus the 0.01 fee and priority fees, on top of the starting liquidity.
 const OVERHEAD_SOL = 0.04;

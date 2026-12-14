@@ -43,7 +43,7 @@ Sections of the site (use the navigate tool to send people there):
 
 Creating a coin ("Start a New Coin" / Launch button):
 - Cost: **0.01 SOL** site fee + about **0.0175 SOL** Solana rent and network fees, so about **0.028 SOL** total. Optional: Royal Verified badge +0.01 SOL; King of the Hill at launch +1 SOL.
-- Supply from 100M to 10B (default **1 billion**), decimals adjustable (default 6). **100% of the chosen supply goes to the creator's wallet** (no bonding curve). pump.royal also mints an extra 1% of that amount to its fee wallet.
+- Supply from 100M to 10B (default **1 billion**), decimals adjustable (default 6). **99% of the chosen total supply goes to the creator's wallet** (no bonding curve) and **1% goes to pump.royal's treasury** (e.g. 1B: 990M creator, 10M platform). When the creator then makes a pool, 80% of total supply goes into it, so the creator keeps 19%.
 - Mint and freeze authority are revoked by default (toggleable). Name, ticker and logo are stored on IPFS (Pinata) as standard Metaplex metadata, so Phantom, Solscan and DexScreener show them.
 - Steps: connect Phantom/Solflare on mainnet, press Launch, add a logo (or auto-generate one), name and ticker, choose options, approve one transaction. The coin appears in the wallet and in My Coins within seconds.
 

@@ -13,9 +13,8 @@ const TOKEN_METADATA_PROGRAM_ID = new PublicKey("metaqbxxUerdq28cj1RbAWkYQm3ybzj
 // LIQUIDITY_OPTIONS in api/meteora-pool/route.js.
 const LIQUIDITY_OPTIONS = [0.01, 0.1, 0.25, 0.5, 1, 2, 5];
 const FIXED_POOL_PERCENT = 80;
-const FIXED_CREATOR_EQUITY_PERCENT = 20;
-const DEFAULT_TOTAL_SUPPLY = 1010000000; // 1B creator supply + 1% platform allocation
-const POOL_SHARE = 0.8 / 1.01; // 80% of the creator's supply (same formula as the pool route)
+const DEFAULT_TOTAL_SUPPLY = 1000000000; // 99% to the creator, 1% platform allocation
+const POOL_SHARE = 0.8; // 80% of total supply (same as the pool route)
 const FIXED_FEE_SOL = 0.01;
 const ESTIMATED_NETWORK_RENT_SOL = 0.03; // measured: vault + pool + LP accounts + lock escrow rent, plus priority fees
 const SOL_MINT = "So11111111111111111111111111111111111111112";
@@ -277,7 +276,9 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
 
   const totalSupply = mintSupply > 0 ? mintSupply : DEFAULT_TOTAL_SUPPLY;
   const poolTokens = Math.floor(totalSupply * POOL_SHARE);
-  const creatorKeeps = Math.round(totalSupply / 1.01) - poolTokens;
+  // What the creator keeps after the pool: their 99% (site coins) minus the pool's 80%
+  const creatorKeeps = Math.max(0, Math.round(totalSupply * 0.99) - poolTokens);
+  const creatorKeepsPct = Math.round((creatorKeeps / totalSupply) * 100);
   const FINAL_TOTAL_PAYMENT_SOL = Number((solLiquidity + FIXED_FEE_SOL + ESTIMATED_NETWORK_RENT_SOL).toFixed(4));
   const initialPriceSol = solLiquidity / poolTokens;
   const initialPriceUsd = initialPriceSol * solPriceUsd;
@@ -555,7 +556,7 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
                   <CheckCircle2 className="w-3 h-3" /> ON-CHAIN VERIFIED &amp; LISTED ON PUMP.ROYAL
                 </span>
                 <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-300">
-                  <Flame className="w-3 h-3 text-orange-400" /> 80% Market / 20% Creator Equity
+                  <Flame className="w-3 h-3 text-orange-400" /> 80% Pool / 19% Creator / 1% Platform
                 </span>
               </div>
               <h2 className="font-black text-base text-white mt-1">
@@ -623,7 +624,7 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
           </div>
           <div className="bg-[#08130e] border border-emerald-900/60 rounded-xl p-3">
             <span className="text-[10px] text-emerald-200/60 block">Market / Creator Split</span>
-            <b className="text-xs text-white">80% Pool / 20% User</b>
+            <b className="text-xs text-white">80% Pool / {creatorKeepsPct}% You</b>
           </div>
           <div className="bg-[#08130e] border border-emerald-900/60 rounded-xl p-3">
             <span className="text-[10px] text-emerald-200/60 block">Fixed Total Supply</span>
@@ -691,7 +692,7 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
             <Droplets className="w-5 h-5 text-emerald-400" /> Fixed-Price Meteora Liquidity Pool Launcher
           </h2>
           <p className="text-[11px] text-emerald-200/70 mt-0.5">
-            Standardized 1-Click Launch: <b>80% Market Pool ({fmtTokens(poolTokens)})</b> • <b>20% Your Creator Equity ({fmtTokens(creatorKeeps)})</b> • <b>{solLiquidity} SOL Liquidity</b> • <b>0.01 SOL Fixed Fee</b>.
+            Standardized 1-Click Launch: <b>80% Market Pool ({fmtTokens(poolTokens)})</b> • <b>{creatorKeepsPct}% You Keep ({fmtTokens(creatorKeeps)})</b> • <b>1% Platform</b> • <b>{solLiquidity} SOL Liquidity</b> • <b>0.01 SOL Fixed Fee</b>.
           </p>
         </div>
 
@@ -812,7 +813,7 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
             <div className="bg-[#040a07] border border-emerald-900/70 rounded-xl px-3 py-2 flex items-center justify-between">
               <div>
                 <span className="text-[9px] text-emerald-200/60 block">Your Share Equity</span>
-                <b className="text-yellow-300 text-xs font-mono">{FIXED_CREATOR_EQUITY_PERCENT}% / {fmtTokens(creatorKeeps)} Kept</b>
+                <b className="text-yellow-300 text-xs font-mono">{creatorKeepsPct}% / {fmtTokens(creatorKeeps)} Kept</b>
               </div>
               <Lock className="w-3.5 h-3.5 text-yellow-400 shrink-0" />
             </div>
@@ -895,7 +896,7 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
             <span>
               {creating
                 ? statusText || "Deploying Fixed-Price Pool..."
-                : `Pay ~${FINAL_TOTAL_PAYMENT_SOL} SOL & Deploy Pool (80% Market / 20% Equity)`}
+                : `Pay ~${FINAL_TOTAL_PAYMENT_SOL} SOL & Deploy Pool (80% Pool / ${creatorKeepsPct}% You Keep)`}
             </span>
           </button>
         </form>
@@ -915,7 +916,7 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
             <li className="flex items-start gap-2">
               <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
               <span>
-                <b>20% Creator Equity Share:</b> <b>200,000,000</b> tokens remain safely in your creator wallet as your equity allocation.
+                <b>Your share:</b> <b>{creatorKeeps.toLocaleString("en-US")}</b> tokens ({creatorKeepsPct}%) stay in your creator wallet. pump.royal holds a 1% platform allocation from launch.
               </span>
             </li>
             <li className="flex items-start gap-2">
