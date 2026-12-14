@@ -38,13 +38,13 @@ export function getCopilotReply(rawInput, { solPrice = 0 } = {}) {
   }
   if (/(cost|price|how much|fee|sol (do|will)|budget|kitna)/.test(low)) {
     return A(
-      `**Coin:** 0.01 SOL site fee + ~0.0175 SOL Solana rent ≈ **0.028 SOL**${usd(0.028)}.\n**Meteora pool:** ≈ **0.05 SOL**${usd(0.05)} (0.01 SOL starting liquidity + 0.01 SOL fee + rent).\nKeep about **0.1 SOL** in your wallet for both. Optional: Royal Verified badge +0.01 SOL, King of the Hill +1 SOL at launch (or 0.4 SOL later from the Pro Hub).`,
+      `**Coin:** 0.01 SOL site fee + ~0.0175 SOL Solana rent ≈ **0.028 SOL**${usd(0.028)}.\n**Meteora pool:** ≈ **0.05 SOL**${usd(0.05)} (0.01 SOL starting liquidity + 0.01 SOL fee + rent; creators can choose more starting SOL: 0.1, 0.25, 0.5, 1, 2 or 5).\nKeep about **0.1 SOL** in your wallet for both. Optional: Royal Verified badge +0.01 SOL, King of the Hill +1 SOL at launch (or 0.4 SOL later from the Pro Hub).`,
       [{ section: "create", label: "Launch a Coin" }]
     );
   }
   if (/(meteora|pool|liquidity|lp)/.test(low)) {
     return A(
-      "On the **Liquidity Pool** page you create a Meteora pool in one go:\n- **800M tokens** (80% of a 1B supply) + **0.01 SOL** starting liquidity\n- 1% trading fee, tradable right away on Jupiter and DexScreener\n- Your LP is **locked permanently**, which buyers trust\n- About **0.05 SOL** total. Use the wallet that holds the tokens, and revoke freeze authority first.",
+      "On the **Liquidity Pool** page you create a Meteora pool in one go:\n- **80% of your supply** (800M for a 1B coin) + starting SOL you choose (0.01 to 5 SOL)\n- 1% trading fee; tradable in Phantom, Trust and other wallets through Jupiter, and the page checks this with a live Jupiter quote\n- More starting SOL = deeper pool, smaller price jumps, and Jupiter keeps routing it long-term\n- Your LP is **locked permanently**, which buyers trust\n- About **0.05 SOL** total. Use the wallet that holds the tokens, and revoke freeze authority first.",
       [{ section: "pool", label: "Open Liquidity Pool" }]
     );
   }

@@ -233,7 +233,15 @@ export default function HomePage() {
 
       <ComplianceFooter />
       <MobileBottomNav section={section} setSection={setSection} onOpenCreate={() => setShowCreate(true)} />
-      {showCreate && <CreateModal onClose={() => setShowCreate(false)} />}
+      {showCreate && (
+        <CreateModal
+          onClose={() => setShowCreate(false)}
+          onAddLiquidity={() => {
+            setShowCreate(false);
+            setSection("pool");
+          }}
+        />
+      )}
       <CoinAnalyzer
         coin={chartCoin}
         onClose={closeAnalyzer}

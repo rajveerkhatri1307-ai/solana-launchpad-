@@ -16,14 +16,18 @@ const COMPUTE_BUDGET = ComputeBudgetProgram.programId.toBase58();
 // (The old key in this file did not exist on mainnet, so every pool failed.)
 // Other public configs can be used through METEORA_POOL_CONFIG.
 const POOL_CONFIG = new PublicKey(process.env.METEORA_POOL_CONFIG || "87umT3FP4ezojp6p1e5ALXGSJWmn3h7pusmuk6t3o3Jg");
-const FALLBACK_TREASURY = "14jfSysw4Gds2Sznf7oP1AXLEC7ePJC79MG9gnGemAxj";
+const FALLBACK_TREASURY = "14jfSysw4Gds2SzNf7oP1AXLEC7ePJC79MG9gnGemAxj";
 
 const SERVICE_FEE_SOL = 0.01;
-const INITIAL_SOL = 0.01;
-const POOL_TOKENS = 800000000;
+// Starting SOL the creator puts in the pool (their choice; more SOL = deeper, easier-to-trade pool)
+const LIQUIDITY_OPTIONS = [0.01, 0.1, 0.25, 0.5, 1, 2, 5];
+// The pool gets 80% of the coin's creator supply. Coins made on pump.royal mint the creator's
+// supply plus a 1% platform allocation, so 80% of creator supply = total supply x 0.8 / 1.01
+// (exactly 800M for the default 1B coin).
+const POOL_SHARE = 0.8 / 1.01;
 // Measured by simulation: ~0.027 SOL rent for vault + pool + LP accounts + lock escrow,
-// plus 0.01 liquidity, 0.01 fee and priority fees.
-const MIN_REQUIRED_SOL = 0.05;
+// plus the 0.01 fee and priority fees, on top of the starting liquidity.
+const OVERHEAD_SOL = 0.04;
 const CU_LIMIT = 600000;
 const CU_PRICE = 250000; // micro-lamports per CU (~0.00015 SOL per transaction)
 
@@ -68,7 +72,7 @@ function fits(tx) {
   }
 }
 
-function explainSimulation(sim, walletSol) {
+function explainSimulation(sim, walletSol, MIN_REQUIRED_SOL) {
   const logs = sim?.value?.logs || [];
   const short = logs.find((l) => /insufficient lamports (\d+), need (\d+)/.test(l));
   if (short) {
@@ -82,7 +86,8 @@ function explainSimulation(sim, walletSol) {
   return `Meteora rejected the pool in a test run, so nothing was sent to your wallet.${detail ? ` (${detail.slice(0, 220)})` : ""}`;
 }
 
-async function build(connection, payer, mint) {
+async function build(connection, payer, mint, initialSol) {
+  const MIN_REQUIRED_SOL = Number((initialSol + OVERHEAD_SOL).toFixed(3));
   // 1. The coin: must be a classic SPL token (Meteora Dynamic AMM pools don't support Token-2022)
   const mintAcc = await connection.getAccountInfo(mint, "confirmed");
   if (!mintAcc) return fail("This contract address was not found on Solana mainnet. Check the CA.");
@@ -126,20 +131,23 @@ async function build(connection, payer, mint) {
   }
 
   // 3. Balances, checked before the wallet opens (tokens first: wrong wallet is the usual cause)
-  const requiredRaw = BigInt(POOL_TOKENS) * 10n ** BigInt(mintInfo.decimals);
+  const unit = 10n ** BigInt(mintInfo.decimals);
+  const poolTokens = Math.floor((Number(mintInfo.supply / unit) * POOL_SHARE));
+  if (poolTokens < 1) return fail("This coin has no supply to put in a pool.");
+  const requiredRaw = BigInt(poolTokens) * unit;
   const heldRaw = BigInt(tokenBal?.value?.amount || "0");
   if (heldRaw < requiredRaw) {
     const held = Number(heldRaw) / 10 ** mintInfo.decimals;
     return fail(
       held > 0
-        ? `Not enough tokens: this wallet holds ${held.toLocaleString("en-US")}, and the pool needs 800,000,000 (80%).`
+        ? `Not enough tokens: this wallet holds ${held.toLocaleString("en-US")}, and the pool needs ${poolTokens.toLocaleString("en-US")} (80%).`
         : "The connected wallet holds none of this coin. Connect the wallet that created it."
     );
   }
   if (sol < MIN_REQUIRED_SOL) {
     return fail(
       `Not enough SOL: your wallet has ${sol.toFixed(4)} SOL, and creating the pool needs about ${MIN_REQUIRED_SOL} SOL ` +
-        `(0.01 SOL liquidity + 0.01 SOL fee + ~0.03 SOL Solana/Meteora account rent).`
+        `(${initialSol} SOL liquidity + 0.01 SOL fee + ~0.03 SOL Solana/Meteora account rent).`
     );
   }
 
@@ -150,7 +158,7 @@ async function build(connection, payer, mint) {
     mint,
     SOL_MINT,
     new BN(requiredRaw.toString()),
-    new BN(Math.round(INITIAL_SOL * LAMPORTS_PER_SOL)),
+    new BN(Math.round(initialSol * LAMPORTS_PER_SOL)),
     POOL_CONFIG,
     { lockLiquidity: true }
   );
@@ -180,12 +188,16 @@ async function build(connection, payer, mint) {
 
   // 5. Test-run the first transaction on mainnet; nothing reaches the wallet if it would fail
   const sim = await connection.simulateTransaction(txs[0]);
-  if (sim?.value?.err) return fail(explainSimulation(sim, sol));
+  if (sim?.value?.err) return fail(explainSimulation(sim, sol, MIN_REQUIRED_SOL));
 
-  return { mode: "create", poolAddress: poolAddress.toBase58(), txs };
+  return { mode: "create", poolAddress: poolAddress.toBase58(), txs, poolTokens, initialSol };
 }
 
-async function handle({ creatorWallet, tokenMint }) {
+async function handle({ creatorWallet, tokenMint, solAmount }) {
+  const initialSol = solAmount == null || solAmount === "" ? 0.01 : Number(solAmount);
+  if (!LIQUIDITY_OPTIONS.includes(initialSol)) {
+    return NextResponse.json({ error: `Starting liquidity must be one of: ${LIQUIDITY_OPTIONS.join(", ")} SOL.` }, { status: 400 });
+  }
   if (!isAddr(creatorWallet)) return NextResponse.json({ error: "Invalid creator wallet address." }, { status: 400 });
   if (!isAddr(tokenMint)) return NextResponse.json({ error: "Invalid Solana SPL token contract address." }, { status: 400 });
 
@@ -198,7 +210,7 @@ async function handle({ creatorWallet, tokenMint }) {
     return NextResponse.json({ error: "Invalid Solana address." }, { status: 400 });
   }
 
-  const out = await withRpc((connection) => build(connection, payer, mint));
+  const out = await withRpc((connection) => build(connection, payer, mint, initialSol));
   if (out.error) {
     const { status, ...body } = out;
     return NextResponse.json(body, { status });
@@ -207,6 +219,8 @@ async function handle({ creatorWallet, tokenMint }) {
   return NextResponse.json({
     mode: out.mode,
     poolAddress: out.poolAddress,
+    poolTokens: out.poolTokens || null,
+    initialSol: out.initialSol || null,
     txBase64: txListBase64[0],
     txListBase64,
   });
@@ -229,6 +243,7 @@ export async function GET(request) {
     return {
       creatorWallet: String(searchParams.get("creatorWallet") || "").trim(),
       tokenMint: String(searchParams.get("tokenMint") || "").trim(),
+      solAmount: searchParams.get("solAmount"),
     };
   });
 }
@@ -239,6 +254,7 @@ export async function POST(request) {
     return {
       creatorWallet: String(body?.creatorWallet || "").trim(),
       tokenMint: String(body?.tokenMint || "").trim(),
+      solAmount: body?.solAmount,
     };
   });
 }

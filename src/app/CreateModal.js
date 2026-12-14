@@ -92,11 +92,22 @@ function buildThemedLogoDataUrl(symbol = "SPL", name = "Token", themeId = "emera
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
-function encodeCreateMetadataV3({ name, symbol, uri }) {
+// Metaplex limits are in bytes (name 32, symbol 10, uri 200); emoji or non-Latin letters take
+// several bytes each, so cut by bytes without splitting a character, or the program rejects it.
+function cutBytes(str, max) {
   const enc = new TextEncoder();
-  const nameBytes = enc.encode(name.slice(0, 32));
-  const symBytes = enc.encode(symbol.slice(0, 10));
-  const uriBytes = enc.encode(uri.slice(0, 200));
+  let out = "";
+  for (const ch of String(str)) {
+    if (enc.encode(out + ch).length > max) break;
+    out += ch;
+  }
+  return enc.encode(out);
+}
+
+function encodeCreateMetadataV3({ name, symbol, uri }) {
+  const nameBytes = cutBytes(name, 32);
+  const symBytes = cutBytes(symbol, 10);
+  const uriBytes = cutBytes(uri, 200);
 
   const size = 1 + 4 + nameBytes.length + 4 + symBytes.length + 4 + uriBytes.length + 2 + 1 + 1 + 1 + 1 + 1;
   const buf = new Uint8Array(size);
@@ -130,7 +141,7 @@ function encodeCreateMetadataV3({ name, symbol, uri }) {
   return Buffer.from(buf.slice(0, offset));
 }
 
-export default function CreateModal({ onClose }) {
+export default function CreateModal({ onClose, onAddLiquidity }) {
   const [name, setName] = useState("");
   const [symbol, setSymbol] = useState("");
   const [description, setDescription] = useState("");
@@ -325,7 +336,18 @@ export default function CreateModal({ onClose }) {
       setStatusMsg("Confirming on Solana mainnet...");
       await connection.confirmTransaction({ signature, blockhash, lastValidBlockHeight }, "confirmed");
 
+      // Saved for "My Coins", the pool page and the Copilot. Only real facts: no price or
+      // market cap until the coin has a pool and real trades.
+      const hostedLogo = /^https?:/.test(metaJson.image || "") ? metaJson.image : "";
       const newCoinObj = {
+        mint: mintPubkey.toBase58(),
+        name: cleanName,
+        symbol: cleanSym,
+        logoUrl: hostedLogo,
+        metadataUri,
+        supply: totalMintedSupply,
+        decimals,
+        txSig: signature,
         pairAddress: mintPubkey.toBase58(),
         createdAt: Date.now(),
         isRoyalVerified: royalVerified,
@@ -336,12 +358,12 @@ export default function CreateModal({ onClose }) {
           name: cleanName,
           symbol: cleanSym,
         },
-        info: { imageUrl: effectiveLogo },
-        priceUsd: 0.0000042,
-        priceChange: { m5: 0, h1: 0, h6: 0, h24: 0 },
-        volume: { h24: 0 },
-        liquidity: { usd: 0 },
-        marketCap: Math.round(totalMintedSupply * 0.0000042),
+        info: { imageUrl: hostedLogo },
+        priceUsd: null,
+        priceChange: {},
+        volume: {},
+        liquidity: {},
+        marketCap: null,
       };
 
       try {
@@ -352,6 +374,9 @@ export default function CreateModal({ onClose }) {
         }
       } catch {}
 
+      try {
+        window.dispatchEvent(new CustomEvent("pumproyal:coin-created", { detail: { mint: mintPubkey.toBase58() } }));
+      } catch {}
       setCreatedMint(mintPubkey.toBase58());
       setTxSig(signature);
       setStatusMsg("");
@@ -386,6 +411,19 @@ export default function CreateModal({ onClose }) {
               <div className="text-emerald-200/60 text-[10px]">MINT ADDRESS (CA)</div>
               <div className="text-emerald-300 break-all font-bold">{createdMint}</div>
             </div>
+            <div className="bg-amber-500/10 border border-amber-500/40 rounded-xl p-3 text-left text-[11px] text-amber-100 leading-relaxed">
+              <b>Next step: add Meteora liquidity.</b> Your coin can't be bought or sold in Phantom, Trust or any wallet
+              until it has a pool. It takes one click on the Liquidity page.
+            </div>
+            {onAddLiquidity && (
+              <button
+                type="button"
+                onClick={() => onAddLiquidity(createdMint)}
+                className="w-full px-5 py-2.5 rounded-xl bg-emerald-500 text-black text-sm font-black"
+              >
+                Add Meteora Liquidity Now →
+              </button>
+            )}
             <div className="flex items-center justify-center gap-2 pt-2">
               <a
                 href={`https://solscan.io/tx/${txSig}`}
