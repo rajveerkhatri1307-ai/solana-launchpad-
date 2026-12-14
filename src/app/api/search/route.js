@@ -29,12 +29,15 @@ const getJson = (url, headers = {}) =>
 
 function fromPumpCoin(x) {
   const liq = num(x.canonical_pool_liquidity_usd);
+  // pump.fun also lists coins it didn't launch (program "non_launchpad", e.g. WIF): those
+  // are not on a bonding curve, whatever `complete` says
+  const launched = x.program !== "non_launchpad";
   return {
     pairAddress: x.pool_address || x.mint,
-    dexId: x.complete ? "pumpswap" : "pumpfun",
-    onCurve: !x.complete,
+    dexId: !launched ? "" : x.complete ? "pumpswap" : "pumpfun",
+    onCurve: launched && !x.complete,
     createdAt: num(x.created_timestamp),
-    isPumpMarket: true,
+    isPumpMarket: launched,
     baseToken: { address: x.mint, name: String(x.name || x.symbol || "").slice(0, 28), symbol: String(x.symbol || "").slice(0, 12) },
     info: { imageUrl: cleanLogo(x.image_uri) },
     priceUsd: num(x.price_usd),
