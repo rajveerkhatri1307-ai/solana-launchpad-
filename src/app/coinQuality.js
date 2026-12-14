@@ -47,6 +47,8 @@ export function fakeReason(c) {
   const young = ageDays == null || ageDays < 7;
 
   if (liq < 1000) return "liquidity under $1K";
+  // Liquidity parked in a pool nobody trades: the price is never tested by the market
+  if (liq >= 10000 && vol != null && vol < liq * 0.0005) return "almost no trading for its liquidity";
   if (mcap > 0) {
     const ratio = liq / mcap;
     if (young && ratio < 0.015) return "market cap not backed by liquidity";

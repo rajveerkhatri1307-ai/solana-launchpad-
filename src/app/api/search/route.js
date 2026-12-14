@@ -3,6 +3,7 @@ import { PublicKey } from "@solana/web3.js";
 import { getSolUsd } from "../solUsd";
 import { withRpc } from "../solanaRpc";
 import { curveFigures, fakeReason } from "../../coinQuality";
+import { num, cleanLogo, fromDexPair, rankSearch } from "../../searchMappers";
 
 export const dynamic = "force-dynamic";
 
@@ -19,38 +20,12 @@ const PF = "https://frontend-api-v3.pump.fun";
 const CACHE = new Map(); // q -> { at, coins }
 const TTL = 30000;
 
-const num = (v) => (v == null || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
 const getJson = (url, headers = {}) =>
   fetch(url, { headers: { Accept: "application/json", ...headers }, cache: "no-store", signal: AbortSignal.timeout(9000) })
     .then((r) => (r.ok ? r.json() : null))
     .catch(() => null);
 
-function cleanLogo(raw) {
-  const s = String(raw || "").trim();
-  if (!s || s.includes("missing")) return "";
-  if (s.startsWith("ipfs://")) return "https://gateway.pinata.cloud/ipfs/" + s.slice(7).replace(/^ipfs\//, "");
-  return s.startsWith("http") ? s : "";
-}
 
-function fromDexPair(p) {
-  const mint = p.baseToken?.address || "";
-  return {
-    pairAddress: p.pairAddress || mint,
-    dexId: p.dexId || "",
-    onCurve: p.dexId === "pumpfun",
-    createdAt: p.pairCreatedAt || null,
-    isPumpMarket: mint.endsWith("pump"),
-    baseToken: { address: mint, name: String(p.baseToken?.name || "").slice(0, 28), symbol: String(p.baseToken?.symbol || "").slice(0, 12) },
-    info: { imageUrl: cleanLogo(p.info?.imageUrl) },
-    priceUsd: num(p.priceUsd),
-    priceChange: { m5: num(p.priceChange?.m5), h1: num(p.priceChange?.h1), h6: num(p.priceChange?.h6), h24: num(p.priceChange?.h24) },
-    volume: { h24: num(p.volume?.h24) },
-    liquidity: { usd: num(p.liquidity?.usd) },
-    txns: p.txns || undefined,
-    marketCap: num(p.marketCap) ?? num(p.fdv),
-    fdv: num(p.fdv),
-  };
-}
 
 function fromPumpCoin(x) {
   const liq = num(x.canonical_pool_liquidity_usd);
@@ -163,7 +138,7 @@ export async function GET(request) {
     if (x?.chain_id !== PF_CHAIN || !x.mint) continue;
     const c = fromPumpCoin(x);
     // pump.fun's own figures win for coins on its curve; DexScreener reports those with $0 liquidity
-    if (c.onCurve && map.has(x.mint)) map.set(x.mint, { ...map.get(x.mint), ...c, info: { imageUrl: c.info.imageUrl || map.get(x.mint).info.imageUrl } });
+    if (c.onCurve && c.priceUsd > 0 && map.has(x.mint)) map.set(x.mint, { ...map.get(x.mint), ...c, info: { imageUrl: c.info.imageUrl || map.get(x.mint).info.imageUrl } });
     else put(c);
   }
   if (gt?.data) {
@@ -178,9 +153,7 @@ export async function GET(request) {
   let coins = Array.from(map.values());
   if (isMint) coins = coins.filter((c) => c.baseToken.address === q);
   // Exact ticker / name matches first, then by real 24h volume
-  const lq = key.replace(/^\$/, "");
-  const rank = (c) => ((c.baseToken.symbol || "").toLowerCase() === lq ? 2 : (c.baseToken.name || "").toLowerCase() === lq ? 1 : 0);
-  coins.sort((a, b) => rank(b) - rank(a) || (b.volume?.h24 || 0) - (a.volume?.h24 || 0));
+  rankSearch(coins, key);
   coins = coins.slice(0, 150).map((c) => {
     const why = fakeReason(c);
     return why ? { ...c, suspect: why } : c;

@@ -2,7 +2,8 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { RefreshCw, Search, LayoutGrid, List, Star, Flame, Crown, Zap, Sparkles, Rocket } from "lucide-react";
-import { isGenuine } from "./coinQuality";
+import { isGenuine, fakeReason } from "./coinQuality";
+import { fromDexPair, rankSearch } from "./searchMappers";
 import { useLiveExchangeStream } from "./useLiveExchangeStream";
 import { useEverySecondPrices, computeLiveGrowthRates } from "./useEverySecondPrices";
 import { useSolanaLiveTape } from "./useSolanaLiveTape";
@@ -84,9 +85,32 @@ export default function MarketTerminal({
     setSearchingRemote(true);
     const id = setTimeout(async () => {
       try {
-        const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`, { cache: "no-store" });
-        const json = await res.json();
-        if (Array.isArray(json?.coins)) setRemoteHits(json.coins);
+        // The server searches every source; the browser also asks DexScreener directly, so a
+        // blocked or rate-limited server never hides a real coin.
+        const enc = encodeURIComponent(q);
+        const isMint = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(q);
+        const [srv, dex] = await Promise.all([
+          fetch(`/api/search?q=${enc}`, { cache: "no-store" }).then((r) => r.json()).catch(() => null),
+          fetch(isMint ? `https://api.dexscreener.com/token-pairs/v1/solana/${enc}` : `https://api.dexscreener.com/latest/dex/search?q=${enc}`)
+            .then((r) => (r.ok ? r.json() : null))
+            .catch(() => null),
+        ]);
+        const map = new Map();
+        const put = (c) => {
+          const mint = c?.baseToken?.address;
+          if (!mint || !(c.priceUsd > 0)) return;
+          const prev = map.get(mint);
+          // keep the deepest pool; pump.fun's own figures win for coins on the curve
+          if (!prev || (!prev.onCurve && (c.liquidity?.usd || 0) > (prev.liquidity?.usd || 0))) map.set(mint, prev ? { ...c, info: { imageUrl: c.info?.imageUrl || prev.info?.imageUrl } } : c);
+        };
+        (Array.isArray(srv?.coins) ? srv.coins : []).forEach(put);
+        const pairs = Array.isArray(dex) ? dex : Array.isArray(dex?.pairs) ? dex.pairs : [];
+        pairs.filter((p) => p.chainId === "solana" && (!isMint || p.baseToken?.address === q)).forEach((p) => put(fromDexPair(p)));
+        const hits = rankSearch(Array.from(map.values()), q).slice(0, 150).map((c) => {
+          const why = fakeReason(c);
+          return why ? { ...c, suspect: why } : { ...c, suspect: undefined };
+        });
+        setRemoteHits(hits);
       } catch {} finally {
         setSearchingRemote(false);
       }
