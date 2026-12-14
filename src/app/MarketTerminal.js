@@ -306,7 +306,8 @@ export default function MarketTerminal({
     return "$" + val.toFixed(0);
   };
 
-  const isBusy = (loading && baseCoins.length === 0) || searchingRemote;
+  // A search shows its results as soon as any arrive, even while the market list is still loading
+  const isBusy = query.trim() ? searchingRemote && filtered.length === 0 : loading && baseCoins.length === 0;
 
   return (
     <div className="space-y-3">
@@ -387,7 +388,7 @@ export default function MarketTerminal({
 
       {isBusy ? (
         <div className="bg-[#08130e] border border-emerald-900/60 rounded-xl p-10 text-center text-xs text-emerald-300/70 min-h-[75vh]">
-          {searchingRemote ? "Searching all Solana & global markets..." : "Syncing unlimited Solana & Pump.fun markets..."}
+          {query.trim() ? "Searching every chain..." : "Loading live markets..."}
         </div>
       ) : visible.length === 0 ? (
         <div className="bg-[#08130e] border border-emerald-900/60 rounded-xl p-8 text-center text-xs text-emerald-200/60">
