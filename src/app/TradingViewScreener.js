@@ -9,12 +9,49 @@ export default function TradingViewScreener({ onChart }) {
 
   useEffect(() => {
     const cgUrl = "https://" + ["api", "coingecko", "com"].join(".") + "/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=25&page=1&sparkline=false&price_change_percentage=24h";
+    let dead = false;
+    // Fallback: the site's own server list (real CoinGecko / CoinPaprika figures, cached),
+    // used when CoinGecko refuses the visitor's browser.
+    const fromServer = () =>
+      fetch("/api/coins?page=1")
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          const list = Array.isArray(d) ? d : d?.coins || d?.pairs || [];
+          const seen = new Set();
+          const out = [];
+          for (const c of list) {
+            const id = c?.baseToken?.address;
+            const mc = Number(c?.marketCap);
+            const px = Number(c?.priceUsd);
+            if (!id || id.length >= 32 || !(mc > 0) || !(px > 0)) continue;
+            const key = (c.baseToken.symbol || "").toUpperCase();
+            if (seen.has(key)) continue;
+            seen.add(key);
+            const h24 = c?.priceChange?.h24;
+            out.push({
+              id: c.cgId || id,
+              symbol: c.baseToken.symbol || "",
+              name: c.baseToken.name || c.baseToken.symbol,
+              image: c?.info?.imageUrl || "",
+              current_price: px,
+              market_cap: mc,
+              total_volume: Number(c?.volume?.h24) || null,
+              circulating_supply: Number(c?.circulatingSupply) || null,
+              price_change_percentage_24h: h24 == null || h24 === "" ? null : Number(h24),
+            });
+          }
+          out.sort((a, b) => b.market_cap - a.market_cap);
+          if (!dead && out.length) setRows(out.slice(0, 25));
+        })
+        .catch(() => {});
     fetch(cgUrl)
       .then((r) => (r.ok ? r.json() : []))
       .then((list) => {
-        if (Array.isArray(list)) setRows(list);
+        if (Array.isArray(list) && list.length) { if (!dead) setRows(list); }
+        else fromServer();
       })
-      .catch(() => {});
+      .catch(fromServer);
+    return () => { dead = true; };
   }, []);
 
   const fmtUsd = (n) =>
@@ -33,7 +70,7 @@ export default function TradingViewScreener({ onChart }) {
         <table className="w-full text-left border-collapse">
           <thead>
             <tr className="bg-[#040a07] border-b border-emerald-950 text-[10px] font-bold text-emerald-200/60 uppercase">
-              <th className="py-2 pl-4 pr-2">Name ({rows.length} Matches)</th>
+              <th className="py-2 pl-4 pr-2">Name · Top by market cap</th>
               <th className="py-2 px-2 text-right">Mkt Cap</th>
               <th className="py-2 px-2 text-right">Price</th>
               <th className="py-2 px-2 text-right">Circulating</th>
@@ -43,8 +80,9 @@ export default function TradingViewScreener({ onChart }) {
           </thead>
           <tbody className="divide-y divide-emerald-950/70">
             {rows.map((c) => {
-              const pct = Number(c.price_change_percentage_24h || 0);
-              const up = pct >= 0;
+              const raw = c.price_change_percentage_24h;
+              const pct = raw == null || !Number.isFinite(Number(raw)) ? null : Number(raw);
+              const up = (pct ?? 0) >= 0;
               return (
                 <tr
                   key={c.id}
@@ -73,12 +111,15 @@ export default function TradingViewScreener({ onChart }) {
                     {c.circulating_supply ? Number(c.circulating_supply).toLocaleString("en-US", { maximumFractionDigits: 0 }) : "—"}
                   </td>
                   <td className="py-2 px-2 text-right font-bold text-emerald-100/85">{fmtUsd(c.total_volume)}</td>
-                  <td className={`py-2 pl-2 pr-4 text-right font-black ${up ? "text-emerald-400" : "text-red-400"}`}>
-                    {up ? "+" : ""}{pct.toFixed(2)}%
+                  <td className={`py-2 pl-2 pr-4 text-right font-black ${pct == null ? "text-emerald-200/50" : up ? "text-emerald-400" : "text-red-400"}`}>
+                    {pct == null ? "—" : `${up ? "+" : ""}${pct.toFixed(2)}%`}
                   </td>
                 </tr>
               );
             })}
+            {rows.length === 0 && (
+              <tr><td colSpan={6} className="py-6 text-center text-emerald-200/50 font-bold">Loading live market data…</td></tr>
+            )}
           </tbody>
         </table>
       </div>
