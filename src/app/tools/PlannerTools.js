@@ -8,9 +8,9 @@ import { ToolCard, Field, useSolPrice, usd } from "./ui";
 const num = (v, d = 0) => (Number.isFinite(Number(v)) && String(v).trim() !== "" ? Number(v) : d);
 const tiny = (n) => (n > 0 && n < 0.01 ? "$" + n.toPrecision(4) : usd(n, 4));
 
-// Real costs measured on mainnet (see CLAUDE.md): coin ≈ 0.0275 SOL, Meteora pool ≈ 0.05 SOL
+// Real costs measured on mainnet (see CLAUDE.md): coin ≈ 0.0275 SOL, Meteora pool ≈ 0.045 SOL (0.005 SOL fee)
 const COIN_SOL = { fee: 0.01, rent: 0.0175 };
-const POOL_SOL = { liquidity: 0.01, fee: 0.01, rent: 0.0273 };
+const POOL_SOL = { liquidity: 0.01, fee: 0.005, rent: 0.0273 };
 
 export default function PlannerTools() {
   const liveSol = useSolPrice();

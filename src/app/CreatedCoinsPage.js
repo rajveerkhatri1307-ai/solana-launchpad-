@@ -1,262 +1,176 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
-import { Coins, PlusCircle, BarChart2, Copy, Check, RefreshCw, CheckCircle2 } from "lucide-react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { Coins, PlusCircle, BarChart2, Copy, Check, RefreshCw, CheckCircle2, Droplets, ChevronDown, ChevronUp, AlertCircle } from "lucide-react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
-import { PublicKey } from "@solana/web3.js";
-import { TOKEN_PROGRAM_ID, getMint } from "@solana/spl-token";
+import { TOKEN_PROGRAM_ID } from "@solana/spl-token";
+import CoinLaunchDetails from "./CoinLaunchDetails";
+import MeteoraPoolPage from "./MeteoraPoolPage";
 
-const TOKEN_METADATA_PROGRAM_ID = new PublicKey("metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s");
+// My Coins: every coin this browser launched (plus coins the connected wallet mostly owns),
+// with real on-chain status. A coin without a pool gets "Create Liquidity Pool" right here;
+// a coin with a pool expands into its full details (wallet checklist, chart, holders, links).
 
-async function readOnChainMetaplexMeta(connection, mintStr) {
+const STORE = "pumproyal_created_coins";
+const isMint = (s) => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(String(s || ""));
+
+function readSaved() {
   try {
-    const mintPk = new PublicKey(mintStr);
-    const [pda] = PublicKey.findProgramAddressSync(
-      [new TextEncoder().encode("metadata"), TOKEN_METADATA_PROGRAM_ID.toBuffer(), mintPk.toBuffer()],
-      TOKEN_METADATA_PROGRAM_ID
-    );
-    const info = await connection.getAccountInfo(pda);
-    if (!info?.data || info.data.length < 100) return null;
-
-    const bytes = new Uint8Array(info.data);
-    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-    const dec = new TextDecoder();
-    let offset = 65;
-
-    const readBorshStr = () => {
-      if (offset + 4 > bytes.length) return "";
-      const len = view.getUint32(offset, true);
-      offset += 4;
-      if (len > 300 || offset + len > bytes.length) return "";
-      const s = dec.decode(bytes.slice(offset, offset + len)).replace(/\0/g, "").trim();
-      offset += len;
-      return s;
-    };
-
-    const name = readBorshStr();
-    const symbol = readBorshStr();
-    const uri = readBorshStr();
-    let image = "";
-
-    if (uri && uri.startsWith("http")) {
-      try {
-        const jRes = await fetch(uri);
-        if (jRes.ok) {
-          const j = await jRes.json();
-          if (j?.image) image = j.image;
-        }
-      } catch {}
-    }
-    return name || symbol ? { name, symbol, image } : null;
+    const list = JSON.parse(localStorage.getItem(STORE) || "[]");
+    return (Array.isArray(list) ? list : [])
+      .map((c) => ({
+        ...c,
+        mint: c?.mint || c?.baseToken?.address || "",
+        name: c?.name || c?.baseToken?.name || "",
+        symbol: c?.symbol || c?.baseToken?.symbol || "",
+        logoUrl: c?.logoUrl || (/^https?:/.test(c?.info?.imageUrl || "") ? c.info.imageUrl : ""),
+      }))
+      .filter((c) => isMint(c.mint));
   } catch {
-    return null;
+    return [];
   }
 }
 
-function fmtUsdValue(val) {
-  const n = Number(val || 0);
-  if (!n || !Number.isFinite(n)) return "$0.00";
-  if (n >= 1) return "$" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  if (n >= 0.01) return "$" + n.toFixed(4);
-  return "$" + n.toFixed(6);
-}
+const usd = (n) => {
+  const v = Number(n);
+  if (!(v > 0)) return null;
+  if (v >= 1e6) return `$${(v / 1e6).toFixed(2)}M`;
+  if (v >= 1e3) return `$${(v / 1e3).toFixed(2)}K`;
+  if (v >= 1) return `$${v.toFixed(2)}`;
+  return `$${v.toFixed(12).replace(/0+$/, "")}`;
+};
 
-export default function CreatedCoinsPage({ onOpenCreate, onChart }) {
+export default function CreatedCoinsPage({ onOpenCreate, onChart, openPoolFor = "", onPoolForHandled }) {
   const { connection } = useConnection();
   const { publicKey } = useWallet();
 
-  const [coinsList, setCoinsList] = useState([]);
-  const [holdingsMap, setHoldingsMap] = useState({});
-  const [livePricesMap, setLivePricesMap] = useState({});
-  const [verifiedPoolMap, setVerifiedPoolMap] = useState({});
+  const [coins, setCoins] = useState([]);
+  const [status, setStatus] = useState({}); // mint -> /api/verify-pool result
+  const [holdings, setHoldings] = useState({}); // mint -> tokens the connected wallet holds
   const [syncing, setSyncing] = useState(false);
-  const [copiedMint, setCopiedMint] = useState("");
+  const [copied, setCopied] = useState("");
+  const [detailsFor, setDetailsFor] = useState("");
+  const [poolFor, setPoolFor] = useState("");
+  const panelRef = useRef(null);
 
+  // Coins launched in this browser; refreshed when a new one is created
   useEffect(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem("pumproyal_created_coins") || "[]");
-      if (Array.isArray(saved)) {
-        setCoinsList(saved.filter((c) => c?.mint));
-      }
-    } catch {}
+    setCoins(readSaved());
+    const onCreated = () => setCoins(readSaved());
+    window.addEventListener("pumproyal:coin-created", onCreated);
+    return () => window.removeEventListener("pumproyal:coin-created", onCreated);
   }, []);
 
-  // 100% On-Chain Verification of Balances, Real Pool Existence & Live Prices
-  const syncOnChainTruth = useCallback(async () => {
-    if (!connection) return;
+  // Opened from the launch screen's "Add liquidity" button
+  useEffect(() => {
+    if (!isMint(openPoolFor)) return;
+    setCoins(readSaved());
+    setPoolFor(openPoolFor);
+    setDetailsFor("");
+    onPoolForHandled?.();
+    setTimeout(() => panelRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 300);
+  }, [openPoolFor, onPoolForHandled]);
+
+  const checkCoin = useCallback(async (mint) => {
+    const j = await fetch(`/api/verify-pool?mint=${mint}`, { cache: "no-store" }).then((r) => r.json()).catch(() => null);
+    if (j && !j.error) setStatus((s) => ({ ...s, [mint]: j }));
+    return j;
+  }, []);
+
+  const sync = useCallback(async () => {
     setSyncing(true);
     try {
-      const nextHoldings = {};
-      const walletTokens = [];
-
-      if (publicKey) {
-        const resp = await connection.getParsedTokenAccountsByOwner(publicKey, {
-          programId: TOKEN_PROGRAM_ID,
-        });
+      let list = readSaved();
+      const held = {};
+      if (publicKey && connection) {
+        const resp = await connection
+          .getParsedTokenAccountsByOwner(publicKey, { programId: TOKEN_PROGRAM_ID })
+          .catch(() => null);
         (resp?.value || []).forEach((acc) => {
           const info = acc?.account?.data?.parsed?.info;
-          const mint = info?.mint;
           const bal = Number(info?.tokenAmount?.uiAmount || 0);
-          if (mint && bal > 0) {
-            nextHoldings[mint] = (nextHoldings[mint] || 0) + bal;
-            if (bal >= 10000) walletTokens.push(info);
-          }
+          if (info?.mint && bal > 0) held[info.mint] = (held[info.mint] || 0) + bal;
         });
-        setHoldingsMap(nextHoldings);
+        setHoldings(held);
       }
 
-      const saved = JSON.parse(localStorage.getItem("pumproyal_created_coins") || "[]");
-      const allMints = Array.from(
-        new Set([
-          ...Object.keys(nextHoldings),
-          ...(Array.isArray(saved) ? saved.map((c) => c?.mint).filter(Boolean) : []),
-        ])
-      );
-
-      if (allMints.length === 0) {
-        setSyncing(false);
-        return;
-      }
-
-      const metaByMint = new Map();
-      const nextPrices = {};
-      const nextVerifiedPools = {};
-
-      // Verify on-chain Metaplex metadata AND real on-chain pool vault existence
-      await Promise.all(
-        allMints.slice(0, 12).map(async (m) => {
-          const [onChainMeta, largest, mintInfo] = await Promise.all([
-            readOnChainMetaplexMeta(connection, m),
-            connection.getTokenLargestAccounts(new PublicKey(m)).catch(() => null),
-            getMint(connection, new PublicKey(m)).catch(() => null),
-          ]);
-
-          if (onChainMeta) metaByMint.set(m, onChainMeta);
-
-          // Check real on-chain holder split: a live pool exists only if >=2 accounts hold tokens and top vault is not 100% creator
-          const holders = (largest?.value || []).filter((v) => Number(v.amount || 0) > 0);
-          if (holders.length >= 2 && mintInfo && Number(mintInfo.supply) > 0) {
-            const topRatio = Number(holders[0].amount) / Number(mintInfo.supply);
-            if (topRatio >= 0.5 && topRatio < 0.99) {
-              nextVerifiedPools[m] = true;
-            }
-          }
-        })
-      );
-
-      // Check real DexScreener live market price & indexed pair
-      try {
-        const dexOrigin = "https://" + ["api", "dexscreener", "com"].join(".");
-        const dRes = await fetch(`${dexOrigin}/latest/dex/tokens/${allMints.slice(0, 20).join(",")}`);
-        if (dRes.ok) {
-          const dJson = await dRes.json();
-          (dJson?.pairs || []).forEach((p) => {
-            const m = p.baseToken?.address;
-            if (m) {
-              const prev = metaByMint.get(m) || {};
-              metaByMint.set(m, {
-                name: prev.name || p.baseToken?.name || "",
-                symbol: prev.symbol || p.baseToken?.symbol || "",
-                image: prev.image || p.info?.imageUrl || "",
-              });
-              if (Number(p.priceUsd || 0) > 0) {
-                nextPrices[m] = Number(p.priceUsd);
-              }
-              if (Number(p.liquidity?.usd || 0) > 0) {
-                nextVerifiedPools[m] = true;
-              }
-            }
-          });
-        }
-      } catch {}
-
-      // Remove any unverified/fake entries from localStorage so homepage never displays fake pools
-      try {
-        const oldPools = JSON.parse(localStorage.getItem("pumproyal_listed_pools") || "[]");
-        if (Array.isArray(oldPools)) {
-          const truePools = oldPools.filter((p) => nextVerifiedPools[p?.baseToken?.address]);
-          localStorage.setItem("pumproyal_listed_pools", JSON.stringify(truePools));
-        }
-      } catch {}
-
-      setVerifiedPoolMap(nextVerifiedPools);
-      setLivePricesMap(nextPrices);
-
-      setCoinsList((prev) => {
-        const map = new Map();
-        prev.forEach((item) => {
-          if (item?.mint) map.set(item.mint, item);
-        });
-
-        walletTokens.forEach((info) => {
-          const m = info.mint;
-          const meta = metaByMint.get(m);
-          const existing = map.get(m);
-          if (!existing) {
-            map.set(m, {
-              name: meta?.name || `SPL Token (${m.slice(0, 4)}...${m.slice(-4)})`,
-              symbol: meta?.symbol || m.slice(0, 4).toUpperCase(),
-              mint: m,
-              supply: 1000000000,
-              decimals: Number(info.tokenAmount?.decimals ?? 6),
-              logoUrl: meta?.image || "",
-              createdAt: Date.now(),
-            });
-          } else if (meta) {
-            map.set(m, {
-              ...existing,
-              name: meta.name || existing.name,
-              symbol: meta.symbol || existing.symbol,
-              logoUrl: meta.image || existing.logoUrl,
-            });
-          }
-        });
-
-        const merged = Array.from(map.values());
-        try {
-          localStorage.setItem("pumproyal_created_coins", JSON.stringify(merged));
-        } catch {}
-        return merged;
+      // Check each saved coin, plus wallet tokens it holds at least half of (coins this wallet
+      // launched on another device); other tokens in the wallet aren't "my coins"
+      const known = new Set(list.map((c) => c.mint));
+      const candidates = Object.keys(held).filter((m) => !known.has(m)).slice(0, 10);
+      const results = await Promise.all([...list.map((c) => c.mint).slice(0, 20), ...candidates].map((m) => checkCoin(m)));
+      const extra = [];
+      candidates.forEach((m, i) => {
+        const r = results[list.slice(0, 20).length + i];
+        const supply = Number(r?.totalSupply || 0);
+        if (supply > 0 && held[m] / supply >= 0.5) extra.push({ mint: m, name: "", symbol: "", logoUrl: "", createdAt: Date.now() });
       });
-    } catch {} finally {
+      if (extra.length) {
+        list = [...list, ...extra];
+        try {
+          localStorage.setItem(STORE, JSON.stringify([...JSON.parse(localStorage.getItem(STORE) || "[]"), ...extra]));
+        } catch {}
+      }
+      setCoins(list);
+
+      // Fill in names/logos the browser didn't save (from the coin's real on-chain metadata)
+      list
+        .filter((c) => !c.name || !c.logoUrl)
+        .slice(0, 6)
+        .forEach(async (c) => {
+          const a = await fetch(`/api/analyzer?mint=${c.mint}`).then((r) => r.json()).catch(() => null);
+          const md = a?.safety?.metadata;
+          if (!md) return;
+          let image = "";
+          if (/^https?:/.test(md.uri || "")) {
+            image = await fetch(md.uri).then((r) => r.json()).then((j) => j?.image || "").catch(() => "");
+          }
+          setCoins((prev) => {
+            const next = prev.map((x) =>
+              x.mint === c.mint ? { ...x, name: x.name || md.name, symbol: x.symbol || md.symbol, logoUrl: x.logoUrl || image } : x
+            );
+            try {
+              const saved = JSON.parse(localStorage.getItem(STORE) || "[]");
+              localStorage.setItem(
+                STORE,
+                JSON.stringify(
+                  saved.map((x) => {
+                    const m = x?.mint || x?.baseToken?.address;
+                    const n = next.find((y) => y.mint === m);
+                    return n ? { ...x, mint: m, name: n.name, symbol: n.symbol, logoUrl: n.logoUrl } : x;
+                  })
+                )
+              );
+            } catch {}
+            return next;
+          });
+        });
+    } finally {
       setSyncing(false);
     }
-  }, [publicKey, connection]);
+  }, [publicKey, connection, checkCoin]);
 
   useEffect(() => {
-    syncOnChainTruth();
-  }, [syncOnChainTruth]);
+    sync();
+  }, [sync]);
 
-  const openCoinChart = (item) => {
-    if (!onChart) return;
-    const hasRealPool = Boolean(verifiedPoolMap[item.mint]);
-    const realPrice = livePricesMap[item.mint] || 0;
-
-    onChart({
-      pairAddress: item.mint,
-      createdAt: new Date(item.createdAt || Date.now()).toISOString(),
-      isFresh: hasRealPool,
-      isRoyalVerified: hasRealPool,
-      baseToken: {
-        address: item.mint,
-        name: item.name || "Solana Token",
-        symbol: item.symbol || "SPL",
-      },
-      info: { imageUrl: item.logoUrl || "" },
-      priceUsd: realPrice,
-      priceChange: { m5: 0, h1: 0, h6: 0, h24: 0 },
-      volume: { h24: 0 },
-      liquidity: { usd: 0 },
-      marketCap: realPrice * 1000000000,
-    });
+  const copy = (e, mint) => {
+    e.stopPropagation();
+    navigator.clipboard?.writeText(mint);
+    setCopied(mint);
+    setTimeout(() => setCopied(""), 1600);
   };
 
-  const copyAddress = (e, mint) => {
-    e.stopPropagation();
-    if (!mint) return;
-    navigator.clipboard.writeText(mint);
-    setCopiedMint(mint);
-    setTimeout(() => setCopiedMint(""), 1800);
+  const openChart = (c) => {
+    const st = status[c.mint];
+    onChart?.({
+      pairAddress: st?.pairAddress || c.mint,
+      baseToken: { address: c.mint, name: c.name || "Solana Token", symbol: c.symbol || "SPL" },
+      info: { imageUrl: c.logoUrl || "" },
+      priceUsd: st?.livePriceUsd || null,
+      marketCap: st?.liveMarketCapUsd || null,
+      liquidity: st?.liveLiquidityUsd ? { usd: st.liveLiquidityUsd } : undefined,
+    });
   };
 
   return (
@@ -264,123 +178,163 @@ export default function CreatedCoinsPage({ onOpenCreate, onChart }) {
       <div className="bg-[#08130e] border border-emerald-500/40 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xl">
         <div>
           <h2 className="font-black text-base text-white flex items-center gap-2">
-            <Coins className="w-5 h-5 text-emerald-400" /> My Coins ({coinsList.length})
+            <Coins className="w-5 h-5 text-emerald-400" /> My Coins ({coins.length})
           </h2>
           <p className="text-[11px] text-emerald-200/70 mt-0.5">
-            100% on-chain verified wallet holdings, real market values, and live charts.
+            Launch a coin, add its Meteora liquidity, and track everything wallets and traders see, all live from Solana.
           </p>
         </div>
-
         <div className="flex items-center gap-2 shrink-0">
-          {publicKey && (
-            <button
-              type="button"
-              onClick={syncOnChainTruth}
-              disabled={syncing}
-              title="Verify on-chain balances"
-              className="p-2.5 rounded-xl bg-[#040a07] hover:bg-emerald-950/60 border border-emerald-800/70 text-emerald-300 transition"
-            >
-              <RefreshCw className={`w-4 h-4 ${syncing ? "animate-spin" : ""}`} />
-            </button>
-          )}
-
+          <button
+            type="button"
+            onClick={sync}
+            disabled={syncing}
+            title="Refresh from Solana"
+            className="p-2.5 rounded-xl bg-[#040a07] hover:bg-emerald-950/60 border border-emerald-800/70 text-emerald-300 transition"
+          >
+            <RefreshCw className={`w-4 h-4 ${syncing ? "animate-spin" : ""}`} />
+          </button>
           <button
             type="button"
             onClick={onOpenCreate}
             className="inline-flex items-center justify-center gap-1.5 bg-emerald-500 hover:bg-emerald-400 text-black font-black text-xs px-4 py-2.5 rounded-xl transition shadow-lg shadow-emerald-500/20"
           >
-            <PlusCircle className="w-4 h-4" /> Create More Coin
+            <PlusCircle className="w-4 h-4" /> Launch a Coin
           </button>
         </div>
       </div>
 
-      {coinsList.length === 0 ? (
+      {coins.length === 0 ? (
         <div className="bg-[#08130e] border border-emerald-900/60 rounded-2xl p-10 text-center space-y-3">
-          <h3 className="font-black text-sm text-white">No Coins Yet</h3>
+          <h3 className="font-black text-sm text-white">No coins yet</h3>
           <p className="text-[11px] text-emerald-200/65">
-            Launch your first Solana coin to track its on-chain balance and live chart here.
+            Launch your first Solana coin, then add Meteora liquidity here to make it tradeable in Phantom, Trust and every wallet.
           </p>
           <button
             type="button"
             onClick={onOpenCreate}
             className="inline-flex items-center gap-1.5 bg-emerald-500 hover:bg-emerald-400 text-black font-black text-xs px-5 py-2.5 rounded-xl transition"
           >
-            <PlusCircle className="w-4 h-4" /> Create More Coin
+            <PlusCircle className="w-4 h-4" /> Launch a Coin
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          {coinsList.map((item, idx) => {
-            const mint = item.mint || "";
-            const heldTokens = holdingsMap[mint] ?? 0;
-            const unitPrice = livePricesMap[mint] || 0;
-            const hasRealPool = Boolean(verifiedPoolMap[mint]);
-            const holdingUsdValue = heldTokens * unitPrice;
+        <div className="space-y-3">
+          {coins.map((c) => {
+            const st = status[c.mint];
+            const hasPool = Boolean(st?.meteoraPoolAddress || (st?.pairAddress && st.pairAddress !== c.mint));
+            const checking = !st;
+            const held = holdings[c.mint] || 0;
+            const value = held * Number(st?.livePriceUsd || 0);
+            const stats = [
+              ["You hold", held > 0 ? `${held.toLocaleString("en-US", { maximumFractionDigits: 0 })} ${c.symbol ? "$" + c.symbol : ""}` : null],
+              ["Value", usd(value)],
+              ["Price", usd(st?.livePriceUsd)],
+              ["Market cap", usd(st?.liveMarketCapUsd)],
+              ["Liquidity", usd(st?.liveLiquidityUsd)],
+            ].filter(([, v]) => v);
+            const showDetails = detailsFor === c.mint;
+            const showPool = poolFor === c.mint;
 
             return (
-              <div
-                key={mint || idx}
-                onClick={() => openCoinChart(item)}
-                className="bg-[#08130e] hover:border-emerald-400/70 border border-emerald-500/40 rounded-2xl p-4 space-y-3 shadow-lg cursor-pointer transition"
-              >
-                <div className="flex items-center justify-between gap-2">
+              <div key={c.mint} className="bg-[#08130e] border border-emerald-500/40 rounded-2xl p-4 space-y-3 shadow-lg">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
-                    {item.logoUrl ? (
-                      <img src={item.logoUrl} alt={item.symbol} className="w-12 h-12 rounded-xl object-cover border border-emerald-400/60 shrink-0" />
+                    {c.logoUrl ? (
+                      <img src={c.logoUrl} alt={c.symbol} className="w-12 h-12 rounded-xl object-cover border border-emerald-400/60 shrink-0" />
                     ) : (
                       <div className="w-12 h-12 rounded-xl bg-emerald-500/20 border border-emerald-400/60 flex items-center justify-center font-black text-emerald-300 text-base shrink-0">
-                        {(item.symbol || "SP").slice(0, 2).toUpperCase()}
+                        {(c.symbol || "SP").slice(0, 2).toUpperCase()}
                       </div>
                     )}
                     <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <h3 className="font-black text-sm text-white truncate">
-                          {item.name} <span className="text-emerald-400">(${item.symbol})</span>
+                          {c.name || "Loading name..."} {c.symbol && <span className="text-emerald-400">(${c.symbol})</span>}
                         </h3>
-                        {hasRealPool && (
-                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/50 text-emerald-300 font-black text-[9px] shrink-0">
-                            <CheckCircle2 className="w-2.5 h-2.5" /> Pool Live
+                        {checking ? (
+                          <span className="text-[9px] text-emerald-200/50">checking on-chain...</span>
+                        ) : hasPool ? (
+                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/50 text-emerald-300 font-black text-[9px]">
+                            <CheckCircle2 className="w-2.5 h-2.5" /> Pool live · tradeable
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-amber-300 font-black text-[9px]">
+                            <AlertCircle className="w-2.5 h-2.5" /> No pool yet · not tradeable
                           </span>
                         )}
                       </div>
                       <button
                         type="button"
-                        onClick={(e) => copyAddress(e, mint)}
+                        onClick={(e) => copy(e, c.mint)}
                         className="inline-flex items-center gap-1 text-[10px] font-mono text-emerald-200/70 hover:text-emerald-300 mt-0.5"
                       >
-                        <span>{mint.slice(0, 6)}...{mint.slice(-6)}</span>
-                        {copiedMint === mint ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                        <span>{c.mint.slice(0, 6)}...{c.mint.slice(-6)}</span>
+                        {copied === c.mint ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
                       </button>
                     </div>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      openCoinChart(item);
-                    }}
-                    className="inline-flex items-center gap-1.5 bg-emerald-500 hover:bg-emerald-400 text-black font-black text-xs px-3.5 py-2 rounded-xl shrink-0 transition"
-                  >
-                    <BarChart2 className="w-4 h-4" />
-                    <span>Chart</span>
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {!checking && !hasPool && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPoolFor(showPool ? "" : c.mint);
+                          setDetailsFor("");
+                        }}
+                        className="inline-flex items-center gap-1.5 bg-emerald-500 hover:bg-emerald-400 text-black font-black text-xs px-3.5 py-2 rounded-xl transition shadow-lg shadow-emerald-500/20"
+                      >
+                        <Droplets className="w-4 h-4" /> {showPool ? "Close" : "Create Liquidity Pool"}
+                      </button>
+                    )}
+                    {hasPool && (
+                      <button
+                        type="button"
+                        onClick={() => openChart(c)}
+                        className="inline-flex items-center gap-1.5 bg-emerald-500 hover:bg-emerald-400 text-black font-black text-xs px-3.5 py-2 rounded-xl transition"
+                      >
+                        <BarChart2 className="w-4 h-4" /> Chart
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDetailsFor(showDetails ? "" : c.mint);
+                        setPoolFor("");
+                      }}
+                      className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-[#040a07] border border-emerald-800 text-emerald-300 hover:text-white font-bold text-xs"
+                    >
+                      Details {showDetails ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                    </button>
+                  </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2 bg-[#040a07] border border-emerald-900/70 rounded-xl p-3">
-                  <div>
-                    <span className="text-[10px] text-emerald-200/60 block">Tokens You Hold</span>
-                    <b className="text-xs font-mono text-white">
-                      {heldTokens.toLocaleString("en-US", { maximumFractionDigits: 0 })} ${item.symbol}
-                    </b>
+                {stats.length > 0 && (
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 bg-[#040a07] border border-emerald-900/70 rounded-xl p-3">
+                    {stats.map(([k, v]) => (
+                      <div key={k}>
+                        <span className="text-[10px] text-emerald-200/60 block">{k}</span>
+                        <b className="text-xs font-mono text-white">{v}</b>
+                      </div>
+                    ))}
                   </div>
-                  <div className="text-right">
-                    <span className="text-[10px] text-emerald-200/60 block">Your Holding Value</span>
-                    <b className="text-sm font-mono text-emerald-400">
-                      {unitPrice > 0 ? fmtUsdValue(holdingUsdValue) : "$0.00 (No Pool Yet)"}
-                    </b>
+                )}
+
+                {showDetails && (
+                  <CoinLaunchDetails mint={c.mint} name={c.name} symbol={c.symbol} logoUrl={c.logoUrl} onOpenAnalyzer={onChart} />
+                )}
+
+                {showPool && (
+                  <div ref={panelRef} className="border-t border-emerald-900/60 pt-3">
+                    <MeteoraPoolPage
+                      initialMint={c.mint}
+                      onChart={onChart}
+                      onOpenCreate={onOpenCreate}
+                      onPoolCreated={(m) => checkCoin(m)}
+                    />
                   </div>
-                </div>
+                )}
               </div>
             );
           })}

@@ -65,8 +65,15 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   (`treasury.js`, never skipped). The pool takes 80% of total supply (800M for a 1B coin) plus starting SOL the
   creator picks (0.01–5 SOL, `LIQUIDITY_OPTIONS` in the route and the page). The page checks tradeability with a
   live Jupiter quote (`lite-api.jup.ag`), which Phantom/Trust use for swaps.
-- With 0.01 SOL liquidity a pool costs about 0.05 SOL in total (measured by simulation); the route simulates before
+- pump.royal's pool fee is 0.005 SOL (`SERVICE_FEE_SOL` in the route, `FIXED_FEE_SOL` on the page). With 0.01 SOL
+  liquidity a pool costs about 0.045 SOL in total (measured by simulation); the route simulates before
   returning transactions, and the page re-sends signed transactions until confirmed.
+
+- My Coins (`CreatedCoinsPage.js`) lists launched coins with real status from `/api/verify-pool`; a coin without a
+  pool gets "Create Liquidity Pool" inline (embeds `MeteoraPoolPage` with `initialMint`), and the launch screen's
+  "Add Meteora Liquidity Now" opens it there. `CoinLaunchDetails.js` (My Coins details and the post-pool screen)
+  shows what wallets see (metadata, logo, authorities, pool, Jupiter quote, DexScreener), a real 5m chart, holders
+  and Meteora/Solscan/DexScreener/Jupiter links.
 
 ## Tools tab (paid)
 

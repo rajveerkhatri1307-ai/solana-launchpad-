@@ -18,15 +18,15 @@ const COMPUTE_BUDGET = ComputeBudgetProgram.programId.toBase58();
 const POOL_CONFIG = new PublicKey(process.env.METEORA_POOL_CONFIG || "87umT3FP4ezojp6p1e5ALXGSJWmn3h7pusmuk6t3o3Jg");
 const FALLBACK_TREASURY = "14jfSysw4Gds2SzNf7oP1AXLEC7ePJC79MG9gnGemAxj";
 
-const SERVICE_FEE_SOL = 0.01;
+const SERVICE_FEE_SOL = 0.005; // pump.royal pool fee
 // Starting SOL the creator puts in the pool (their choice; more SOL = deeper, easier-to-trade pool)
 const LIQUIDITY_OPTIONS = [0.01, 0.1, 0.25, 0.5, 1, 2, 5];
 // The pool gets 80% of the coin's total supply (800M for a 1B coin). Coins made on pump.royal
 // give 99% to the creator and 1% to the platform, so the creator keeps 19%.
 const POOL_SHARE = 0.8;
 // Measured by simulation: ~0.027 SOL rent for vault + pool + LP accounts + lock escrow,
-// plus the 0.01 fee and priority fees, on top of the starting liquidity.
-const OVERHEAD_SOL = 0.04;
+// plus the 0.005 fee and priority fees, on top of the starting liquidity.
+const OVERHEAD_SOL = 0.035;
 const CU_LIMIT = 600000;
 const CU_PRICE = 250000; // micro-lamports per CU (~0.00015 SOL per transaction)
 
@@ -146,7 +146,7 @@ async function build(connection, payer, mint, initialSol) {
   if (sol < MIN_REQUIRED_SOL) {
     return fail(
       `Not enough SOL: your wallet has ${sol.toFixed(4)} SOL, and creating the pool needs about ${MIN_REQUIRED_SOL} SOL ` +
-        `(${initialSol} SOL liquidity + 0.01 SOL fee + ~0.03 SOL Solana/Meteora account rent).`
+        `(${initialSol} SOL liquidity + 0.005 SOL fee + ~0.03 SOL Solana/Meteora account rent).`
     );
   }
 

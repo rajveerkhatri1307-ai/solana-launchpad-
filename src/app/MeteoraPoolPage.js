@@ -5,7 +5,7 @@ import { Droplets, Lock, ShieldCheck, CheckCircle2, Sparkles, AlertCircle, Copy,
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { PublicKey, Transaction } from "@solana/web3.js";
 import { getMint } from "@solana/spl-token";
-import InteractiveChartCanvas from "./InteractiveChartCanvas";
+import CoinLaunchDetails from "./CoinLaunchDetails";
 
 const TOKEN_METADATA_PROGRAM_ID = new PublicKey("metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s");
 
@@ -15,7 +15,7 @@ const LIQUIDITY_OPTIONS = [0.01, 0.1, 0.25, 0.5, 1, 2, 5];
 const FIXED_POOL_PERCENT = 80;
 const DEFAULT_TOTAL_SUPPLY = 1000000000; // 99% to the creator, 1% platform allocation
 const POOL_SHARE = 0.8; // 80% of total supply (same as the pool route)
-const FIXED_FEE_SOL = 0.01;
+const FIXED_FEE_SOL = 0.005; // must match SERVICE_FEE_SOL in api/meteora-pool/route.js
 const ESTIMATED_NETWORK_RENT_SOL = 0.03; // measured: vault + pool + LP accounts + lock escrow rent, plus priority fees
 const SOL_MINT = "So11111111111111111111111111111111111111112";
 const fmtTokens = (n) =>
@@ -133,7 +133,7 @@ function fmtTinyUsd(val) {
   return "$" + n.toFixed(11);
 }
 
-export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
+export default function MeteoraPoolPage({ onOpenCreate, onChart, initialMint = "", onPoolCreated }) {
   const { connection } = useConnection();
   const { publicKey, signTransaction, signAllTransactions, sendTransaction } = useWallet();
 
@@ -152,7 +152,6 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
   const [errorMsg, setErrorMsg] = useState("");
 
   const [livePoolDashboard, setLivePoolDashboard] = useState(null);
-  const [holdersList, setHoldersList] = useState([]);
   const [copiedKey, setCopiedKey] = useState("");
 
   // Coins this browser created; refreshed when a new coin is launched while this page is open
@@ -162,6 +161,7 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
         const list = normalizeSaved(JSON.parse(localStorage.getItem("pumproyal_created_coins") || "[]"));
         setSavedCoins(list);
         if (selectMint) setMintAddress(selectMint);
+        else if (initialMint) setMintAddress(initialMint);
         else if (list.length > 0) setMintAddress((cur) => cur || list[0].mint);
       } catch {}
     };
@@ -190,38 +190,6 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
     })();
   }, []);
 
-  // Poll real 1m candles for the freshly created pool (no placeholder bars)
-  const dashMint = livePoolDashboard?.coin?.baseToken?.address || "";
-  const dashPair = livePoolDashboard?.coin?.pairAddress || "";
-  useEffect(() => {
-    if (!dashMint) return;
-    let cancelled = false;
-    const load = async () => {
-      try {
-        const qs = new URLSearchParams({ mint: dashMint, pair: dashPair !== dashMint ? dashPair : "", tf: "1m" });
-        const res = await fetch(`/api/chart-candles?${qs.toString()}`, { cache: "no-store" });
-        if (!res.ok) return;
-        const j = await res.json();
-        const realBars = (Array.isArray(j?.candles) ? j.candles : []).map((c) => ({
-          t: c.time,
-          o: c.open,
-          h: c.high,
-          l: c.low,
-          c: c.close,
-          v: c.volume,
-        }));
-        if (!cancelled && realBars.length > 0) {
-          setLivePoolDashboard((prev) => (prev ? { ...prev, bars: realBars } : prev));
-        }
-      } catch {}
-    };
-    load();
-    const id = setInterval(load, 15000);
-    return () => {
-      cancelled = true;
-      clearInterval(id);
-    };
-  }, [dashMint, dashPair]);
 
   const cleanMint = mintAddress.trim();
 
@@ -285,37 +253,6 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
   const startingMarketCapUsd = initialPriceUsd * totalSupply;
   const startingLiquidityUsd = solLiquidity * solPriceUsd * 2;
   const finalTotalUsd = FINAL_TOTAL_PAYMENT_SOL * solPriceUsd;
-
-  const loadOnChainHolders = async (mintStr) => {
-    try {
-      const mintPk = new PublicKey(mintStr);
-      const [largest, mintInfo] = await Promise.all([
-        connection.getTokenLargestAccounts(mintPk),
-        getMint(connection, mintPk),
-      ]);
-      const dec = mintInfo.decimals || 6;
-      const rawList = largest?.value || [];
-      const rows = rawList
-        .map((acc, idx) => {
-          const uiAmt = Number(acc.amount || 0) / Math.pow(10, dec);
-          const pct = (uiAmt / totalSupply) * 100;
-          return {
-            rank: idx + 1,
-            address: acc.address.toBase58(),
-            amount: uiAmt,
-            pct,
-            tag:
-              idx === 0 && pct >= 50 && rawList.length >= 2
-                ? "Market Liquidity Pool (80%)"
-                : idx <= 1
-                ? "Creator Equity Share (20%)"
-                : "Holder",
-          };
-        })
-        .filter((r) => r.amount > 0);
-      setHoldersList(rows);
-    } catch {}
-  };
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -434,9 +371,6 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
 
       const resolvedMeta = tokenPreview || (await resolveTokenIdentity(connection, cleanMint, savedCoins));
 
-      // Chart starts empty and fills with real on-chain candles once the pool trades
-      const p0 = initialPriceUsd; // starting SOL / pool tokens at the real SOL price (0 if unknown)
-      const initBars = [];
 
       const listedEntry = {
         pairAddress: verifyCheck?.pairAddress || json.poolAddress || cleanMint,
@@ -449,11 +383,12 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
           symbol: resolvedMeta.symbol,
         },
         info: { imageUrl: resolvedMeta.image },
-        priceUsd: p0,
-        priceChange: { m5: 0, h1: 0, h6: 0, h24: 0 },
-        volume: { h24: 0 }, // brand-new pool: no trades yet
-        liquidity: { usd: Number(startingLiquidityUsd.toFixed(2)) },
-        marketCap: Number(startingMarketCapUsd.toFixed(2)),
+        // Real figures only: price, liquidity and market cap come from DexScreener/the pool once indexed
+        priceUsd: verifyCheck?.livePriceUsd || null,
+        priceChange: {},
+        volume: {},
+        liquidity: verifyCheck?.liveLiquidityUsd ? { usd: verifyCheck.liveLiquidityUsd } : {},
+        marketCap: verifyCheck?.liveMarketCapUsd || null,
       };
 
       try {
@@ -474,12 +409,11 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
       setLivePoolDashboard({
         txSig: finalSig,
         coin: listedEntry,
-        bars: initBars,
         vaultAddress: verifyCheck?.meteoraPoolAddress || json.poolAddress || "",
       });
 
-      loadOnChainHolders(cleanMint);
       runJupiterCheck(cleanMint, 8);
+      onPoolCreated?.(cleanMint, json.poolAddress || "");
     } catch (err) {
       setErrorMsg(err?.message || "Pool creation failed or was cancelled.");
     } finally {
@@ -535,7 +469,7 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
   ) : null;
 
   if (livePoolDashboard) {
-    const { txSig, coin, bars, vaultAddress } = livePoolDashboard;
+    const { txSig, coin, vaultAddress } = livePoolDashboard;
     const mint = coin.baseToken.address;
 
     return (
@@ -609,77 +543,13 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
           </div>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
-          <div className="bg-[#08130e] border border-emerald-900/60 rounded-xl p-3">
-            <span className="text-[10px] text-emerald-200/60 block">Live Token Price</span>
-            <b className="text-xs font-mono text-emerald-400">{fmtTinyUsd(coin.priceUsd)}</b>
-          </div>
-          <div className="bg-[#08130e] border border-emerald-900/60 rounded-xl p-3">
-            <span className="text-[10px] text-emerald-200/60 block">Market Cap</span>
-            <b className="text-sm text-white">${Number(coin.marketCap || 0).toFixed(2)}</b>
-          </div>
-          <div className="bg-[#08130e] border border-emerald-900/60 rounded-xl p-3">
-            <span className="text-[10px] text-emerald-200/60 block">Total Liquidity</span>
-            <b className="text-sm text-emerald-300">${Number(coin.liquidity?.usd || 0).toFixed(2)}</b>
-          </div>
-          <div className="bg-[#08130e] border border-emerald-900/60 rounded-xl p-3">
-            <span className="text-[10px] text-emerald-200/60 block">Market / Creator Split</span>
-            <b className="text-xs text-white">80% Pool / {creatorKeepsPct}% You</b>
-          </div>
-          <div className="bg-[#08130e] border border-emerald-900/60 rounded-xl p-3">
-            <span className="text-[10px] text-emerald-200/60 block">Fixed Total Supply</span>
-            <b className="text-xs font-mono text-white">1,000,000,000</b>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-          <div className="lg:col-span-2 bg-[#08130e] border border-emerald-900/60 rounded-2xl p-3.5 space-y-2 shadow-xl">
-            <div className="flex items-center justify-between">
-              <span className="font-black text-xs text-white flex items-center gap-1.5">
-                <BarChart2 className="w-4 h-4 text-emerald-400" /> {coin.baseToken.symbol} / SOL Live Launch Chart
-              </span>
-              <span className="text-[10px] text-emerald-300/75 font-bold">1M Intraday Candlesticks</span>
-            </div>
-            <div className="bg-[#040a07] border border-emerald-900/60 rounded-xl p-2">
-              <InteractiveChartCanvas bars={bars} chartType="candles" up={true} />
-            </div>
-          </div>
-
-          <div className="bg-[#08130e] border border-emerald-900/60 rounded-2xl p-3.5 space-y-2.5 shadow-xl">
-            <div className="flex items-center justify-between">
-              <span className="font-black text-xs text-white flex items-center gap-1.5">
-                <Users className="w-4 h-4 text-emerald-400" /> On-Chain Holders ({holdersList.length})
-              </span>
-              <span className="text-[10px] text-emerald-400 font-bold">Live Solana RPC</span>
-            </div>
-
-            {holdersList.length === 0 ? (
-              <div className="py-10 text-center text-[11px] text-emerald-200/60">
-                Fetching on-chain token holder accounts...
-              </div>
-            ) : (
-              <div className="divide-y divide-emerald-950/80">
-                {holdersList.map((h) => (
-                  <div key={h.address} className="py-2 flex items-center justify-between gap-2 text-[11px]">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <span className="font-black text-emerald-400">#{h.rank}</span>
-                        <span className="font-mono text-white truncate">{h.address.slice(0, 5)}...{h.address.slice(-4)}</span>
-                      </div>
-                      <span className="text-[9px] text-emerald-200/65 block">{h.tag}</span>
-                    </div>
-                    <div className="text-right shrink-0">
-                      <b className="text-white block">{h.pct.toFixed(1)}%</b>
-                      <span className="text-[9px] text-emerald-200/60">
-                        {h.amount.toLocaleString("en-US", { maximumFractionDigits: 0 })}
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
+        <CoinLaunchDetails
+          mint={mint}
+          name={coin.baseToken.name}
+          symbol={coin.baseToken.symbol}
+          logoUrl={coin.info?.imageUrl || ""}
+          onOpenAnalyzer={onChart}
+        />
       </div>
     );
   }
@@ -692,7 +562,7 @@ export default function MeteoraPoolPage({ onOpenCreate, onChart }) {
             <Droplets className="w-5 h-5 text-emerald-400" /> Fixed-Price Meteora Liquidity Pool Launcher
           </h2>
           <p className="text-[11px] text-emerald-200/70 mt-0.5">
-            Standardized 1-Click Launch: <b>80% Market Pool ({fmtTokens(poolTokens)})</b> • <b>{creatorKeepsPct}% You Keep ({fmtTokens(creatorKeeps)})</b> • <b>1% Platform</b> • <b>{solLiquidity} SOL Liquidity</b> • <b>0.01 SOL Fixed Fee</b>.
+            Standardized 1-Click Launch: <b>80% Market Pool ({fmtTokens(poolTokens)})</b> • <b>{creatorKeepsPct}% You Keep ({fmtTokens(creatorKeeps)})</b> • <b>1% Platform</b> • <b>{solLiquidity} SOL Liquidity</b> • <b>0.005 SOL Fee</b>.
           </p>
         </div>
 

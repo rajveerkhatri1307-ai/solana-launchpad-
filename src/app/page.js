@@ -26,6 +26,8 @@ export default function HomePage() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
+  const [liquidityMint, setLiquidityMint] = useState(""); // coin to open "Create Liquidity Pool" for on My Coins
+  const clearLiquidityMint = useCallback(() => setLiquidityMint(""), []);
   const [chartCoin, setChartCoin] = useState(null);
 
   const masterCoinsRef = useRef(new Map());
@@ -227,6 +229,8 @@ export default function HomePage() {
           <CreatedCoinsPage
             onOpenCreate={() => setShowCreate(true)}
             onChart={setChartCoin}
+            openPoolFor={liquidityMint}
+            onPoolForHandled={clearLiquidityMint}
           />
         )}
       </main>
@@ -236,9 +240,10 @@ export default function HomePage() {
       {showCreate && (
         <CreateModal
           onClose={() => setShowCreate(false)}
-          onAddLiquidity={() => {
+          onAddLiquidity={(mint) => {
             setShowCreate(false);
-            setSection("pool");
+            setLiquidityMint(mint || "");
+            setSection("portfolio");
           }}
         />
       )}

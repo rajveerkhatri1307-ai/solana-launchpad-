@@ -50,7 +50,7 @@ Creating a coin ("Start a New Coin" / Launch button):
 Meteora pool (Liquidity Pool page):
 - Meteora Dynamic AMM pool pairing **80% of the creator's supply (800,000,000 for a 1B coin)** with starting SOL the creator picks (0.01, 0.1, 0.25, 0.5, 1, 2 or 5 SOL; default 0.01), 1% trading fee. Once live it's tradeable in Phantom, Trust, Solflare etc. (they swap through Jupiter); the page confirms this with a live Jupiter quote. Jupiter lists new pools instantly but re-checks liquidity after a coin's first weeks, so deeper pools stay routable.
 - The creator's LP is **locked permanently** (two transactions approved together).
-- Total cost about **0.05 SOL** with 0.01 SOL liquidity (liquidity + 0.01 site fee + ~0.027 Meteora/Solana rent + priority fees); add the extra starting SOL if more is chosen. Keep about 0.1 SOL in the wallet for coin + pool.
+- Total cost about **0.045 SOL** with 0.01 SOL liquidity (liquidity + **0.005 SOL pump.royal fee** + ~0.027 Meteora/Solana rent + priority fees); add the extra starting SOL if more is chosen. Keep about 0.1 SOL in the wallet for coin + pool.
 - Needs the wallet that holds the pool's tokens; a coin isn't tradeable anywhere until it has a pool; freeze authority must be revoked; Token-2022 coins are not supported by Meteora's pools.
 
 King of the Hill: pin any Solana token to the #1 banner for 24 hours for **0.4 SOL** from the Pro Hub (or +1 SOL as a launch option).
@@ -66,7 +66,7 @@ Every tool that sends a transaction test-runs it on Solana first, so a failing a
 
 Why people choose pump.royal (state these honestly; never invent competitor prices or statistics):
 - Everything in one place: create a coin, open a locked Meteora pool, chart and track it, and run 47 creator tools, without hopping between sites.
-- Low, transparent costs: ~0.028 SOL for a coin, ~0.05 SOL for a pool, flat-priced tools pass.
+- Low, transparent costs: ~0.028 SOL for a coin, ~0.045 SOL for a pool, flat-priced tools pass.
 - Creators keep their whole supply instead of selling into a bonding curve, and safety defaults (revoked authorities, permanently locked LP) build buyer trust.
 - Real market data only, with pro charts down to 15-second candles.
 
