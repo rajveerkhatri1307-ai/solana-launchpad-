@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft, Star, Copy, Check, ExternalLink, ShieldCheck, ShieldAlert, Activity, Users, Layers,
   BarChart3, Target, Gauge, Droplets, Clock, TrendingUp, TrendingDown, Minus, Share2, RefreshCw, ChevronDown,
@@ -10,7 +10,7 @@ import AnalyzerChart from "./AnalyzerChart";
 import ChartAlertsCard from "./ChartAlertsCard";
 import LiveTradesList from "./LiveTradesList";
 import { useLiveCandleStream, applyLiveTickToCandles, TF_SECONDS } from "./useLiveCandleStream";
-import { useChartHistory, TIMEFRAMES, BINANCE_SYMBOLS } from "./useChartHistory";
+import { useChartHistory, TIMEFRAMES, BINANCE_SOLANA_MINTS } from "./useChartHistory";
 import { formatExactPrice } from "./chartHelpers";
 import { cleanCandles, technicalRead, keyLevels, volumeProfile } from "./analyzerMath";
 import { fakeReason } from "./coinQuality";
@@ -82,6 +82,8 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
   const [liveMcap, setLiveMcap] = useState(0);
   const [liveH24, setLiveH24] = useState(null);
   const [resolvedPool, setResolvedPool] = useState("");
+  const pickedPool = useRef(false); // the visitor chose a pool from the list
+  const [chartSource, setChartSource] = useState("");
   const [poolStats, setPoolStats] = useState(null);
   const [copied, setCopied] = useState("");
   const [intel, setIntel] = useState(null);
@@ -94,8 +96,7 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
   const activePool = resolvedPool || initialPair;
   const isSolana = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(addr);
   const isWatched = watchlist.includes(addr);
-  const initMcap = Number(coin?.marketCap || coin?.fdv || 0);
-  const useBinanceSource = !isSolana || (initMcap >= 50000000 && BINANCE_SYMBOLS.has(sym));
+  const useBinanceSource = !isSolana || Boolean(BINANCE_SOLANA_MINTS[addr]);
 
   useEffect(() => {
     if (!coin) return;
@@ -103,6 +104,8 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
     setLiveMcap(Number(coin.marketCap || coin.fdv || 0));
     setLiveH24(num(coin.priceChange?.h24));
     setResolvedPool(initialPair);
+    pickedPool.current = false;
+    setChartSource("");
     setCandles([]);
     setTf("1d");
     setEffectiveTf("1d");
@@ -133,7 +136,7 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
     setEffectiveTf(tf);
   }, [tf]);
 
-  useChartHistory({ coin, addr, sym, tf, activePool, isSolana, useBinanceSource, setResolvedPool, setCandles, setLoadingChart, setEffectiveTf });
+  useChartHistory({ coin, addr, sym, tf, activePool, isSolana, useBinanceSource, setResolvedPool, setCandles, setLoadingChart, setEffectiveTf, setSource: setChartSource });
 
   const onTick = useCallback(
     (tick) => {
@@ -147,7 +150,9 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
     },
     [effectiveTf, resolvedPool]
   );
-  useLiveCandleStream({ addr: coin ? addr : "", symbol: sym, pair: useBinanceSource ? `${sym}USDT` : activePool, isSolana: !useBinanceSource && isSolana, onTick });
+  // Live updates follow where the candles really came from (Binance can be blocked in some countries)
+  const binanceLive = useBinanceSource && chartSource !== "dex";
+  useLiveCandleStream({ addr: coin ? addr : "", symbol: sym, pair: binanceLive ? `${BINANCE_SOLANA_MINTS[addr] || sym}USDT` : activePool, isSolana: !binanceLive && isSolana, onTick });
 
   // On-chain safety, holders and every pool (refreshed each minute)
   useEffect(() => {
@@ -169,6 +174,24 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
       clearInterval(id);
     };
   }, [coin, addr, isSolana]);
+
+  // Chart the coin's deepest pool (where its price is really set), unless the visitor picked one
+  useEffect(() => {
+    if (pickedPool.current || binanceLive) return;
+    const list = (intel?.pools || []).filter((p) => p.pair && p.liquidityUsd > 0);
+    const deepest = list[0];
+    if (!deepest || deepest.pair === activePool) return;
+    const current = list.find((p) => p.pair === activePool);
+    if (!current || deepest.liquidityUsd > current.liquidityUsd * 1.5) setResolvedPool(deepest.pair);
+  }, [intel, activePool, binanceLive]);
+
+  // A different pool's candles never mix with the previous pool's
+  const shownPool = useRef("");
+  useEffect(() => {
+    if (binanceLive) return;
+    if (shownPool.current && shownPool.current !== activePool) setCandles([]);
+    shownPool.current = activePool;
+  }, [activePool, binanceLive]);
 
   const clean = useMemo(() => cleanCandles(candles), [candles]);
   const read = useMemo(() => technicalRead(clean), [clean]);
@@ -274,7 +297,7 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
               </div>
               <div className="flex items-center gap-2 text-[10px] font-mono text-emerald-200/50">
                 {main?.dex && <span className="uppercase">{main.dex}</span>}
-                {useBinanceSource && <span className="text-amber-300">Binance feed</span>}
+                {chartSource === "binance" && <span className="text-amber-300">Binance feed</span>}
                 <span>Age {ageText(createdMs)}</span>
               </div>
             </div>
@@ -388,7 +411,7 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
                   Not enough {tfLabel(tf)} history yet. Showing real {tfLabel(effectiveTf)} candles.
                 </div>
               )}
-              <AnalyzerChart candles={candles} loading={loadingChart} supplyMultiplier={supplyMultiplier} intervalSec={TF_SECONDS[effectiveTf] || 60} />
+              <AnalyzerChart candles={candles} loading={loadingChart} supplyMultiplier={supplyMultiplier} intervalSec={TF_SECONDS[effectiveTf] || 60} emptyText={isSolana ? "" : "Binance could not be reached from this network. Real candles load on the next refresh (20s)."} />
             </section>
 
             {/* Technical read under the chart */}
@@ -580,7 +603,10 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
                       <button
                         key={p.pair}
                         type="button"
-                        onClick={() => setResolvedPool(p.pair)}
+                        onClick={() => {
+                          pickedPool.current = true;
+                          setResolvedPool(p.pair);
+                        }}
                         className={`w-full text-left px-2 py-1.5 rounded-lg border text-[10px] font-mono transition ${p.pair === activePool ? "border-emerald-500/60 bg-emerald-500/10" : "border-emerald-900/50 bg-[#030806] hover:border-emerald-700"}`}
                       >
                         <div className="flex justify-between">

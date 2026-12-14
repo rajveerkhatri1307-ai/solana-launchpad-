@@ -2,8 +2,35 @@
 
 import React, { useEffect, useState } from "react";
 import { Columns, LayoutGrid, RefreshCw } from "lucide-react";
-import InteractiveChartCanvas from "./InteractiveChartCanvas";
+import AnalyzerChart from "./AnalyzerChart";
 import { formatExactPrice } from "./chartHelpers";
+import { fetchBinanceKlines } from "./useChartHistory";
+import { normalizeRealCandles } from "./chartNormalization";
+
+// Binance 24h tickers; data-api.binance.vision is Binance's public mirror where api.binance.com is blocked
+async function fetchTickers() {
+  for (const host of ["https://api.binance.com", "https://data-api.binance.vision"]) {
+    try {
+      const r = await fetch(`${host}/api/v3/ticker/24hr`, { signal: AbortSignal.timeout(8000) });
+      if (!r.ok) continue;
+      const all = await r.json();
+      if (Array.isArray(all) && all.length > 0) return all;
+    } catch {}
+  }
+  return null;
+}
+
+const toCandles = (rows) =>
+  normalizeRealCandles(
+    rows.map((k) => ({
+      time: Math.floor(Number(k[0]) / 1000),
+      open: Number(k[1]),
+      high: Number(k[2]),
+      low: Number(k[3]),
+      close: Number(k[4]),
+      volume: Number(k[7] || 0), // USDT volume
+    }))
+  );
 
 const COMPARE_PRESETS = [
   { label: "SOL vs BTC", left: "SOL", right: "BTC" },
@@ -20,48 +47,45 @@ export default function CryptoHeatmapAndCompare({ onChart }) {
   const [leftBars, setLeftBars] = useState([]);
   const [rightBars, setRightBars] = useState([]);
   const [heatTiles, setHeatTiles] = useState([]);
+  const [heatState, setHeatState] = useState("loading"); // loading | ok | failed
   const [loading, setLoading] = useState(true);
-
-  const bnOrigin = "https://" + ["api", "binance", "com"].join(".") + "/api/v3";
 
   useEffect(() => {
     let cancelled = false;
     const loadCompare = async () => {
-      setLoading(true);
       try {
         const [r1, r2] = await Promise.all([
-          fetch(`${bnOrigin}/klines?symbol=${preset.left}USDT&interval=15m&limit=100`).then((r) => (r.ok ? r.json() : [])),
-          fetch(`${bnOrigin}/klines?symbol=${preset.right}USDT&interval=15m&limit=100`).then((r) => (r.ok ? r.json() : [])),
+          fetchBinanceKlines(`${preset.left}USDT`, "15m", 300),
+          fetchBinanceKlines(`${preset.right}USDT`, "15m", 300),
         ]);
         if (cancelled) return;
-        const mapK = (rows) =>
-          (Array.isArray(rows) ? rows : []).map((k) => ({
-            t: Math.floor(Number(k[0]) / 1000),
-            o: Number(k[1]),
-            h: Number(k[2]),
-            l: Number(k[3]),
-            c: Number(k[4]),
-            v: Number(k[7] || 0),
-          }));
-        setLeftBars(mapK(r1));
-        setRightBars(mapK(r2));
+        setLeftBars(toCandles(r1));
+        setRightBars(toCandles(r2));
       } catch {} finally {
         if (!cancelled) setLoading(false);
       }
     };
+    // A new pair never shows the previous pair's candles while it loads
+    setLeftBars([]);
+    setRightBars([]);
+    setLoading(true);
     loadCompare();
+    const id = setInterval(loadCompare, 30000);
     return () => {
       cancelled = true;
+      clearInterval(id);
     };
   }, [preset]);
 
   useEffect(() => {
     if (mode !== "heatmap") return;
     let cancelled = false;
-    fetch(`${bnOrigin}/ticker/24hr`)
-      .then((r) => (r.ok ? r.json() : []))
-      .then((all) => {
-        if (cancelled || !Array.isArray(all)) return;
+    const load = () => fetchTickers().then((all) => {
+        if (cancelled) return;
+        if (!all) {
+          setHeatState((s) => (s === "ok" ? s : "failed"));
+          return;
+        }
         const tiles = HEATMAP_SYMBOLS.map((sym) => {
           const hit = all.find((x) => x.symbol === `${sym}USDT`);
           return {
@@ -72,10 +96,13 @@ export default function CryptoHeatmapAndCompare({ onChart }) {
           };
         }).filter((t) => t.price > 0);
         setHeatTiles(tiles);
-      })
-      .catch(() => {});
+        setHeatState("ok");
+      });
+    load();
+    const id = setInterval(load, 30000);
     return () => {
       cancelled = true;
+      clearInterval(id);
     };
   }, [mode]);
 
@@ -122,31 +149,39 @@ export default function CryptoHeatmapAndCompare({ onChart }) {
       </div>
 
       {mode === "compare" ? (
-        loading ? (
-          <div className="h-[310px] flex items-center justify-center gap-2 text-xs text-emerald-300/75">
-            <RefreshCw className="w-4 h-4 animate-spin text-emerald-400" /> Syncing {preset.label}...
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <div className="bg-[#040a07] border border-emerald-900/60 rounded-xl p-2">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          {[
+            [preset.left, leftBars],
+            [preset.right, rightBars],
+          ].map(([sym, bars]) => (
+            <div key={sym} className="bg-[#040a07] border border-emerald-900/60 rounded-xl p-2">
               <div className="flex items-center justify-between text-xs font-black px-1 mb-1">
-                <span className="text-white">{preset.left} / USDT</span>
-                <span className="text-emerald-400 font-mono">{formatExactPrice(leftBars.at(-1)?.c)}</span>
+                <span className="text-white">{sym} / USDT · 15m</span>
+                {bars.length > 0 && <span className="text-emerald-400 font-mono">{formatExactPrice(bars.at(-1).close)}</span>}
               </div>
-              <InteractiveChartCanvas bars={leftBars} chartType="candles" up={(leftBars.at(-1)?.c || 0) >= (leftBars[0]?.o || 0)} />
+              <AnalyzerChart
+                candles={bars}
+                loading={loading}
+                intervalSec={900}
+                showPanes={false}
+                emptyText="Binance could not be reached from this network. Real candles load on the next refresh (30s)."
+              />
             </div>
-
-            <div className="bg-[#040a07] border border-emerald-900/60 rounded-xl p-2">
-              <div className="flex items-center justify-between text-xs font-black px-1 mb-1">
-                <span className="text-white">{preset.right} / USDT</span>
-                <span className="text-emerald-400 font-mono">{formatExactPrice(rightBars.at(-1)?.c)}</span>
-              </div>
-              <InteractiveChartCanvas bars={rightBars} chartType="candles" up={(rightBars.at(-1)?.c || 0) >= (rightBars[0]?.o || 0)} />
-            </div>
-          </div>
-        )
+          ))}
+        </div>
       ) : (
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          {heatTiles.length === 0 && (
+            <div className="col-span-full h-40 flex items-center justify-center gap-2 text-xs text-emerald-300/70">
+              {heatState === "failed" ? (
+                "Binance could not be reached from this network. Live prices load on the next refresh (30s)."
+              ) : (
+                <>
+                  <RefreshCw className="w-4 h-4 animate-spin" /> Loading live Binance prices…
+                </>
+              )}
+            </div>
+          )}
           {heatTiles.map((t) => {
             const up = t.pct >= 0;
             return (

@@ -31,6 +31,15 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   for rows on screen (`browserSparklines.js`). Shared math is in `sparkMath.js`.
 - pump.fun's old candle endpoints (`frontend-api-v3.pump.fun/candlesticks`,
   `swap-api.pump.fun/v2/coins/{mint}/candles`) no longer work (404/410).
+  Its trade feed is now `frontend-api-v3.pump.fun/trades/solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/{mint}?limit=100`
+  (max 100, older pages by `cursor`), with `priceUsd`/`valueUsd` per trade; `trades/all/{mint}` returns 400.
+- A coin can be either side of a pool. Always pass `token=<mint>` to GeckoTerminal OHLCV, read trade prices by
+  `from_token_address`/`to_token_address` (`gtTradePrice` in `sparkMath.js`), and skip `is_anomalous` trades.
+  DexScreener's price/market cap/% change describe the pool's base token.
+- DexScreener `tokens/v1/solana/{mint}` returns ONE pool (often a minor one); use `token-pairs/v1` for every pool.
+  Charts use the coin's deepest pool. Binance charts only for the genuine mints in `BINANCE_SOLANA_MINTS`
+  (`useChartHistory.js`), with `data-api.binance.vision` as fallback, then the coin's DEX pools.
+- Live ticks only extend real history: no candle from an empty chart, and no flat candle when the price didn't move.
 - Coin table figures are the sources' own (pump.fun `price_change_24h_bps`, `volume_24h_usd`,
   `canonical_pool_liquidity_usd`; DexScreener/GeckoTerminal pools). A missing figure stays `null`
   and shows "—"; never derive 1h/6h from 24h, estimate volume/liquidity from market cap, or

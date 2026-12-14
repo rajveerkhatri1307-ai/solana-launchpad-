@@ -219,7 +219,7 @@ export async function GET(request) {
               high: Number(r.at(2)),
               low: Number(r.at(3)),
               close: Number(r.at(4)),
-              volume: Number(r.at(5) || 0),
+              volume: Number(r.at(7) || 0),
             }))
           );
           if (candles.length > 0) {
@@ -251,7 +251,7 @@ export async function GET(request) {
   if (poolAddr && poolAddr !== mint) {
     try {
       const oRes = await fetch(
-        `${gtOrigin}/pools/${encodeURIComponent(poolAddr)}/ohlcv/${cfg.gtType}?aggregate=${cfg.gtAgg}&limit=500`,
+        `${gtOrigin}/pools/${encodeURIComponent(poolAddr)}/ohlcv/${cfg.gtType}?aggregate=${cfg.gtAgg}&limit=1000&token=${encodeURIComponent(mint)}`,
         { headers: { Accept: "application/json" }, cache: "no-store" }
       );
       if (oRes.ok) {

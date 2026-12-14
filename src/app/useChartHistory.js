@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { normalizeRealCandles } from "./chartNormalization";
-import { buildCandlesFromRealTrades } from "./candleSubdivider";
+import { buildCandlesFromRealTrades } from "./tradeCandles";
 
 export const TIMEFRAMES = new Array(
   { id: "15s", label: "15s", bnInt: "1m" },
@@ -15,14 +15,37 @@ export const TIMEFRAMES = new Array(
   { id: "1d", label: "1D", bnInt: "1d" }
 );
 
-export const BINANCE_SYMBOLS = new Set(
-  new Array(
-    "BTC", "ETH", "SOL", "BNB", "XRP", "DOGE", "ADA", "AVAX", "LINK", "DOT",
-    "SHIB", "PEPE", "WIF", "BONK", "FLOKI", "BOME", "JUP", "RAY", "PYTH", "JTO",
-    "RENDER", "RNDR", "FET", "NEAR", "SUI", "APT", "ARB", "OP", "INJ", "TIA",
-    "SEI", "ORDI", "WLD", "PENGU", "TRUMP", "MELANIA", "FARTCOIN", "POPCAT", "PNUT"
-  )
-);
+// Solana coins that Binance also lists, by their real mint (checked on DexScreener). Only
+// these use Binance's chart: a copycat with the same ticker must show its own pool's trades.
+export const BINANCE_SOLANA_MINTS = {
+  So11111111111111111111111111111111111111112: "SOL",
+  EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm: "WIF",
+  DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263: "BONK",
+  JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN: "JUP",
+  "4k3Dyjzvzp8eMZWUXbBCjEvwSkkk59S5iCNLY3QrkX6R": "RAY",
+  HZ1JovNiVvGrGNiiYvEozEVgZ58xaU3RKwX8eACQBCt3: "PYTH",
+  jtojtomepa8beP8AuQc6eXt5FriJwfFMwQx2v2f9mCL: "JTO",
+  "7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr": "POPCAT",
+  ukHH6c7mMyiWCf1b9pnWe25TSpkDDt3H5pQZgZ74J82: "BOME",
+  "6p6xgHyF7AeE6TZkSmFsko444wqoP15icUSqi2jfGiPN": "TRUMP",
+  "9BB6NFEcjBCtnNLFko2FqVQBq8HHM13kCyYcdQbgpump": "FARTCOIN",
+  "2qEHjDLDLbuBgRYvsxhc5D6uDWAivNFZGan56P1tpump": "PNUT",
+  "2zMMhcVQEXDtdE6vsFS7S7D5oUodfJHE8vd1gnBouauv": "PENGU",
+  rndrizKT3MK1iimdxRdWabcF7Zg7AR5T4nud4EkHBof: "RENDER",
+};
+
+// Binance spot klines; data-api.binance.vision is Binance's public mirror for places that block api.binance.com
+export async function fetchBinanceKlines(pair, interval, limit = 500) {
+  for (const host of ["https://api.binance.com", "https://data-api.binance.vision"]) {
+    try {
+      const r = await fetch(`${host}/api/v3/klines?symbol=${encodeURIComponent(pair)}&interval=${interval}&limit=${limit}`, { signal: AbortSignal.timeout(8000) });
+      if (!r.ok) continue;
+      const rows = await r.json();
+      if (Array.isArray(rows) && rows.length > 0) return rows;
+    } catch {}
+  }
+  return [];
+}
 
 export function useChartHistory({
   coin,
@@ -36,6 +59,7 @@ export function useChartHistory({
   setCandles,
   setLoadingChart,
   setEffectiveTf,
+  setSource, // optional: told "binance" or "dex" once real candles arrive
 }) {
   const activeAddrRef = useRef(addr);
   activeAddrRef.current = addr;
@@ -53,7 +77,6 @@ export function useChartHistory({
     setLoadingChart(true);
 
     const tfMeta = TIMEFRAMES.find((x) => x.id === tf) || TIMEFRAMES.at(-1);
-    const bnKlines = "https://" + new Array("api", "binance", "com").join(".") + "/api/v3/klines";
 
     const fetchServerCandles = async (targetTf, poolStr) => {
       const params = new URLSearchParams({
@@ -74,20 +97,21 @@ export function useChartHistory({
 
         // 1. Big Market Cap Coins -> Direct Binance Spot Klines
         if (useBinanceSource) {
-          const r = await fetch(`${bnKlines}?symbol=${encodeURIComponent(sym + "USDT")}&interval=${tfMeta.bnInt}&limit=500`).catch(() => null);
-          if (r && r.ok && !cancelled && activeAddrRef.current === requestedAddr) {
-            const rows = await r.json();
-            if (Array.isArray(rows) && rows.length > 0) {
+          const bnSym = BINANCE_SOLANA_MINTS[requestedAddr] || sym;
+          const rows = await fetchBinanceKlines(`${bnSym}USDT`, tfMeta.bnInt);
+          if (!cancelled && activeAddrRef.current === requestedAddr) {
+            if (rows.length > 0) {
               const rawBn = rows.map((row) => ({
                 time: Math.floor(Number(row.at(0)) / 1000),
                 open: Number(row.at(1)),
                 high: Number(row.at(2)),
                 low: Number(row.at(3)),
                 close: Number(row.at(4)),
-                volume: Number(row.at(5) || 0),
+                volume: Number(row.at(7) || 0), // USDT volume, like DEX candles and live ticks
               }));
               const bnSeries = normalizeRealCandles(rawBn);
               if (bnSeries.length > 0) {
+                if (typeof setSource === "function") setSource("binance");
                 if (typeof setEffectiveTf === "function") setEffectiveTf(tfMeta.bnInt === "1m" ? "1m" : tf);
                 setCandles((prev) => {
                   const lastFetched = bnSeries.at(-1);
@@ -106,10 +130,12 @@ export function useChartHistory({
               }
             }
           }
-          if (!cancelled && activeAddrRef.current === requestedAddr) {
+          // Binance had nothing (not listed, or blocked here): a Solana coin still has its real DEX pools
+          if (cancelled || activeAddrRef.current !== requestedAddr) return;
+          if (!isSolana) {
             setLoadingChart(false);
+            return;
           }
-          return;
         }
 
         // 2. Resolve exact Solana DEX pool first if not yet cached
@@ -130,7 +156,7 @@ export function useChartHistory({
         const fetchTradeCandles = async (bucketSec) => {
           if (!isSolana) return new Array();
           const tRes = await fetch(
-            `/api/live-trades?mint=${encodeURIComponent(requestedAddr)}&pool=${encodeURIComponent(poolToUse || "")}`,
+            `/api/live-trades?n=300&mint=${encodeURIComponent(requestedAddr)}&pool=${encodeURIComponent(poolToUse || "")}`,
             { cache: "no-store" }
           ).catch(() => null);
           if (!tRes || !tRes.ok) return new Array();
@@ -229,6 +255,7 @@ export function useChartHistory({
 
         if (!cancelled && activeAddrRef.current === requestedAddr) {
           if (typeof setEffectiveTf === "function") setEffectiveTf(seriesTf);
+          if (cleanSeries.length > 0 && typeof setSource === "function") setSource("dex");
           setCandles((prev) => {
             if (cleanSeries.length === 0) return prev;
             const lastFetched = cleanSeries.at(-1);

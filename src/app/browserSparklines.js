@@ -65,22 +65,22 @@ const rowsOf = (j) => {
 async function lineFor(addr, pair) {
   const known = pair && pair !== addr ? pair : "";
   if (known) {
-    const pts = await linePool(known);
+    const pts = await linePool(known, addr);
     if (pts.length >= 2) return pts;
   }
   // The pool we had may not be indexed by GeckoTerminal: use the coin's own top pool
   const j = await gt(`${GT}/tokens/${encodeURIComponent(addr)}/pools?page=1`);
   const pool = j?.data?.[0]?.attributes?.address || "";
-  return pool && pool !== known ? linePool(pool) : [];
+  return pool && pool !== known ? linePool(pool, addr) : [];
 }
 
-async function linePool(pool) {
+async function linePool(pool, addr) {
   const base = `${GT}/pools/${encodeURIComponent(pool)}/ohlcv/minute`;
-  const m5 = rowsOf(await gt(`${base}?aggregate=5&limit=288`));
+  const m5 = rowsOf(await gt(`${base}?aggregate=5&limit=288&token=${encodeURIComponent(addr)}`));
   const day = last24h(m5);
   if (day.length >= 40) return finish(day);
   // Young coin: its last 300 real trades usually cover its whole life
-  const trades = gtTradeRows(await gt(`${GT}/pools/${encodeURIComponent(pool)}/trades`));
+  const trades = gtTradeRows(await gt(`${GT}/pools/${encodeURIComponent(pool)}/trades`), addr);
   const merged = combine(trades, m5);
   return finish(merged.length >= day.length ? merged : day);
 }

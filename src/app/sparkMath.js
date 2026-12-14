@@ -47,15 +47,24 @@ export function finish(rows) {
 
 // Real executed trades -> price points. GeckoTerminal /pools/{pool}/trades gives the
 // last 300 swaps; for young coins that is their whole life.
-export function gtTradeRows(json) {
+// The coin's USD price in one GeckoTerminal trade. The coin can be either side of the pool,
+// so its price is read by address; without one, "buy" means the pool's base token was bought.
+export function gtTradePrice(a, mint) {
+  if (mint && a.to_token_address === mint) return Number(a.price_to_in_usd) || 0;
+  if (mint && a.from_token_address === mint) return Number(a.price_from_in_usd) || 0;
+  if (mint && (a.to_token_address || a.from_token_address)) return 0; // a different token
+  return Number(a.kind === "buy" ? a.price_to_in_usd : a.price_from_in_usd) || 0;
+}
+
+export function gtTradeRows(json, mint) {
   const list = Array.isArray(json?.data) ? json.data : [];
   return list
     .map((r) => {
       const a = r?.attributes || {};
-      const isBuy = a.kind === "buy";
+      if (a.is_anomalous) return { t: 0, c: 0 };
       return {
         t: a.block_timestamp ? Math.floor(Date.parse(a.block_timestamp) / 1000) : 0,
-        c: Number(isBuy ? a.price_to_in_usd : a.price_from_in_usd) || 0,
+        c: gtTradePrice(a, mint),
       };
     })
     .filter((r) => r.t > 0 && r.c > 0);

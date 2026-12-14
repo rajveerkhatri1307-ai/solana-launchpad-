@@ -1,146 +1,166 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import { Search, CandlestickChart, ShieldCheck, RefreshCw } from "lucide-react";
-import InteractiveChartCanvas from "./InteractiveChartCanvas";
+import React, { useEffect, useRef, useState } from "react";
+import { Search, CandlestickChart, ShieldCheck } from "lucide-react";
+import AnalyzerChart from "./AnalyzerChart";
 import { formatExactPrice } from "./chartHelpers";
+import { normalizeRealCandles } from "./chartNormalization";
+import { gtTradePrice } from "./sparkMath";
 
+// Each pair's main pool, checked on DexScreener (deepest liquidity / most traded)
 const FEATURED_POOLS = [
   { label: "SOL / USDC", mint: "So11111111111111111111111111111111111111112", pool: "Czfq3xZZDmsdGdUyrNLtRhGc47cXcZtLG4crryfu44zE" },
   { label: "WIF / SOL", mint: "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm", pool: "EP2ib6dYdEeqD8MfE2ezHCxX3kP3K2eLKkirfPm5eyMx" },
-  { label: "BONK / SOL", mint: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", pool: "8QaXeHBrShJTdtN1rWCccBxpSVvKksQ2pcu5nufb2zbk" },
+  { label: "BONK / SOL", mint: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", pool: "5zpyutJu9ee6jFymDGoK7F6S5Kczqtc9FomP3ueKuyA9" },
   { label: "POPCAT / SOL", mint: "7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr", pool: "FRhB8L7Y9Qq41qZXYLtC2nw8An1RJfLLxRF2x9RwLLMo" },
 ];
 
-const RESOLUTIONS = ["1m", "5m", "15m", "1h", "4h", "1d"];
+const RESOLUTIONS = [
+  { id: "1m", type: "minute", agg: 1, sec: 60 },
+  { id: "5m", type: "minute", agg: 5, sec: 300 },
+  { id: "15m", type: "minute", agg: 15, sec: 900 },
+  { id: "1h", type: "hour", agg: 1, sec: 3600 },
+  { id: "4h", type: "hour", agg: 4, sec: 14400 },
+  { id: "1d", type: "day", agg: 1, sec: 86400 },
+];
+
+const GT = "https://api.geckoterminal.com/api/v2/networks/solana";
+const GT_HEADERS = { Accept: "application/json;version=20230302" };
+const gtGet = (url) =>
+  fetch(url, { headers: GT_HEADERS, signal: AbortSignal.timeout(10000) })
+    .then((r) => (r.ok ? r.json() : null))
+    .catch(() => null);
 
 export default function SolanaDexEmbedChart() {
-  const [poolAddr, setPoolAddr] = useState(FEATURED_POOLS[0].pool);
-  const [pairTitle, setPairTitle] = useState(FEATURED_POOLS[0].label);
+  const [sel, setSel] = useState(FEATURED_POOLS[0]); // { label, mint, pool }
   const [resolution, setResolution] = useState("15m");
-  const [chartMode, setChartMode] = useState("price");
   const [showSwaps, setShowSwaps] = useState(true);
   const [query, setQuery] = useState("");
   const [resolving, setResolving] = useState(false);
+  const [searchMsg, setSearchMsg] = useState("");
 
-  const [bars, setBars] = useState([]);
+  const [candles, setCandles] = useState([]);
   const [trades, setTrades] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const [supply, setSupply] = useState(0);
+  const loadedKey = useRef("");
 
-  const gtOrigin = "https://" + ["api", "geckoterminal", "com"].join(".") + "/api/v2";
-  const gtHeaders = { Accept: "application/json;version=20230302" };
+  const res = RESOLUTIONS.find((r) => r.id === resolution) || RESOLUTIONS[2];
 
+  // Real candles and trades of the selected coin in its pool; refreshed every 30s
   useEffect(() => {
     let cancelled = false;
-    const loadPoolData = async () => {
-      setLoading(true);
-      try {
-        const tf = resolution === "1d" ? "day" : resolution === "1h" || resolution === "4h" ? "hour" : "minute";
-        const agg = resolution === "4h" ? 4 : resolution === "15m" ? 15 : resolution === "5m" ? 5 : 1;
-
-        const [ohlcvRes, tradesRes] = await Promise.allSettled([
-          fetch(`${gtOrigin}/networks/solana/pools/${encodeURIComponent(poolAddr)}/ohlcv/${tf}?aggregate=${agg}&limit=160`, { headers: gtHeaders }).then((r) => (r.ok ? r.json() : null)),
-          fetch(`${gtOrigin}/networks/solana/pools/${encodeURIComponent(poolAddr)}/trades?page=1`, { headers: gtHeaders }).then((r) => (r.ok ? r.json() : null)),
-        ]);
-
-        if (cancelled) return;
-
-        if (ohlcvRes.status === "fulfilled" && Array.isArray(ohlcvRes.value?.data?.attributes?.ohlcv_list)) {
-          const parsed = ohlcvRes.value.data.attributes.ohlcv_list
-            .map(([t, o, h, l, c, v]) => ({
-              t: Number(t),
-              o: Number(o),
-              h: Number(h),
-              l: Number(l),
-              c: Number(c),
-              v: Number(v || 0),
-            }))
-            .sort((a, b) => a.t - b.t);
-          setBars(parsed);
-        }
-
-        if (tradesRes.status === "fulfilled" && Array.isArray(tradesRes.value?.data)) {
-          const tList = tradesRes.value.data.slice(0, 12).map((item) => {
-            const a = item.attributes || {};
-            return {
-              id: item.id,
-              time: a.block_timestamp ? new Date(a.block_timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "Live",
-              kind: (a.kind || "buy").toUpperCase(),
-              priceUsd: Number(a.price_to_in_usd || a.price_from_in_usd || 0),
-              volumeUsd: Number(a.volume_in_usd || 0),
-              maker: (a.tx_from_address || "").slice(0, 5),
-            };
-          });
-          setTrades(tList);
-        }
-      } catch {} finally {
-        if (!cancelled) setLoading(false);
+    const key = `${sel.pool}:${sel.mint}:${resolution}`;
+    // A new pair or timeframe never shows the previous one's bars while it loads
+    if (loadedKey.current !== key) {
+      setCandles([]);
+      setTrades([]);
+      setFailed(false);
+    }
+    const load = async () => {
+      if (loadedKey.current !== key) setLoading(true);
+      const pool = encodeURIComponent(sel.pool);
+      const token = encodeURIComponent(sel.mint);
+      const [oj, tj] = await Promise.all([
+        gtGet(`${GT}/pools/${pool}/ohlcv/${res.type}?aggregate=${res.agg}&limit=500&token=${token}`),
+        showSwaps ? gtGet(`${GT}/pools/${pool}/trades`) : Promise.resolve(null),
+      ]);
+      if (cancelled) return;
+      const rows = oj?.data?.attributes?.ohlcv_list;
+      if (Array.isArray(rows)) {
+        const series = normalizeRealCandles(
+          rows.map((r) => ({ time: Number(r[0]), open: Number(r[1]), high: Number(r[2]), low: Number(r[3]), close: Number(r[4]), volume: Number(r[5] || 0) }))
+        );
+        setCandles(series);
+        loadedKey.current = key;
+      } else if (loadedKey.current !== key) {
+        setFailed(true);
       }
+      if (Array.isArray(tj?.data)) {
+        setTrades(
+          tj.data
+            .map((item) => {
+              const a = item.attributes || {};
+              if (a.is_anomalous || !a.block_timestamp) return null;
+              // A trade that received the coin is a buy, whichever side of the pool it is on
+              const isBuy = a.to_token_address === sel.mint || (a.from_token_address !== sel.mint && a.kind === "buy");
+              return {
+                id: item.id,
+                time: new Date(a.block_timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }),
+                kind: isBuy ? "BUY" : "SELL",
+                priceUsd: gtTradePrice(a, sel.mint),
+                volumeUsd: Number(a.volume_in_usd || 0),
+                maker: (a.tx_from_address || "").slice(0, 5),
+              };
+            })
+            .filter((t) => t && t.priceUsd > 0)
+            .slice(0, 12)
+        );
+      }
+      setLoading(false);
     };
+    load();
+    const id = setInterval(load, 30000);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
+  }, [sel, resolution, showSwaps, res.type, res.agg]);
 
-    loadPoolData();
+  // The coin's real circulating supply (GeckoTerminal market cap ÷ price) for the market-cap view
+  useEffect(() => {
+    let cancelled = false;
+    setSupply(0);
+    gtGet(`${GT}/tokens/${encodeURIComponent(sel.mint)}`).then((j) => {
+      const a = j?.data?.attributes || {};
+      const price = Number(a.price_usd);
+      const cap = Number(a.market_cap_usd) || Number(a.fdv_usd);
+      if (!cancelled && price > 0 && cap > 0) setSupply(cap / price);
+    });
     return () => {
       cancelled = true;
     };
-  }, [poolAddr, resolution]);
+  }, [sel.mint]);
 
   const handleSearch = async (e) => {
     e.preventDefault();
     const q = query.trim();
     if (!q) return;
-
     setResolving(true);
+    setSearchMsg("");
     const isAddr = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(q);
-    try {
-      const url = isAddr
-        ? `${gtOrigin}/networks/solana/tokens/${encodeURIComponent(q)}/pools?page=1`
-        : `${gtOrigin}/search/pools?query=${encodeURIComponent(q)}&network=solana&page=1`;
-
-      const res = await fetch(url, { headers: gtHeaders });
-      if (res.ok) {
-        const json = await res.json();
-        const top = json?.data?.at(0);
-        const foundPool = top?.attributes?.address;
-        const foundName = top?.attributes?.name;
-        if (foundPool) {
-          setPoolAddr(foundPool);
-          if (foundName) setPairTitle(foundName);
-        } else if (isAddr) {
-          setPoolAddr(q);
-          setPairTitle(`${q.slice(0, 4)}...${q.slice(-4)} / SOL`);
-        }
-      }
-    } catch {} finally {
-      setResolving(false);
+    const url = isAddr
+      ? `${GT}/tokens/${encodeURIComponent(q)}/pools?page=1`
+      : `https://api.geckoterminal.com/api/v2/search/pools?query=${encodeURIComponent(q)}&network=solana&page=1`;
+    const json = await gtGet(url);
+    const top = json?.data?.[0];
+    const pool = top?.attributes?.address;
+    if (pool) {
+      // The coin is the searched address, else the pool's base token
+      const baseId = String(top?.relationships?.base_token?.data?.id || "").replace(/^solana_/, "");
+      const mint = isAddr ? q : baseId;
+      setSel({ label: top.attributes.name || `${mint.slice(0, 4)}…${mint.slice(-4)}`, mint, pool });
+    } else {
+      setSearchMsg(json ? "No Solana pool found for that coin." : "Search is busy right now, try again in a few seconds.");
     }
+    setResolving(false);
   };
-
-  const displayBars =
-    chartMode === "market_cap"
-      ? bars.map((b) => ({ ...b, o: b.o * 1e9, h: b.h * 1e9, l: b.l * 1e9, c: b.c * 1e9 }))
-      : bars;
-
-  const up = bars.length >= 2 ? bars.at(-1).c >= bars[0].o : true;
 
   return (
     <div className="bg-[#08130e] border border-emerald-500/40 rounded-2xl overflow-hidden shadow-xl space-y-2.5 p-3">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="inline-flex items-center gap-1 font-black text-xs text-emerald-400 mr-1">
-            <CandlestickChart className="w-4 h-4" /> pump.royal Pro Solana Chart ({pairTitle}):
+            <CandlestickChart className="w-4 h-4" /> pump.royal Pro Solana Chart ({sel.label}):
           </span>
           {FEATURED_POOLS.map((item) => (
             <button
               key={item.pool}
               type="button"
-              onClick={() => {
-                setPoolAddr(item.pool);
-                setPairTitle(item.label);
-              }}
+              onClick={() => setSel(item)}
               className={`px-2.5 py-1 rounded-lg text-[11px] font-black transition ${
-                poolAddr === item.pool
-                  ? "bg-emerald-500 text-black"
-                  : "bg-[#040a07] border border-emerald-900/70 text-emerald-200/75 hover:text-white"
+                sel.pool === item.pool ? "bg-emerald-500 text-black" : "bg-[#040a07] border border-emerald-900/70 text-emerald-200/75 hover:text-white"
               }`}
             >
               {item.label}
@@ -154,69 +174,49 @@ export default function SolanaDexEmbedChart() {
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Paste any Solana token CA..."
+              placeholder="Paste any Solana token CA or name..."
               className="w-full bg-[#040a07] border border-emerald-900/70 focus:border-emerald-400 rounded-lg pl-8 pr-2.5 py-1.5 text-[11px] text-white outline-none"
             />
           </div>
-          <button
-            type="submit"
-            disabled={resolving}
-            className="bg-emerald-500 hover:bg-emerald-400 text-black font-black text-[11px] px-3 py-1.5 rounded-lg shrink-0 transition"
-          >
+          <button type="submit" disabled={resolving} className="bg-emerald-500 hover:bg-emerald-400 text-black font-black text-[11px] px-3 py-1.5 rounded-lg shrink-0 transition">
             {resolving ? "..." : "Load"}
           </button>
         </form>
       </div>
+      {searchMsg && <div className="text-[11px] text-amber-300/90 px-1">{searchMsg}</div>}
 
       <div className="flex flex-wrap items-center justify-between gap-2 bg-[#040a07] border border-emerald-900/60 rounded-xl px-2.5 py-1.5 text-[10px]">
         <div className="flex items-center gap-1">
-          {RESOLUTIONS.map((tf) => (
+          {RESOLUTIONS.map((r) => (
             <button
-              key={tf}
+              key={r.id}
               type="button"
-              onClick={() => setResolution(tf)}
-              className={`px-2 py-0.5 rounded font-black uppercase transition ${
-                resolution === tf ? "bg-emerald-500 text-black" : "text-emerald-200/70 hover:text-white"
-              }`}
+              onClick={() => setResolution(r.id)}
+              className={`px-2 py-0.5 rounded font-black uppercase transition ${resolution === r.id ? "bg-emerald-500 text-black" : "text-emerald-200/70 hover:text-white"}`}
             >
-              {tf}
+              {r.id}
             </button>
           ))}
         </div>
-
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setChartMode((m) => (m === "price" ? "market_cap" : "price"))}
-            className="px-2 py-0.5 rounded bg-[#08130e] border border-emerald-900/70 text-emerald-300 font-bold"
-          >
-            Mode: {chartMode === "price" ? "USD Price" : "Est. MCap"}
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowSwaps((s) => !s)}
-            className={`px-2 py-0.5 rounded border font-bold ${
-              showSwaps
-                ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
-                : "bg-[#08130e] border-emerald-900/70 text-gray-400"
-            }`}
-          >
-            Live Trades: {showSwaps ? "ON" : "OFF"}
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => setShowSwaps((s) => !s)}
+          className={`px-2 py-0.5 rounded border font-bold ${showSwaps ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300" : "bg-[#08130e] border-emerald-900/70 text-gray-400"}`}
+        >
+          Live Trades: {showSwaps ? "ON" : "OFF"}
+        </button>
       </div>
 
       <div className="rounded-xl overflow-hidden border border-emerald-900/60 bg-[#040a07] p-2">
-        {loading ? (
-          <div className="h-[310px] flex items-center justify-center gap-2 text-xs text-emerald-300/75">
-            <RefreshCw className="w-4 h-4 animate-spin text-emerald-400" /> Loading {pairTitle} on-chain chart...
-          </div>
-        ) : (
-          <InteractiveChartCanvas bars={displayBars} chartType="candles" up={up} isMcap={chartMode === "market_cap"} />
-        )}
+        <AnalyzerChart
+          candles={candles}
+          loading={loading}
+          supplyMultiplier={supply}
+          intervalSec={res.sec}
+          emptyText={failed ? "GeckoTerminal is busy right now. The real chart loads on the next refresh (30s)." : `No ${resolution} trades for ${sel.label} yet.`}
+        />
       </div>
 
-      {/* Native Live Trades Feed (Zero Outbound Links) */}
       {showSwaps && trades.length > 0 && (
         <div className="bg-[#040a07] border border-emerald-900/60 rounded-xl overflow-hidden text-[11px]">
           <div className="grid grid-cols-5 px-3 py-1.5 bg-[#06110c] text-[10px] font-bold text-emerald-200/60 border-b border-emerald-950">
@@ -246,9 +246,9 @@ export default function SolanaDexEmbedChart() {
       )}
 
       <div className="flex items-center justify-between text-[10px] text-emerald-200/60 px-1">
-        <span>pump.royal Real-Time On-Chain Execution Feed</span>
+        <span>Real on-chain candles and swaps from GeckoTerminal · refreshed every 30s</span>
         <span className="inline-flex items-center gap-1 text-emerald-400 font-bold">
-          <ShieldCheck className="w-3 h-3" /> Live Mainnet Sync
+          <ShieldCheck className="w-3 h-3" /> Real data only
         </span>
       </div>
     </div>

@@ -201,9 +201,10 @@ function cardPair(p) {
 }
 
 async function bestPair(mint) {
-  const r = await fetch(`https://api.dexscreener.com/tokens/v1/solana/${mint}`, { cache: "no-store" });
+  // token-pairs lists every pool; the coin must be the base token so price and market cap are its own
+  const r = await fetch(`https://api.dexscreener.com/token-pairs/v1/solana/${mint}`, { cache: "no-store" });
   const pairs = r.ok ? await r.json().catch(() => []) : [];
-  return (Array.isArray(pairs) ? pairs : []).sort((a, b) => Number(b.liquidity?.usd || 0) - Number(a.liquidity?.usd || 0))[0] || null;
+  return (Array.isArray(pairs) ? pairs : []).filter((p) => p?.baseToken?.address === mint).sort((a, b) => Number(b.liquidity?.usd || 0) - Number(a.liquidity?.usd || 0))[0] || null;
 }
 
 // Keep Gemini's "thinking" short so answers start in seconds. Newer models take thinkingLevel,

@@ -1,10 +1,12 @@
 import { NextResponse } from "next/server";
 import { getSolUsd } from "../solUsd";
+import { gtTradePrice } from "../../sparkMath";
 import { PublicKey } from "@solana/web3.js";
 
 export const dynamic = "force-dynamic";
 
 const TRADES_CACHE = new Map();
+const PF_CHAIN = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"; // Solana mainnet, as pump.fun names it
 const PUMP_PROGRAM_ID = new PublicKey("6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P");
 const WSOL_MINT = "So11111111111111111111111111111111111111112";
 const RPC_ENDPOINTS = new Array(
@@ -39,7 +41,9 @@ export async function GET(request) {
     return NextResponse.json({ trades: new Array() });
   }
 
-  const cacheKey = `${mint}_${poolParam}`;
+  // Charts ask for every recent trade (n=300) to build real 15s/30s/1m candles; the tape needs 30
+  const want = Math.min(300, Math.max(1, Number(searchParams.get("n")) || 30));
+  const cacheKey = `${mint}_${poolParam}_${want}`;
   const cached = TRADES_CACHE.get(cacheKey);
   if (cached && Date.now() - cached.ts < 5000) {
     return NextResponse.json({ trades: cached.data });
@@ -77,56 +81,66 @@ export async function GET(request) {
         const tJson = await tRes.json();
         const rows = Array.isArray(tJson?.data) ? tJson.data : new Array();
         if (rows.length > 0) {
-          const trades = rows.slice(0, 30).map((r) => {
+          const trades = rows.slice(0, want).map((r) => {
             const a = r.attributes || {};
-            const isBuy = a.kind === "buy";
+            // The coin can be either side of the pool: a trade that received it is a buy
+            const gotCoin = a.to_token_address === mint;
+            const gaveCoin = a.from_token_address === mint;
+            const isBuy = gotCoin || gaveCoin ? gotCoin : a.kind === "buy";
+            if (a.is_anomalous) return null;
             return {
               sig: a.tx_hash || r.id,
               side: isBuy ? "BUY" : "SELL",
               usd: Number(a.volume_in_usd || 0),
               tokens: Number(isBuy ? a.to_token_amount : a.from_token_amount) || 0,
-              price: Number(isBuy ? a.price_to_in_usd : a.price_from_in_usd) || 0,
+              price: gtTradePrice(a, mint),
               time: a.block_timestamp ? Math.floor(Date.parse(a.block_timestamp) / 1000) || 0 : 0,
             };
-          });
+          }).filter((t) => t && t.price > 0);
           TRADES_CACHE.set(cacheKey, { data: trades, ts: Date.now() });
           return NextResponse.json({ trades });
         }
       }
     }
 
-    const solUsd = await solPricePromise;
-    // Without a real SOL price, SOL-denominated trades cannot be priced honestly
-    if (!(solUsd > 0)) return NextResponse.json({ trades: new Array() });
-
-    // 2. Ungraduated Pump.fun Bonding Curve Trades (Pump.fun Native Feed)
-    const pfRes = await fetch(`${pfV3}/trades/all/${encodeURIComponent(mint)}?limit=30&offset=0`, {
-      headers: { Accept: "application/json" },
-      cache: "no-store",
-    }).catch(() => null);
-
-    if (pfRes && pfRes.ok) {
-      const pfRows = await pfRes.json();
-      if (Array.isArray(pfRows) && pfRows.length > 0) {
-        const trades = pfRows.slice(0, 30).map((r) => {
-          const solAmt = Number(r.sol_amount || 0) / 1e9;
-          const tokAmt = Number(r.token_amount || 0) / 1e6;
-          const usdVal = solAmt * solUsd;
-          const pxUsd = tokAmt > 0 ? usdVal / tokAmt : 0;
-          const ts = Number(r.timestamp || 0);
+    // 2. pump.fun's trade feed: every swap of a pump.fun coin (bonding curve and the pools it
+    // graduated to), each with pump.fun's own USD price. 100 per page, older pages by cursor.
+    {
+      const rows = [];
+      let cursor = "";
+      for (let page = 0; page < 3 && rows.length < want; page++) {
+        const url = `${pfV3}/trades/${PF_CHAIN}/${encodeURIComponent(mint)}?limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
+        const r = await fetch(url, { headers: { Accept: "application/json" }, cache: "no-store", signal: AbortSignal.timeout(8000) }).catch(() => null);
+        if (!r || !r.ok) break;
+        const j = await r.json().catch(() => null);
+        const list = Array.isArray(j?.trades) ? j.trades : [];
+        rows.push(...list);
+        cursor = j?.cursor || "";
+        if (!cursor || list.length < 100) break;
+      }
+      const trades = rows
+        .slice(0, want)
+        .map((r) => {
+          const dec = Number(r.baseAmount?.decimals ?? 6);
           return {
-            sig: String(r.signature || ""),
-            side: r.is_buy ? "BUY" : "SELL",
-            usd: usdVal,
-            tokens: tokAmt,
-            price: pxUsd,
-            time: ts > 1e12 ? Math.floor(ts / 1000) : ts,
+            sig: String(r.txId || ""),
+            side: r.side === "buy" ? "BUY" : "SELL",
+            usd: Number(r.valueUsd) || 0,
+            tokens: Number(r.baseAmount?.raw || 0) / 10 ** dec,
+            price: Number(r.priceUsd) || 0,
+            time: Math.floor(Number(r.blockTimeMs || 0) / 1000),
           };
-        });
+        })
+        .filter((t) => t.price > 0 && t.time > 0);
+      if (trades.length > 0) {
         TRADES_CACHE.set(cacheKey, { data: trades, ts: Date.now() });
         return NextResponse.json({ trades });
       }
     }
+
+    const solUsd = await solPricePromise;
+    // Without a real SOL price, SOL-denominated trades cannot be priced honestly
+    if (!(solUsd > 0)) return NextResponse.json({ trades: new Array() });
 
     // 3. Direct Solana Mainnet RPC Transaction Parser Fallback
     const mintPk = new PublicKey(mint);

@@ -14,22 +14,28 @@ async function pools(mint) {
   const list = r.ok ? await r.json().catch(() => []) : [];
   return (Array.isArray(list) ? list : [])
     .filter((p) => p?.baseToken?.address === mint || p?.quoteToken?.address === mint)
-    .map((p) => ({
+    .map((p) => {
+      // DexScreener prices a pool's base token. Where this coin is the quote side, the price,
+      // market cap and % changes describe the other token, so the coin's price is base ÷ native.
+      const isBase = p.baseToken?.address === mint;
+      const native = Number(p.priceNative);
+      return {
       pair: p.pairAddress,
       dex: p.dexId,
       label: (p.labels || []).join(" "),
-      quote: p.baseToken?.address === mint ? p.quoteToken?.symbol : p.baseToken?.symbol,
-      priceUsd: p.priceUsd != null ? Number(p.priceUsd) : null,
+      quote: isBase ? p.quoteToken?.symbol : p.baseToken?.symbol,
+      priceUsd: p.priceUsd == null ? null : isBase ? Number(p.priceUsd) : native > 0 ? Number(p.priceUsd) / native : null,
       liquidityUsd: p.liquidity?.usd != null ? Number(p.liquidity.usd) : null,
-      fdv: p.fdv != null ? Number(p.fdv) : null,
-      marketCap: p.marketCap != null ? Number(p.marketCap) : null,
+      fdv: isBase && p.fdv != null ? Number(p.fdv) : null,
+      marketCap: isBase && p.marketCap != null ? Number(p.marketCap) : null,
       volume: p.volume || {},
-      priceChange: p.priceChange || {},
+      priceChange: isBase ? p.priceChange || {} : {},
       txns: p.txns || {},
       createdAt: p.pairCreatedAt || null,
       url: p.url || null,
       info: p.info || null,
-    }))
+      };
+    })
     .sort((a, b) => (b.liquidityUsd || 0) - (a.liquidityUsd || 0));
 }
 

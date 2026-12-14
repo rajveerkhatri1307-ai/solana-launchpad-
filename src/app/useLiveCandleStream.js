@@ -32,24 +32,15 @@ export function applyLiveTickToCandles(prevCandles, price, tf = "1m", volumeDelt
   const nowSec = Math.floor(Date.now() / 1000);
   const currentBucket = Math.floor(nowSec / bucketSec) * bucketSec;
 
-  // If no historical candles exist yet, start the first real-time live candle immediately
-  if (!Array.isArray(prevCandles) || prevCandles.length === 0) {
-    return [
-      {
-        time: currentBucket,
-        open: p,
-        high: p,
-        low: p,
-        close: p,
-        volume: Math.max(0, Number(volumeDelta || 0)),
-      },
-    ];
-  }
+  // Live prices only extend real history: with none loaded yet the chart keeps its loading state
+  if (!Array.isArray(prevCandles) || prevCandles.length === 0) return prevCandles;
 
   const copy = [...prevCandles];
   const last = { ...copy[copy.length - 1] };
 
   if (currentBucket > last.time) {
+    // A polled price that has not moved is not a trade: no flat candle for a quiet minute
+    if (p === last.close && !(volumeDelta > 0)) return prevCandles;
     const openPrice = last.close > 0 ? last.close : p;
     copy.push({
       time: currentBucket,
@@ -143,9 +134,12 @@ export function useLiveCandleStream({ addr, symbol, pair, isSolana, onTick }) {
           if (dRes && dRes.ok) {
             const j = await dRes.json();
             const pairs = Array.isArray(j?.pairs) ? j.pairs : [];
-            const best = pairs
-              .filter((p) => p.chainId === "solana")
-              .sort((a, b) => Number(b.liquidity?.usd || 0) - Number(a.liquidity?.usd || 0))[0];
+            // The pool the chart shows, so live prices match its candles; else the deepest one
+            const best =
+              (pair && pairs.find((p) => p.pairAddress === pair)) ||
+              pairs
+                .filter((p) => p.chainId === "solana")
+                .sort((a, b) => Number(b.liquidity?.usd || 0) - Number(a.liquidity?.usd || 0))[0];
 
             const p = Number(best?.priceUsd || 0);
             // Real SOL/USD from the pool itself when Binance is unreachable
@@ -172,7 +166,7 @@ export function useLiveCandleStream({ addr, symbol, pair, isSolana, onTick }) {
       };
 
       poll();
-      const id = setInterval(poll, 1000);
+      const id = setInterval(poll, 2000);
       return () => {
         closed = true;
         clearInterval(id);

@@ -183,11 +183,12 @@ const gtRows = (j) => {
   return Array.isArray(list) ? list.map((r) => ({ t: Number(r[0]), c: Number(r[4]) })) : [];
 };
 
-async function backfillFromPool(pool) {
-  const m5 = gtRows(await getJson(`${GT}/pools/${encodeURIComponent(pool)}/ohlcv/minute?aggregate=5&limit=288`, GT_HEADERS));
+async function backfillFromPool(pool, addr) {
+  // token= makes GeckoTerminal price the coin itself even when it is the pool's quote side
+  const m5 = gtRows(await getJson(`${GT}/pools/${encodeURIComponent(pool)}/ohlcv/minute?aggregate=5&limit=288&token=${encodeURIComponent(addr)}`, GT_HEADERS));
   const day = last24h(m5);
   if (day.length >= 40) return day;
-  const trades = gtTradeRows(await getJson(`${GT}/pools/${encodeURIComponent(pool)}/trades`, GT_HEADERS));
+  const trades = gtTradeRows(await getJson(`${GT}/pools/${encodeURIComponent(pool)}/trades`, GT_HEADERS), addr);
   const merged = combine(trades, m5);
   return merged.length >= day.length ? merged : day;
 }
@@ -195,14 +196,14 @@ async function backfillFromPool(pool) {
 async function backfill(addr, pair) {
   const known = POOLS.get(addr) || (pair && pair !== addr ? pair : "");
   if (known) {
-    const rows = await backfillFromPool(known);
+    const rows = await backfillFromPool(known, addr);
     if (rows.length >= 2) return rows;
   }
   const j = await getJson(`${GT}/tokens/${encodeURIComponent(addr)}/pools?page=1`, GT_HEADERS);
   const gtPool = j?.data?.[0]?.attributes?.address || "";
   if (gtPool && gtPool !== known) {
     POOLS.set(addr, gtPool);
-    return backfillFromPool(gtPool);
+    return backfillFromPool(gtPool, addr);
   }
   return [];
 }

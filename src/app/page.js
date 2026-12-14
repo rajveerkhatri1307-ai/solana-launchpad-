@@ -58,7 +58,8 @@ export default function HomePage() {
     window.addEventListener("popstate", onPop);
     const mint = new URLSearchParams(window.location.search).get("coin") || "";
     if (/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint)) {
-      fetch(`https://api.dexscreener.com/tokens/v1/solana/${mint}`)
+      // token-pairs lists every pool (tokens/v1 returns only one, often a minor pool)
+      fetch(`https://api.dexscreener.com/token-pairs/v1/solana/${mint}`)
         .then((r) => (r.ok ? r.json() : []))
         .then((pairs) => {
           const list = (Array.isArray(pairs) ? pairs : []).filter((p) => p?.baseToken?.address === mint);

@@ -63,11 +63,11 @@ const OVERLAYS = [
   { id: "vol", label: "Volume", color: "#34d399" },
 ];
 
-export default function AnalyzerChart({ candles: rawCandles, loading, supplyMultiplier = 0, intervalSec = 60 }) {
+export default function AnalyzerChart({ candles: rawCandles, loading, supplyMultiplier = 0, intervalSec = 60, showPanes = true, emptyText = "" }) {
   const [style, setStyle] = useState("candles");
   const [mcapMode, setMcapMode] = useState(false);
   const [on, setOn] = useState({ ema9: true, ema21: true, ema50: false, bb: false, vwap: false, levels: true, vol: true });
-  const [panes, setPanes] = useState({ rsi: true, macd: true });
+  const [panes, setPanes] = useState({ rsi: showPanes, macd: showPanes });
   const [tall, setTall] = useState(false);
   const [readout, setReadout] = useState(null);
 
@@ -303,7 +303,7 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
         )}
         {!loading && candles.length === 0 && (
           <div className="absolute inset-0 z-10 flex items-center justify-center text-xs text-emerald-300/60 pointer-events-none text-center px-4">
-            No real trade history yet. Candles appear as soon as this coin trades.
+            {emptyText || "No real trade history yet. Candles appear as soon as this coin trades."}
           </div>
         )}
         <div ref={mainEl} className="w-full" style={{ height: mainH }} />
