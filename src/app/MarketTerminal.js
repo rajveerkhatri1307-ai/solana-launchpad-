@@ -109,10 +109,13 @@ export default function MarketTerminal({
         (Array.isArray(srv?.coins) ? srv.coins : []).forEach(put);
         const pairs = Array.isArray(dex) ? dex : Array.isArray(dex?.pairs) ? dex.pairs : [];
         pairs.filter((p) => p.chainId && (!isAddr || String(p.baseToken?.address || "").toLowerCase() === q.toLowerCase())).forEach((p) => put(fromDexPair(p)));
-        const hits = rankSearch(Array.from(map.values()), q).slice(0, 150).map((c) => {
-          const why = fakeReason(c);
-          return why ? { ...c, suspect: why } : { ...c, suspect: undefined };
-        });
+        const hits = rankSearch(
+          Array.from(map.values()).map((c) => {
+            const why = fakeReason(c);
+            return why ? { ...c, suspect: why } : { ...c, suspect: undefined };
+          }),
+          q
+        ).slice(0, 150);
         setRemoteHits(hits);
       } catch {} finally {
         setSearchingRemote(false);

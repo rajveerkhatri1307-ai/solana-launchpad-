@@ -39,7 +39,11 @@ export function rankSearch(coins, q) {
   const rank = (c) => {
     const s = norm(c.baseToken.symbol);
     const n = norm(c.baseToken.name);
-    return s === lq || n === lq ? 3 : s.startsWith(lq) || n.startsWith(lq) ? 1 : 0;
+    let r = s === lq || n === lq ? 3 : s.startsWith(lq) || n.startsWith(lq) ? 1 : 0;
+    // the exchange-listed coin (CoinGecko / Binance) is the genuine one; same-ticker DEX copies follow
+    if (r === 3 && (c.cgId || (c.baseToken.address || "").length < 32)) r += 1;
+    if (c.suspect) r -= 2; // coins that fail the quality check go below real ones
+    return r;
   };
   // Real trading counts most; liquidity alone can be parked in a pool nobody trades
   const depth = (c) => (c.volume?.h24 || 0) + (c.liquidity?.usd || 0) * 0.01;

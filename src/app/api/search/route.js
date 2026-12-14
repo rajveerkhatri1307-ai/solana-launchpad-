@@ -198,12 +198,12 @@ export async function GET(request) {
 
   let coins = Array.from(map.values());
   if (isAddr) coins = coins.filter((c) => c.baseToken.address.toLowerCase() === q.toLowerCase());
-  // Exact ticker / name matches first, then by real 24h volume
-  rankSearch(coins, key);
-  coins = coins.slice(0, 150).map((c) => {
+  coins = coins.map((c) => {
     const why = fakeReason(c);
     return why ? { ...c, suspect: why } : c;
   });
+  // Exact ticker / name matches first (the exchange-listed coin first), risky ones last, then by real 24h volume
+  coins = rankSearch(coins, key).slice(0, 150);
 
   CACHE.set(key, { at: Date.now(), coins });
   if (CACHE.size > 500) CACHE.delete(CACHE.keys().next().value);
