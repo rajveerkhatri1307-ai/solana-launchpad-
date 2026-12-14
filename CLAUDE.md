@@ -61,6 +61,16 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 - SOL/USD comes from `api/solUsd.js` (Binance → CoinGecko → DexScreener). Never fall back
   to a hard-coded SOL price.
 
+## Speed
+
+- `CoinTable.js` rows are memoized `CoinRow`s; ages use one shared clock (`AgeText`), price flashes are per row, and
+  `MarketTerminal.js` reuses a row's object while its live figures are unchanged. Keep it that way.
+- Continuous animations must move only `transform`/`opacity` (no animated SVG attributes, box-shadow, filters or
+  background-position on many elements): the old per-row sparkline ping kept the page repainting. `AmbientGlow.js`
+  (site illumination) follows this rule; its CSS lives in `globals.css`.
+- Anything that depends on the browser's saved wallet (e.g. `WalletMultiButton`) renders after mount, or the page
+  fails hydration.
+
 ## Pro Hub
 
 - `HomeHubPage.js`: moonshot/pair cards with real 24h sparklines (`/api/sparklines`), `MarketBreadth.js` (shares and

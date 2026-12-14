@@ -359,7 +359,17 @@ export async function walletHoldings(connection, walletStr) {
 }
 
 export async function topHolders(connection, m) {
-  const largest = await connection.getTokenLargestAccounts(m.mint, "confirmed");
+  let largest;
+  try {
+    largest = await connection.getTokenLargestAccounts(m.mint, "confirmed");
+  } catch (e) {
+    // The browser's RPC refused (busy or rate-limited): the site's server reads holders itself
+    if (typeof window === "undefined") throw e;
+    const r = await fetch(`/api/analyzer?mint=${m.mint.toBase58()}`).then((x) => (x.ok ? x.json() : null)).catch(() => null);
+    const rows = r?.holders || r?.safety?.holders;
+    if (!Array.isArray(rows) || !rows.length) throw e;
+    return rows.slice(0, 20).map((h) => ({ account: h.account || "", owner: h.owner || "", amount: Number(h.amount) || 0, pct: Number(h.pct) || 0 }));
+  }
   const total = Number(m.supplyRaw) || 1;
   const accounts = (largest.value || []).slice(0, 20);
   // Owners of the top token accounts (pools are owned by programs/PDAs)
