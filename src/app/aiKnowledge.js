@@ -38,7 +38,7 @@ export function getCopilotReply(rawInput, { solPrice = 0 } = {}) {
   }
   if (/(cost|price|how much|fee|sol (do|will)|budget|kitna)/.test(low)) {
     return A(
-      `**Coin:** 0.01 SOL site fee + ~0.0175 SOL Solana rent ≈ **0.028 SOL**${usd(0.028)}.\n**Meteora pool:** ≈ **0.045 SOL**${usd(0.045)} (0.01 SOL starting liquidity + 0.005 SOL fee + rent; creators can choose more starting SOL: 0.1, 0.25, 0.5, 1, 2 or 5).\nKeep about **0.1 SOL** in your wallet for both. Optional: Royal Verified badge +0.01 SOL, King of the Hill +1 SOL at launch (or 0.4 SOL later from the Pro Hub).`,
+      `**Coin:** 0.01 SOL site fee + ~0.0175 SOL Solana rent ≈ **0.028 SOL**${usd(0.028)}.\n**Meteora pool:** ≈ **0.045 SOL**${usd(0.045)} (0.01 SOL starting liquidity + 0.005 SOL fee + rent; creators can choose more starting SOL: 0.1, 0.25, 0.5, 1, 2 or 5).\nKeep about **0.1 SOL** in your wallet for both. Optional: Royal Verified badge +0.01 SOL, King of the Hill +1 SOL at launch (or 1 SOL later from the King of the Hill banner on the Market page or Pro Hub).`,
       [{ section: "create", label: "Launch a Coin" }]
     );
   }

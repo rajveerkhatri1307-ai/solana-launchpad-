@@ -53,7 +53,7 @@ Meteora pool (Liquidity Pool page):
 - Total cost about **0.045 SOL** with 0.01 SOL liquidity (liquidity + **0.005 SOL pump.royal fee** + ~0.027 Meteora/Solana rent + priority fees); add the extra starting SOL if more is chosen. Keep about 0.1 SOL in the wallet for coin + pool.
 - Needs the wallet that holds the pool's tokens; a coin isn't tradeable anywhere until it has a pool; freeze authority must be revoked; Token-2022 coins are not supported by Meteora's pools.
 
-King of the Hill: pin any Solana token to the #1 banner for 24 hours for **0.4 SOL** from the Pro Hub (or +1 SOL as a launch option).
+King of the Hill: pin any Solana token to the #1 banner for 24 hours for **1 SOL** with "Claim Throne" on the Market page or Pro Hub (or +1 SOL as a launch option). The payment is verified on Solana and every visitor sees the crown; if the throne is taken, the claim queues and starts when the current one ends.
 
 Tools tab (pay once, every tool unlocked for the paying wallet on every device): **0.015 SOL for 6 months** or **0.02 SOL for 1 year**. The pass is verified from the on-chain payment. 47 tools in six groups; non-paying visitors can preview them all:
 - Creator actions (1-8): revoke mint authority, revoke freeze authority, make metadata immutable, token burner, mint more supply, token airdropper (up to 500 wallets), SOL multi-sender, SOL rent reclaimer.

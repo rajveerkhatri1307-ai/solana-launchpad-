@@ -2,6 +2,7 @@
 
 import React, { useMemo, useRef, useState } from "react";
 import { getTreasuryPubkey as getSiteTreasury } from "./treasury";
+import { throneMemoIx } from "./KingSpotlight";
 import {
   X,
   Rocket,
@@ -275,6 +276,9 @@ export default function CreateModal({ onClose, onAddLiquidity }) {
             lamports: Math.round(totalSolFee * LAMPORTS_PER_SOL),
           })
         );
+        // King of the Hill at launch: the memo makes the 1 SOL a throne claim on-chain,
+        // so /api/king-throne crowns the new coin for every visitor
+        if (kingOfHill) tx.add(throneMemoIx(creatorPubkey, mintPubkey.toBase58()));
       }
 
       tx.add(
@@ -369,10 +373,10 @@ export default function CreateModal({ onClose, onAddLiquidity }) {
       try {
         const prev = JSON.parse(localStorage.getItem("pumproyal_created_coins") || "[]");
         localStorage.setItem("pumproyal_created_coins", JSON.stringify([newCoinObj, ...prev]));
-        if (kingOfHill) {
-          localStorage.setItem("pumproyal_king_override", JSON.stringify(newCoinObj));
-        }
       } catch {}
+      if (kingOfHill) {
+        fetch("/api/king-throne", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sig: signature }) }).catch(() => {});
+      }
 
       try {
         window.dispatchEvent(new CustomEvent("pumproyal:coin-created", { detail: { mint: mintPubkey.toBase58() } }));

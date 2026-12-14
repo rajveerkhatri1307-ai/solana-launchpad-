@@ -68,6 +68,14 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   the browser) and `HubCallouts.js` (auto-scrolling callouts; each lists the real figures that triggered it and the
   move since the price recorded when first called; user calls must resolve to a real priced coin).
 
+## King of the Hill
+
+- `KingSpotlight.js` (Market page and Pro Hub). A claim is a 1 SOL payment to the treasury with the memo
+  `pumproyal-throne:<mint>` (also added to the launch transaction when "King of the Hill" is ticked).
+  `/api/king-throne` reads claims from the treasury's on-chain history, queues them 24h each and returns the current
+  king for every visitor; `?mint=` checks a coin is real before paying. With no paid claim the banner shows the top
+  genuine 24h gainer. Keep the price in step with the Copilot facts.
+
 ## Coin Analyzer
 
 - Clicking any coin opens `CoinAnalyzer.js`, a full page with its own link (`/?coin=<mint>`; Back closes it).
