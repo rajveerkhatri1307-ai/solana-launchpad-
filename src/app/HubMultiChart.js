@@ -157,7 +157,7 @@ export default function HubMultiChart({ coins = [], onChart }) {
               <div className="relative">
                 <MiniCandleChart candles={rows} height={210} mode={mode} />
                 {rows.length === 0 && (
-                  <div className="absolute inset-0 flex items-center justify-center text-[10px] text-emerald-200/50">
+                  <div className="absolute inset-0 z-10 pointer-events-none flex items-center justify-center text-[10px] text-emerald-200/60 bg-[#030806]/60">
                     {loading[`${addr}:${tf}`] !== false ? "Loading real candles…" : "No candles for this timeframe yet"}
                   </div>
                 )}
