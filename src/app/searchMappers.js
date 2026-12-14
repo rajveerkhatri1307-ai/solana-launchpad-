@@ -35,7 +35,12 @@ export function fromDexPair(p) {
 export function rankSearch(coins, q) {
   const lq = String(q || "").trim().toLowerCase().replace(/^\$/, "");
   const norm = (v) => String(v || "").toLowerCase().replace(/^\$/, "").trim();
-  const rank = (c) => (norm(c.baseToken.symbol) === lq ? 2 : norm(c.baseToken.name) === lq ? 1 : 0);
+  // exact ticker or name, then names starting with it, then the rest
+  const rank = (c) => {
+    const s = norm(c.baseToken.symbol);
+    const n = norm(c.baseToken.name);
+    return s === lq || n === lq ? 3 : s.startsWith(lq) || n.startsWith(lq) ? 1 : 0;
+  };
   // Real trading counts most; liquidity alone can be parked in a pool nobody trades
   const depth = (c) => (c.volume?.h24 || 0) + (c.liquidity?.usd || 0) * 0.01;
   return coins.sort((a, b) => rank(b) - rank(a) || depth(b) - depth(a));

@@ -18,6 +18,34 @@ const PF_CHAIN = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
 const DEX = "https://api.dexscreener.com";
 const GT = "https://api.geckoterminal.com/api/v2";
 const PF = "https://frontend-api-v3.pump.fun";
+const CG = "https://api.coingecko.com/api/v3";
+
+// Exchange-listed coins (Bitcoin, XRP, Cardano…: not DEX tokens) from CoinGecko's ~17,000-coin
+// index, with live prices for the best matches
+async function cexCoins(q) {
+  const s = await getJson(`${CG}/search?query=${encodeURIComponent(q)}`);
+  const ids = (Array.isArray(s?.coins) ? s.coins : []).slice(0, 25).map((c) => c.id).filter(Boolean);
+  if (ids.length === 0) return [];
+  const rows = await getJson(`${CG}/coins/markets?vs_currency=usd&ids=${ids.map(encodeURIComponent).join(",")}&price_change_percentage=1h,24h`);
+  return (Array.isArray(rows) ? rows : [])
+    .filter((c) => c?.id && Number(c.current_price) > 0)
+    .map((c) => {
+      const sym = String(c.symbol || "").toUpperCase();
+      return {
+        cgId: c.id,
+        pairAddress: sym + "USDT",
+        createdAt: c.atl_date || null,
+        baseToken: { address: c.id, name: String(c.name || sym).slice(0, 28), symbol: sym.slice(0, 12) },
+        info: { imageUrl: c.image || "" },
+        priceUsd: Number(c.current_price),
+        priceChange: { m5: null, h1: num(c.price_change_percentage_1h_in_currency), h6: null, h24: num(c.price_change_percentage_24h_in_currency) },
+        volume: { h24: num(c.total_volume) },
+        liquidity: { usd: null }, // exchange coin: no DEX pool
+        marketCap: num(c.market_cap),
+        fdv: num(c.fully_diluted_valuation),
+      };
+    });
+}
 const CACHE = new Map(); // q -> { at, coins }
 const TTL = 30000;
 
@@ -124,13 +152,14 @@ export async function GET(request) {
   const gtHeaders = { Accept: "application/json;version=20230302" };
 
   const none = Promise.resolve(null);
-  const [dex, dexAll, pf1, pf2, gt] = await Promise.all([
+  const [dex, dexAll, pf1, pf2, gt, cex] = await Promise.all([
     getJson(isMint ? `${DEX}/token-pairs/v1/solana/${enc}` : isAddr ? none : `${DEX}/latest/dex/search?q=${enc}`),
     // every chain's pools for an address (EVM tokens can live on several chains)
     isAddr ? getJson(`${DEX}/latest/dex/tokens/${enc}`) : none,
     isAddr && !isMint ? none : getJson(`${PF}/coins/search-v2?searchTerm=${enc}&offset=0&limit=50`, pfHeaders),
     isAddr ? none : getJson(`${PF}/coins/search-v2?searchTerm=${enc}&offset=50&limit=50`, pfHeaders),
     getJson(`${GT}/search/pools?query=${enc}&include=base_token&page=1`, gtHeaders),
+    isAddr ? Promise.resolve([]) : cexCoins(q).catch(() => []),
   ]);
 
   // Deepest pool per coin, the coin as the pool's base token (so price and market cap are its own)
@@ -161,6 +190,7 @@ export async function GET(request) {
     const meta = new Map((gt.included || []).filter((x) => x.type === "token").map((x) => [x.id, x.attributes || {}]));
     for (const pool of gt.data) put(fromGtPool(pool, meta));
   }
+  for (const c of cex) if (!map.has(`cex:${c.cgId}`)) map.set(`cex:${c.cgId}`, c);
   if (isMint && !map.has(`solana:${q.toLowerCase()}`)) {
     const c = await curveCoin(q);
     if (c) map.set(`solana:${q.toLowerCase()}`, { chainId: "solana", ...c });

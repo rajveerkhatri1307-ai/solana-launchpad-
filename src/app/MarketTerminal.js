@@ -188,7 +188,8 @@ export default function MarketTerminal({
       remoteHits.forEach((c) => {
         if (c.baseToken?.address && !merged.has(keyOf(c))) merged.set(keyOf(c), c);
       });
-      return Array.from(merged.values());
+      // the real coin first: exact ticker/name, then by real trading
+      return rankSearch(Array.from(merged.values()), q);
     }
 
     if (filter === "watchlist") {
