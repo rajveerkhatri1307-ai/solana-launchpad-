@@ -58,6 +58,10 @@ export function fakeReason(c) {
   // added or a pool being re-priced, not from the market.
   const h24 = c?.priceChange?.h24 == null ? null : Number(c.priceChange.h24);
   if (h24 != null && h24 >= 1000 && vol != null && vol < liq * 0.5) return "gain not backed by trading";
+  // A big "gain" nobody has traded at for 6 hours is a stale last print, often one trade into a
+  // drained pool (e.g. +12,210% with 0.000000001 SOL left in the pool and no trades since)
+  const h6 = c?.txns?.h6;
+  if (h24 != null && h24 >= 1000 && h6 && Number(h6.buys || 0) + Number(h6.sells || 0) === 0) return "no trades in 6 hours";
   return null;
 }
 

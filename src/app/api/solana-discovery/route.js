@@ -71,6 +71,7 @@ export async function GET() {
           },
           volume: { h24: vol },
           liquidity: { usd: liq },
+          txns: attr.transactions || undefined,
           marketCap: Number(attr.market_cap_usd || attr.fdv_usd || 0),
         });
       }
@@ -118,6 +119,7 @@ export async function GET() {
             },
             volume: { h24: Number(p.volume?.h24 || 0) },
             liquidity: { usd: liq },
+            txns: p.txns || undefined,
             marketCap: Number(p.marketCap || p.fdv || 0),
           });
         });

@@ -122,6 +122,7 @@ export async function GET() {
           },
           volume: { h24: vol },
           liquidity: { usd: liq },
+          txns: attr.transactions || undefined,
           marketCap: mcap,
         });
       }
@@ -163,6 +164,7 @@ export async function GET() {
         },
         volume: { h24: vol },
         liquidity: { usd: liq },
+        txns: p.txns || undefined,
         marketCap: mcap,
       });
     }

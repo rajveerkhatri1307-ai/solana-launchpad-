@@ -90,52 +90,66 @@ function formatAge(createdAt, nowTs, isGlobalSpot = false) {
 // Pump.fun-style "Last 24h" line: dense real 5m closes, thin jagged stroke, soft fade fill
 function InteractiveMiniSparkline({ points, times, up }) {
   const [hoverIdx, setHoverIdx] = useState(null);
-  const gradId = "spk" + useId().replace(/[^a-zA-Z0-9]/g, "");
+  const uid = "spk" + useId().replace(/[^a-zA-Z0-9]/g, "");
 
   if (!Array.isArray(points) || points.length < 2) {
     return (
-      <div className="w-[150px] h-[44px] flex items-center">
-        <div className="w-full h-px bg-gradient-to-r from-emerald-500/0 via-emerald-500/25 to-emerald-500/0 animate-pulse" />
+      <div className="relative w-[160px] h-[52px] overflow-hidden rounded-md" aria-label="Loading real 24h prices">
+        <svg width="160" height="52" viewBox="0 0 160 52" className="absolute inset-0 opacity-20">
+          <path d="M0 34 L20 30 L36 36 L52 24 L70 28 L88 18 L104 26 L122 20 L140 27 L160 16" fill="none" stroke="#34d399" strokeWidth="1.2" strokeDasharray="3 3" />
+        </svg>
+        <div className="absolute inset-0 spark-shimmer bg-gradient-to-r from-transparent via-emerald-400/10 to-transparent" />
       </div>
     );
   }
 
-  const w = 150;
-  const h = 44;
-  const padTop = 3;
-  const padBottom = 3;
+  const w = 160;
+  const h = 52;
+  const padTop = 6;
+  const padBottom = 6;
   let min = Infinity;
   let max = -Infinity;
-  for (const v of points) {
-    if (v < min) min = v;
-    if (v > max) max = v;
-  }
+  let iMin = 0;
+  let iMax = 0;
+  points.forEach((v, i) => {
+    if (v < min) { min = v; iMin = i; }
+    if (v > max) { max = v; iMax = i; }
+  });
   const span = max - min;
-  const toY = (v) => (span > 0 ? padTop + (1 - (v - min) / span) * (h - padTop - padBottom) : h / 2);
+  // A price that barely moved must look nearly flat: the vertical range is at least 3% of the
+  // price, so a 0.1% wiggle is not drawn as a full-height crash
+  const mid = (max + min) / 2;
+  const rangeLo = span < mid * 0.03 ? mid * 0.985 : min;
+  const rangeSpan = span < mid * 0.03 ? mid * 0.03 : span;
+  const toY = (v) => (rangeSpan > 0 ? padTop + (1 - (v - rangeLo) / rangeSpan) * (h - padTop - padBottom) : h / 2);
 
   // Place points by their real time when known, so quiet hours and sudden moves look true
   const t0 = times ? times[0] : 0;
   const tSpan = times ? times[times.length - 1] - t0 : 0;
   const xAt = (i) => (times && tSpan > 0 ? ((times[i] - t0) / tSpan) * w : (i / (points.length - 1)) * w);
   const coordsArr = points.map((v, i) => ({ x: xAt(i), y: toY(v), v, t: times ? times[i] : 0 }));
-  // No trades for 30+ min means the price didn't move: hold it flat until the next real trade
-  // instead of drawing an invented diagonal across the gap
-  const linePath = coordsArr
-    .map((p, i) => {
-      const xy = `${p.x.toFixed(1)} ${p.y.toFixed(1)}`;
-      if (!i) return `M${xy}`;
-      const prev = coordsArr[i - 1];
-      return times && p.t - prev.t > 1800 ? `L${p.x.toFixed(1)} ${prev.y.toFixed(1)}L${xy}` : `L${xy}`;
-    })
-    .join("");
-  const areaPath = `${linePath}L${w} ${h}L0 ${h}Z`;
-  const color = up ? "#22c55e" : "#ef4444";
+  // Real points joined by straight segments (no smoothing, which would invent in-between prices,
+  // and no step "holds", which turn sparse data into staircases)
+  const linePath = coordsArr.map((p, i) => `${i ? "L" : "M"}${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join("");
+  const sparse = coordsArr.length <= 24; // few real prices: mark each one
+
+  // Baseline = the real price at the start of the window (24h ago): green above it, red below
+  const base = points[0];
+  const baseY = toY(base);
+  const areaPath = `${linePath}L${w} ${baseY.toFixed(1)}L0 ${baseY.toFixed(1)}Z`;
+  const GREEN = "#22c55e";
+  const RED = "#ef4444";
+  const color = up ? GREEN : RED;
   const last = coordsArr[coordsArr.length - 1];
   const activePt = hoverIdx !== null ? coordsArr[hoverIdx] : null;
+  const pctVsStart = (v) => (base > 0 ? ((v - base) / base) * 100 : 0);
+  const hi = coordsArr[iMax];
+  const lo = coordsArr[iMin];
+  const showExtremes = span > 0 && iMax !== coordsArr.length - 1 && iMin !== coordsArr.length - 1;
 
   return (
     <div
-      className="relative inline-block select-none"
+      className="relative inline-block select-none cursor-crosshair"
       onMouseLeave={() => setHoverIdx(null)}
       onMouseMove={(e) => {
         const rect = e.currentTarget.getBoundingClientRect();
@@ -149,24 +163,79 @@ function InteractiveMiniSparkline({ points, times, up }) {
     >
       <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible block">
         <defs>
-          <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={color} stopOpacity="0.32" />
-            <stop offset="100%" stopColor={color} stopOpacity="0" />
+          <clipPath id={`${uid}a`}><rect x="-2" y="-4" width={w + 4} height={Math.max(0, baseY + 4)} /></clipPath>
+          <clipPath id={`${uid}b`}><rect x="-2" y={baseY} width={w + 4} height={Math.max(0, h - baseY + 4)} /></clipPath>
+          <linearGradient id={`${uid}g`} x1="0" y1="0" x2="0" y2={baseY} gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor={GREEN} stopOpacity="0.38" />
+            <stop offset="100%" stopColor={GREEN} stopOpacity="0.02" />
+          </linearGradient>
+          <linearGradient id={`${uid}r`} x1="0" y1={baseY} x2="0" y2={h} gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor={RED} stopOpacity="0.02" />
+            <stop offset="100%" stopColor={RED} stopOpacity="0.38" />
           </linearGradient>
         </defs>
-        <path d={areaPath} fill={`url(#${gradId})`} />
-        <path d={linePath} fill="none" stroke={color} strokeWidth="1.3" strokeLinejoin="round" strokeLinecap="round" />
-        {!activePt && <circle cx={last.x} cy={last.y} r="2" fill={color} />}
+
+        {/* Price 24h ago */}
+        <line x1="0" y1={baseY} x2={w} y2={baseY} stroke="rgba(167,243,208,0.22)" strokeWidth="1" strokeDasharray="2 3" />
+
+        {/* Fills: above the start price green, below it red */}
+        <g className="spark-fade">
+          <path d={areaPath} fill={`url(#${uid}g)`} clipPath={`url(#${uid}a)`} />
+          <path d={areaPath} fill={`url(#${uid}r)`} clipPath={`url(#${uid}b)`} />
+        </g>
+
+        {/* Soft glow under the line */}
+        <g clipPath={`url(#${uid}a)`}>
+          <path d={linePath} fill="none" stroke={GREEN} strokeOpacity="0.22" strokeWidth="4" strokeLinejoin="round" strokeLinecap="round" />
+        </g>
+        <g clipPath={`url(#${uid}b)`}>
+          <path d={linePath} fill="none" stroke={RED} strokeOpacity="0.22" strokeWidth="4" strokeLinejoin="round" strokeLinecap="round" />
+        </g>
+
+        {/* The real line, two-tone around the start price */}
+        <g clipPath={`url(#${uid}a)`}>
+          <path d={linePath} pathLength="1" className="spark-draw" fill="none" stroke={GREEN} strokeWidth="1.4" strokeLinejoin="round" strokeLinecap="round" />
+        </g>
+        <g clipPath={`url(#${uid}b)`}>
+          <path d={linePath} pathLength="1" className="spark-draw" fill="none" stroke={RED} strokeWidth="1.4" strokeLinejoin="round" strokeLinecap="round" />
+        </g>
+
+        {sparse && !activePt &&
+          coordsArr.slice(0, -1).map((p, i) => (
+            <circle key={i} cx={p.x} cy={p.y} r="1.3" fill={p.v >= base ? GREEN : RED} fillOpacity="0.9" />
+          ))}
+
+        {/* 24h high and low */}
+        {showExtremes && !activePt && (
+          <>
+            <circle cx={hi.x} cy={hi.y} r="1.6" fill="#fff" fillOpacity="0.85" />
+            <circle cx={lo.x} cy={lo.y} r="1.6" fill="#fff" fillOpacity="0.45" />
+          </>
+        )}
+
+        {!activePt && (
+          <>
+            <circle cx={last.x} cy={last.y} r="2.2" fill={color} className="spark-ping" />
+            <circle cx={last.x} cy={last.y} r="2.4" fill={color} stroke="#040a07" strokeWidth="1" />
+          </>
+        )}
         {activePt && (
           <>
-            <line x1={activePt.x} y1={0} x2={activePt.x} y2={h} stroke="rgba(255,255,255,0.3)" strokeWidth="1" strokeDasharray="2 2" />
-            <circle cx={activePt.x} cy={activePt.y} r="2.8" fill={color} stroke="#040a07" strokeWidth="1" />
+            <line x1={activePt.x} y1={0} x2={activePt.x} y2={h} stroke="rgba(255,255,255,0.35)" strokeWidth="1" strokeDasharray="2 2" />
+            <circle cx={activePt.x} cy={activePt.y} r="3.2" fill={activePt.v >= base ? GREEN : RED} stroke="#040a07" strokeWidth="1.2" />
           </>
         )}
       </svg>
       {activePt && (
-        <div className="absolute -top-6 left-1/2 -translate-x-1/2 bg-[#040a07] border border-emerald-500/60 text-white font-mono text-[9px] px-1.5 py-0.5 rounded shadow-lg pointer-events-none whitespace-nowrap z-20">
-          {formatExactPrice(activePt.v)}
+        <div
+          className="absolute -top-8 bg-[#040a07]/95 border border-emerald-500/50 text-white font-mono text-[9px] leading-tight px-1.5 py-1 rounded-md shadow-xl pointer-events-none whitespace-nowrap z-20"
+          style={{ left: Math.min(Math.max(activePt.x, 40), w - 40), transform: "translateX(-50%)" }}
+        >
+          <span className="font-bold">{formatExactPrice(activePt.v)}</span>
+          <span className={`ml-1 font-bold ${activePt.v >= base ? "text-emerald-400" : "text-red-400"}`}>
+            {pctVsStart(activePt.v) >= 0 ? "+" : ""}
+            {pctVsStart(activePt.v).toFixed(2)}%
+          </span>
           {activePt.t > 0 && (
             <span className="text-emerald-300/60 ml-1">
               {new Date(activePt.t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}

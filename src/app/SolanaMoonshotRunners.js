@@ -69,6 +69,7 @@ export default function SolanaMoonshotRunners({ onChart }) {
               },
               volume: { h24: vol },
               liquidity: { usd: liq },
+              txns: attr.transactions || undefined,
               marketCap: Number(attr.market_cap_usd || attr.fdv_usd || 0),
             });
           }

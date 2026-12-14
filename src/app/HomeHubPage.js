@@ -66,6 +66,7 @@ export default function HomeHubPage({ allCoins = [], onChart, onGoToTable }) {
             },
             volume: { h24: Number(attr.volume_usd?.h24 || 0) },
             liquidity: { usd: liq },
+            txns: attr.transactions || undefined,
             marketCap: Number(attr.market_cap_usd || attr.fdv_usd || 0),
           });
         });

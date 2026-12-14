@@ -147,6 +147,7 @@ export async function GET() {
           },
           volume: { h24: vol },
           liquidity: { usd: liq },
+          txns: attr.transactions || undefined,
           marketCap: mcap || (mint.endsWith("pump") ? Math.round(price * 1e9) : 0), // pump.fun supply is 1B
         });
       }
@@ -180,13 +181,14 @@ export async function GET() {
           info: { imageUrl: cleanLogo(p.info?.imageUrl) || existing?.info?.imageUrl || "" },
           priceUsd: price,
           priceChange: {
-            m5: Number(p.priceChange?.m5 || 0),
-            h1: Number(p.priceChange?.h1 || 0),
-            h6: Number(p.priceChange?.h6 || 0),
+            m5: p.priceChange?.m5 ?? null, // missing stays null ("—"), never 0
+            h1: p.priceChange?.h1 ?? null,
+            h6: p.priceChange?.h6 ?? null,
             h24,
           },
           volume: { h24: Number(p.volume?.h24 || 0) },
           liquidity: { usd: liq },
+          txns: p.txns || undefined,
           marketCap: mcap || (mint.endsWith("pump") ? Math.round(price * 1e9) : 0), // pump.fun supply is 1B
         });
       }
@@ -233,6 +235,7 @@ export async function GET() {
               },
               volume: { h24: p.volume?.h24 ?? null },
               liquidity: { usd: liq || existing.liquidity.usd || null },
+              txns: p.txns || undefined,
               marketCap: mcap || existing.marketCap,
             });
           });

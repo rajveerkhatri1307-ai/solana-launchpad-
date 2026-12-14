@@ -63,6 +63,7 @@ export async function fetchSolanaFirehose(pageNum = 1) {
               },
               volume: { h24: vol },
               liquidity: { usd: liq },
+              txns: p.txns || undefined,
               marketCap: Number(p.marketCap || p.fdv || 0),
             });
           }
@@ -117,6 +118,7 @@ export async function fetchSolanaFirehose(pageNum = 1) {
           },
           volume: { h24: vol },
           liquidity: { usd: liq },
+          txns: attr.transactions || undefined,
           marketCap: Number(attr.market_cap_usd || attr.fdv_usd || 0),
         });
       }
