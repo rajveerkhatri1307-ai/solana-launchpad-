@@ -91,13 +91,14 @@ export default function TokenLogo({ src, mint = "", symbol = "SP", sizeClass = "
   const fallbacks = Array.from(
     new Set(
       [
+        // Small resized copy first (a few KB); the originals below only if it fails
+        proxyUrl,
         primarySrc,
         ipfsMirror !== primarySrc ? ipfsMirror : "",
         fetchedLogo,
         isSolanaMint ? `${dexCdn}/ds-data/tokens/solana/${cleanMint}.png` : "",
         isSolanaMint ? `${dexCdn}/ds-data/tokens/solana/${cleanMint}.webp` : "",
         isSolanaMint ? `${pumpImgCdn}/token/${cleanMint}` : "",
-        proxyUrl,
         symUpper ? `${bnbOrigin}/static/assets/logos/${symUpper}.png` : "",
         symLower ? `${coincapOrigin}/assets/icons/${symLower}@2x.png` : "",
         symLower ? `${ghIconsOrigin}/spothq/cryptocurrency-icons/master/128/color/${symLower}.png` : "",
@@ -128,6 +129,7 @@ export default function TokenLogo({ src, mint = "", symbol = "SP", sizeClass = "
       src={currentUrl}
       alt={symbol}
       loading="lazy"
+      decoding="async"
       onError={() => setIdx((prev) => prev + 1)}
       className={`${sizeClass} object-cover border border-emerald-500/30 shrink-0 bg-[#040a07]`}
     />

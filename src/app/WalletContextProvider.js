@@ -17,7 +17,7 @@ import {
   NightlyWalletAdapter,
 } from "@solana/wallet-adapter-wallets";
 import { clusterApiUrl } from "@solana/web3.js";
-import "@solana/wallet-adapter-react-ui/styles.css";
+import "./walletAdapter.css";
 import WalletPickerModal from "./WalletPickerModal";
 
 // Wallets that support Wallet Standard (Phantom, Solflare, Backpack, OKX, Magic Eden, Glow,

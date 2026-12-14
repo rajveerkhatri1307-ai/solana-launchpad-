@@ -359,7 +359,7 @@ export default function MarketTerminal({
       </div>
 
       {isBusy ? (
-        <div className="bg-[#08130e] border border-emerald-900/60 rounded-xl p-10 text-center text-xs text-emerald-300/70">
+        <div className="bg-[#08130e] border border-emerald-900/60 rounded-xl p-10 text-center text-xs text-emerald-300/70 min-h-[75vh]">
           {searchingRemote ? "Searching all Solana & global markets..." : "Syncing unlimited Solana & Pump.fun markets..."}
         </div>
       ) : visible.length === 0 ? (

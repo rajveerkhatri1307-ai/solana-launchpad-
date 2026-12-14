@@ -8,6 +8,7 @@
     "start": "next start"
   },
   "dependencies": {
+    "sharp": "^0.33.5",
     "@anthropic-ai/sdk": "^1.20.0",
     "@coral-xyz/anchor": "latest",
     "@mercurial-finance/dynamic-amm-sdk": "latest",

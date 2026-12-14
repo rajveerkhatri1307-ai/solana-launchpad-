@@ -29,14 +29,18 @@ export default function KingSpotlight({ allCoins = [], onChart }) {
   }, []);
 
   const list = Array.isArray(allCoins) ? allCoins.filter((c) => c && c.baseToken) : [];
-  if (list.length === 0 && !claimedCoin) return null;
+  // Keep the card's space while coins load, so the page doesn't jump when it appears
+  const placeholder = (
+    <div className="h-[132px] sm:h-[70px] rounded-2xl border border-yellow-500/20 bg-gradient-to-r from-[#0a1c14] via-[#0d261b] to-[#08130e] animate-pulse" />
+  );
+  if (list.length === 0 && !claimedCoin) return placeholder;
 
   const solCoins = list.filter((c) => (c.baseToken?.address || "").length >= 32);
   const pool = solCoins.length > 0 ? solCoins : list;
   const autoKing = [...pool].sort((a, b) => Number(b.priceChange?.h24 || 0) - Number(a.priceChange?.h24 || 0))[0];
 
   const king = claimedCoin || autoKing;
-  if (!king) return null;
+  if (!king) return placeholder;
 
   const sym = king.baseToken?.symbol || "SOL";
   const name = king.baseToken?.name || sym;

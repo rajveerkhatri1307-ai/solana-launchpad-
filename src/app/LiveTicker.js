@@ -8,6 +8,10 @@ export default function LiveTicker() {
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
+    // TradingView's widget is heavy: load it once the page itself is ready
+    let cancelled = false;
+    const start = () => {
+      if (cancelled) return;
     el.innerHTML = "";
 
     const widgetDiv = document.createElement("div");
@@ -37,6 +41,12 @@ export default function LiveTicker() {
       locale: "en",
     });
     el.appendChild(script);
+    };
+    const t = setTimeout(() => (window.requestIdleCallback ? window.requestIdleCallback(start, { timeout: 4000 }) : start()), 2500);
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+    };
   }, []);
 
   return (
