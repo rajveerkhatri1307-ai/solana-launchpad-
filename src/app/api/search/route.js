@@ -1,180 +1,192 @@
 import { NextResponse } from "next/server";
-import { getSolUsd } from "../solUsd";
 import { PublicKey } from "@solana/web3.js";
+import { getSolUsd } from "../solUsd";
+import { withRpc } from "../solanaRpc";
+import { curveFigures, fakeReason } from "../../coinQuality";
 
 export const dynamic = "force-dynamic";
 
-const PUMP_PROGRAM_ID = new PublicKey("6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P");
-const SOL_RPC = "https://" + ["api", "mainnet-beta", "solana", "com"].join(".");
+// Search any Solana coin by name, ticker or contract address, across DexScreener, pump.fun
+// and GeckoTerminal. Every figure is the source's own; a figure a source doesn't give stays
+// null ("—"). Coins that fail the fake-market check are still returned (someone searched for
+// them), flagged with `suspect` so the table can warn.
 
-function readU64LE(buf, offset) {
-  let val = 0n;
-  for (let i = 0; i < 8; i++) {
-    val |= BigInt(buf[offset + i]) << BigInt(8 * i);
-  }
-  return Number(val);
-}
+const PUMP_PROGRAM_ID = new PublicKey("6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P");
+const PF_CHAIN = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
+const DEX = "https://api.dexscreener.com";
+const GT = "https://api.geckoterminal.com/api/v2";
+const PF = "https://frontend-api-v3.pump.fun";
+const CACHE = new Map(); // q -> { at, coins }
+const TTL = 30000;
+
+const num = (v) => (v == null || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
+const getJson = (url, headers = {}) =>
+  fetch(url, { headers: { Accept: "application/json", ...headers }, cache: "no-store", signal: AbortSignal.timeout(9000) })
+    .then((r) => (r.ok ? r.json() : null))
+    .catch(() => null);
 
 function cleanLogo(raw) {
   const s = String(raw || "").trim();
   if (!s || s.includes("missing")) return "";
-  if (s.startsWith("ipfs://")) return "https://ipfs.io/ipfs/" + s.slice(7).replace(/^ipfs\//, "");
+  if (s.startsWith("ipfs://")) return "https://gateway.pinata.cloud/ipfs/" + s.slice(7).replace(/^ipfs\//, "");
   return s.startsWith("http") ? s : "";
 }
 
-export async function GET(request) {
-  const { searchParams } = new URL(request.url);
-  const q = String(searchParams.get("q") || "").trim();
+function fromDexPair(p) {
+  const mint = p.baseToken?.address || "";
+  return {
+    pairAddress: p.pairAddress || mint,
+    dexId: p.dexId || "",
+    onCurve: p.dexId === "pumpfun",
+    createdAt: p.pairCreatedAt || null,
+    isPumpMarket: mint.endsWith("pump"),
+    baseToken: { address: mint, name: String(p.baseToken?.name || "").slice(0, 28), symbol: String(p.baseToken?.symbol || "").slice(0, 12) },
+    info: { imageUrl: cleanLogo(p.info?.imageUrl) },
+    priceUsd: num(p.priceUsd),
+    priceChange: { m5: num(p.priceChange?.m5), h1: num(p.priceChange?.h1), h6: num(p.priceChange?.h6), h24: num(p.priceChange?.h24) },
+    volume: { h24: num(p.volume?.h24) },
+    liquidity: { usd: num(p.liquidity?.usd) },
+    txns: p.txns || undefined,
+    marketCap: num(p.marketCap) ?? num(p.fdv),
+    fdv: num(p.fdv),
+  };
+}
 
-  if (q.length < 2) {
-    return NextResponse.json({ coins: [] });
+function fromPumpCoin(x) {
+  const liq = num(x.canonical_pool_liquidity_usd);
+  return {
+    pairAddress: x.pool_address || x.mint,
+    dexId: x.complete ? "pumpswap" : "pumpfun",
+    onCurve: !x.complete,
+    createdAt: num(x.created_timestamp),
+    isPumpMarket: true,
+    baseToken: { address: x.mint, name: String(x.name || x.symbol || "").slice(0, 28), symbol: String(x.symbol || "").slice(0, 12) },
+    info: { imageUrl: cleanLogo(x.image_uri) },
+    priceUsd: num(x.price_usd),
+    // pump.fun reports the 24h change in basis points
+    priceChange: { m5: null, h1: null, h6: null, h24: x.price_change_24h_bps == null ? null : Number(x.price_change_24h_bps) / 100 },
+    volume: { h24: num(x.volume_24h_usd) },
+    liquidity: { usd: liq != null && liq >= 1 ? Math.round(liq) : null },
+    marketCap: num(x.usd_market_cap),
+  };
+}
+
+function fromGtPool(pool, meta) {
+  const a = pool.attributes || {};
+  const baseId = pool.relationships?.base_token?.data?.id || "";
+  const mint = baseId.replace(/^solana_/, "");
+  const dex = pool.relationships?.dex?.data?.id || "";
+  const m = meta.get(baseId) || {};
+  const pc = a.price_change_percentage || {};
+  return {
+    pairAddress: a.address || mint,
+    dexId: dex === "pump-fun" ? "pumpfun" : dex,
+    onCurve: dex === "pump-fun",
+    createdAt: a.pool_created_at || null,
+    isPumpMarket: mint.endsWith("pump"),
+    baseToken: { address: mint, name: String(m.name || (a.name || "").split("/")[0].trim()).slice(0, 28), symbol: String(m.symbol || (a.name || "").split("/")[0].trim()).slice(0, 12) },
+    info: { imageUrl: cleanLogo(m.image_url) },
+    priceUsd: num(a.base_token_price_usd),
+    priceChange: { m5: num(pc.m5), h1: num(pc.h1), h6: num(pc.h6), h24: num(pc.h24) },
+    volume: { h24: num(a.volume_usd?.h24) },
+    liquidity: { usd: num(a.reserve_in_usd) },
+    txns: a.transactions || undefined,
+    marketCap: num(a.market_cap_usd) ?? num(a.fdv_usd),
+    fdv: num(a.fdv_usd),
+  };
+}
+
+// A coin still on its pump.fun bonding curve, read straight from Solana (brand-new coins that
+// no indexer lists yet). Price and market cap come from the curve; nothing else is known.
+async function curveCoin(mint) {
+  try {
+    const [pda] = PublicKey.findProgramAddressSync([Buffer.from("bonding-curve"), new PublicKey(mint).toBuffer()], PUMP_PROGRAM_ID);
+    const [info, solUsd] = await Promise.all([withRpc((c) => c.getAccountInfo(pda)), getSolUsd()]);
+    const buf = info?.data;
+    if (!buf || buf.length < 49 || buf[48] === 1) return null; // no curve, or it graduated
+    const vTok = Number(buf.readBigUInt64LE(8)) / 1e6;
+    const vSol = Number(buf.readBigUInt64LE(16)) / 1e9;
+    const realSol = Number(buf.readBigUInt64LE(32)) / 1e9;
+    const f = curveFigures({ vSol, vTok, realSol, solUsd });
+    if (!f) return null;
+    return {
+      pairAddress: pda.toBase58(),
+      dexId: "pumpfun",
+      onCurve: true,
+      createdAt: null,
+      isPumpMarket: true,
+      baseToken: { address: mint, name: `${mint.slice(0, 4)}…${mint.slice(-4)}`, symbol: "" },
+      info: { imageUrl: "" },
+      priceUsd: f.priceUsd,
+      priceChange: { m5: null, h1: null, h6: null, h24: null },
+      volume: { h24: null },
+      liquidity: { usd: f.liq },
+      marketCap: f.mcap,
+    };
+  } catch {
+    return null;
   }
+}
 
-  const dexBase = "https://" + ["api", "dexscreener", "com"].join(".");
-  const gtBase = "https://" + ["api", "geckoterminal", "com"].join(".") + "/api/v2";
-  const pfV3 = "https://" + ["frontend-api-v3", "pump", "fun"].join(".");
+export async function GET(request) {
+  const q = String(new URL(request.url).searchParams.get("q") || "").trim().slice(0, 64);
+  if (q.length < 2) return NextResponse.json({ coins: [] });
+  const key = q.toLowerCase();
+  const hit = CACHE.get(key);
+  if (hit && Date.now() - hit.at < TTL) return NextResponse.json({ coins: hit.coins });
+
   const isMint = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(q);
+  const enc = encodeURIComponent(q);
+  const pfHeaders = { Origin: "https://pump.fun", Referer: "https://pump.fun" };
+  const gtHeaders = { Accept: "application/json;version=20230302" };
 
-  const map = new Map();
-
-  const [dexRes, gtRes, pfRes] = await Promise.allSettled([
-    fetch(
-      isMint
-        ? `${dexBase}/latest/dex/tokens/${encodeURIComponent(q)}`
-        : `${dexBase}/latest/dex/search?q=${encodeURIComponent(q)}`,
-      { cache: "no-store" }
-    ).then((r) => (r.ok ? r.json() : null)),
-    fetch(
-      isMint
-        ? `${gtBase}/networks/solana/tokens/${encodeURIComponent(q)}`
-        : `${gtBase}/search/pools?query=${encodeURIComponent(q)}&network=solana`,
-      { headers: { Accept: "application/json;version=20230302" }, cache: "no-store" }
-    ).then((r) => (r.ok ? r.json() : null)),
-    isMint
-      ? fetch(`${pfV3}/coins/${encodeURIComponent(q)}`, {
-          headers: { Accept: "application/json", "User-Agent": "Mozilla/5.0" },
-          cache: "no-store",
-        }).then((r) => (r.ok ? r.json() : null))
-      : Promise.resolve(null),
+  const [dex, pf1, pf2, gt] = await Promise.all([
+    getJson(isMint ? `${DEX}/token-pairs/v1/solana/${enc}` : `${DEX}/latest/dex/search?q=${enc}`),
+    getJson(`${PF}/coins/search-v2?searchTerm=${enc}&offset=0&limit=50`, pfHeaders),
+    isMint ? Promise.resolve(null) : getJson(`${PF}/coins/search-v2?searchTerm=${enc}&offset=50&limit=50`, pfHeaders),
+    isMint ? Promise.resolve(null) : getJson(`${GT}/search/pools?query=${enc}&network=solana&include=base_token&page=1`, gtHeaders),
   ]);
 
-  // 1. Parse DexScreener hits
-  if (dexRes.status === "fulfilled" && Array.isArray(dexRes.value?.pairs)) {
-    dexRes.value.pairs.forEach((p) => {
-      if (p.chainId !== "solana") return;
-      const mint = p.baseToken?.address || "";
-      const price = Number(p.priceUsd || 0);
-      if (!mint || !price) return;
-      const existing = map.get(mint);
-      if (!existing || Number(p.liquidity?.usd || 0) >= Number(existing.liquidity?.usd || 0)) {
-        map.set(mint, {
-          pairAddress: p.pairAddress || mint,
-          createdAt: p.pairCreatedAt || null,
-          isPumpMarket: mint.endsWith("pump"),
-          baseToken: {
-            address: mint,
-            name: (p.baseToken?.name || "Solana Token").slice(0, 28),
-            symbol: (p.baseToken?.symbol || "SOL").slice(0, 12),
-          },
-          info: { imageUrl: cleanLogo(p.info?.imageUrl) },
-          priceUsd: price,
-          priceChange: {
-            m5: Number(p.priceChange?.m5 || 0),
-            h1: Number(p.priceChange?.h1 || 0),
-            h6: Number(p.priceChange?.h6 || 0),
-            h24: Number(p.priceChange?.h24 || 0),
-          },
-          volume: { h24: Number(p.volume?.h24 || 0) },
-          liquidity: { usd: Number(p.liquidity?.usd || 0) },
-          marketCap: Number(p.marketCap || p.fdv || 0),
-        });
-      }
-    });
-  }
+  // Deepest pool per coin, the coin as the pool's base token (so price and market cap are its own)
+  const map = new Map();
+  const put = (c, liqRank = c.liquidity?.usd || 0) => {
+    const mint = c.baseToken?.address;
+    if (!mint || mint.length < 32 || !(c.priceUsd > 0)) return;
+    const prev = map.get(mint);
+    if (!prev || liqRank > (prev.liquidity?.usd || 0)) map.set(mint, prev ? { ...c, info: { imageUrl: c.info.imageUrl || prev.info.imageUrl } } : c);
+    else if (!prev.info.imageUrl && c.info.imageUrl) prev.info.imageUrl = c.info.imageUrl;
+  };
 
-  // 2. Parse Pump.fun direct coin metadata if searched by exact mint
-  if (isMint && pfRes.status === "fulfilled" && pfRes.value?.mint && !map.has(q)) {
-    const item = pfRes.value;
-    const mcapUsd = Number(item.usd_market_cap || 0);
-    const exactPrice = mcapUsd > 0 ? mcapUsd / 1e9 : 0;
-    if (exactPrice > 0) {
-      map.set(q, {
-        pairAddress: item.raydium_pool || item.bonding_curve || q,
-        createdAt: item.created_timestamp || Date.now(),
-        isPumpMarket: true,
-        baseToken: {
-          address: q,
-          name: String(item.name || item.symbol || "Pump Coin").slice(0, 28),
-          symbol: String(item.symbol || "PUMP").slice(0, 12),
-        },
-        info: { imageUrl: cleanLogo(item.image_uri) },
-        priceUsd: exactPrice,
-        priceChange: { m5: 0, h1: 0, h6: 0, h24: 0 },
-        volume: { h24: Math.round(mcapUsd) },
-        liquidity: { usd: Math.round((Number(item.virtual_sol_reserves || 30e9) / 1e9) * 145 * 2) },
-        marketCap: Math.round(mcapUsd),
-      });
-    }
+  const dexPairs = Array.isArray(dex) ? dex : Array.isArray(dex?.pairs) ? dex.pairs : [];
+  for (const p of dexPairs) if (p.chainId === "solana") put(fromDexPair(p));
+  for (const x of [...(Array.isArray(pf1) ? pf1 : []), ...(Array.isArray(pf2) ? pf2 : [])]) {
+    if (x?.chain_id !== PF_CHAIN || !x.mint) continue;
+    const c = fromPumpCoin(x);
+    // pump.fun's own figures win for coins on its curve; DexScreener reports those with $0 liquidity
+    if (c.onCurve && map.has(x.mint)) map.set(x.mint, { ...map.get(x.mint), ...c, info: { imageUrl: c.info.imageUrl || map.get(x.mint).info.imageUrl } });
+    else put(c);
   }
-
-  // 3. Direct Solana RPC Bonding Curve fallback if searched by exact brand-new mint
+  if (gt?.data) {
+    const meta = new Map((gt.included || []).filter((x) => x.type === "token").map((x) => [x.id, x.attributes || {}]));
+    for (const pool of gt.data) put(fromGtPool(pool, meta));
+  }
   if (isMint && !map.has(q)) {
-    try {
-      const mintPk = new PublicKey(q);
-      const [pda] = PublicKey.findProgramAddressSync(
-        [Buffer.from("bonding-curve"), mintPk.toBuffer()],
-        PUMP_PROGRAM_ID
-      );
-      const [rpcRes, solRes] = await Promise.all([
-        fetch(SOL_RPC, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            jsonrpc: "2.0",
-            id: 1,
-            method: "getAccountInfo",
-            params: [pda.toBase58(), { encoding: "base64" }],
-          }),
-          cache: "no-store",
-        }).then((r) => (r.ok ? r.json() : null)),
-        fetch("https://" + ["api", "binance", "com"].join(".") + "/api/v3/ticker/price?symbol=SOLUSDT", {
-          cache: "no-store",
-        })
-          .then((r) => (r.ok ? r.json() : null))
-          .catch(() => null),
-      ]);
-
-      const b64 = rpcRes?.result?.value?.data?.[0];
-      if (b64) {
-        const buf = Buffer.from(b64, "base64");
-        if (buf.length >= 49) {
-          const vTok = readU64LE(buf, 8) / 1e6;
-          const vSol = readU64LE(buf, 16) / 1e9;
-          const solUsd = Number(solRes?.price || 0) || (await getSolUsd());
-          if (vTok > 0 && vSol > 0 && solUsd > 0) {
-            const exactPrice = (vSol / vTok) * solUsd;
-            const gtAttr = gtRes.status === "fulfilled" ? gtRes.value?.data?.attributes : null;
-            map.set(q, {
-              pairAddress: pda.toBase58(),
-              createdAt: Date.now(),
-              isPumpMarket: true,
-              baseToken: {
-                address: q,
-                name: String(gtAttr?.name || q.slice(0, 6)).slice(0, 28),
-                symbol: String(gtAttr?.symbol || "PUMP").slice(0, 12),
-              },
-              info: { imageUrl: cleanLogo(gtAttr?.image_url) },
-              priceUsd: exactPrice,
-              priceChange: { m5: 0, h1: 0, h6: 0, h24: 0 },
-              volume: { h24: Math.round(vSol * solUsd) },
-              liquidity: { usd: Math.round(vSol * solUsd * 2) },
-              marketCap: Math.round(exactPrice * 1e9),
-            });
-          }
-        }
-      }
-    } catch {}
+    const c = await curveCoin(q);
+    if (c) map.set(q, c);
   }
 
-  return NextResponse.json({ coins: Array.from(map.values()) });
+  let coins = Array.from(map.values());
+  if (isMint) coins = coins.filter((c) => c.baseToken.address === q);
+  // Exact ticker / name matches first, then by real 24h volume
+  const lq = key.replace(/^\$/, "");
+  const rank = (c) => ((c.baseToken.symbol || "").toLowerCase() === lq ? 2 : (c.baseToken.name || "").toLowerCase() === lq ? 1 : 0);
+  coins.sort((a, b) => rank(b) - rank(a) || (b.volume?.h24 || 0) - (a.volume?.h24 || 0));
+  coins = coins.slice(0, 150).map((c) => {
+    const why = fakeReason(c);
+    return why ? { ...c, suspect: why } : c;
+  });
+
+  CACHE.set(key, { at: Date.now(), coins });
+  if (CACHE.size > 500) CACHE.delete(CACHE.keys().next().value);
+  return NextResponse.json({ coins });
 }

@@ -48,7 +48,12 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   GeckoTerminal no longer sorts pools by price change (only `h24_volume_usd_desc`, `h24_tx_count_desc`).
 - Bonding-curve coins (DexScreener `dexId: "pumpfun"`, GeckoTerminal dex `pump-fun`) are reported with $0
   liquidity; tag them `onCurve` so `isGenuine` doesn't hide them (most 1000%+ runners are on the curve).
-  `browserDiscovery.js` adds GeckoTerminal trending/new pools fetched by each visitor's browser.
+  `browserDiscovery.js` adds GeckoTerminal trending/new pools fetched by each visitor's browser, then sweeps
+  ~175 more GeckoTerminal pool pages (top volume/tx, trending, new, each Solana DEX) in the background.
+- `/api/search` finds any coin by name, ticker or contract address (DexScreener, pump.fun `coins/search-v2`,
+  GeckoTerminal, and the bonding curve on-chain). Search hits skip `isGenuine` but carry `suspect` (shown as RISKY).
+  pump.fun's `coins?sort=`, `coins/for-you` and `coins/{mint}` return 404; `coins/currently-live` and
+  `coins/search-v2?searchTerm=` work (search-v2 also returns other chains: filter `chain_id`).
 - SOL/USD comes from `api/solUsd.js` (Binance → CoinGecko → DexScreener). Never fall back
   to a hard-coded SOL price.
 

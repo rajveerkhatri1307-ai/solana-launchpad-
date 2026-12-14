@@ -577,6 +577,11 @@ export default function CoinTable({
                           <span className={`text-[9px] font-black px-1 rounded border shrink-0 ${rating.cls}`}>
                             {rating.grade}
                           </span>
+                          {c.suspect && (
+                            <span title={`Shown because you searched for it. Warning: ${c.suspect}.`} className="text-[9px] font-black px-1 rounded border shrink-0 border-amber-500/60 text-amber-300 bg-amber-500/10">
+                              ⚠ RISKY
+                            </span>
+                          )}
                         </div>
                         <div className="flex items-center gap-1.5 text-[10px] font-mono text-emerald-200/65">
                           <span>${sym}</span>

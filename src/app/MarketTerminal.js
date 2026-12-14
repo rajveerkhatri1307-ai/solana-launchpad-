@@ -27,6 +27,7 @@ export default function MarketTerminal({
   onChart,
   watchlist = [],
   onToggleWatch,
+  discovery = null,
 }) {
   const [filter, setFilter] = useState("trending");
   const [view, setView] = useState("table");
@@ -384,9 +385,14 @@ export default function MarketTerminal({
       )}
 
       {totalPages > 1 && (
-        <div className="flex items-center justify-between bg-[#08130e] border border-emerald-900/60 rounded-xl px-3 py-2 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-[#08130e] border border-emerald-900/60 rounded-xl px-3 py-2 text-xs">
           <span className="text-emerald-200/70">
             Page <b className="text-white">{safePage}</b> of <b className="text-white">{totalPages}</b> ({filtered.length.toLocaleString("en-US")} coins)
+            {discovery && discovery.done < discovery.total && !query.trim() && (
+              <span className="ml-2 inline-flex items-center gap-1 text-emerald-300/80">
+                <RefreshCw className="w-3 h-3 animate-spin" /> Finding more Solana coins… {Math.round((discovery.done / discovery.total) * 100)}%
+              </span>
+            )}
           </span>
           <div className="flex items-center gap-1.5">
             <button

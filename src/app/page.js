@@ -157,7 +157,8 @@ export default function HomePage() {
   }, [applyCoinBatch]);
 
   // Each visitor's browser also finds the day's trending and new coins on GeckoTerminal
-  useEffect(() => startBrowserDiscovery(applyCoinBatch), [applyCoinBatch]);
+  const [discovery, setDiscovery] = useState(null); // { done, total } of the deep sweep
+  useEffect(() => startBrowserDiscovery(applyCoinBatch, 180000, setDiscovery), [applyCoinBatch]);
 
   // Continuously poll newly generated daily Pump.fun & PumpSwap coins every 25s
   useEffect(() => {
@@ -205,6 +206,7 @@ export default function HomePage() {
             onChart={setChartCoin}
             watchlist={watchlist}
             onToggleWatch={toggleWatch}
+            discovery={discovery}
           />
         )}
 

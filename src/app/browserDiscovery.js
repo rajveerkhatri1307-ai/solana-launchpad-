@@ -22,6 +22,21 @@ const FEEDS = [
 ];
 const GAP_MS = 2200;
 
+// The deep sweep: GeckoTerminal's paged Solana lists (20 pools a page, 10 pages each), taken
+// slowly so the visitor's allowance still covers the table's 24h lines and charts.
+const pages = (path, from = 1, to = 10) => Array.from({ length: to - from + 1 }, (_, i) => `${path}${path.includes("?") ? "&" : "?"}include=base_token&page=${from + i}`);
+const DEX_IDS = ["pump-fun", "pumpswap", "raydium", "raydium-clmm", "raydium-launchlab", "meteora", "meteora-damm-v2", "meteora-dbc", "orca", "letsbonk-fun", "boop-fun", "moonshot", "bags-fm"];
+const DEEP = [
+  ...pages("pools?sort=h24_volume_usd_desc"),
+  ...pages("pools?sort=h24_tx_count_desc"),
+  ...pages("trending_pools?duration=24h", 3),
+  ...pages("trending_pools?duration=6h", 2),
+  ...pages("new_pools", 3),
+  ...DEX_IDS.flatMap((d) => pages(`dexes/${d}/pools?sort=h24_volume_usd_desc`, 1, 5)),
+  ...DEX_IDS.flatMap((d) => pages(`dexes/${d}/pools?sort=h24_volume_usd_desc`, 6, 10)),
+];
+const DEEP_GAP_MS = 4000;
+
 const num = (v) => (v == null || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
 
 function toCoins(json) {
@@ -59,27 +74,67 @@ function toCoins(json) {
   return out;
 }
 
-// Calls onBatch(coins) after each feed arrives. Returns a stop function.
-export function startBrowserDiscovery(onBatch, everyMs = 180000) {
+async function fetchFeed(path) {
+  try {
+    const r = await fetch(`${GT}/${path}`, { headers: { Accept: "application/json;version=20230302" }, signal: AbortSignal.timeout(10000) });
+    if (r.status === 429) return "busy";
+    if (!r.ok) return [];
+    return toCoins(await r.json()).filter(isGenuine);
+  } catch {
+    return "busy"; // GeckoTerminal's 429 has no CORS header, so the browser reports a network error
+  }
+}
+
+// Calls onBatch(coins) after each feed arrives; onProgress({ done, total }) during the deep
+// sweep. Returns a stop function.
+export function startBrowserDiscovery(onBatch, everyMs = 180000, onProgress) {
   let stopped = false;
   let timer = null;
-  const run = async () => {
+  let deepIdx = 0;
+  let lastFast = 0;
+  const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+
+  const fastRound = async () => {
     for (const path of FEEDS) {
       if (stopped) return;
       await waitWhileChartOpen();
       if (document.visibilityState === "visible") {
-        try {
-          const r = await fetch(`${GT}/${path}`, { headers: { Accept: "application/json;version=20230302" }, signal: AbortSignal.timeout(10000) });
-          if (r.status === 429) break; // over this browser's allowance: try again next round
-          if (r.ok) {
-            const coins = toCoins(await r.json()).filter(isGenuine);
-            if (coins.length && !stopped) onBatch(coins);
-          }
-        } catch {}
+        const coins = await fetchFeed(path);
+        if (coins === "busy") break; // over this browser's allowance: try again next round
+        if (coins.length && !stopped) onBatch(coins);
       }
-      await new Promise((res) => setTimeout(res, GAP_MS));
+      await sleep(GAP_MS);
     }
-    if (!stopped) timer = setTimeout(run, everyMs);
+    lastFast = Date.now();
+  };
+
+  const run = async () => {
+    await fastRound();
+    // Then the deep sweep, refreshing the fast feeds every few minutes along the way
+    while (!stopped) {
+      if (Date.now() - lastFast > everyMs) await fastRound();
+      if (stopped) return;
+      if (deepIdx >= DEEP.length) {
+        // Whole sweep done: start again in 20 minutes (prices of listed coins stay live meanwhile)
+        await sleep(20 * 60000);
+        deepIdx = 0;
+        continue;
+      }
+      await waitWhileChartOpen();
+      if (document.visibilityState !== "visible") {
+        await sleep(5000);
+        continue;
+      }
+      const coins = await fetchFeed(DEEP[deepIdx]);
+      if (coins === "busy") {
+        await sleep(30000);
+        continue;
+      }
+      deepIdx++;
+      if (coins.length && !stopped) onBatch(coins);
+      if (typeof onProgress === "function") onProgress({ done: deepIdx, total: DEEP.length });
+      await sleep(DEEP_GAP_MS);
+    }
   };
   timer = setTimeout(run, 4000); // let the page's own data load first
   return () => {
