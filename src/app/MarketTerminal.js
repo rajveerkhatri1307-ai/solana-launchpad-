@@ -20,6 +20,9 @@ const FILTERS = [
   { id: "watchlist", label: "Watchlist", icon: Star },
 ];
 
+// addr -> last merged row, reused while its live figures are unchanged
+const MERGED_ROWS = new Map();
+
 export default function MarketTerminal({
   allCoins = [],
   loading,
@@ -247,13 +250,18 @@ export default function MarketTerminal({
 
       const solTick = secondPriceMap[addr];
       if (solTick && solTick.priceUsd > 0) {
+        // Same coin and same live figures as last second: reuse the row object, so the
+        // (memoized) table row doesn't re-render
+        const sig = `${solTick.priceUsd}|${solTick.h24}|${solTick.h1}|${solTick.liq}|${solTick.vol}|${solTick.mcap}|${solTick.onCurve}|${solTick.createdAt}|${solTick.imageUrl}`;
+        const prev = MERGED_ROWS.get(addr);
+        if (prev && prev.src === c && prev.sig === sig) return prev.out;
         const liveGrowth = computeLiveGrowthRates(
           addr,
           solTick.priceUsd,
           solTick.h24 ?? c.priceChange?.h24 ?? null,
           solTick.h1 ?? c.priceChange?.h1 ?? null
         );
-        return {
+        const merged = {
           ...c,
           createdAt: solTick.createdAt || c.createdAt || null,
           info: { imageUrl: solTick.imageUrl || c.info?.imageUrl || "" },
@@ -268,16 +276,23 @@ export default function MarketTerminal({
           onCurve: solTick.onCurve ?? c.onCurve,
           marketCap: solTick.mcap > 0 ? solTick.mcap : c.marketCap,
         };
+        MERGED_ROWS.set(addr, { src: c, sig, out: merged });
+        return merged;
       }
 
       const tick = liveMap[sym];
       if (tick && addr.length < 32 && tick.price > 0) {
-        return {
+        const sig = `${tick.price}|${tick.pct24}|${tick.vol}`;
+        const prev = MERGED_ROWS.get(addr);
+        if (prev && prev.src === c && prev.sig === sig) return prev.out;
+        const merged = {
           ...c,
           priceUsd: tick.price,
           priceChange: { ...c.priceChange, h24: Number(tick.pct24.toFixed(2)) },
           volume: { h24: Math.round(tick.vol) },
         };
+        MERGED_ROWS.set(addr, { src: c, sig, out: merged });
+        return merged;
       }
 
       return c;

@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { Home, BarChart2, Wrench, Calculator, Coins, Crown } from "lucide-react";
 import { WalletMultiButton } from "@solana/wallet-adapter-react-ui";
 
@@ -13,6 +13,8 @@ const NAV_ITEMS = [
 ];
 
 export default function Navbar({ section, setSection }) {
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
   return (
     <header className="sticky top-0 z-40 bg-[#050d0a]/95 backdrop-blur-md border-b border-emerald-900/60">
       <div className="max-w-7xl mx-auto px-3 py-2.5 flex items-center justify-between gap-2">
@@ -57,7 +59,13 @@ export default function Navbar({ section, setSection }) {
         </nav>
 
         <div className="shrink-0">
-          <WalletMultiButton className="!bg-emerald-500 hover:!bg-emerald-400 !text-black !font-black !text-xs !h-9 !px-3.5 !rounded-xl" />
+          {/* The wallet button depends on the saved wallet in this browser, so it renders after
+              load (rendering it on the server made the whole page re-render for returning users) */}
+          {mounted ? (
+            <WalletMultiButton className="!bg-emerald-500 hover:!bg-emerald-400 !text-black !font-black !text-xs !h-9 !px-3.5 !rounded-xl" />
+          ) : (
+            <span className="inline-block w-[132px] h-9 rounded-xl bg-emerald-500/80" />
+          )}
         </div>
       </div>
     </header>

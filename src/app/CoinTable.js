@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useId, useMemo, useRef, useState } from "react";
+import React, { memo, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Star, BarChart2, BadgeCheck, Copy, Check } from "lucide-react";
 import TokenLogo from "./TokenLogo";
 import { gradeCoin } from "./coinGrader";
@@ -22,6 +22,35 @@ function withEarlierHours(addr, serverPts) {
   return earlier.length ? [...earlier, ...serverPts] : serverPts.length >= day.length ? serverPts : day;
 }
 const LIVE_TICK_HISTORY = new Map();
+
+// One shared 1-second clock. Only the age cells subscribe, so the rest of the table doesn't
+// re-render every second.
+const CLOCK = { now: 0, subs: new Set(), id: null };
+function subscribeClock(cb) {
+  CLOCK.subs.add(cb);
+  if (!CLOCK.id) {
+    CLOCK.now = Date.now();
+    CLOCK.id = setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      CLOCK.now = Date.now();
+      CLOCK.subs.forEach((f) => f());
+    }, 1000);
+  }
+  return () => {
+    CLOCK.subs.delete(cb);
+    if (!CLOCK.subs.size) {
+      clearInterval(CLOCK.id);
+      CLOCK.id = null;
+    }
+  };
+}
+const getNow = () => CLOCK.now || Date.now();
+const getServerNow = () => 0;
+function AgeText({ createdAt, cex }) {
+  const now = useSyncExternalStore(subscribeClock, getNow, getServerNow);
+  // 0 while the page hydrates: render nothing then, so server and browser HTML match
+  return now ? formatAge(createdAt, now, cex) : "";
+}
 const RESOLVED_AGES_CACHE = new Map();
 
 function copyTextUniversal(text) {
@@ -89,7 +118,7 @@ function formatAge(createdAt, nowTs, isGlobalSpot = false) {
 }
 
 // Pump.fun-style "Last 24h" line: dense real 5m closes, thin jagged stroke, soft fade fill
-export function InteractiveMiniSparkline({ points, times, up }) {
+export const InteractiveMiniSparkline = memo(function InteractiveMiniSparkline({ points, times, up }) {
   const [hoverIdx, setHoverIdx] = useState(null);
   const uid = "spk" + useId().replace(/[^a-zA-Z0-9]/g, "");
 
@@ -216,7 +245,8 @@ export function InteractiveMiniSparkline({ points, times, up }) {
 
         {!activePt && (
           <>
-            <circle cx={last.x} cy={last.y} r="2.2" fill={color} className="spark-ping" />
+            {/* static halo: an animated ping on every row kept the browser repainting constantly */}
+            <circle cx={last.x} cy={last.y} r="5" fill={color} fillOpacity="0.18" />
             <circle cx={last.x} cy={last.y} r="2.4" fill={color} stroke="#040a07" strokeWidth="1" />
           </>
         )}
@@ -246,7 +276,244 @@ export function InteractiveMiniSparkline({ points, times, up }) {
       )}
     </div>
   );
-}
+});
+
+
+
+// One table row. Memoized: it re-renders only when its own coin, line, flash or watch state
+// changes, instead of the whole table re-rendering on every price tick.
+const CoinRow = memo(function CoinRow({ c, idx, show1h, isWatched, isCopied, createdAt, sparkBase, formatMoney, onChart, onToggleWatch, onCopy }) {
+  const handleCopyCa = onCopy;
+  const addr = c.baseToken?.address || String(idx);
+  const price = Number(c.priceUsd || 0);
+
+  // Flash green/red for 450ms when this row's price moves (one timer, this row only)
+  const prevPrice = useRef(price);
+  const [flashDir, setFlashDir] = useState(null);
+  useEffect(() => {
+    const prev = prevPrice.current;
+    prevPrice.current = price;
+    if (!(prev > 0) || !(price > 0) || prev === price) return;
+    setFlashDir(price > prev ? "up" : "down");
+    const t = setTimeout(() => setFlashDir(null), 450);
+    return () => clearTimeout(t);
+  }, [price]);
+
+  // The line ends exactly at the live price shown in the row; recomputed only when the
+  // line or the price changes
+  const { realSeries, seriesTimes } = useMemo(() => {
+    const liveTicks = LIVE_TICK_HISTORY.get(addr) || [];
+    const base = sparkBase || (liveTicks.length >= 12 ? liveTicks : null);
+    const timed = Array.isArray(base) && Array.isArray(base[0]);
+    let vals = Array.isArray(base) ? (timed ? base.map((p) => p[1]) : base) : [];
+    let times = timed ? base.map((p) => p[0]) : null;
+    if (vals.length >= 2 && price > 0 && vals.at(-1) !== price) {
+      vals = [...vals, price];
+      if (times) times = [...times, Math.max(times.at(-1) + 1, Math.floor(Date.now() / 1000))];
+    }
+    return { realSeries: vals.length >= 2 ? vals : null, seriesTimes: vals.length >= 2 ? times : null };
+  }, [sparkBase, price, addr]);
+
+  const sym = c.baseToken?.symbol || "SPL";
+  const name = c.baseToken?.name || sym;
+  const mcap = Number(c.marketCap || c.fdv || 0);
+  const h1Known = c.priceChange?.h1 != null; // null = no real 1h figure from the source
+  const h1 = Number(c.priceChange?.h1 || 0);
+  const h24Known = c.priceChange?.h24 != null && Number.isFinite(Number(c.priceChange.h24)) && Number(c.priceChange.h24) > -100;
+  const h24 = h24Known ? Number(c.priceChange.h24) : 0;
+  const hasLiveStats = price > 0;
+  const up24 = h24 >= 0;
+  const rating = gradeCoin(c);
+
+  const isSolMint = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(addr);
+  const seriesUp = realSeries ? realSeries.at(-1) >= realSeries[0] : up24;
+
+  const observedMaxPrice = Array.isArray(realSeries) && realSeries.length > 0
+    ? Math.max(...realSeries, price)
+    : price;
+  const realAthMcap = mcap > 0 && price > 0 ? mcap * (observedMaxPrice / price) : 0;
+  const athRatioPct = realAthMcap > 0 ? Math.min(100, Math.max(12, Math.round((mcap / realAthMcap) * 100))) : 0;
+
+  return (
+    <tr
+      key={`${addr}_${idx}`}
+      onClick={() => onChart && onChart(c)}
+      className={`cursor-pointer transition-colors duration-200 group ${
+        flashDir === "up"
+          ? "bg-emerald-500/12"
+          : flashDir === "down"
+          ? "bg-red-500/12"
+          : "hover:bg-emerald-950/35"
+      }`}
+    >
+      <td
+        className="py-2.5 pl-3 pr-1"
+        onClick={(e) => {
+          e.stopPropagation();
+          if (onToggleWatch) onToggleWatch(addr);
+        }}
+      >
+        <Star
+          className={`w-3.5 h-3.5 transition ${
+            isWatched ? "fill-yellow-400 text-yellow-400" : "text-emerald-200/30 hover:text-yellow-300"
+          }`}
+        />
+      </td>
+
+      <td className="py-2.5 px-2">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <TokenLogo src={c.info?.imageUrl} mint={addr} symbol={sym} sizeClass="w-9 h-9 rounded-lg text-xs" />
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <span className="font-black text-white group-hover:text-emerald-300 truncate max-w-[125px] sm:max-w-[175px]">
+                {name}
+              </span>
+              {c.isRoyalVerified && <BadgeCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
+              <span className={`text-[9px] font-black px-1 rounded border shrink-0 ${rating.cls}`}>
+                {rating.grade}
+              </span>
+              {coinChain(c) && coinChain(c) !== "solana" && (
+                <span title={`On ${coinChain(c)}`} className="text-[9px] font-black px-1 rounded border shrink-0 border-sky-500/50 text-sky-300 bg-sky-500/10">
+                  {chainLabel(coinChain(c))}
+                </span>
+              )}
+              {c.suspect && (
+                <span title={`Shown because you searched for it. Warning: ${c.suspect}.`} className="text-[9px] font-black px-1 rounded border shrink-0 border-amber-500/60 text-amber-300 bg-amber-500/10">
+                  ⚠ RISKY
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-1.5 text-[10px] font-mono text-emerald-200/65">
+              <span>${sym}</span>
+              <span>•</span>
+              <span
+                className={`font-bold px-1 rounded transition-colors duration-200 ${
+                  flashDir === "up"
+                    ? "bg-emerald-500 text-black"
+                    : flashDir === "down"
+                    ? "bg-red-500 text-white"
+                    : hasLiveStats
+                    ? "text-emerald-300"
+                    : "text-emerald-200/45"
+                }`}
+              >
+                {hasLiveStats ? formatExactPrice(price) : "Click to Price"}
+              </span>
+              {addr.length >= 32 && (
+                <button
+                  type="button"
+                  onClick={(e) => handleCopyCa(e, addr, sym)}
+                  title="Copy Contract Address"
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#040a07] hover:bg-emerald-500/20 border border-emerald-900/70 text-emerald-300 font-sans font-bold text-[9px] ml-0.5 active:scale-95"
+                >
+                  {isCopied ? <Check className="w-2.5 h-2.5 text-emerald-400" /> : <Copy className="w-2.5 h-2.5" />}
+                  <span>{isCopied ? "Copied" : `${addr.slice(0, 4)}..${addr.slice(-4)}`}</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      </td>
+
+      <td className="py-2.5 px-2" data-addr={addr} ref={watchRow}>
+        <InteractiveMiniSparkline points={realSeries} times={realSeries ? seriesTimes : null} up={seriesUp} />
+      </td>
+
+      <td className="py-2.5 px-2 text-right font-black text-white font-mono">
+        {hasLiveStats && mcap > 0 ? formatMoney(mcap) : "—"}
+      </td>
+
+      {show1h && (
+        <td className={`py-2.5 px-2 text-right font-bold font-mono hidden sm:table-cell ${h1 >= 0 ? "text-emerald-400" : "text-red-400"}`}>
+          {hasLiveStats && h1Known ? `${h1 >= 0 ? "+" : ""}${h1.toFixed(1)}%` : "—"}
+        </td>
+      )}
+
+      {/* Both Change 24h and exact USD price flicker together on every tick */}
+      <td className="py-2.5 px-2 text-right font-black font-mono">
+        {hasLiveStats && h24Known ? (
+          <span
+            title={h24 >= 1000 ? `${h24.toLocaleString("en-US", { maximumFractionDigits: 1 })}% in 24h (×${(1 + h24 / 100).toLocaleString("en-US", { maximumFractionDigits: 1 })})` : undefined}
+            className={`px-1.5 py-0.5 rounded transition-colors duration-200 ${
+              flashDir === "up"
+                ? "bg-emerald-500 text-black"
+                : flashDir === "down"
+                ? "bg-red-500 text-white"
+                : up24
+                ? "text-emerald-400"
+                : "text-red-400"
+            }`}
+          >
+            {`${up24 ? "+" : ""}${h24.toLocaleString("en-US", { maximumFractionDigits: Math.abs(h24) >= 100 ? 0 : 1 })}%`}
+            {h24 >= 1000 && <span className="ml-1 text-[9px] opacity-80">×{(1 + h24 / 100).toLocaleString("en-US", { maximumFractionDigits: 0 })}</span>}
+          </span>
+        ) : (
+          <span className="text-emerald-200/30">—</span>
+        )}
+      </td>
+
+      <td className="py-2.5 px-2 text-right hidden md:table-cell">
+        {hasLiveStats && realAthMcap > 0 ? (
+          <div className="inline-flex items-center justify-end gap-2">
+            <div className="w-12 h-1.5 bg-emerald-950 rounded-full overflow-hidden">
+              <div
+                className={`h-full rounded-full ${athRatioPct >= 85 ? "bg-emerald-400" : "bg-sky-400"}`}
+                style={{ width: `${athRatioPct}%` }}
+              />
+            </div>
+            <span className="font-mono font-bold text-white/90">{formatMoney(realAthMcap)}</span>
+          </div>
+        ) : (
+          <span className="text-emerald-200/30 font-mono">—</span>
+        )}
+      </td>
+
+      <td className="py-2.5 px-2 text-center font-mono text-[11px] text-emerald-200/75 hidden sm:table-cell">
+        <AgeText createdAt={createdAt} cex={addr.length < 32} />
+      </td>
+
+      <td className="py-2.5 px-2 text-right font-mono text-emerald-100/80 hidden lg:table-cell">
+        {hasLiveStats && c.volume?.h24 != null && Number(c.volume.h24) > 0 ? formatMoney(c.volume.h24) : "—"}
+      </td>
+
+      <td className="py-2.5 px-2 text-right font-mono text-emerald-100/80 hidden xl:table-cell">
+        {hasLiveStats && Number(c.liquidity?.usd) > 0 ? (
+          formatMoney(c.liquidity.usd)
+        ) : c.onCurve || c.dexId === "pumpfun" ? (
+          <span title="Still on pump.fun's bonding curve: the curve itself is the market" className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-lime-500/15 text-lime-300 border border-lime-400/30">Bonding curve</span>
+        ) : (
+          "—"
+        )}
+      </td>
+
+      <td className="py-2.5 pl-2 pr-3 text-right">
+        <div className="inline-flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={(e) => handleCopyCa(e, addr, sym)}
+            title="Copy Contract Address"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#040a07] hover:bg-emerald-500/20 border border-emerald-800/80 text-emerald-300 font-black text-[10px] transition active:scale-95"
+          >
+            {isCopied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+            <span>{isCopied ? "Copied" : "CA"}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              if (onChart) onChart(c);
+            }}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500 border border-emerald-500/40 text-emerald-300 hover:text-black font-black text-[10px] transition"
+          >
+            <BarChart2 className="w-3 h-3" />
+            <span>Chart</span>
+          </button>
+        </div>
+      </td>
+    </tr>
+  );
+});
 
 export default function CoinTable({
   list = [],
@@ -261,21 +528,8 @@ export default function CoinTable({
   const [toastText, setToastText] = useState("");
   const [realSparks, setRealSparks] = useState({});
   const [resolvedAges, setResolvedAges] = useState({});
-  const [nowTs, setNowTs] = useState(() => Date.now());
-  const [priceFlashes, setPriceFlashes] = useState({});
-  const prevPricesRef = useRef({});
   const latestListRef = useRef(list);
   latestListRef.current = list;
-
-  // Live 1-second clock so ages like 14s -> 15s -> 16s tick in real time
-  useEffect(() => {
-    const clock = setInterval(() => {
-      if (typeof document === "undefined" || document.visibilityState === "visible") {
-        setNowTs(Date.now());
-      }
-    }, 1000);
-    return () => clearInterval(clock);
-  }, []);
 
   const visibleKeys = useMemo(
     () =>
@@ -322,57 +576,20 @@ export default function CoinTable({
     };
   }, [visibleKeys]);
 
-  // Trigger crisp 450ms green/red flicker whenever a coin's exact price or growth rate changes
+  // Real prices seen live this session (a line for rows with no history yet)
   useEffect(() => {
-    const now = Date.now();
-    const updates = {};
-    let changed = false;
-
     for (const c of list) {
       const addr = c?.baseToken?.address;
       const p = Number(c?.priceUsd || 0);
       if (!addr || p <= 0) continue;
-
       const hist = LIVE_TICK_HISTORY.get(addr) || [];
       if (hist.length === 0 || hist[hist.length - 1] !== p) {
         hist.push(p);
         if (hist.length > 36) hist.shift();
         LIVE_TICK_HISTORY.set(addr, hist);
       }
-
-      const prevP = prevPricesRef.current[addr];
-      if (prevP && prevP !== p) {
-        updates[addr] = { dir: p > prevP ? "up" : "down", until: now + 450 };
-        changed = true;
-      }
-      prevPricesRef.current[addr] = p;
-    }
-
-    if (changed) {
-      setPriceFlashes((prev) => ({ ...prev, ...updates }));
     }
   }, [list]);
-
-  // Guaranteed flash reset sweep every 120ms so price & growth badges always return to normal
-  useEffect(() => {
-    if (Object.keys(priceFlashes).length === 0) return;
-    const timer = setInterval(() => {
-      const now = Date.now();
-      setPriceFlashes((prev) => {
-        let expiredAny = false;
-        const next = {};
-        for (const [addr, info] of Object.entries(prev)) {
-          if (info && info.until > now) {
-            next[addr] = info;
-          } else {
-            expiredAny = true;
-          }
-        }
-        return expiredAny ? next : prev;
-      });
-    }, 120);
-    return () => clearInterval(timer);
-  }, [priceFlashes]);
 
   // Poll every 15s: the server fills its queue in the background
   const [sparkTick, setSparkTick] = useState(0);
@@ -456,7 +673,18 @@ export default function CoinTable({
     };
   }, [visibleKeys, sparkTick]);
 
-  const handleCopyCa = (e, addr, sym) => {
+  // Stable handlers, so memoized rows don't re-render when the parent does
+  const fmtRef = useRef(formatMoney);
+  fmtRef.current = formatMoney;
+  const fmt = useCallback((n) => fmtRef.current(n), []);
+  const chartRef = useRef(onChart);
+  chartRef.current = onChart;
+  const chartCb = useCallback((c) => chartRef.current && chartRef.current(c), []);
+  const watchRef = useRef(onToggleWatch);
+  watchRef.current = onToggleWatch;
+  const watchCb = useCallback((a) => watchRef.current && watchRef.current(a), []);
+
+  const handleCopyCa = useCallback((e, addr, sym) => {
     e.preventDefault();
     e.stopPropagation();
     if (!addr) return;
@@ -467,7 +695,7 @@ export default function CoinTable({
       setCopiedAddr("");
       setToastText("");
     }, 2000);
-  };
+  }, []);
 
   return (
     <>
@@ -498,233 +726,26 @@ export default function CoinTable({
           <tbody className="divide-y divide-emerald-950/70">
             {list.map((c, idx) => {
               const addr = c.baseToken?.address || String(idx);
-              const sym = c.baseToken?.symbol || "SPL";
-              const name = c.baseToken?.name || sym;
-              const price = Number(c.priceUsd || 0);
-              const mcap = Number(c.marketCap || c.fdv || 0);
-              const h1Known = c.priceChange?.h1 != null; // null = no real 1h figure from the source
-              const h1 = Number(c.priceChange?.h1 || 0);
-              const h24Known = c.priceChange?.h24 != null && Number.isFinite(Number(c.priceChange.h24)) && Number(c.priceChange.h24) > -100;
-              const h24 = h24Known ? Number(c.priceChange.h24) : 0;
-              const hasLiveStats = price > 0;
-              const up24 = h24 >= 0;
-              const isWatched = watchSet.has(addr);
-              const isCopied = copiedAddr === addr;
-              const flashDir = priceFlashes[addr]?.dir;
-              const rating = gradeCoin(c);
-
-              const effectiveCreatedAt = c.createdAt || resolvedAges[addr] || RESOLVED_AGES_CACHE.get(addr) || null;
-              const ageText = formatAge(effectiveCreatedAt, nowTs, addr.length < 32);
-
-              // Only real price history: API candles, or real prices observed live in this session
-              const liveTicks = LIVE_TICK_HISTORY.get(addr) || [];
-              const mergedTickSeries = liveTicks.length >= 12 ? liveTicks : [];
-
-              // 1. Real 24h candles fetched for this exact address
-              // 2. CoinGecko 24h line (global coins only - Solana tickers can collide with other coins)
-              // 3. Real prices observed live this session
               const isSolMint = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(addr);
-              const baseSeries =
-                realSparks[addr] ||
-                SPARKLINE_CACHE.get(addr)?.pts ||
-                (!isSolMint && Array.isArray(c.sparkline) && c.sparkline.length >= 4 ? c.sparkline : null) ||
-                (mergedTickSeries.length >= 2 ? mergedTickSeries : null);
-              // Server lines are [unixSec, close] pairs; older sources are plain prices
-              const timed = Array.isArray(baseSeries) && Array.isArray(baseSeries[0]);
-              let seriesVals = Array.isArray(baseSeries) ? (timed ? baseSeries.map((p) => p[1]) : baseSeries) : [];
-              let seriesTimes = timed ? baseSeries.map((p) => p[0]) : null;
-              // End the line exactly at the live price shown in the row
-              if (seriesVals.length >= 2 && price > 0 && seriesVals.at(-1) !== price) {
-                seriesVals = [...seriesVals, price];
-                if (seriesTimes) seriesTimes = [...seriesTimes, Math.max(seriesTimes.at(-1) + 1, Math.floor(nowTs / 1000))];
-              }
-              const realSeries = seriesVals.length >= 2 ? seriesVals : null;
-              const seriesUp = realSeries ? realSeries.at(-1) >= realSeries[0] : up24;
-
-              const observedMaxPrice = Array.isArray(realSeries) && realSeries.length > 0
-                ? Math.max(...realSeries, price)
-                : price;
-              const realAthMcap = mcap > 0 && price > 0 ? mcap * (observedMaxPrice / price) : 0;
-              const athRatioPct = realAthMcap > 0 ? Math.min(100, Math.max(12, Math.round((mcap / realAthMcap) * 100))) : 0;
-
               return (
-                <tr
+                <CoinRow
                   key={`${addr}_${idx}`}
-                  onClick={() => onChart && onChart(c)}
-                  className={`cursor-pointer transition-colors duration-200 group ${
-                    flashDir === "up"
-                      ? "bg-emerald-500/12"
-                      : flashDir === "down"
-                      ? "bg-red-500/12"
-                      : "hover:bg-emerald-950/35"
-                  }`}
-                >
-                  <td
-                    className="py-2.5 pl-3 pr-1"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      if (onToggleWatch) onToggleWatch(addr);
-                    }}
-                  >
-                    <Star
-                      className={`w-3.5 h-3.5 transition ${
-                        isWatched ? "fill-yellow-400 text-yellow-400" : "text-emerald-200/30 hover:text-yellow-300"
-                      }`}
-                    />
-                  </td>
-
-                  <td className="py-2.5 px-2">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <TokenLogo src={c.info?.imageUrl} mint={addr} symbol={sym} sizeClass="w-9 h-9 rounded-lg text-xs" />
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <span className="font-black text-white group-hover:text-emerald-300 truncate max-w-[125px] sm:max-w-[175px]">
-                            {name}
-                          </span>
-                          {c.isRoyalVerified && <BadgeCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
-                          <span className={`text-[9px] font-black px-1 rounded border shrink-0 ${rating.cls}`}>
-                            {rating.grade}
-                          </span>
-                          {coinChain(c) && coinChain(c) !== "solana" && (
-                            <span title={`On ${coinChain(c)}`} className="text-[9px] font-black px-1 rounded border shrink-0 border-sky-500/50 text-sky-300 bg-sky-500/10">
-                              {chainLabel(coinChain(c))}
-                            </span>
-                          )}
-                          {c.suspect && (
-                            <span title={`Shown because you searched for it. Warning: ${c.suspect}.`} className="text-[9px] font-black px-1 rounded border shrink-0 border-amber-500/60 text-amber-300 bg-amber-500/10">
-                              ⚠ RISKY
-                            </span>
-                          )}
-                        </div>
-                        <div className="flex items-center gap-1.5 text-[10px] font-mono text-emerald-200/65">
-                          <span>${sym}</span>
-                          <span>•</span>
-                          <span
-                            className={`font-bold px-1 rounded transition-colors duration-200 ${
-                              flashDir === "up"
-                                ? "bg-emerald-500 text-black"
-                                : flashDir === "down"
-                                ? "bg-red-500 text-white"
-                                : hasLiveStats
-                                ? "text-emerald-300"
-                                : "text-emerald-200/45"
-                            }`}
-                          >
-                            {hasLiveStats ? formatExactPrice(price) : "Click to Price"}
-                          </span>
-                          {addr.length >= 32 && (
-                            <button
-                              type="button"
-                              onClick={(e) => handleCopyCa(e, addr, sym)}
-                              title="Copy Contract Address"
-                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#040a07] hover:bg-emerald-500/20 border border-emerald-900/70 text-emerald-300 font-sans font-bold text-[9px] ml-0.5 active:scale-95"
-                            >
-                              {isCopied ? <Check className="w-2.5 h-2.5 text-emerald-400" /> : <Copy className="w-2.5 h-2.5" />}
-                              <span>{isCopied ? "Copied" : `${addr.slice(0, 4)}..${addr.slice(-4)}`}</span>
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  </td>
-
-                  <td className="py-2.5 px-2" data-addr={addr} ref={watchRow}>
-                    <InteractiveMiniSparkline points={realSeries} times={realSeries ? seriesTimes : null} up={seriesUp} />
-                  </td>
-
-                  <td className="py-2.5 px-2 text-right font-black text-white font-mono">
-                    {hasLiveStats && mcap > 0 ? formatMoney(mcap) : "—"}
-                  </td>
-
-                  {show1h && (
-                    <td className={`py-2.5 px-2 text-right font-bold font-mono hidden sm:table-cell ${h1 >= 0 ? "text-emerald-400" : "text-red-400"}`}>
-                      {hasLiveStats && h1Known ? `${h1 >= 0 ? "+" : ""}${h1.toFixed(1)}%` : "—"}
-                    </td>
-                  )}
-
-                  {/* Both Change 24h and exact USD price flicker together on every tick */}
-                  <td className="py-2.5 px-2 text-right font-black font-mono">
-                    {hasLiveStats && h24Known ? (
-                      <span
-                        title={h24 >= 1000 ? `${h24.toLocaleString("en-US", { maximumFractionDigits: 1 })}% in 24h (×${(1 + h24 / 100).toLocaleString("en-US", { maximumFractionDigits: 1 })})` : undefined}
-                        className={`px-1.5 py-0.5 rounded transition-colors duration-200 ${
-                          flashDir === "up"
-                            ? "bg-emerald-500 text-black"
-                            : flashDir === "down"
-                            ? "bg-red-500 text-white"
-                            : up24
-                            ? "text-emerald-400"
-                            : "text-red-400"
-                        }`}
-                      >
-                        {`${up24 ? "+" : ""}${h24.toLocaleString("en-US", { maximumFractionDigits: Math.abs(h24) >= 100 ? 0 : 1 })}%`}
-                        {h24 >= 1000 && <span className="ml-1 text-[9px] opacity-80">×{(1 + h24 / 100).toLocaleString("en-US", { maximumFractionDigits: 0 })}</span>}
-                      </span>
-                    ) : (
-                      <span className="text-emerald-200/30">—</span>
-                    )}
-                  </td>
-
-                  <td className="py-2.5 px-2 text-right hidden md:table-cell">
-                    {hasLiveStats && realAthMcap > 0 ? (
-                      <div className="inline-flex items-center justify-end gap-2">
-                        <div className="w-12 h-1.5 bg-emerald-950 rounded-full overflow-hidden">
-                          <div
-                            className={`h-full rounded-full ${athRatioPct >= 85 ? "bg-emerald-400" : "bg-sky-400"}`}
-                            style={{ width: `${athRatioPct}%` }}
-                          />
-                        </div>
-                        <span className="font-mono font-bold text-white/90">{formatMoney(realAthMcap)}</span>
-                      </div>
-                    ) : (
-                      <span className="text-emerald-200/30 font-mono">—</span>
-                    )}
-                  </td>
-
-                  <td className="py-2.5 px-2 text-center font-mono text-[11px] text-emerald-200/75 hidden sm:table-cell">
-                    {ageText}
-                  </td>
-
-                  <td className="py-2.5 px-2 text-right font-mono text-emerald-100/80 hidden lg:table-cell">
-                    {hasLiveStats && c.volume?.h24 != null && Number(c.volume.h24) > 0 ? formatMoney(c.volume.h24) : "—"}
-                  </td>
-
-                  <td className="py-2.5 px-2 text-right font-mono text-emerald-100/80 hidden xl:table-cell">
-                    {hasLiveStats && Number(c.liquidity?.usd) > 0 ? (
-                      formatMoney(c.liquidity.usd)
-                    ) : c.onCurve || c.dexId === "pumpfun" ? (
-                      <span title="Still on pump.fun's bonding curve: the curve itself is the market" className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-lime-500/15 text-lime-300 border border-lime-400/30">Bonding curve</span>
-                    ) : (
-                      "—"
-                    )}
-                  </td>
-
-                  <td className="py-2.5 pl-2 pr-3 text-right">
-                    <div className="inline-flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={(e) => handleCopyCa(e, addr, sym)}
-                        title="Copy Contract Address"
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#040a07] hover:bg-emerald-500/20 border border-emerald-800/80 text-emerald-300 font-black text-[10px] transition active:scale-95"
-                      >
-                        {isCopied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-                        <span>{isCopied ? "Copied" : "CA"}</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          if (onChart) onChart(c);
-                        }}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500 border border-emerald-500/40 text-emerald-300 hover:text-black font-black text-[10px] transition"
-                      >
-                        <BarChart2 className="w-3 h-3" />
-                        <span>Chart</span>
-                      </button>
-                    </div>
-                  </td>
-                </tr>
+                  c={c}
+                  idx={idx}
+                  show1h={show1h}
+                  isWatched={watchSet.has(addr)}
+                  isCopied={copiedAddr === addr}
+                  createdAt={c.createdAt || resolvedAges[addr] || RESOLVED_AGES_CACHE.get(addr) || null}
+                  sparkBase={
+                    realSparks[addr] ||
+                    SPARKLINE_CACHE.get(addr)?.pts ||
+                    (!isSolMint && Array.isArray(c.sparkline) && c.sparkline.length >= 4 ? c.sparkline : null)
+                  }
+                  formatMoney={fmt}
+                  onChart={chartCb}
+                  onToggleWatch={watchCb}
+                  onCopy={handleCopyCa}
+                />
               );
             })}
           </tbody>
