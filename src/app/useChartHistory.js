@@ -54,6 +54,7 @@ export function useChartHistory({
   tf,
   activePool,
   isSolana,
+  network = isSolana ? "solana" : "", // GeckoTerminal network of the coin's DEX pools
   useBinanceSource,
   setResolvedPool,
   setCandles,
@@ -132,7 +133,7 @@ export function useChartHistory({
           }
           // Binance had nothing (not listed, or blocked here): a Solana coin still has its real DEX pools
           if (cancelled || activeAddrRef.current !== requestedAddr) return;
-          if (!isSolana) {
+          if (!network) {
             setLoadingChart(false);
             return;
           }
@@ -168,7 +169,7 @@ export function useChartHistory({
         // allowance is shared by every visitor (and Hostinger's shared IP is often rate-limited),
         // so the chart asks directly too and keeps whichever real series is longer.
         const GT_TF = { "1m": ["minute", 1], "5m": ["minute", 5], "15m": ["minute", 15], "1h": ["hour", 1], "4h": ["hour", 4], "1d": ["day", 1] };
-        const gtBase = "https://api.geckoterminal.com/api/v2/networks/solana";
+        const gtBase = `https://api.geckoterminal.com/api/v2/networks/${network || "solana"}`;
         const gtOnce = (url) =>
           fetch(url, { headers: { Accept: "application/json;version=20230302" }, signal: AbortSignal.timeout(10000) })
             .then((r) => (r.ok ? r.json() : null))
@@ -176,7 +177,7 @@ export function useChartHistory({
         // One retry: a busy moment (429, which browsers report as a network error) often clears fast
         const gtGet = async (url) => (await gtOnce(url)) || (await new Promise((r) => setTimeout(r, 2500)).then(() => gtOnce(url)));
         const browserCandles = async (wantTf) => {
-          if (!isSolana || !GT_TF[wantTf]) return new Array();
+          if (!network || !GT_TF[wantTf]) return new Array();
           let pool = poolToUse || gtPoolRef.current;
           if (!pool) {
             const pj = await gtGet(`${gtBase}/tokens/${encodeURIComponent(requestedAddr)}/pools?page=1`);
@@ -193,6 +194,8 @@ export function useChartHistory({
         // The browser answer usually arrives in about a second; the server (often rate-limited
         // on shared hosting) is only waited for when the browser got too few bars, and at most 12s
         const bothSources = async (wantTf) => {
+          // the server's candle route is Solana-only: other chains come from GeckoTerminal directly
+          if (!isSolana) return browserCandles(wantTf).catch(() => new Array());
           const srvP = Promise.race([
             fetchServerCandles(wantTf, poolToUse).catch(() => new Array()),
             new Promise((res) => setTimeout(() => res(new Array()), 12000)),
@@ -298,5 +301,5 @@ export function useChartHistory({
       cancelled = true;
       clearInterval(timer);
     };
-  }, new Array(coin, addr, activePool, sym, tf, isSolana, useBinanceSource, setResolvedPool, setCandles, setLoadingChart, setEffectiveTf));
+  }, new Array(coin, addr, activePool, sym, tf, isSolana, network, useBinanceSource, setResolvedPool, setCandles, setLoadingChart, setEffectiveTf));
 }

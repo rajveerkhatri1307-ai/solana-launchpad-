@@ -4,10 +4,11 @@ import { getSolUsd } from "../solUsd";
 import { withRpc } from "../solanaRpc";
 import { curveFigures, fakeReason } from "../../coinQuality";
 import { num, cleanLogo, fromDexPair, rankSearch } from "../../searchMappers";
+import { splitGtId, chainFromGt } from "../../chains";
 
 export const dynamic = "force-dynamic";
 
-// Search any Solana coin by name, ticker or contract address, across DexScreener, pump.fun
+// Search any coin on any chain by name, ticker or contract address, across DexScreener, pump.fun
 // and GeckoTerminal. Every figure is the source's own; a figure a source doesn't give stays
 // null ("—"). Coins that fail the fake-market check are still returned (someone searched for
 // them), flagged with `suspect` so the table can warn.
@@ -34,6 +35,7 @@ function fromPumpCoin(x) {
   const launched = x.program !== "non_launchpad";
   return {
     pairAddress: x.pool_address || x.mint,
+    chainId: "solana",
     dexId: !launched ? "" : x.complete ? "pumpswap" : "pumpfun",
     onCurve: launched && !x.complete,
     createdAt: num(x.created_timestamp),
@@ -52,12 +54,13 @@ function fromPumpCoin(x) {
 function fromGtPool(pool, meta) {
   const a = pool.attributes || {};
   const baseId = pool.relationships?.base_token?.data?.id || "";
-  const mint = baseId.replace(/^solana_/, "");
+  const [net, mint] = splitGtId(baseId);
   const dex = pool.relationships?.dex?.data?.id || "";
   const m = meta.get(baseId) || {};
   const pc = a.price_change_percentage || {};
   return {
     pairAddress: a.address || mint,
+    chainId: chainFromGt(net),
     dexId: dex === "pump-fun" ? "pumpfun" : dex,
     onCurve: dex === "pump-fun",
     createdAt: a.pool_created_at || null,
@@ -113,48 +116,58 @@ export async function GET(request) {
   const hit = CACHE.get(key);
   if (hit && Date.now() - hit.at < TTL) return NextResponse.json({ coins: hit.coins });
 
+  // A contract address on any chain (Solana base58, EVM 0x…, and others)
   const isMint = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(q);
+  const isAddr = isMint || /^0x[a-fA-F0-9]{40}$/.test(q) || (/^[A-Za-z0-9:_-]{30,90}$/.test(q) && /\d/.test(q));
   const enc = encodeURIComponent(q);
   const pfHeaders = { Origin: "https://pump.fun", Referer: "https://pump.fun" };
   const gtHeaders = { Accept: "application/json;version=20230302" };
 
-  const [dex, pf1, pf2, gt] = await Promise.all([
-    getJson(isMint ? `${DEX}/token-pairs/v1/solana/${enc}` : `${DEX}/latest/dex/search?q=${enc}`),
-    getJson(`${PF}/coins/search-v2?searchTerm=${enc}&offset=0&limit=50`, pfHeaders),
-    isMint ? Promise.resolve(null) : getJson(`${PF}/coins/search-v2?searchTerm=${enc}&offset=50&limit=50`, pfHeaders),
-    isMint ? Promise.resolve(null) : getJson(`${GT}/search/pools?query=${enc}&network=solana&include=base_token&page=1`, gtHeaders),
+  const none = Promise.resolve(null);
+  const [dex, dexAll, pf1, pf2, gt] = await Promise.all([
+    getJson(isMint ? `${DEX}/token-pairs/v1/solana/${enc}` : isAddr ? none : `${DEX}/latest/dex/search?q=${enc}`),
+    // every chain's pools for an address (EVM tokens can live on several chains)
+    isAddr ? getJson(`${DEX}/latest/dex/tokens/${enc}`) : none,
+    isAddr && !isMint ? none : getJson(`${PF}/coins/search-v2?searchTerm=${enc}&offset=0&limit=50`, pfHeaders),
+    isAddr ? none : getJson(`${PF}/coins/search-v2?searchTerm=${enc}&offset=50&limit=50`, pfHeaders),
+    getJson(`${GT}/search/pools?query=${enc}&include=base_token&page=1`, gtHeaders),
   ]);
 
   // Deepest pool per coin, the coin as the pool's base token (so price and market cap are its own)
   const map = new Map();
+  // one row per coin per chain (an EVM address can exist on several chains)
+  const keyOf = (c) => `${c.chainId || "solana"}:${String(c.baseToken?.address || "").toLowerCase()}`;
   const put = (c, liqRank = c.liquidity?.usd || 0) => {
     const mint = c.baseToken?.address;
-    if (!mint || mint.length < 32 || !(c.priceUsd > 0)) return;
-    const prev = map.get(mint);
-    if (!prev || liqRank > (prev.liquidity?.usd || 0)) map.set(mint, prev ? { ...c, info: { imageUrl: c.info.imageUrl || prev.info.imageUrl } } : c);
+    if (!mint || mint.length < 20 || !(c.priceUsd > 0)) return;
+    const k = keyOf(c);
+    const prev = map.get(k);
+    if (!prev || liqRank > (prev.liquidity?.usd || 0)) map.set(k, prev ? { ...c, info: { imageUrl: c.info.imageUrl || prev.info.imageUrl } } : c);
     else if (!prev.info.imageUrl && c.info.imageUrl) prev.info.imageUrl = c.info.imageUrl;
   };
 
   const dexPairs = Array.isArray(dex) ? dex : Array.isArray(dex?.pairs) ? dex.pairs : [];
-  for (const p of dexPairs) if (p.chainId === "solana") put(fromDexPair(p));
+  const allPairs = Array.isArray(dexAll?.pairs) ? dexAll.pairs : [];
+  for (const p of [...dexPairs, ...allPairs]) if (p.chainId) put(fromDexPair(p));
   for (const x of [...(Array.isArray(pf1) ? pf1 : []), ...(Array.isArray(pf2) ? pf2 : [])]) {
     if (x?.chain_id !== PF_CHAIN || !x.mint) continue;
     const c = fromPumpCoin(x);
     // pump.fun's own figures win for coins on its curve; DexScreener reports those with $0 liquidity
-    if (c.onCurve && c.priceUsd > 0 && map.has(x.mint)) map.set(x.mint, { ...map.get(x.mint), ...c, info: { imageUrl: c.info.imageUrl || map.get(x.mint).info.imageUrl } });
+    const k = keyOf(c);
+    if (c.onCurve && c.priceUsd > 0 && map.has(k)) map.set(k, { ...map.get(k), ...c, info: { imageUrl: c.info.imageUrl || map.get(k).info.imageUrl } });
     else put(c);
   }
   if (gt?.data) {
     const meta = new Map((gt.included || []).filter((x) => x.type === "token").map((x) => [x.id, x.attributes || {}]));
     for (const pool of gt.data) put(fromGtPool(pool, meta));
   }
-  if (isMint && !map.has(q)) {
+  if (isMint && !map.has(`solana:${q.toLowerCase()}`)) {
     const c = await curveCoin(q);
-    if (c) map.set(q, c);
+    if (c) map.set(`solana:${q.toLowerCase()}`, { chainId: "solana", ...c });
   }
 
   let coins = Array.from(map.values());
-  if (isMint) coins = coins.filter((c) => c.baseToken.address === q);
+  if (isAddr) coins = coins.filter((c) => c.baseToken.address.toLowerCase() === q.toLowerCase());
   // Exact ticker / name matches first, then by real 24h volume
   rankSearch(coins, key);
   coins = coins.slice(0, 150).map((c) => {

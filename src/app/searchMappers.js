@@ -14,6 +14,7 @@ export function fromDexPair(p) {
   const mint = p.baseToken?.address || "";
   return {
     pairAddress: p.pairAddress || mint,
+    chainId: p.chainId || "solana",
     dexId: p.dexId || "",
     onCurve: p.dexId === "pumpfun",
     createdAt: p.pairCreatedAt || null,

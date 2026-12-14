@@ -42,6 +42,7 @@ export function useEverySecondPrices(visibleCoins = [], onPriceUpdates) {
       const solanaMints = Array.from(
         new Set(
           (coinsRef.current || [])
+            .filter((c) => !c?.chainId || c.chainId === "solana")
             .map((c) => c?.baseToken?.address || "")
             .filter((addr) => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(addr))
         )

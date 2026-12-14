@@ -89,9 +89,11 @@ export default function MarketTerminal({
         // blocked or rate-limited server never hides a real coin.
         const enc = encodeURIComponent(q);
         const isMint = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(q);
+        const isAddr = isMint || /^0x[a-fA-F0-9]{40}$/.test(q);
         const [srv, dex] = await Promise.all([
           fetch(`/api/search?q=${enc}`, { cache: "no-store" }).then((r) => r.json()).catch(() => null),
-          fetch(isMint ? `https://api.dexscreener.com/token-pairs/v1/solana/${enc}` : `https://api.dexscreener.com/latest/dex/search?q=${enc}`)
+          // every chain: a name or ticker, or a contract address on any chain
+          fetch(isAddr ? `https://api.dexscreener.com/latest/dex/tokens/${enc}` : `https://api.dexscreener.com/latest/dex/search?q=${enc}`)
             .then((r) => (r.ok ? r.json() : null))
             .catch(() => null),
         ]);
@@ -99,13 +101,14 @@ export default function MarketTerminal({
         const put = (c) => {
           const mint = c?.baseToken?.address;
           if (!mint || !(c.priceUsd > 0)) return;
-          const prev = map.get(mint);
+          const key = `${c.chainId || "solana"}:${mint.toLowerCase()}`;
+          const prev = map.get(key);
           // keep the deepest pool; pump.fun's own figures win for coins on the curve
-          if (!prev || (!prev.onCurve && (c.liquidity?.usd || 0) > (prev.liquidity?.usd || 0))) map.set(mint, prev ? { ...c, info: { imageUrl: c.info?.imageUrl || prev.info?.imageUrl } } : c);
+          if (!prev || (!prev.onCurve && (c.liquidity?.usd || 0) > (prev.liquidity?.usd || 0))) map.set(key, prev ? { ...c, info: { imageUrl: c.info?.imageUrl || prev.info?.imageUrl } } : c);
         };
         (Array.isArray(srv?.coins) ? srv.coins : []).forEach(put);
         const pairs = Array.isArray(dex) ? dex : Array.isArray(dex?.pairs) ? dex.pairs : [];
-        pairs.filter((p) => p.chainId === "solana" && (!isMint || p.baseToken?.address === q)).forEach((p) => put(fromDexPair(p)));
+        pairs.filter((p) => p.chainId && (!isAddr || String(p.baseToken?.address || "").toLowerCase() === q.toLowerCase())).forEach((p) => put(fromDexPair(p)));
         const hits = rankSearch(Array.from(map.values()), q).slice(0, 150).map((c) => {
           const why = fakeReason(c);
           return why ? { ...c, suspect: why } : { ...c, suspect: undefined };
@@ -180,11 +183,10 @@ export default function MarketTerminal({
           (c.baseToken?.address || "").toLowerCase().includes(q)
       );
       const merged = new Map();
-      localMatches.forEach((c) => merged.set(c.baseToken?.address, c));
+      const keyOf = (c) => `${c.chainId || "solana"}:${String(c.baseToken?.address || "").toLowerCase()}`;
+      localMatches.forEach((c) => merged.set(keyOf(c), c));
       remoteHits.forEach((c) => {
-        if (c.baseToken?.address && !merged.has(c.baseToken.address)) {
-          merged.set(c.baseToken.address, c);
-        }
+        if (c.baseToken?.address && !merged.has(keyOf(c))) merged.set(keyOf(c), c);
       });
       return Array.from(merged.values());
     }
@@ -376,7 +378,7 @@ export default function MarketTerminal({
                 setQuery(e.target.value);
                 setPage(1);
               }}
-              placeholder="Search unlimited Solana & Pump.fun coins or CA..."
+              placeholder="Search any coin on any chain, or paste a contract address..."
               className="w-full bg-[#040a07] border border-emerald-900/70 focus:border-emerald-400 rounded-lg pl-8 pr-2.5 py-1.5 text-[11px] text-white outline-none"
             />
           </div>
@@ -411,10 +413,10 @@ export default function MarketTerminal({
       {totalPages > 1 && (
         <div className="flex flex-wrap items-center justify-between gap-2 bg-[#08130e] border border-emerald-900/60 rounded-xl px-3 py-2 text-xs">
           <span className="text-emerald-200/70">
-            Page <b className="text-white">{safePage}</b> of <b className="text-white">{totalPages}</b> ({filtered.length.toLocaleString("en-US")} coins)
+            Page <b className="text-white">{safePage}</b>
             {discovery && discovery.done < discovery.total && !query.trim() && (
               <span className="ml-2 inline-flex items-center gap-1 text-emerald-300/80">
-                <RefreshCw className="w-3 h-3 animate-spin" /> Finding more Solana coins… {Math.round((discovery.done / discovery.total) * 100)}%
+                <RefreshCw className="w-3 h-3 animate-spin" /> Finding more coins… {Math.round((discovery.done / discovery.total) * 100)}%
               </span>
             )}
           </span>

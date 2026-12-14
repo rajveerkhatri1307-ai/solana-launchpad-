@@ -6,6 +6,7 @@ import TokenLogo from "./TokenLogo";
 import { gradeCoin } from "./coinGrader";
 import { formatExactPrice } from "./chartHelpers";
 import { queueBrowserSparks, watchRow, isOnScreen } from "./browserSparklines";
+import { coinChain, gtNetworkOf, chainLabel } from "./chains";
 
 const SPARKLINE_CACHE = new Map();
 const PARTIAL = new Set(); // server line holds only recently recorded prices so far
@@ -399,6 +400,7 @@ export default function CoinTable({
         addr: c.baseToken.address,
         sym: c.baseToken?.symbol || "",
         pair: c.pairAddress || "",
+        chain: coinChain(c),
       }));
 
     if (candidates.length === 0) return;
@@ -409,7 +411,11 @@ export default function CoinTable({
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            items: [...candidates.filter((x) => isOnScreen(x.addr)), ...candidates.filter((x) => !isOnScreen(x.addr))].slice(0, 120),
+            // the server records Solana coins and exchange-listed coins; other chains load in the browser
+            items: [...candidates.filter((x) => isOnScreen(x.addr)), ...candidates.filter((x) => !isOnScreen(x.addr))]
+              .filter((x) => x.chain === "solana" || x.chain === "")
+              .map(({ addr, sym, pair }) => ({ addr, sym, pair }))
+              .slice(0, 120),
           }),
         });
         if (res.ok && !cancelled) {
@@ -432,7 +438,9 @@ export default function CoinTable({
       // Rows on screen with no line, or only the last few minutes of one: this browser asks
       // GeckoTerminal for the full day itself (each visitor has their own request allowance)
       const needDay = (addr) => !BROWSER_DAY.has(addr) && (!SPARKLINE_CACHE.has(addr) || PARTIAL.has(addr));
-      const stale = candidates.filter((x) => x.addr.length >= 32 && needDay(x.addr) && isOnScreen(x.addr));
+      const stale = candidates
+        .filter((x) => x.chain && gtNetworkOf(x.chain) && needDay(x.addr) && isOnScreen(x.addr))
+        .map((x) => ({ ...x, net: gtNetworkOf(x.chain) }));
       if (stale.length > 0) {
         queueBrowserSparks(stale, needDay, (addr, pts) => {
           BROWSER_DAY.set(addr, pts);
@@ -577,6 +585,11 @@ export default function CoinTable({
                           <span className={`text-[9px] font-black px-1 rounded border shrink-0 ${rating.cls}`}>
                             {rating.grade}
                           </span>
+                          {coinChain(c) && coinChain(c) !== "solana" && (
+                            <span title={`On ${coinChain(c)}`} className="text-[9px] font-black px-1 rounded border shrink-0 border-sky-500/50 text-sky-300 bg-sky-500/10">
+                              {chainLabel(coinChain(c))}
+                            </span>
+                          )}
                           {c.suspect && (
                             <span title={`Shown because you searched for it. Warning: ${c.suspect}.`} className="text-[9px] font-black px-1 rounded border shrink-0 border-amber-500/60 text-amber-300 bg-amber-500/10">
                               ⚠ RISKY

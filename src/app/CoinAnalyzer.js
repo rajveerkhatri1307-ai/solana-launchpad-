@@ -15,6 +15,7 @@ import { formatExactPrice } from "./chartHelpers";
 import { cleanCandles, technicalRead, keyLevels, volumeProfile } from "./analyzerMath";
 import { fakeReason } from "./coinQuality";
 import { setChartFocus } from "./gtPriority";
+import { coinChain, gtNetworkOf, chainLabel, explorerUrl } from "./chains";
 
 // Full-screen Coin Analyzer: opens when any coin is clicked. Every figure is real:
 // candles from Binance / GeckoTerminal / pump.fun / on-chain swaps, pool stats from
@@ -94,9 +95,13 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
   const name = coin?.baseToken?.name || sym;
   const initialPair = coin?.pairAddress && coin.pairAddress !== addr ? coin.pairAddress : "";
   const activePool = resolvedPool || initialPair;
-  const isSolana = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(addr);
+  // Solana, another chain's DEX coin (Ethereum, BSC, Base…), or an exchange-listed coin ("")
+  const chain = coinChain(coin);
+  const isSolana = chain === "solana";
+  const otherChain = Boolean(chain) && !isSolana;
+  const gtNet = gtNetworkOf(chain);
   const isWatched = watchlist.includes(addr);
-  const useBinanceSource = !isSolana || Boolean(BINANCE_SOLANA_MINTS[addr]);
+  const useBinanceSource = !chain || Boolean(BINANCE_SOLANA_MINTS[addr]);
 
   useEffect(() => {
     if (!coin) return;
@@ -136,7 +141,7 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
     setEffectiveTf(tf);
   }, [tf]);
 
-  useChartHistory({ coin, addr, sym, tf, activePool, isSolana, useBinanceSource, setResolvedPool, setCandles, setLoadingChart, setEffectiveTf, setSource: setChartSource });
+  useChartHistory({ coin, addr, sym, tf, activePool, isSolana, network: gtNet, useBinanceSource, setResolvedPool, setCandles, setLoadingChart, setEffectiveTf, setSource: setChartSource });
 
   const onTick = useCallback(
     (tick) => {
@@ -152,7 +157,8 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
   );
   // Live updates follow where the candles really came from (Binance can be blocked in some countries)
   const binanceLive = useBinanceSource && chartSource !== "dex";
-  useLiveCandleStream({ addr: coin ? addr : "", symbol: sym, pair: binanceLive ? `${BINANCE_SOLANA_MINTS[addr] || sym}USDT` : activePool, isSolana: !binanceLive && isSolana, onTick });
+  // Other chains: no live tick feed; the real candles refresh every 20s
+  useLiveCandleStream({ addr: coin && !otherChain ? addr : "", symbol: sym, pair: binanceLive ? `${BINANCE_SOLANA_MINTS[addr] || sym}USDT` : activePool, isSolana: !binanceLive && isSolana, onTick });
 
   // On-chain safety, holders and every pool (refreshed each minute)
   useEffect(() => {
@@ -268,7 +274,7 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
     setTimeout(() => setCopied(""), 1600);
   };
   const share = () => {
-    const url = typeof window !== "undefined" ? `${window.location.origin}/?coin=${addr}` : "";
+    const url = typeof window !== "undefined" ? `${window.location.origin}/?coin=${addr}${otherChain ? `&chain=${chain}` : ""}` : "";
     const text = `$${sym} on pump.royal: ${formatExactPrice(price)} (${pct(changes[3].v)} 24h)`;
     if (navigator.share) navigator.share({ title: name, text, url }).catch(() => {});
     else copy(`${text} ${url}`, "share");
@@ -296,7 +302,8 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
                 </button>
               </div>
               <div className="flex items-center gap-2 text-[10px] font-mono text-emerald-200/50">
-                {main?.dex && <span className="uppercase">{main.dex}</span>}
+                {otherChain && <span className="px-1 rounded border border-sky-500/50 text-sky-300">{chainLabel(chain)}</span>}
+                {(main?.dex || (otherChain && coin.dexId)) && <span className="uppercase">{main?.dex || coin.dexId}</span>}
                 {chartSource === "binance" && <span className="text-amber-300">Binance feed</span>}
                 <span>Age {ageText(createdMs)}</span>
               </div>
@@ -315,7 +322,7 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
             ))}
           </div>
           <div className="ml-auto flex items-center gap-1.5">
-            {isSolana && (
+            {(isSolana || otherChain) && (
               <button type="button" onClick={() => copy(addr, "ca")} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#06100b] border border-emerald-800/80 text-emerald-300 text-[11px] font-bold font-mono">
                 {copied === "ca" ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                 {copied === "ca" ? "Copied" : short(addr)}
@@ -324,13 +331,13 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
             <button type="button" onClick={share} title="Share" className="p-2 rounded-lg bg-[#06100b] border border-emerald-900/70 text-emerald-200 hover:text-white">
               {copied === "share" ? <Check className="w-4 h-4" /> : <Share2 className="w-4 h-4" />}
             </button>
-            {isSolana && (
-              <a href={`https://solscan.io/token/${addr}`} target="_blank" rel="noopener noreferrer" className="px-2.5 py-1.5 rounded-lg bg-[#06100b] border border-emerald-900/70 text-[11px] font-bold text-emerald-200 hover:text-white">
-                Solscan
+            {explorerUrl(chain, "token", addr) && (
+              <a href={explorerUrl(chain, "token", addr)} target="_blank" rel="noopener noreferrer" className="px-2.5 py-1.5 rounded-lg bg-[#06100b] border border-emerald-900/70 text-[11px] font-bold text-emerald-200 hover:text-white">
+                {isSolana ? "Solscan" : "Explorer"}
               </a>
             )}
-            {main?.url && (
-              <a href={main.url} target="_blank" rel="noopener noreferrer" className="hidden sm:inline px-2.5 py-1.5 rounded-lg bg-[#06100b] border border-emerald-900/70 text-[11px] font-bold text-emerald-200 hover:text-white">
+            {(main?.url || (otherChain && activePool)) && (
+              <a href={main?.url || `https://dexscreener.com/${chain}/${activePool}`} target="_blank" rel="noopener noreferrer" className="hidden sm:inline px-2.5 py-1.5 rounded-lg bg-[#06100b] border border-emerald-900/70 text-[11px] font-bold text-emerald-200 hover:text-white">
                 DexScreener
               </a>
             )}
@@ -411,7 +418,7 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
                   Not enough {tfLabel(tf)} history yet. Showing real {tfLabel(effectiveTf)} candles.
                 </div>
               )}
-              <AnalyzerChart candles={candles} loading={loadingChart} supplyMultiplier={supplyMultiplier} intervalSec={TF_SECONDS[effectiveTf] || 60} emptyText={isSolana ? "" : "Binance could not be reached from this network. Real candles load on the next refresh (20s)."} />
+              <AnalyzerChart candles={candles} loading={loadingChart} supplyMultiplier={supplyMultiplier} intervalSec={TF_SECONDS[effectiveTf] || 60} emptyText={isSolana ? "" : otherChain ? (gtNet ? "No real candles for this pool yet. They load on the next refresh (20s)." : "Charts for this chain are not available yet.") : "Binance could not be reached from this network. Real candles load on the next refresh (20s)."} />
             </section>
 
             {/* Technical read under the chart */}
@@ -489,7 +496,7 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
             </div>
             )}
 
-            <LiveTradesList mint={addr} pair={activePool} symbol={sym} isSolana={isSolana} />
+            <LiveTradesList mint={addr} pair={activePool} symbol={sym} isSolana={isSolana} network={otherChain ? gtNet : ""} chain={chain} />
           </div>
 
           {/* Right: real-data panels */}

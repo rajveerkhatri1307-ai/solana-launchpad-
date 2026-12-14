@@ -3,7 +3,7 @@
 import React from "react";
 import { Sparkles, ShieldCheck, Zap } from "lucide-react";
 
-export default function HeroBanner({ onOpenCreate, totalCoins = 0 }) {
+export default function HeroBanner({ onOpenCreate }) {
   return (
     <section className="relative overflow-hidden rounded-2xl border border-emerald-900/60 bg-[#050d0a] px-4 py-4 sm:py-6 mb-3 text-center">
       <div
@@ -20,7 +20,7 @@ export default function HeroBanner({ onOpenCreate, totalCoins = 0 }) {
           <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping" />
           <span>
             India&apos;s Premier Self-Custodial Solana Studio •{" "}
-            {totalCoins > 0 ? `${totalCoins.toLocaleString("en-US")} Live Markets` : "Instant Launch"}
+            Every coin, every chain
           </span>
         </div>
 

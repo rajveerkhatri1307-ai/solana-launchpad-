@@ -47,7 +47,8 @@ export default function HomePage() {
     const addr = chartCoin?.baseToken?.address;
     if (!addr || typeof window === "undefined") return;
     if (new URLSearchParams(window.location.search).get("coin") !== addr) {
-      window.history.pushState({ analyzer: true }, "", `${window.location.pathname}?coin=${encodeURIComponent(addr)}`);
+      const ch = chartCoin?.chainId && chartCoin.chainId !== "solana" ? `&chain=${encodeURIComponent(chartCoin.chainId)}` : "";
+      window.history.pushState({ analyzer: true }, "", `${window.location.pathname}?coin=${encodeURIComponent(addr)}${ch}`);
     }
   }, [chartCoin]);
 
@@ -56,8 +57,22 @@ export default function HomePage() {
       if (!new URLSearchParams(window.location.search).get("coin")) setChartCoin(null);
     };
     window.addEventListener("popstate", onPop);
-    const mint = new URLSearchParams(window.location.search).get("coin") || "";
-    if (/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint)) {
+    const sp = new URLSearchParams(window.location.search);
+    const mint = sp.get("coin") || "";
+    const linkChain = sp.get("chain") || "";
+    if (mint && (linkChain || /^0x[a-fA-F0-9]{40}$/.test(mint))) {
+      // A coin on another chain: its pools on every chain, keeping the linked chain's deepest
+      fetch(`https://api.dexscreener.com/latest/dex/tokens/${encodeURIComponent(mint)}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((j) => {
+          const list = (Array.isArray(j?.pairs) ? j.pairs : []).filter(
+            (p) => String(p?.baseToken?.address || "").toLowerCase() === mint.toLowerCase() && (!linkChain || p.chainId === linkChain)
+          );
+          list.sort((a, b) => Number(b.volume?.h24 || 0) - Number(a.volume?.h24 || 0));
+          if (list[0]) setChartCoin(list[0]);
+        })
+        .catch(() => {});
+    } else if (/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint)) {
       // token-pairs lists every pool (tokens/v1 returns only one, often a minor pool)
       fetch(`https://api.dexscreener.com/token-pairs/v1/solana/${mint}`)
         .then((r) => (r.ok ? r.json() : []))
@@ -194,7 +209,7 @@ export default function HomePage() {
 
       <main className="max-w-7xl w-full mx-auto px-3 py-3 flex-1">
         {(section === "home" || section === "market") && (
-          <HeroBanner onOpenCreate={() => setShowCreate(true)} totalCoins={allCoins.length} />
+          <HeroBanner onOpenCreate={() => setShowCreate(true)} />
         )}
 
         {section === "market" && (

@@ -3,6 +3,8 @@
 import React, { useEffect, useState } from "react";
 import { ExternalLink } from "lucide-react";
 import { formatExactPrice } from "./chartHelpers";
+import { gtTradePrice, sameAddr } from "./sparkMath";
+import { explorerUrl, chainLabel } from "./chains";
 
 function timeAgo(unixSec) {
   if (!(Number(unixSec) > 0)) return "—";
@@ -13,12 +15,37 @@ function timeAgo(unixSec) {
   return `${Math.floor(diff / 86400)}d`;
 }
 
-export default function LiveTradesList({ mint, pair, symbol = "TOKEN", isSolana = false }) {
+// Other chains: real swaps straight from GeckoTerminal, read in this browser
+async function gtTrades(network, pool, mint) {
+  const r = await fetch(`https://api.geckoterminal.com/api/v2/networks/${network}/pools/${encodeURIComponent(pool)}/trades`, {
+    headers: { Accept: "application/json;version=20230302" },
+  });
+  const j = r.ok ? await r.json() : null;
+  return (Array.isArray(j?.data) ? j.data : [])
+    .map((x) => x?.attributes || {})
+    .filter((a) => !a.is_anomalous)
+    .map((a) => {
+      const isBuy = sameAddr(a.to_token_address, mint) || (!sameAddr(a.from_token_address, mint) && a.kind === "buy");
+      return {
+        sig: a.tx_hash || "",
+        side: isBuy ? "BUY" : "SELL",
+        usd: Number(a.volume_in_usd || 0),
+        tokens: Number(isBuy ? a.to_token_amount : a.from_token_amount) || 0,
+        price: gtTradePrice(a, mint),
+        time: a.block_timestamp ? Math.floor(Date.parse(a.block_timestamp) / 1000) || 0 : 0,
+      };
+    })
+    .filter((t) => t.price > 0)
+    .slice(0, 50);
+}
+
+export default function LiveTradesList({ mint, pair, symbol = "TOKEN", isSolana = false, network = "", chain = "solana" }) {
+  const dexFeed = isSolana || Boolean(network && pair);
   const [trades, setTrades] = useState([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    if (!isSolana || !mint) {
+    if (!dexFeed || !mint) {
       setTrades([]);
       setLoading(false);
       return;
@@ -27,6 +54,11 @@ export default function LiveTradesList({ mint, pair, symbol = "TOKEN", isSolana 
     let cancelled = false;
     const load = async () => {
       try {
+        if (!isSolana) {
+          const rows = await gtTrades(network, pair, mint);
+          if (!cancelled) setTrades(rows);
+          return;
+        }
         const params = new URLSearchParams({ mint, pool: pair || "" });
         const res = await fetch(`/api/live-trades?${params.toString()}`, { cache: "no-store" });
         if (res.ok && !cancelled) {
@@ -41,20 +73,21 @@ export default function LiveTradesList({ mint, pair, symbol = "TOKEN", isSolana 
     };
 
     load();
-    const id = setInterval(load, 5000);
+    // GeckoTerminal allows each browser ~30 calls a minute, shared with the chart
+    const id = setInterval(load, isSolana ? 5000 : 15000);
     return () => {
       cancelled = true;
       clearInterval(id);
     };
-  }, [mint, pair, isSolana]);
+  }, [mint, pair, isSolana, network]);
 
-  if (!isSolana) return null;
+  if (!dexFeed) return null;
 
   return (
     <div className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-3 space-y-2">
       <div className="flex items-center justify-between">
         <span className="text-xs font-black text-white">Live On-Chain Trades</span>
-        <span className="text-[10px] font-mono text-emerald-300/60">Solana Mainnet Feed</span>
+        <span className="text-[10px] font-mono text-emerald-300/60">{isSolana ? "Solana Mainnet Feed" : `${chainLabel(chain)} on-chain feed`}</span>
       </div>
 
       {loading && trades.length === 0 ? (
@@ -77,7 +110,7 @@ export default function LiveTradesList({ mint, pair, symbol = "TOKEN", isSolana 
             <tbody className="divide-y divide-emerald-950/60">
               {trades.map((t, i) => {
                 const isBuy = t.side === "BUY";
-                const solscanUrl = "https://" + ["solscan", "io"].join(".") + `/tx/${t.sig}`;
+                const solscanUrl = explorerUrl(chain || "solana", "tx", t.sig);
                 return (
                   <tr key={`${t.sig}_${i}`} className="hover:bg-emerald-950/30">
                     <td className="py-1 text-emerald-200/60">{timeAgo(t.time)}</td>
@@ -88,7 +121,7 @@ export default function LiveTradesList({ mint, pair, symbol = "TOKEN", isSolana 
                     </td>
                     <td className="py-1 text-right text-emerald-300">{formatExactPrice(t.price)}</td>
                     <td className="py-1 text-right">
-                      {t.sig ? (
+                      {t.sig && solscanUrl ? (
                         <a href={solscanUrl} target="_blank" rel="noreferrer" className="inline-flex text-emerald-300/70 hover:text-white">
                           <ExternalLink className="w-3 h-3" />
                         </a>

@@ -231,7 +231,7 @@ export default function LiveTopGainersAndLosers({ onChart }) {
           <input
             value={query}
             onChange={(e) => { setQuery(e.target.value); setPage(1); }}
-            placeholder="Search EVERY coin or paste any Solana CA..."
+            placeholder="Search any coin on any chain, or paste a contract address..."
             className="w-full bg-[#040a07] border border-emerald-900/70 focus:border-emerald-400 rounded-lg pl-8 pr-2.5 py-1.5 text-[11px] text-white outline-none"
           />
         </div>
@@ -290,7 +290,7 @@ export default function LiveTopGainersAndLosers({ onChart }) {
 
           <div className="flex items-center justify-between pt-2 border-t border-emerald-900/60 text-[11px]">
             <span className="text-emerald-200/70">
-              Page <b className="text-white">{safePage}</b> of <b className="text-white">{totalPages}</b> ({sorted.length.toLocaleString("en-US")} live • <b>All 1,000,000+ coins</b> searchable)
+              Page <b className="text-white">{safePage}</b> • any coin on any chain is searchable
             </span>
             <div className="flex items-center gap-1.5">
               <button

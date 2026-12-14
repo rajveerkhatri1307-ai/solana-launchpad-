@@ -50,8 +50,12 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   liquidity; tag them `onCurve` so `isGenuine` doesn't hide them (most 1000%+ runners are on the curve).
   `browserDiscovery.js` adds GeckoTerminal trending/new pools fetched by each visitor's browser, then sweeps
   ~175 more GeckoTerminal pool pages (top volume/tx, trending, new, each Solana DEX) in the background.
-- `/api/search` finds any coin by name, ticker or contract address (DexScreener, pump.fun `coins/search-v2`,
-  GeckoTerminal, and the bonding curve on-chain). Search hits skip `isGenuine` but carry `suspect` (shown as RISKY).
+- `/api/search` finds any coin on any chain by name, ticker or contract address (DexScreener search and
+  `latest/dex/tokens/{addr}`, pump.fun `coins/search-v2`, GeckoTerminal `search/pools` without a network filter, and
+  the Solana bonding curve on-chain); the browser also asks DexScreener directly. Coins carry `chainId` (DexScreener
+  id; `chains.js` maps it to GeckoTerminal networks, labels and explorers). Non-Solana coins chart, sparkline and
+  list trades from GeckoTerminal in the browser; Solana-only panels (safety, holders) stay hidden for them.
+  Links use `?coin=<addr>&chain=<id>`. The site never shows a total coin count. Search hits skip `isGenuine` but carry `suspect` (shown as RISKY).
   pump.fun's `coins?sort=`, `coins/for-you` and `coins/{mint}` return 404; `coins/currently-live` and
   `coins/search-v2?searchTerm=` work (search-v2 also returns other chains: filter `chain_id`).
 - SOL/USD comes from `api/solUsd.js` (Binance → CoinGecko → DexScreener). Never fall back

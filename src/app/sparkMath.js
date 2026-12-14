@@ -49,9 +49,12 @@ export function finish(rows) {
 // last 300 swaps; for young coins that is their whole life.
 // The coin's USD price in one GeckoTerminal trade. The coin can be either side of the pool,
 // so its price is read by address; without one, "buy" means the pool's base token was bought.
+// EVM addresses differ only in letter case between sources (GeckoTerminal lowercases them)
+export const sameAddr = (x, mint) => Boolean(x && mint) && (x === mint || (String(mint).startsWith("0x") && String(x).toLowerCase() === String(mint).toLowerCase()));
+
 export function gtTradePrice(a, mint) {
-  if (mint && a.to_token_address === mint) return Number(a.price_to_in_usd) || 0;
-  if (mint && a.from_token_address === mint) return Number(a.price_from_in_usd) || 0;
+  if (sameAddr(a.to_token_address, mint)) return Number(a.price_to_in_usd) || 0;
+  if (sameAddr(a.from_token_address, mint)) return Number(a.price_from_in_usd) || 0;
   if (mint && (a.to_token_address || a.from_token_address)) return 0; // a different token
   return Number(a.kind === "buy" ? a.price_to_in_usd : a.price_from_in_usd) || 0;
 }
