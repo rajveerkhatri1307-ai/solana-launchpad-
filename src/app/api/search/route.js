@@ -5,6 +5,21 @@ import { withRpc } from "../solanaRpc";
 import { curveFigures, fakeReason } from "../../coinQuality";
 import { num, cleanLogo, fromDexPair, rankSearch } from "../../searchMappers";
 import { splitGtId, chainFromGt } from "../../chains";
+import { GET as coinListGET } from "../coins/route";
+
+// The ~2,000 exchange-listed coins the site already tracks (CoinGecko + CoinPaprika), kept 5 min:
+// big coins are always found, even while CoinGecko's search is rate-limited
+let LISTED = { at: 0, coins: [] };
+async function listedCoins() {
+  if (Date.now() - LISTED.at < 300000 && LISTED.coins.length) return LISTED.coins;
+  try {
+    const res = await coinListGET(new Request("http://localhost/api/coins?page=1"));
+    const j = await res.json();
+    const coins = (Array.isArray(j?.coins) ? j.coins : []).filter((c) => (c?.baseToken?.address || "").length < 32 && Number(c.priceUsd) > 0);
+    if (coins.length) LISTED = { at: Date.now(), coins };
+  } catch {}
+  return LISTED.coins;
+}
 
 export const dynamic = "force-dynamic";
 
@@ -161,6 +176,14 @@ export async function GET(request) {
     getJson(`${GT}/search/pools?query=${enc}&include=base_token&page=1`, gtHeaders),
     isAddr ? Promise.resolve([]) : cexCoins(q).catch(() => []),
   ]);
+  const lq0 = key.replace(/^\$/, "");
+  const listed = isAddr
+    ? []
+    : (await listedCoins()).filter((c) => {
+        const s = String(c.baseToken.symbol || "").toLowerCase();
+        const n = String(c.baseToken.name || "").toLowerCase();
+        return s === lq0 || n === lq0 || (lq0.length >= 3 && (s.startsWith(lq0) || n.startsWith(lq0))) || (lq0.length >= 4 && n.includes(lq0));
+      });
 
   // Deepest pool per coin, the coin as the pool's base token (so price and market cap are its own)
   const map = new Map();
@@ -191,6 +214,14 @@ export async function GET(request) {
     for (const pool of gt.data) put(fromGtPool(pool, meta));
   }
   for (const c of cex) if (!map.has(`cex:${c.cgId}`)) map.set(`cex:${c.cgId}`, c);
+  // one row per exchange coin: CoinGecko's own id wins, CoinPaprika copies (e.g. "ada-cardano") are skipped
+  const cexSyms = new Set(Array.from(map.values()).filter((c) => c.cgId).map((c) => `${c.baseToken.symbol}|${c.baseToken.name}`.toLowerCase()));
+  for (const c of listed) {
+    const id = `${c.baseToken.symbol}|${c.baseToken.name}`.toLowerCase();
+    if (cexSyms.has(id) || map.has(`cex:${c.baseToken.address}`)) continue;
+    cexSyms.add(id);
+    map.set(`cex:${c.baseToken.address}`, { ...c, cgId: c.cgId || c.baseToken.address });
+  }
   if (isMint && !map.has(`solana:${q.toLowerCase()}`)) {
     const c = await curveCoin(q);
     if (c) map.set(`solana:${q.toLowerCase()}`, { chainId: "solana", ...c });
