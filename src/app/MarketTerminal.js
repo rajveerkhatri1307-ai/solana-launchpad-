@@ -285,6 +285,8 @@ export default function MarketTerminal({
 
     // Live prices can change a row's figures after it was listed (e.g. a pool drained to $1):
     // check again so a coin whose numbers stopped being genuine leaves the table
+    // A search shows every hit (risky ones carry a badge) in its relevance order
+    if (query.trim()) return updated;
     const shown = updated.filter((c) => c.isRoyalVerified || c.isLocalPool || !(Number(c.priceUsd) > 0) || isGenuine(c));
 
     if (filter === "mcap") {
@@ -297,7 +299,7 @@ export default function MarketTerminal({
       });
     }
     return shown;
-  }, [pageSlice, secondPriceMap, liveMap, filter]);
+  }, [pageSlice, secondPriceMap, liveMap, filter, query]);
 
 
   const formatMoney = (n) => {
