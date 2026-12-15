@@ -1,4 +1,5 @@
 "use client";
+import { binanceJson } from "./binance";
 
 import { useEffect, useRef } from "react";
 import { normalizeRealCandles } from "./chartNormalization";
@@ -36,15 +37,8 @@ export const BINANCE_SOLANA_MINTS = {
 
 // Binance spot klines; data-api.binance.vision is Binance's public mirror for places that block api.binance.com
 export async function fetchBinanceKlines(pair, interval, limit = 500) {
-  for (const host of ["https://api.binance.com", "https://data-api.binance.vision"]) {
-    try {
-      const r = await fetch(`${host}/api/v3/klines?symbol=${encodeURIComponent(pair)}&interval=${interval}&limit=${limit}`, { signal: AbortSignal.timeout(8000) });
-      if (!r.ok) continue;
-      const rows = await r.json();
-      if (Array.isArray(rows) && rows.length > 0) return rows;
-    } catch {}
-  }
-  return [];
+  const rows = await binanceJson(`/api/v3/klines?symbol=${encodeURIComponent(pair)}&interval=${interval}&limit=${limit}`);
+  return Array.isArray(rows) ? rows : [];
 }
 
 export function useChartHistory({

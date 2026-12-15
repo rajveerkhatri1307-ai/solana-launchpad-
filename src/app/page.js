@@ -85,6 +85,20 @@ export default function HomePage() {
     }
     return () => window.removeEventListener("popstate", onPop);
   }, []);
+
+  // A shared link to a big exchange coin (?coin=bitcoin): open it once the coin list has it
+  const linkOpenedRef = useRef(false);
+  useEffect(() => {
+    if (linkOpenedRef.current || chartCoin || allCoins.length === 0) return;
+    const sp = new URLSearchParams(window.location.search);
+    const id = sp.get("coin") || "";
+    if (!id || sp.get("chain") || /^0x[a-fA-F0-9]{40}$/.test(id) || /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(id)) return;
+    const hit = allCoins.find((c) => c?.baseToken?.address === id);
+    if (hit) {
+      linkOpenedRef.current = true;
+      setChartCoin(hit);
+    }
+  }, [allCoins, chartCoin]);
   const isFetchingRef = useRef(false);
 
   useEffect(() => {

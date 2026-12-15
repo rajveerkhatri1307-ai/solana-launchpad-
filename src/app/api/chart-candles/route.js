@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { pickTradingPool } from "../../pickPool";
 import { buildCandlesFromRealTrades } from "../../tradeCandles";
+import { binanceJson } from "../../binance";
 
 export const dynamic = "force-dynamic";
 
@@ -69,16 +70,12 @@ export async function GET(request) {
   const gtOrigin = "https://" + new Array("api", "geckoterminal", "com").join(".") + "/api/v2/networks/solana";
   const dexOrigin = "https://" + new Array("api", "dexscreener", "com").join(".") + "/latest/dex/tokens";
   const pfV3 = "https://" + new Array("frontend-api-v3", "pump", "fun").join(".");
-  const bnKlines = "https://" + new Array("api", "binance", "com").join(".") + "/api/v3/klines";
 
   if (!isSolana) {
     const bnSym = pair.endsWith("USDT") ? pair : `${symbol}USDT`;
     try {
-      const res = await fetch(`${bnKlines}?symbol=${encodeURIComponent(bnSym)}&interval=${cfg.bnInt}&limit=500`, {
-        cache: "no-store",
-      });
-      if (res.ok) {
-        const rows = await res.json();
+      {
+        const rows = await binanceJson(`/api/v3/klines?symbol=${encodeURIComponent(bnSym)}&interval=${cfg.bnInt}&limit=500`);
         if (Array.isArray(rows) && rows.length > 0) {
           const candles = sanitizeCandles(
             rows.map((r) => ({

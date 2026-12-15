@@ -1,3 +1,4 @@
+import { binanceJson } from "../binance";
 // Real SOL/USD from live sources. Returns 0 when none answers, so callers never
 // price trades with a guessed rate.
 let CACHE = { price: 0, ts: 0 };
@@ -7,8 +8,8 @@ export async function getSolUsd() {
 
   const sources = [
     async () => {
-      const r = await fetch("https://api.binance.com/api/v3/ticker/price?symbol=SOLUSDT", { cache: "no-store" });
-      return r.ok ? Number((await r.json())?.price) : 0;
+      const j = await binanceJson("/api/v3/ticker/price?symbol=SOLUSDT", 5000);
+      return Number(j?.price || 0);
     },
     async () => {
       const r = await fetch("https://api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=usd", { cache: "no-store" });

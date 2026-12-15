@@ -56,7 +56,7 @@ export async function GET(request) {
           baseToken: { address: cgId, name: (c.name || sym).slice(0, 28), symbol: sym.slice(0, 12) },
           info: { imageUrl: c.image || "" },
           priceUsd: price,
-          sparkline: sparkBySym.get(sym) || null,
+          sparkline: Array.isArray(rawSpark) && rawSpark.length >= 16 ? rawSpark.slice(-25) : null, // this coin's own line
           priceChange: { m5: null, h1: Number(h1.toFixed(2)), h6: null, h24: Number(h24.toFixed(2)) },
           volume: { h24: vol },
           liquidity: { usd: null }, // centralized-exchange coin: no DEX pool liquidity figure
@@ -83,7 +83,8 @@ export async function GET(request) {
             baseToken: { address: key, name: (c.name || sym).slice(0, 28), symbol: sym.slice(0, 12) },
             info: { imageUrl: `${imgHost}/coin/${c.id}/logo.png` },
             priceUsd: price,
-            sparkline: sparkBySym.get(sym) || null,
+            // never another coin's line borrowed by ticker: CoinPaprika gives no history here
+            sparkline: null,
             priceChange: {
               m5: null,
               h1: Number((q.percent_change_1h || 0).toFixed(2)),

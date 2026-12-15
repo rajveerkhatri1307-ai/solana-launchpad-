@@ -1,3 +1,4 @@
+import { binanceJson } from "../../binance";
 import { drainPrices } from "../priceObs";
 import { NextResponse } from "next/server";
 import fs from "fs";
@@ -43,7 +44,6 @@ const stats = { recorderRuns: 0, recorderPrices: 0, backfillDone: 0, backfillEmp
 
 const GT = "https://api.geckoterminal.com/api/v2/networks/solana";
 const DEX = "https://api.dexscreener.com/latest/dex/tokens";
-const BN = "https://api.binance.com/api/v3/klines";
 const GT_HEADERS = { Accept: "application/json;version=20230302", "User-Agent": "Mozilla/5.0" };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const nowSec = () => Math.floor(Date.now() / 1000);
@@ -243,7 +243,7 @@ function solanaLine(addr) {
 
 async function fromBinance(sym, pair) {
   const bnSym = pair.endsWith("USDT") ? pair : `${sym}USDT`;
-  const rows = await getJson(`${BN}?symbol=${encodeURIComponent(bnSym)}&interval=5m&limit=288`);
+  const rows = await binanceJson(`/api/v3/klines?symbol=${encodeURIComponent(bnSym)}&interval=5m&limit=288`);
   if (!Array.isArray(rows)) return [];
   return finish(last24h(rows.map((r) => ({ t: Math.floor(Number(r[0]) / 1000), c: Number(r[4]) }))));
 }

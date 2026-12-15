@@ -1,4 +1,5 @@
 "use client";
+import { binanceJson } from "./binance";
 
 import React, { useEffect, useState } from "react";
 import { Flame } from "lucide-react";
@@ -13,9 +14,8 @@ export default function MarketPulseBar({ allCoins = [] }) {
     const load = async () => {
       try {
         const syms = encodeURIComponent(JSON.stringify(["SOLUSDT", "BTCUSDT"]));
-        const r = await fetch(`https://api.binance.com/api/v3/ticker/24hr?symbols=${syms}`, { cache: "no-store" });
-        if (!r.ok) return;
-        const rows = await r.json();
+        const rows = await binanceJson(`/api/v3/ticker/24hr?symbols=${syms}`);
+        if (!rows) return;
         const next = {};
         (Array.isArray(rows) ? rows : []).forEach((t) => {
           next[String(t.symbol).replace("USDT", "")] = { price: Number(t.lastPrice), pct: Number(t.priceChangePercent) };

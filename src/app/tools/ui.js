@@ -88,6 +88,7 @@ export function useSolPrice() {
     (async () => {
       const sources = [
         ["https://api.binance.com/api/v3/ticker/price?symbol=SOLUSDT", (d) => d?.price],
+        ["https://data-api.binance.vision/api/v3/ticker/price?symbol=SOLUSDT", (d) => d?.price],
         ["https://api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=usd", (d) => d?.solana?.usd],
         ["https://api.dexscreener.com/latest/dex/tokens/So11111111111111111111111111111111111111112", (d) => (d?.pairs || []).find((p) => p.quoteToken?.symbol === "USDC")?.priceUsd],
       ];

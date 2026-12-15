@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { BINANCE_WS_HOSTS } from "./binance";
 
 export function useLiveExchangeStream(onTickBatch) {
   const [connected, setConnected] = useState(false);
@@ -13,13 +14,17 @@ export function useLiveExchangeStream(onTickBatch) {
     let reconnectTimer = null;
     let alive = true;
 
+    // Binance's stream, or its official mirror where stream.binance.com is blocked
+    let hostIdx = 0;
+    let opened = false;
     const connect = () => {
       if (!alive) return;
       try {
-        const wsHost = ["wss://stream", "binance", "com:9443"].join(".") + "/ws/!miniTicker@arr";
-        ws = new WebSocket(wsHost);
+        ws = new WebSocket(`${BINANCE_WS_HOSTS[hostIdx]}/ws/!miniTicker@arr`);
+        opened = false;
 
         ws.onopen = () => {
+          opened = true;
           if (alive) setConnected(true);
         };
 
@@ -56,7 +61,8 @@ export function useLiveExchangeStream(onTickBatch) {
         ws.onclose = () => {
           if (alive) {
             setConnected(false);
-            reconnectTimer = setTimeout(connect, 3000);
+            if (!opened) hostIdx = (hostIdx + 1) % BINANCE_WS_HOSTS.length;
+            reconnectTimer = setTimeout(connect, opened ? 3000 : 500);
           }
         };
 

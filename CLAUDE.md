@@ -38,7 +38,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   DexScreener's price/market cap/% change describe the pool's base token.
 - DexScreener `tokens/v1/solana/{mint}` returns ONE pool (often a minor one); use `token-pairs/v1` for every pool.
   Charts and live prices use the coin's most-traded pool right now (`pickPool.js`: most trades in the last hour, then 24h volume; pools under $500 liquidity are skipped). When GeckoTerminal has no candles, the chart is built only from pump.fun's real trades; nothing is estimated. Binance charts only for the genuine mints in `BINANCE_SOLANA_MINTS`
-  (`useChartHistory.js`), with `data-api.binance.vision` as fallback, then the coin's DEX pools.
+  (`useChartHistory.js`), with `data-api.binance.vision` / `data-stream.binance.vision` as fallback everywhere (`binance.js`: `binanceJson`, `BINANCE_WS_HOSTS`), then the coin's DEX pools.
 - Live ticks only extend real history: no candle from an empty chart, and no flat candle when the price didn't move.
 - Coin table figures are the sources' own (pump.fun `price_change_24h_bps`, `volume_24h_usd`,
   `canonical_pool_liquidity_usd`; DexScreener/GeckoTerminal pools). A missing figure stays `null`
@@ -58,6 +58,8 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   Links use `?coin=<addr>&chain=<id>`. The site never shows a total coin count. Search hits skip `isGenuine` but carry `suspect` (shown as RISKY).
   pump.fun's `coins?sort=`, `coins/for-you` and `coins/{mint}` return 404; `coins/currently-live` and
   `coins/search-v2?searchTerm=` work (search-v2 also returns other chains: filter `chain_id`).
+- Big exchange coins: the browser asks CoinGecko, else `/api/big-coins` (CoinGecko top 250 cached in memory); Binance
+  only updates coins CoinGecko knows (never adds nameless pairs) and never replaces CoinGecko's all-exchange volume.
 - SOL/USD comes from `api/solUsd.js` (Binance → CoinGecko → DexScreener). Never fall back
   to a hard-coded SOL price.
 

@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { PublicKey } from "@solana/web3.js";
 import { pickTradingPool } from "./pickPool";
+import { binanceJson, BINANCE_WS_HOSTS } from "./binance";
 
 const PUMP_PROGRAM_ID = new PublicKey("6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P");
 
@@ -76,7 +77,6 @@ export function useLiveCandleStream({ addr, symbol, pair, isSolana, onTick }) {
 
     if (isSolana) {
       const dexApi = "https://" + ["api", "dexscreener", "com"].join(".") + `/latest/dex/tokens/${addr}`;
-      const bnSol = "https://" + ["api", "binance", "com"].join(".") + "/api/v3/ticker/price?symbol=SOLUSDT";
 
       if (addr.endsWith("pump")) {
         let curvePair = null;
@@ -136,14 +136,11 @@ export function useLiveCandleStream({ addr, symbol, pair, isSolana, onTick }) {
       const poll = async () => {
         if (closed) return;
         try {
-          const [dRes, sRes] = await Promise.all([
+          const [dRes, sj] = await Promise.all([
             fetch(dexApi, { cache: "no-store" }).catch(() => null),
-            fetch(bnSol, { cache: "no-store" }).catch(() => null),
+            binanceJson("/api/v3/ticker/price?symbol=SOLUSDT", 5000),
           ]);
-          if (sRes && sRes.ok) {
-            const sj = await sRes.json();
-            if (Number(sj?.price) > 0) solUsd = Number(sj.price);
-          }
+          if (Number(sj?.price) > 0) solUsd = Number(sj.price);
           if (dRes && dRes.ok) {
             const j = await dRes.json();
             const pairs = Array.isArray(j?.pairs) ? j.pairs : [];
@@ -185,10 +182,21 @@ export function useLiveCandleStream({ addr, symbol, pair, isSolana, onTick }) {
       };
     } else {
       const sym = String(pair || `${symbol}USDT`).toLowerCase();
-      try {
-        const bnWs = "wss://" + ["stream", "binance", "com"].join(".") + `:9443/ws/${sym}@trade`;
-        ws = new WebSocket(bnWs);
+      // Binance's trade stream; where stream.binance.com is blocked, its official mirror
+      const connect = (hostIdx) => {
+        if (closed || hostIdx >= BINANCE_WS_HOSTS.length) return;
+        let gotData = false;
+        try {
+          ws = new WebSocket(`${BINANCE_WS_HOSTS[hostIdx]}/ws/${sym}@trade`);
+        } catch {
+          connect(hostIdx + 1);
+          return;
+        }
+        ws.onerror = () => {
+          if (!gotData) connect(hostIdx + 1);
+        };
         ws.onmessage = (evt) => {
+          gotData = true;
           try {
             const d = JSON.parse(evt.data);
             const p = Number(d?.p || 0);
@@ -198,7 +206,8 @@ export function useLiveCandleStream({ addr, symbol, pair, isSolana, onTick }) {
             }
           } catch {}
         };
-      } catch {}
+      };
+      connect(0);
 
       return () => {
         closed = true;

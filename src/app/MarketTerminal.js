@@ -289,7 +289,7 @@ export default function MarketTerminal({
           ...c,
           priceUsd: tick.price,
           priceChange: { ...c.priceChange, h24: Number(tick.pct24.toFixed(2)) },
-          volume: { h24: Math.round(tick.vol) },
+          // volume stays CoinGecko's all-exchange figure; Binance's stream only counts its own pair
         };
         MERGED_ROWS.set(addr, { src: c, sig, out: merged });
         return merged;
