@@ -27,12 +27,12 @@ export default function HeroBanner({ onOpenCreate }) {
             <span>India&apos;s Premier Self-Custodial Solana Studio • Every coin, every chain</span>
           </div>
 
-          <h1 className="font-black text-2xl sm:text-4xl md:text-5xl xl:text-6xl 2xl:text-7xl tracking-tight text-white leading-[1.05]">
+          <h1 className="font-black text-xl sm:text-3xl md:text-4xl xl:text-5xl 2xl:text-6xl tracking-tight text-white leading-[1.05]">
             India&apos;s Best{" "}
             <span className="bg-gradient-to-r from-emerald-300 via-emerald-400 to-teal-300 bg-clip-text text-transparent">Solana Token Launchpad.</span>
           </h1>
 
-          <p className="text-xs sm:text-base 2xl:text-lg text-emerald-100/75 leading-relaxed max-w-2xl mx-auto lg:mx-0">
+          <p className="text-xs sm:text-sm 2xl:text-base text-emerald-100/75 leading-relaxed max-w-2xl mx-auto lg:mx-0">
             Mint your own 1,000,000,000 supply SPL token in 60 seconds for a flat <b className="text-white">0.01 SOL</b> fee—zero coding, instant
             authority revocation, and live DEX charts.
           </p>
@@ -41,11 +41,11 @@ export default function HeroBanner({ onOpenCreate }) {
             <button
               type="button"
               onClick={onOpenCreate}
-              className="inline-flex items-center gap-2 bg-emerald-400 hover:bg-emerald-300 text-black font-black text-sm sm:text-base px-5 sm:px-6 py-2.5 sm:py-3 rounded-xl shadow-lg shadow-emerald-500/25 transition"
+              className="inline-flex items-center gap-2 bg-emerald-400 hover:bg-emerald-300 text-black font-black text-sm px-5 py-2.5 rounded-xl shadow-lg shadow-emerald-500/25 transition"
             >
               <Sparkles className="w-4 h-4 sm:w-5 sm:h-5" /> Create Coin (0.01 SOL)
             </button>
-            <div className="inline-flex items-center gap-4 text-[11px] sm:text-sm text-emerald-200/75 font-bold px-1">
+            <div className="inline-flex items-center gap-4 text-[11px] sm:text-xs text-emerald-200/75 font-bold px-1">
               <span className="inline-flex items-center gap-1.5">
                 <ShieldCheck className="w-4 h-4 text-emerald-400" /> Authorities Revoked
               </span>
@@ -62,7 +62,7 @@ export default function HeroBanner({ onOpenCreate }) {
               <div className="flex items-center gap-1.5 text-[10px] sm:text-xs font-bold uppercase tracking-wide text-emerald-300/80">
                 <Icon className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-400" /> {label}
               </div>
-              <div className="mt-0.5 font-black text-lg sm:text-2xl 2xl:text-3xl text-white">{value}</div>
+              <div className="mt-0.5 font-black text-base sm:text-xl 2xl:text-2xl text-white">{value}</div>
               <div className="text-[10px] sm:text-xs text-emerald-200/55 leading-snug">{note}</div>
             </div>
           ))}

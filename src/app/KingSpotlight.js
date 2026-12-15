@@ -177,7 +177,7 @@ export default function KingSpotlight({ allCoins = [], onChart }) {
           <span className="king-spark" style={{ left: "92%", animationDelay: "2.8s" }} aria-hidden />
 
           <div className="relative flex items-center gap-3 min-w-0">
-            <div className="king-logo w-12 h-12 sm:w-16 sm:h-16 rounded-xl bg-yellow-500/15 border border-yellow-300/70 flex items-center justify-center shrink-0 relative">
+            <div className="king-logo w-12 h-12 sm:w-14 sm:h-14 rounded-xl bg-yellow-500/15 border border-yellow-300/70 flex items-center justify-center shrink-0 relative">
               <TokenLogo src={king.info?.imageUrl} mint={king.baseToken?.address} symbol={sym} sizeClass="w-full h-full rounded-xl text-sm" />
               <Crown className="king-crown absolute -top-3 left-1/2 -translate-x-1/2 w-5 h-5 text-yellow-300" />
             </div>
@@ -199,7 +199,7 @@ export default function KingSpotlight({ allCoins = [], onChart }) {
                   <span className="text-[9px] font-black px-1.5 rounded bg-emerald-500/10 border border-emerald-500/30 text-emerald-300/80">TOP REAL GAINER</span>
                 )}
               </div>
-              <h3 className="font-black text-sm sm:text-xl text-white truncate mt-0.5">
+              <h3 className="font-black text-sm sm:text-lg text-white truncate mt-0.5">
                 {name} {sym && <span className="text-yellow-300">(${sym})</span>}
               </h3>
             </div>

@@ -52,7 +52,7 @@ function CardSpark({ pts }) {
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const h = 84;
+  const h = 66;
   const ok = Array.isArray(pts) && pts.length >= 2;
   return (
     <div ref={box} className="w-full" style={{ height: h }}>
@@ -179,7 +179,7 @@ export default function HomeHubPage({ allCoins = [], onChart, onGoToTable }) {
           {/* Solana Small-Cap Moonshots */}
           <div className="bg-[#08130e] border border-emerald-900/60 rounded-2xl p-3 space-y-2.5 shadow-xl">
             <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 font-black text-sm sm:text-base text-emerald-400">
+              <span className="inline-flex items-center gap-1.5 font-black text-sm text-emerald-400">
                 <Flame className="w-4 h-4 text-orange-400" /> Solana Small-Cap Moonshots
               </span>
               <div className="flex items-center gap-1.5">
@@ -212,7 +212,7 @@ export default function HomeHubPage({ allCoins = [], onChart, onGoToTable }) {
                     className="bg-[#040a07] hover:border-emerald-400/60 border border-emerald-900/70 rounded-xl p-3 cursor-pointer transition space-y-1.5"
                   >
                     <div className="flex items-center justify-between gap-1">
-                      <span className="font-black text-white truncate text-sm 2xl:text-base">${c.baseToken.symbol}</span>
+                      <span className="font-black text-white truncate text-[13px] 2xl:text-sm">${c.baseToken.symbol}</span>
                       <span className="text-[11px] sm:text-xs font-black px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400 shrink-0">
                         +{pct.toFixed(0)}%
                       </span>
@@ -267,7 +267,7 @@ export default function HomeHubPage({ allCoins = [], onChart, onGoToTable }) {
                     className="bg-[#040a07] hover:border-emerald-400/60 border border-emerald-900/70 rounded-xl p-3 cursor-pointer transition space-y-1.5"
                   >
                     <div className="flex items-center justify-between gap-1">
-                      <span className="font-black text-white truncate text-sm 2xl:text-base">${c.baseToken.symbol}</span>
+                      <span className="font-black text-white truncate text-[13px] 2xl:text-sm">${c.baseToken.symbol}</span>
                       <span className={`text-[11px] sm:text-xs font-black ${up ? "text-emerald-400" : "text-red-400"}`}>
                         {pct == null ? "—" : `${up ? "+" : ""}${pct.toFixed(0)}%`}
                       </span>
