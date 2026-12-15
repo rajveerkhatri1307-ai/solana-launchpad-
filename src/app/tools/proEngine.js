@@ -27,8 +27,16 @@ const keyStr = (k) => (typeof k === "string" ? k : typeof k?.pubkey === "string"
 // ---------- 40. Holder distribution ----------
 export async function holderDistribution(connection, mintStr) {
   const { meta, rows } = await holderSnapshot(connection, mintStr);
-  const wallets = rows.filter((r) => isWallet(r.owner));
-  const programs = rows.filter((r) => !isWallet(r.owner));
+  // The on-curve check is slow (~0.1 ms each), so it runs once per holder, in batches that
+  // keep the page responsive, and only for holders above 0.001% of supply: pools and
+  // programs that matter are large holders; the long tail of dust accounts is wallets.
+  const wallets = [];
+  const programs = [];
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i];
+    (r.pct < 0.001 || isWallet(r.owner) ? wallets : programs).push(r);
+    if (i % 2000 === 1999) await new Promise((res) => setTimeout(res, 0));
+  }
   const buckets = [
     { label: "Whales (over 1%)", test: (p) => p > 1 },
     { label: "Dolphins (0.1–1%)", test: (p) => p > 0.1 && p <= 1 },

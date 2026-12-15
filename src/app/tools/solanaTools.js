@@ -386,12 +386,20 @@ export async function holderSnapshot(connection, mintStr) {
   const m = await getMintMeta(connection, mintStr);
   const filters = [{ memcmp: { offset: 0, bytes: m.mint.toBase58() } }];
   if (!m.is2022) filters.unshift({ dataSize: 165 });
-  const accs = await connection.getParsedProgramAccounts(m.programId, { filters });
+  // Only the owner (bytes 32-63) and amount (64-71) of each token account: big coins have
+  // hundreds of thousands of holders, and the full parsed accounts froze the browser.
+  const accs = await connection.getProgramAccounts(m.programId, { filters, dataSlice: { offset: 32, length: 40 }, encoding: "base64" });
   const byOwner = new Map();
-  for (const a of accs) {
-    const info = a.account.data.parsed?.info;
-    const raw = BigInt(info?.tokenAmount?.amount || "0");
-    if (raw > 0n) byOwner.set(info.owner, (byOwner.get(info.owner) || 0n) + raw);
+  for (let i = 0; i < accs.length; i++) {
+    const d = accs[i].account.data;
+    if (!d || d.length < 40) continue;
+    let raw = 0n;
+    for (let j = 7; j >= 0; j--) raw = (raw << 8n) | BigInt(d[32 + j]);
+    if (raw > 0n) {
+      const owner = new PublicKey(d.subarray(0, 32)).toBase58();
+      byOwner.set(owner, (byOwner.get(owner) || 0n) + raw);
+    }
+    if (i % 5000 === 4999) await new Promise((r) => setTimeout(r, 0)); // keep the page responsive
   }
   const rows = [...byOwner]
     .map(([owner, raw]) => ({ owner, amount: Number(raw) / 10 ** m.decimals, pct: (Number(raw) / Number(m.supplyRaw || 1n)) * 100 }))
