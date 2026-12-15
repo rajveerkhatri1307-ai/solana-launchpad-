@@ -187,25 +187,25 @@ export default function HubCallouts({ coins = [], onChart }) {
         <span className="inline-flex items-center gap-1.5 font-black text-xs text-white">
           <Radio className="w-4 h-4 text-emerald-400 animate-pulse" /> Live Alpha Callouts
         </span>
-        <button type="button" onClick={() => setPaused((p) => !p)} title={paused ? "Resume auto-scroll" : "Pause auto-scroll"} className="inline-flex items-center gap-1 text-[9px] font-black px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300">
+        <button type="button" onClick={() => setPaused((p) => !p)} title={paused ? "Resume auto-scroll" : "Pause auto-scroll"} className="inline-flex items-center gap-1 text-[11px] sm:text-xs sm:text-[11px] font-black px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300">
           {paused ? <Play className="w-2.5 h-2.5" /> : <Pause className="w-2.5 h-2.5" />} {paused ? "PAUSED" : "LIVE"}
         </button>
       </div>
 
       <form onSubmit={post} className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-2 space-y-1.5">
-        <input value={ca} onChange={(e) => setCa(e.target.value)} placeholder="Paste any token CA to call it…" className="w-full bg-[#08130e] border border-emerald-900/70 focus:border-emerald-400 rounded-lg px-2 py-1.5 text-[10px] text-white font-mono outline-none" />
+        <input value={ca} onChange={(e) => setCa(e.target.value)} placeholder="Paste any token CA to call it…" className="w-full bg-[#08130e] border border-emerald-900/70 focus:border-emerald-400 rounded-lg px-2 py-1.5 text-[11px] sm:text-xs text-white font-mono outline-none" />
         <div className="flex items-center gap-1">
-          <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Why? (e.g. dev locked LP)" className="flex-1 min-w-0 bg-[#08130e] border border-emerald-900/70 focus:border-emerald-400 rounded-lg px-2 py-1 text-[10px] text-white outline-none" />
-          <button type="submit" disabled={posting} className="inline-flex items-center gap-1 bg-emerald-500 hover:bg-emerald-400 text-black font-black text-[10px] px-2.5 py-1 rounded-lg shrink-0 disabled:opacity-50">
+          <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Why? (e.g. dev locked LP)" className="flex-1 min-w-0 bg-[#08130e] border border-emerald-900/70 focus:border-emerald-400 rounded-lg px-2 py-1 text-[11px] sm:text-xs text-white outline-none" />
+          <button type="submit" disabled={posting} className="inline-flex items-center gap-1 bg-emerald-500 hover:bg-emerald-400 text-black font-black text-[11px] sm:text-xs px-2.5 py-1 rounded-lg shrink-0 disabled:opacity-50">
             <Send className="w-2.5 h-2.5" /> {posting ? "…" : "Call"}
           </button>
         </div>
-        {err && <div className="text-[10px] text-red-300">{err}</div>}
+        {err && <div className="text-[11px] sm:text-xs text-red-300">{err}</div>}
       </form>
 
       <div className="flex flex-wrap gap-1">
         {TABS.map((t) => (
-          <button key={t.id} type="button" onClick={() => setTab(t.id)} className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[9px] font-black ${tab === t.id ? "bg-emerald-500 text-black" : "bg-[#040a07] border border-emerald-900/70 text-emerald-200/70 hover:text-white"}`}>
+          <button key={t.id} type="button" onClick={() => setTab(t.id)} className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[11px] sm:text-xs sm:text-[11px] font-black ${tab === t.id ? "bg-emerald-500 text-black" : "bg-[#040a07] border border-emerald-900/70 text-emerald-200/70 hover:text-white"}`}>
             <t.icon className="w-2.5 h-2.5" /> {t.label}
           </button>
         ))}
@@ -220,7 +220,7 @@ export default function HubCallouts({ coins = [], onChart }) {
           onScroll={(e) => setAtTop(e.currentTarget.scrollTop < 8)}
           className="absolute inset-0 overflow-y-auto pr-1 space-y-1.5 callout-scroll"
         >
-        {items.length === 0 && <div className="text-[10px] text-emerald-200/50 text-center py-6">{tab === "mine" ? "Your calls appear here, with their result since you called." : "Waiting for live signals…"}</div>}
+        {items.length === 0 && <div className="text-[11px] sm:text-xs text-emerald-200/50 text-center py-6">{tab === "mine" ? "Your calls appear here, with their result since you called." : "Waiting for live signals…"}</div>}
         {items.map((item) => {
           const c = item.coin;
           const a = c.baseToken.address;
@@ -236,14 +236,14 @@ export default function HubCallouts({ coins = [], onChart }) {
                   <span className="font-black text-white text-[11px] truncate">${c.baseToken.symbol}</span>
                   {chain && chain !== "solana" && <span className="text-[8px] font-black px-1 rounded border border-sky-500/50 text-sky-300">{chainLabel(chain)}</span>}
                 </div>
-                {h24 != null && <span className={`text-[10px] font-black shrink-0 ${h24 >= 0 ? "text-emerald-400" : "text-red-400"}`}>{pct(h24)} 24h</span>}
+                {h24 != null && <span className={`text-[11px] sm:text-xs font-black shrink-0 ${h24 >= 0 ? "text-emerald-400" : "text-red-400"}`}>{pct(h24)} 24h</span>}
               </div>
               {item.sig.slice(0, 2).map((s, i) => (
-                <div key={i} className={`text-[9px] font-bold truncate ${KIND_CLS[s.kind] || "text-emerald-300"}`}>
+                <div key={i} className={`text-[11px] sm:text-xs sm:text-[11px] font-bold truncate ${KIND_CLS[s.kind] || "text-emerald-300"}`}>
                   ▸ {s.text}
                 </div>
               ))}
-              <div className="flex items-center justify-between text-[9px] pt-1 border-t border-emerald-950 gap-1">
+              <div className="flex items-center justify-between text-[11px] sm:text-xs sm:text-[11px] pt-1 border-t border-emerald-950 gap-1">
                 <span className="font-mono text-white/90 truncate">{formatExactPrice(now)}</span>
                 {item.called && (
                   <span className="font-mono text-emerald-200/60 shrink-0" title={`Called at ${formatExactPrice(item.called.price)}`}>
@@ -283,7 +283,7 @@ export default function HubCallouts({ coins = [], onChart }) {
           </button>
         </div>
       </div>
-      <div className="text-[9px] text-emerald-200/40 leading-snug">Signals come from live market figures. &quot;Since call&quot; compares today&apos;s price with the price when the coin was first called in this browser. Not financial advice.</div>
+      <div className="text-[11px] sm:text-xs sm:text-[11px] text-emerald-200/40 leading-snug">Signals come from live market figures. &quot;Since call&quot; compares today&apos;s price with the price when the coin was first called in this browser. Not financial advice.</div>
     </aside>
   );
 }

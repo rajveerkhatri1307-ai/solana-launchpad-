@@ -23,8 +23,8 @@ export default function HubTicker({ coins = [], onChart }) {
       <button key={k} type="button" onClick={() => onChart?.(c)} className="inline-flex items-center gap-1.5 px-3 py-1.5 border-r border-emerald-950 hover:bg-emerald-950/40 shrink-0">
         <TokenLogo src={c.info?.imageUrl} mint={c.baseToken.address} symbol={c.baseToken.symbol} sizeClass="w-4 h-4 rounded-full text-[7px]" />
         <span className="font-black text-white text-[11px]">{c.baseToken.symbol}</span>
-        <span className="font-mono text-[10px] text-emerald-100/80">{formatExactPrice(c.priceUsd)}</span>
-        <span className={`font-mono text-[10px] font-black ${h >= 0 ? "text-emerald-400" : "text-red-400"}`}>
+        <span className="font-mono text-[11px] sm:text-xs text-emerald-100/80">{formatExactPrice(c.priceUsd)}</span>
+        <span className={`font-mono text-[11px] sm:text-xs font-black ${h >= 0 ? "text-emerald-400" : "text-red-400"}`}>
           {h >= 0 ? "▲" : "▼"} {Math.abs(h) >= 100 ? Math.abs(h).toFixed(0) : Math.abs(h).toFixed(2)}%
         </span>
       </button>
@@ -33,7 +33,7 @@ export default function HubTicker({ coins = [], onChart }) {
   return (
     <div className="relative overflow-hidden bg-[#08130e] border border-emerald-900/60 rounded-xl">
       <div className="absolute left-0 inset-y-0 z-10 flex items-center pl-2 pr-3 bg-gradient-to-r from-[#08130e] via-[#08130e] to-transparent">
-        <span className="inline-flex items-center gap-1 text-[9px] font-black text-emerald-300">
+        <span className="inline-flex items-center gap-1 text-[11px] sm:text-xs sm:text-[11px] font-black text-emerald-300">
           <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping" /> LIVE
         </span>
       </div>

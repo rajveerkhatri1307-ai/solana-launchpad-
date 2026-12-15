@@ -32,7 +32,7 @@ export default function MarketBreadth({ coins = [], onChart }) {
   const mood = s.up >= 0.55 ? ["Bullish", "text-emerald-400"] : s.up <= 0.4 ? ["Bearish", "text-red-400"] : ["Neutral", "text-amber-300"];
   const Bar = ({ v, label }) => (
     <div className="space-y-1 min-w-0">
-      <div className="flex justify-between text-[9px] font-bold text-emerald-200/60">
+      <div className="flex justify-between text-[11px] sm:text-xs sm:text-[11px] font-bold text-emerald-200/60">
         <span>{label}</span>
         <span className="text-white font-mono">{Math.round(v * 100)}%</span>
       </div>
@@ -48,14 +48,14 @@ export default function MarketBreadth({ coins = [], onChart }) {
         <div className="flex items-center gap-2">
           <Activity className={`w-5 h-5 ${mood[1]}`} />
           <div>
-            <div className="text-[9px] font-bold text-emerald-200/50">Solana DEX mood</div>
+            <div className="text-[11px] sm:text-xs sm:text-[11px] font-bold text-emerald-200/50">Solana DEX mood</div>
             <div className={`text-sm font-black ${mood[1]}`}>{mood[0]}</div>
           </div>
         </div>
         <Bar v={s.up} label="Coins up 24h" />
         {s.buyShare != null ? <Bar v={s.buyShare} label="Buys vs sells 1h" /> : <div />}
         <div>
-          <div className="text-[9px] font-bold text-emerald-200/50">Median 24h · Volume</div>
+          <div className="text-[11px] sm:text-xs sm:text-[11px] font-bold text-emerald-200/50">Median 24h · Volume</div>
           <div className="text-xs font-black font-mono">
             <span className={s.median >= 0 ? "text-emerald-400" : "text-red-400"}>{s.median >= 0 ? "+" : ""}{s.median.toFixed(1)}%</span>
             <span className="text-white"> · {usd(s.vol)}</span>
@@ -63,11 +63,11 @@ export default function MarketBreadth({ coins = [], onChart }) {
         </div>
         {s.best && (
           <button type="button" onClick={() => onChart?.(s.best)} className="text-left min-w-0">
-            <div className="text-[9px] font-bold text-emerald-200/50">Top 1h mover</div>
+            <div className="text-[11px] sm:text-xs sm:text-[11px] font-bold text-emerald-200/50">Top 1h mover</div>
             <div className="text-xs font-black text-white truncate">
               ${s.best.baseToken.symbol} <span className="text-emerald-400 font-mono">+{num(s.best.priceChange.h1).toFixed(1)}%</span>
             </div>
-            <div className="text-[9px] font-mono text-emerald-200/60">{formatExactPrice(s.best.priceUsd)}</div>
+            <div className="text-[11px] sm:text-xs sm:text-[11px] font-mono text-emerald-200/60">{formatExactPrice(s.best.priceUsd)}</div>
           </button>
         )}
       </div>

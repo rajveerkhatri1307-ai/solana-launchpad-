@@ -118,14 +118,14 @@ function formatAge(createdAt, nowTs, isGlobalSpot = false) {
 }
 
 // Pump.fun-style "Last 24h" line: dense real 5m closes, thin jagged stroke, soft fade fill
-export const InteractiveMiniSparkline = memo(function InteractiveMiniSparkline({ points, times, up }) {
+export const InteractiveMiniSparkline = memo(function InteractiveMiniSparkline({ points, times, up, w = 160, h = 52 }) {
   const [hoverIdx, setHoverIdx] = useState(null);
   const uid = "spk" + useId().replace(/[^a-zA-Z0-9]/g, "");
 
   if (!Array.isArray(points) || points.length < 2) {
     return (
-      <div className="relative w-[160px] h-[52px] overflow-hidden rounded-md" aria-label="Loading real 24h prices">
-        <svg width="160" height="52" viewBox="0 0 160 52" className="absolute inset-0 opacity-20">
+      <div className="relative overflow-hidden rounded-md" style={{ width: w, height: h }} aria-label="Loading real 24h prices">
+        <svg width={w} height={h} viewBox="0 0 160 52" preserveAspectRatio="none" className="absolute inset-0 opacity-20">
           <path d="M0 34 L20 30 L36 36 L52 24 L70 28 L88 18 L104 26 L122 20 L140 27 L160 16" fill="none" stroke="#34d399" strokeWidth="1.2" strokeDasharray="3 3" />
         </svg>
         <div className="absolute inset-0 spark-shimmer bg-gradient-to-r from-transparent via-emerald-400/10 to-transparent" />
@@ -133,8 +133,6 @@ export const InteractiveMiniSparkline = memo(function InteractiveMiniSparkline({
     );
   }
 
-  const w = 160;
-  const h = 52;
   const padTop = 6;
   const padBottom = 6;
   let min = Infinity;
@@ -282,7 +280,26 @@ export const InteractiveMiniSparkline = memo(function InteractiveMiniSparkline({
 
 // One table row. Memoized: it re-renders only when its own coin, line, flash or watch state
 // changes, instead of the whole table re-rendering on every price tick.
-const CoinRow = memo(function CoinRow({ c, idx, show1h, isWatched, isCopied, createdAt, sparkBase, formatMoney, onChart, onToggleWatch, onCopy }) {
+// Mini chart size grows with the screen, so wide screens show a bigger line instead of gaps
+function useSparkSize() {
+  const pick = () => {
+    const vw = typeof window === "undefined" ? 1400 : window.innerWidth;
+    return vw >= 1700 ? [320, 64] : vw >= 1400 ? [270, 62] : vw >= 1024 ? [220, 58] : [170, 52];
+  };
+  const [size, setSize] = useState([220, 58]);
+  useEffect(() => {
+    const on = () => setSize((cur) => {
+      const n = pick();
+      return n[0] === cur[0] ? cur : n;
+    });
+    on();
+    window.addEventListener("resize", on);
+    return () => window.removeEventListener("resize", on);
+  }, []);
+  return size;
+}
+
+const CoinRow = memo(function CoinRow({ c, idx, show1h, isWatched, isCopied, createdAt, sparkBase, formatMoney, onChart, onToggleWatch, onCopy, sparkW = 220, sparkH = 58 }) {
   const handleCopyCa = onCopy;
   const addr = c.baseToken?.address || String(idx);
   const price = Number(c.priceUsd || 0);
@@ -362,10 +379,10 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, isWatched, isCopied, cre
 
       <td className="py-2.5 px-2">
         <div className="flex items-center gap-2.5 min-w-0">
-          <TokenLogo src={c.info?.imageUrl} mint={addr} symbol={sym} sizeClass="w-9 h-9 rounded-lg text-xs" />
+          <TokenLogo src={c.info?.imageUrl} mint={addr} symbol={sym} sizeClass="w-9 h-9 sm:w-11 sm:h-11 2xl:w-12 2xl:h-12 rounded-lg text-xs" />
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
-              <span className="font-black text-white group-hover:text-emerald-300 truncate max-w-[125px] sm:max-w-[175px]">
+              <span className="font-black text-white text-[13px] sm:text-[15px] 2xl:text-[17px] group-hover:text-emerald-300 truncate max-w-[140px] sm:max-w-[240px]">
                 {name}
               </span>
               {c.isRoyalVerified && <BadgeCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
@@ -383,7 +400,7 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, isWatched, isCopied, cre
                 </span>
               )}
             </div>
-            <div className="flex items-center gap-1.5 text-[10px] font-mono text-emerald-200/65">
+            <div className="flex items-center gap-1.5 text-[10px] sm:text-xs 2xl:text-[13px] font-mono text-emerald-200/65">
               <span>${sym}</span>
               <span>•</span>
               <span
@@ -404,7 +421,7 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, isWatched, isCopied, cre
                   type="button"
                   onClick={(e) => handleCopyCa(e, addr, sym)}
                   title="Copy Contract Address"
-                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#040a07] hover:bg-emerald-500/20 border border-emerald-900/70 text-emerald-300 font-sans font-bold text-[9px] ml-0.5 active:scale-95"
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#040a07] hover:bg-emerald-500/20 border border-emerald-900/70 text-emerald-300 font-sans font-bold text-[9px] sm:text-[10px] ml-0.5 active:scale-95"
                 >
                   {isCopied ? <Check className="w-2.5 h-2.5 text-emerald-400" /> : <Copy className="w-2.5 h-2.5" />}
                   <span>{isCopied ? "Copied" : `${addr.slice(0, 4)}..${addr.slice(-4)}`}</span>
@@ -416,10 +433,10 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, isWatched, isCopied, cre
       </td>
 
       <td className="py-2.5 px-2" data-addr={addr} ref={watchRow}>
-        <InteractiveMiniSparkline points={realSeries} times={realSeries ? seriesTimes : null} up={seriesUp} />
+        <InteractiveMiniSparkline points={realSeries} times={realSeries ? seriesTimes : null} up={seriesUp} w={sparkW} h={sparkH} />
       </td>
 
-      <td className="py-2.5 px-2 text-right font-black text-white font-mono">
+      <td className="py-3 px-2 2xl:px-3 2xl:text-[17px] text-right font-black text-white font-mono">
         {hasLiveStats && mcap > 0 ? formatMoney(mcap) : "—"}
       </td>
 
@@ -430,7 +447,7 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, isWatched, isCopied, cre
       )}
 
       {/* Both Change 24h and exact USD price flicker together on every tick */}
-      <td className="py-2.5 px-2 text-right font-black font-mono">
+      <td className="py-3 px-2 2xl:px-3 2xl:text-[17px] text-right font-black font-mono">
         {hasLiveStats && h24Known ? (
           <span
             title={h24 >= 1000 ? `${h24.toLocaleString("en-US", { maximumFractionDigits: 1 })}% in 24h (×${(1 + h24 / 100).toLocaleString("en-US", { maximumFractionDigits: 1 })})` : undefined}
@@ -452,10 +469,10 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, isWatched, isCopied, cre
         )}
       </td>
 
-      <td className="py-2.5 px-2 text-right hidden md:table-cell">
+      <td className="py-3 px-2 2xl:px-3 2xl:text-[17px] text-right hidden md:table-cell">
         {hasLiveStats && realAthMcap > 0 ? (
           <div className="inline-flex items-center justify-end gap-2">
-            <div className="w-12 h-1.5 bg-emerald-950 rounded-full overflow-hidden">
+            <div className="w-16 h-1.5 bg-emerald-950 rounded-full overflow-hidden">
               <div
                 className={`h-full rounded-full ${athRatioPct >= 85 ? "bg-emerald-400" : "bg-sky-400"}`}
                 style={{ width: `${athRatioPct}%` }}
@@ -468,19 +485,19 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, isWatched, isCopied, cre
         )}
       </td>
 
-      <td className="py-2.5 px-2 text-center font-mono text-[11px] text-emerald-200/75 hidden sm:table-cell">
+      <td className="py-3 px-2 2xl:px-3 2xl:text-[17px] text-center font-mono text-[11px] sm:text-[13px] text-emerald-200/75 hidden sm:table-cell">
         <AgeText createdAt={createdAt} cex={addr.length < 32} />
       </td>
 
-      <td className="py-2.5 px-2 text-right font-mono text-emerald-100/80 hidden lg:table-cell">
+      <td className="py-3 px-2 2xl:px-3 2xl:text-[17px] text-right font-mono text-emerald-100/80 hidden lg:table-cell">
         {hasLiveStats && c.volume?.h24 != null && Number(c.volume.h24) > 0 ? formatMoney(c.volume.h24) : "—"}
       </td>
 
-      <td className="py-2.5 px-2 text-right font-mono text-emerald-100/80 hidden xl:table-cell">
+      <td className="py-3 px-2 2xl:px-3 2xl:text-[17px] text-right font-mono text-emerald-100/80 hidden xl:table-cell">
         {hasLiveStats && Number(c.liquidity?.usd) > 0 ? (
           formatMoney(c.liquidity.usd)
         ) : c.onCurve || c.dexId === "pumpfun" ? (
-          <span title="Still on pump.fun's bonding curve: the curve itself is the market" className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-lime-500/15 text-lime-300 border border-lime-400/30">Bonding curve</span>
+          <span title="Still on pump.fun's bonding curve: the curve itself is the market" className="text-[10px] sm:text-[11px] font-bold px-1.5 py-0.5 rounded bg-lime-500/15 text-lime-300 border border-lime-400/30">Bonding curve</span>
         ) : (
           "—"
         )}
@@ -492,7 +509,7 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, isWatched, isCopied, cre
             type="button"
             onClick={(e) => handleCopyCa(e, addr, sym)}
             title="Copy Contract Address"
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#040a07] hover:bg-emerald-500/20 border border-emerald-800/80 text-emerald-300 font-black text-[10px] transition active:scale-95"
+            className="inline-flex items-center gap-1 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-lg bg-[#040a07] hover:bg-emerald-500/20 border border-emerald-800/80 text-emerald-300 font-black text-[10px] sm:text-xs transition active:scale-95"
           >
             {isCopied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
             <span>{isCopied ? "Copied" : "CA"}</span>
@@ -504,7 +521,7 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, isWatched, isCopied, cre
               e.stopPropagation();
               if (onChart) onChart(c);
             }}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500 border border-emerald-500/40 text-emerald-300 hover:text-black font-black text-[10px] transition"
+            className="inline-flex items-center gap-1 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-lg bg-emerald-500/15 hover:bg-emerald-500 border border-emerald-500/40 text-emerald-300 hover:text-black font-black text-[10px] sm:text-xs transition"
           >
             <BarChart2 className="w-3 h-3" />
             <span>Chart</span>
@@ -527,6 +544,7 @@ export default function CoinTable({
   const [copiedAddr, setCopiedAddr] = useState("");
   const [toastText, setToastText] = useState("");
   const [realSparks, setRealSparks] = useState({});
+  const [sparkW, sparkH] = useSparkSize();
   const [resolvedAges, setResolvedAges] = useState({});
   const latestListRef = useRef(list);
   latestListRef.current = list;
@@ -707,9 +725,9 @@ export default function CoinTable({
       )}
 
       <div className="bg-[#08130e] border border-emerald-900/60 rounded-xl overflow-x-auto shadow-xl">
-        <table className="w-full text-left border-collapse text-xs">
+        <table className="w-full text-left border-collapse text-xs sm:text-sm 2xl:text-base">
           <thead>
-            <tr className="border-b border-emerald-900/60 text-[10px] uppercase tracking-wider text-emerald-200/55 bg-[#050d0a]">
+            <tr className="border-b border-emerald-900/60 text-[10px] sm:text-[11px] uppercase tracking-wider text-emerald-200/55 bg-[#050d0a]">
               <th className="py-2.5 pl-3 pr-1 w-8"></th>
               <th className="py-2.5 px-2">Coin</th>
               <th className="py-2.5 px-2">Last 24h</th>
@@ -745,6 +763,8 @@ export default function CoinTable({
                   onChart={chartCb}
                   onToggleWatch={watchCb}
                   onCopy={handleCopyCa}
+                  sparkW={sparkW}
+                  sparkH={sparkH}
                 />
               );
             })}

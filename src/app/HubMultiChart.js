@@ -105,17 +105,17 @@ export default function HubMultiChart({ coins = [], onChart }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="inline-flex items-center gap-1.5 font-black text-xs text-emerald-400">
           <LayoutGrid className="w-4 h-4" /> Live Multi-Chart
-          <span className="text-[9px] font-bold text-emerald-200/45">real pool candles · refreshes every minute</span>
+          <span className="text-[11px] sm:text-xs sm:text-[11px] font-bold text-emerald-200/45">real pool candles · refreshes every minute</span>
         </span>
         <div className="flex items-center gap-1">
           {TFS.map((t) => (
-            <button key={t.id} type="button" onClick={() => setTf(t.id)} className={`px-2 py-0.5 rounded-md text-[10px] font-black ${tf === t.id ? "bg-emerald-500 text-black" : "bg-[#040a07] border border-emerald-900/70 text-emerald-200/70 hover:text-white"}`}>
+            <button key={t.id} type="button" onClick={() => setTf(t.id)} className={`px-2 py-0.5 rounded-md text-[11px] sm:text-xs font-black ${tf === t.id ? "bg-emerald-500 text-black" : "bg-[#040a07] border border-emerald-900/70 text-emerald-200/70 hover:text-white"}`}>
               {t.label}
             </button>
           ))}
           <span className="w-px h-4 bg-emerald-900 mx-1" />
           {["candles", "line"].map((m) => (
-            <button key={m} type="button" onClick={() => setMode(m)} className={`px-2 py-0.5 rounded-md text-[10px] font-black capitalize ${mode === m ? "bg-emerald-500 text-black" : "bg-[#040a07] border border-emerald-900/70 text-emerald-200/70 hover:text-white"}`}>
+            <button key={m} type="button" onClick={() => setMode(m)} className={`px-2 py-0.5 rounded-md text-[11px] sm:text-xs font-black capitalize ${mode === m ? "bg-emerald-500 text-black" : "bg-[#040a07] border border-emerald-900/70 text-emerald-200/70 hover:text-white"}`}>
               {m}
             </button>
           ))}
@@ -145,7 +145,7 @@ export default function HubMultiChart({ coins = [], onChart }) {
                     </option>
                   ))}
                 </select>
-                <div className="flex items-center gap-2 font-mono text-[10px]">
+                <div className="flex items-center gap-2 font-mono text-[11px] sm:text-xs">
                   {chain !== "solana" && <span className="px-1 rounded border border-sky-500/50 text-sky-300">{chainLabel(chain)}</span>}
                   <span className="text-white font-bold">{last ? formatExactPrice(last) : "—"}</span>
                   {chg != null && <span className={chg >= 0 ? "text-emerald-400" : "text-red-400"}>{chg >= 0 ? "+" : ""}{chg.toFixed(2)}%</span>}
@@ -155,9 +155,9 @@ export default function HubMultiChart({ coins = [], onChart }) {
                 </div>
               </div>
               <div className="relative">
-                <MiniCandleChart candles={rows} height={210} mode={mode} />
+                <MiniCandleChart candles={rows} height={270} mode={mode} />
                 {rows.length === 0 && (
-                  <div className="absolute inset-0 z-10 pointer-events-none flex items-center justify-center text-[10px] text-emerald-200/60 bg-[#030806]/60">
+                  <div className="absolute inset-0 z-10 pointer-events-none flex items-center justify-center text-[11px] sm:text-xs text-emerald-200/60 bg-[#030806]/60">
                     {loading[`${addr}:${tf}`] !== false ? "Loading real candles…" : "No candles for this timeframe yet"}
                   </div>
                 )}

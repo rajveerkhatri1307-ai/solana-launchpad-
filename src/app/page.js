@@ -207,7 +207,7 @@ export default function HomePage() {
         <Navbar section={section} setSection={setSection} />
       </div>
 
-      <main className="max-w-7xl w-full mx-auto px-3 py-3 flex-1">
+      <main className="max-w-[1880px] w-full mx-auto px-3 sm:px-4 py-3 flex-1">
         {(section === "home" || section === "market") && (
           <HeroBanner onOpenCreate={() => setShowCreate(true)} />
         )}

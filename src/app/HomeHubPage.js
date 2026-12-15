@@ -41,9 +41,28 @@ function useHubSparks(coins) {
   return sparks;
 }
 
+// The card's real 24h line fills the card's full width.
 function CardSpark({ pts }) {
-  if (!Array.isArray(pts) || pts.length < 2) return <div className="h-[52px] rounded bg-emerald-950/30 spark-shimmer" />;
-  return <InteractiveMiniSparkline points={pts.map((p) => p[1])} times={pts.map((p) => p[0])} up={pts.at(-1)[1] >= pts[0][1]} />;
+  const box = React.useRef(null);
+  const [w, setW] = React.useState(0);
+  React.useEffect(() => {
+    const el = box.current;
+    if (!el || typeof ResizeObserver === "undefined") return undefined;
+    const ro = new ResizeObserver(([e]) => setW(Math.floor(e.contentRect.width)));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const h = 84;
+  const ok = Array.isArray(pts) && pts.length >= 2;
+  return (
+    <div ref={box} className="w-full" style={{ height: h }}>
+      {!ok || w < 40 ? (
+        <div className="h-full rounded bg-emerald-950/30 spark-shimmer" />
+      ) : (
+        <InteractiveMiniSparkline w={w} h={h} points={pts.map((p) => p[1])} times={pts.map((p) => p[0])} up={pts.at(-1)[1] >= pts[0][1]} />
+      )}
+    </div>
+  );
 }
 
 export default function HomeHubPage({ allCoins = [], onChart, onGoToTable }) {
@@ -160,7 +179,7 @@ export default function HomeHubPage({ allCoins = [], onChart, onGoToTable }) {
           {/* Solana Small-Cap Moonshots */}
           <div className="bg-[#08130e] border border-emerald-900/60 rounded-2xl p-3 space-y-2.5 shadow-xl">
             <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 font-black text-xs text-emerald-400">
+              <span className="inline-flex items-center gap-1.5 font-black text-sm sm:text-base text-emerald-400">
                 <Flame className="w-4 h-4 text-orange-400" /> Solana Small-Cap Moonshots
               </span>
               <div className="flex items-center gap-1.5">
@@ -168,7 +187,7 @@ export default function HomeHubPage({ allCoins = [], onChart, onGoToTable }) {
                   <button
                     type="button"
                     onClick={onGoToTable}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#040a07] border border-emerald-900/70 text-emerald-300 font-bold text-[10px] hover:text-white"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#040a07] border border-emerald-900/70 text-emerald-300 font-bold text-[11px] sm:text-xs hover:text-white"
                   >
                     Full Terminal <ArrowUpRight className="w-3 h-3" />
                   </button>
@@ -176,7 +195,7 @@ export default function HomeHubPage({ allCoins = [], onChart, onGoToTable }) {
                 <button
                   type="button"
                   onClick={syncHubFeeds}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#040a07] border border-emerald-900/70 text-emerald-300 font-bold text-[10px] hover:text-white"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#040a07] border border-emerald-900/70 text-emerald-300 font-bold text-[11px] sm:text-xs hover:text-white"
                 >
                   <RefreshCw className="w-3 h-3" /> Refresh
                 </button>
@@ -190,17 +209,17 @@ export default function HomeHubPage({ allCoins = [], onChart, onGoToTable }) {
                   <div
                     key={c.baseToken.address}
                     onClick={() => onChart && onChart(c)}
-                    className="bg-[#040a07] hover:border-emerald-400/60 border border-emerald-900/70 rounded-xl p-2.5 cursor-pointer transition space-y-1.5"
+                    className="bg-[#040a07] hover:border-emerald-400/60 border border-emerald-900/70 rounded-xl p-3 cursor-pointer transition space-y-1.5"
                   >
                     <div className="flex items-center justify-between gap-1">
-                      <span className="font-black text-white truncate">${c.baseToken.symbol}</span>
-                      <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400 shrink-0">
+                      <span className="font-black text-white truncate text-sm 2xl:text-base">${c.baseToken.symbol}</span>
+                      <span className="text-[11px] sm:text-xs font-black px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400 shrink-0">
                         +{pct.toFixed(0)}%
                       </span>
                     </div>
-                    <div className="text-[10px] text-emerald-200/60 truncate">{c.baseToken.name}</div>
+                    <div className="text-[11px] sm:text-xs text-emerald-200/60 truncate">{c.baseToken.name}</div>
                     <CardSpark pts={sparks[c.baseToken.address]} />
-                    <div className="flex items-center justify-between text-[10px] pt-0.5">
+                    <div className="flex items-center justify-between text-[11px] sm:text-xs pt-0.5">
                       <span className="text-emerald-200/75">MCap {fmtUsd(c.marketCap)}</span>
                       <span className="text-emerald-400 font-bold inline-flex items-center gap-0.5">
                         <BarChart2 className="w-3 h-3" /> Chart
@@ -225,7 +244,7 @@ export default function HomeHubPage({ allCoins = [], onChart, onGoToTable }) {
                     key={tab.id}
                     type="button"
                     onClick={() => setPoolFilter(tab.id)}
-                    className={`px-2.5 py-1 rounded-lg text-[10px] font-black transition ${
+                    className={`px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-black transition ${
                       poolFilter === tab.id
                         ? "bg-emerald-500 text-black"
                         : "bg-[#040a07] border border-emerald-900/70 text-emerald-200/70 hover:text-white"
@@ -245,17 +264,17 @@ export default function HomeHubPage({ allCoins = [], onChart, onGoToTable }) {
                   <div
                     key={c.baseToken.address}
                     onClick={() => onChart && onChart(c)}
-                    className="bg-[#040a07] hover:border-emerald-400/60 border border-emerald-900/70 rounded-xl p-2.5 cursor-pointer transition space-y-1"
+                    className="bg-[#040a07] hover:border-emerald-400/60 border border-emerald-900/70 rounded-xl p-3 cursor-pointer transition space-y-1.5"
                   >
                     <div className="flex items-center justify-between gap-1">
-                      <span className="font-black text-white truncate">${c.baseToken.symbol}</span>
-                      <span className={`text-[10px] font-black ${up ? "text-emerald-400" : "text-red-400"}`}>
+                      <span className="font-black text-white truncate text-sm 2xl:text-base">${c.baseToken.symbol}</span>
+                      <span className={`text-[11px] sm:text-xs font-black ${up ? "text-emerald-400" : "text-red-400"}`}>
                         {pct == null ? "—" : `${up ? "+" : ""}${pct.toFixed(0)}%`}
                       </span>
                     </div>
-                    <div className="font-mono text-[10px] text-white/90">{formatExactPrice(c.priceUsd)}</div>
+                    <div className="font-mono text-[11px] sm:text-xs text-white/90">{formatExactPrice(c.priceUsd)}</div>
                     <CardSpark pts={sparks[c.baseToken.address]} />
-                    <div className="flex items-center justify-between text-[10px] text-emerald-200/65">
+                    <div className="flex items-center justify-between text-[11px] sm:text-xs text-emerald-200/65">
                       <span>Liq {fmtUsd(c.liquidity?.usd)}</span>
                       <span className="text-emerald-400 font-bold">Chart</span>
                     </div>

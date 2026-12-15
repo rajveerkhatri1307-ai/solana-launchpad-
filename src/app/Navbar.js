@@ -17,17 +17,17 @@ export default function Navbar({ section, setSection }) {
   useEffect(() => setMounted(true), []);
   return (
     <header className="sticky top-0 z-40 bg-[#050d0a]/95 backdrop-blur-md border-b border-emerald-900/60">
-      <div className="max-w-7xl mx-auto px-3 py-2.5 flex items-center justify-between gap-2">
+      <div className="max-w-[1880px] mx-auto px-3 sm:px-4 py-2.5 flex items-center justify-between gap-2">
         <button
           type="button"
           onClick={() => setSection("market")}
           className="flex items-center gap-2 text-left shrink-0"
         >
-          <div className="w-8 h-8 rounded-xl bg-emerald-500/20 border border-emerald-400/50 flex items-center justify-center text-emerald-400">
+          <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-emerald-500/20 border border-emerald-400/50 flex items-center justify-center text-emerald-400">
             <Crown className="w-4 h-4" />
           </div>
           <div>
-            <span className="font-black text-sm tracking-tight text-white block leading-none">
+            <span className="font-black text-sm sm:text-lg tracking-tight text-white block leading-none">
               pump<span className="text-emerald-400">.royal</span>
             </span>
             <span className="text-[9px] font-bold tracking-widest text-emerald-300/60 uppercase">
@@ -45,13 +45,13 @@ export default function Navbar({ section, setSection }) {
                 key={item.id}
                 type="button"
                 onClick={() => setSection(item.id)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-black transition ${
+                className={`inline-flex items-center gap-1.5 px-3 lg:px-4 py-1.5 lg:py-2 rounded-lg text-xs lg:text-sm font-black transition ${
                   active
                     ? "bg-emerald-500 text-black shadow-sm shadow-emerald-500/30"
                     : "text-emerald-200/75 hover:text-white hover:bg-emerald-950/50"
                 }`}
               >
-                <Icon className="w-3.5 h-3.5" />
+                <Icon className="w-3.5 h-3.5 lg:w-4 lg:h-4" />
                 <span>{item.label}</span>
               </button>
             );
