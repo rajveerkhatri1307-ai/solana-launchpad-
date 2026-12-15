@@ -134,6 +134,18 @@ export async function compareTokens(a, b) {
 // 73: real recent trades of the coin's busiest pool (GeckoTerminal)
 export async function recentTrades(mintStr) {
   const { main } = await tokenPools(mintStr);
+  try {
+    return await gtTrades(main);
+  } catch {
+    // GeckoTerminal busy for this browser: the site's own trade feed for the same pool
+    const r = await getJson(`/api/live-trades?n=30&mint=${encodeURIComponent(main.baseToken?.address || "")}&pool=${encodeURIComponent(main.pairAddress)}`);
+    const rows = (r?.trades || []).slice(0, 30).map((t) => ({ time: t.time ? t.time * 1000 : null, side: t.side, usd: num(t.usd || 0), price: num(t.price || 0), wallet: t.wallet || t.owner || "", tx: t.sig }));
+    if (!rows.length) throw new Error("No recent trades found right now. Try again in a minute.");
+    return rows;
+  }
+}
+
+async function gtTrades(main) {
   const j = await getJson(`https://api.geckoterminal.com/api/v2/networks/solana/pools/${main.pairAddress}/trades`, { headers: { Accept: "application/json" } });
   const mint = main.baseToken?.address;
   return (j?.data || [])

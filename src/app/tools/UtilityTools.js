@@ -109,7 +109,7 @@ export default function UtilityTools() {
           </Box>
         </ToolCard>
 
-        <ToolCard n={87} icon={Layers3} title="Average Entry (DCA)" desc="Your average buy price across several buys. One per line: amount @ price.">
+        <ToolCard n={87} icon={Layers3} title="Average Entry (DCA)" desc="Your average buy price across several buys. One per line: dollars spent @ price.">
           <Field rows={4} value={v("dca", "100 @ 0.001\n100 @ 0.0008\n100 @ 0.0012")} onChange={set("dca")} />
           <Box>
             <Row k="Total spent" v={money(dcaSpent)} />

@@ -164,7 +164,7 @@ export default function MarketIntelTools() {
                   <span className={t.side === "BUY" ? "text-emerald-300 font-bold" : "text-red-300 font-bold"}>{t.side}</span>
                   <span className="text-white">{usd(t.usd)}</span>
                   <span className="text-emerald-200/70">{price(t.price)}</span>
-                  <Acct a={t.wallet} />
+                  {t.wallet ? <Acct a={t.wallet} /> : <a href={`https://solscan.io/tx/${t.tx}`} target="_blank" rel="noreferrer" className="text-emerald-400 hover:text-white">tx</a>}
                   <span className="text-emerald-200/50">{ago(t.time)}</span>
                 </div>
               ))}
