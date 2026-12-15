@@ -72,3 +72,30 @@ export function gtTradeRows(json, mint) {
     })
     .filter((r) => r.t > 0 && r.c > 0);
 }
+
+// Recorded prices have holes when nothing was recording (server restarts, nobody viewing the
+// coin). Fill each hole with real candles/trades from the same pool: a fill point is used
+// only where no recorded price lies within `tol` seconds of it. Nothing is interpolated.
+export function fillHoles(primary, fill, tol = 360) {
+  if (!fill?.length) return primary || [];
+  if (!primary?.length) return fill;
+  const ts = primary.map((p) => p.t);
+  const near = (t) => {
+    let lo = 0;
+    let hi = ts.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (ts[mid] < t) lo = mid + 1;
+      else hi = mid;
+    }
+    return Math.min(Math.abs(ts[lo] - t), lo > 0 ? Math.abs(ts[lo - 1] - t) : Infinity) <= tol;
+  };
+  return last24h([...primary, ...fill.filter((r) => !near(r.t))]);
+}
+
+// Longest stretch (seconds) between consecutive points of a [[t, c]] line
+export function longestHole(pts) {
+  let max = 0;
+  for (let i = 1; i < (pts?.length || 0); i++) max = Math.max(max, pts[i][0] - pts[i - 1][0]);
+  return max;
+}

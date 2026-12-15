@@ -5,7 +5,7 @@ import { pickTradingPool } from "../../pickPool";
 import fs from "fs";
 import os from "os";
 import path from "path";
-import { last24h, combine, finish, gtTradeRows, DAY_SEC } from "../../sparkMath";
+import { last24h, combine, finish, gtTradeRows, fillHoles, DAY_SEC } from "../../sparkMath";
 
 export const dynamic = "force-dynamic";
 
@@ -22,7 +22,7 @@ export const dynamic = "force-dynamic";
 //
 // Everything survives restarts (saved to disk). GET ?status=1 shows what is happening.
 
-const BACKFILL_TTL = 3 * 3600000; // the recorder covers recent hours, so backfill rarely
+const BACKFILL_TTL = 40 * 60000; // also fills holes in the recorded prices (restarts, quiet viewing)
 const BACKFILL_EMPTY_TTL = 30 * 60000;
 const BINANCE_TTL = 5 * 60000;
 const RECORD_EVERY_MS = 55000;
@@ -282,8 +282,7 @@ async function runBackfill() {
 function solanaLine(addr) {
   const rec = (HISTORY.get(addr) || []).map(([t, c]) => ({ t, c }));
   const bf = (BACKFILL.get(addr)?.pts || []).map(([t, c]) => ({ t, c }));
-  const start = rec.length ? rec[0].t : Infinity;
-  const rows = last24h([...bf.filter((r) => r.t < start - 30), ...rec]);
+  const rows = fillHoles(last24h(rec), last24h(bf));
   return rows.length >= 2 ? finish(rows) : null;
 }
 

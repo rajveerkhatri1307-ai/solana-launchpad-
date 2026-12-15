@@ -6,6 +6,7 @@ import TokenLogo from "./TokenLogo";
 import { gradeCoin } from "./coinGrader";
 import { formatExactPrice } from "./chartHelpers";
 import { queueBrowserSparks, watchRow, isOnScreen } from "./browserSparklines";
+import { fillHoles, longestHole } from "./sparkMath";
 import { coinChain, gtNetworkOf, chainLabel } from "./chains";
 
 const SPARKLINE_CACHE = new Map();
@@ -23,9 +24,9 @@ function withEarlierHours(addr, serverPts) {
   const sp = SERVER_POOL.get(addr);
   if (sp && BROWSER_POOL.get(addr) !== sp) return serverPts?.length ? serverPts : day;
   if (!serverPts?.length) return day;
-  const first = serverPts[0][0];
-  const earlier = day.filter(([t]) => t < first - 30);
-  return earlier.length ? [...earlier, ...serverPts] : serverPts.length >= day.length ? serverPts : day;
+  // Same pool: this browser's real candles fill the earlier hours and any hole in the server's line
+  const rows = fillHoles(serverPts.map(([t, c]) => ({ t, c })), day.map(([t, c]) => ({ t, c })));
+  return rows.map((r) => [r.t, r.c]);
 }
 const LIVE_TICK_HISTORY = new Map();
 
@@ -719,7 +720,8 @@ export default function CoinTable({
 
       // Rows on screen with no line, or only the last few minutes of one: this browser asks
       // GeckoTerminal for the full day itself (each visitor has their own request allowance)
-      const needDay = (addr) => !BROWSER_DAY.has(addr) && (!SPARKLINE_CACHE.has(addr) || PARTIAL.has(addr));
+      const needDay = (addr) =>
+        !BROWSER_DAY.has(addr) && (!SPARKLINE_CACHE.has(addr) || PARTIAL.has(addr) || longestHole(SPARKLINE_CACHE.get(addr)?.pts) > 20 * 60);
       const stale = candidates
         .filter((x) => x.chain && gtNetworkOf(x.chain) && needDay(x.addr) && isOnScreen(x.addr))
         .map((x) => ({ ...x, net: gtNetworkOf(x.chain) }));
