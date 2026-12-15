@@ -244,9 +244,9 @@ export default function AdvancedTools() {
           <button
             type="button"
             className="text-[10px] text-emerald-400 hover:text-white font-bold"
-            onClick={async () => wallet.publicKey && setWsol(await wsolBalance(connection, wallet.publicKey).catch(() => null))}
+            onClick={async () => (wallet.publicKey ? setWsol(await wsolBalance(connection, wallet.publicKey).catch(() => null)) : setWsol({ none: true }))}
           >
-            Check my wSOL balance{wsol ? `: ${wsol.sol} wSOL` : ""}
+            Check my wSOL balance{wsol?.none ? ": connect your wallet first" : wsol ? `: ${wsol.sol} wSOL` : ""}
           </button>
           <Result state={results.wrap || results.unwrap} />
         </ToolCard>
