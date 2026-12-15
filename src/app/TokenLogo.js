@@ -41,6 +41,20 @@ function lookupMintLogo(mint) {
             if (m && img && img.startsWith("http") && !found[m]) found[m] = img;
           }
         } catch {}
+        const missing = batch.filter((m) => !found[m]);
+        if (missing.length) {
+          try {
+            const r = await fetch("/api/logos", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ mints: missing }),
+            });
+            const j = r.ok ? await r.json() : null;
+            for (const [m, img] of Object.entries(j?.logos || {})) {
+              if (typeof img === "string" && img.startsWith("http")) found[m] = img;
+            }
+          } catch {}
+        }
         for (const m of batch) {
           const img = found[m] || "";
           RESOLVED_MINT_LOGOS.set(m, img); // remembered even when empty: no repeat lookups
@@ -107,7 +121,7 @@ export default function TokenLogo({ src, mint = "", symbol = "SP", sizeClass = "
   const primarySrc = src && src.startsWith("http") ? src : "";
   const ipfsMirror = rewriteIpfsUrl(primarySrc);
   const proxyUrl =
-    isSolanaMint || primarySrc
+    primarySrc || fetchedLogo
       ? `/api/logo-proxy?mint=${encodeURIComponent(cleanMint)}&url=${encodeURIComponent(primarySrc || fetchedLogo || "")}`
       : "";
 
