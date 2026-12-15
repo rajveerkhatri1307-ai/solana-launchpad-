@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Wrench, Shield, Calculator, Megaphone, Sparkles, Gauge } from "lucide-react";
+import { Wrench, Shield, Calculator, Megaphone, Sparkles, Gauge, Wallet, LineChart, Hammer } from "lucide-react";
 import ToolsGate from "./ToolsGate";
 import OnChainTools from "./tools/OnChainTools";
 import ScannerTools from "./tools/ScannerTools";
@@ -9,6 +9,9 @@ import PlannerTools from "./tools/PlannerTools";
 import GrowthTools from "./tools/GrowthTools";
 import AdvancedTools from "./tools/AdvancedTools";
 import ProUtilityTools from "./tools/ProUtilityTools";
+import WalletTools from "./tools/WalletTools";
+import MarketIntelTools from "./tools/MarketIntelTools";
+import UtilityTools from "./tools/UtilityTools";
 import { TOOL_LABEL } from "./tools/toolCount";
 
 const TABS = [
@@ -18,6 +21,9 @@ const TABS = [
   { id: "growth", label: "Launch Kit (6)", icon: Megaphone },
   { id: "advanced", label: "Advanced (12)", icon: Sparkles },
   { id: "pro", label: "Pro Utilities (8)", icon: Gauge },
+  { id: "wallet", label: "Wallet (18)", icon: Wallet },
+  { id: "intel", label: "Market Intel (18)", icon: LineChart },
+  { id: "utils", label: "Calculators & Utilities (18)", icon: Hammer },
 ];
 
 export default function ToolsTab() {
@@ -61,6 +67,9 @@ export default function ToolsTab() {
         {cat === "growth" && <GrowthTools />}
         {cat === "advanced" && <AdvancedTools />}
         {cat === "pro" && <ProUtilityTools />}
+        {cat === "wallet" && <WalletTools />}
+        {cat === "intel" && <MarketIntelTools />}
+        {cat === "utils" && <UtilityTools />}
       </div>
     </ToolsGate>
   );

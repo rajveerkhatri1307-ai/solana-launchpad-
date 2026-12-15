@@ -55,17 +55,20 @@ Meteora pool (Liquidity Pool page):
 
 King of the Hill: pin any Solana token to the #1 banner for 24 hours for **1 SOL** with "Claim Throne" on the Market page or Pro Hub (or +1 SOL as a launch option). The payment is verified on Solana and every visitor sees the crown; if the throne is taken, the claim queues and starts when the current one ends.
 
-Tools tab (pay once, every tool unlocked for the paying wallet on every device): **0.015 SOL for 6 months** or **0.02 SOL for 1 year**. The pass is verified from the on-chain payment. 47 tools in six groups; non-paying visitors can preview them all:
+Tools tab (pay once, every tool unlocked for the paying wallet on every device): **0.015 SOL for 6 months** or **0.02 SOL for 1 year**. The pass is verified from the on-chain payment. 101 tools (shown as 100+) in nine groups; non-paying visitors can preview them all:
 - Creator actions (1-8): revoke mint authority, revoke freeze authority, make metadata immutable, token burner, mint more supply, token airdropper (up to 500 wallets), SOL multi-sender, SOL rent reclaimer.
 - Scan & audit (9-14): full rug-check report scored /100, top holders & whales, holder snapshot CSV, live market analyzer, wallet scanner, share-links kit.
 - Calculators (15-21): market-cap multiplier/target, liquidity-to-mcap health, initial LP & market-cap simulator, price impact, airdrop cost, supply allocation, total launch budget.
 - Launch kit (22-27): 3D logo studio, X launch post, Telegram pinned post, token fact sheet, DexScreener/social bio, vanity wallet generator (runs in the browser; keys never leave it).
 - Advanced (28-39): update name/ticker/logo/links, dust sweeper, wrap/unwrap SOL, token approval revoker, transaction inspector, all-pools finder, dev wallet finder, bulk token checker (25 at once), trade profit calculator, burn impact calculator, unit converter, live launch checklist.
 - Pro utilities (40-47): holder distribution, early buyers / bundle scanner, multi-wallet balance checker, network & priority fee monitor, token metadata viewer, on-chain message (memo), QR code maker, address identifier.
+- Wallet (48-65): portfolio value, send tokens, send SOL with a note, transaction history, network fee spend, wallet age, token balance lookup, stake accounts, transfer token authority, freeze/thaw a holder, rent calculator, address list validator, sign a message, verify a signed message, compare two wallets, SOL in/out, token transfers, export holdings CSV.
+- Market intel (66-83): most boosted coins, newest pools, multi-token price check, pool inspector, buy/sell pressure, liquidity health, compare two coins, recent trades, volume spike check, coin links & socials, any crypto lookup, SOL market, top-250 gainers and losers, volume by DEX, coin age & first pool, burned supply check, pump.fun curve progress.
+- Calculators & utilities (84-101): percent change, market cap to price, position size, average entry (DCA), break-even move, compound growth, slippage minimum received, LP share value, impermanent loss, vesting planner, India crypto tax, SOL to INR, base58/hex, slot to time, transaction status, account inspector, explorer links, epoch progress.
 Every tool that sends a transaction test-runs it on Solana first, so a failing action never charges the user.
 
 Why people choose pump.royal (state these honestly; never invent competitor prices or statistics):
-- Everything in one place: create a coin, open a Meteora pool, chart and track it, and run 47 creator tools, without hopping between sites.
+- Everything in one place: create a coin, open a Meteora pool, chart and track it, and run 100+ creator tools, without hopping between sites.
 - Low, transparent costs: ~0.028 SOL for a coin, ~0.045 SOL for a pool, flat-priced tools pass.
 - Creators keep their whole supply instead of selling into a bonding curve, and safety defaults (revoked mint and freeze authority) build buyer trust.
 - Real market data only, with pro charts down to 15-second candles.

@@ -123,7 +123,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 
 ## Tools tab (paid)
 
-- 47 tools in `src/app/tools/` (count and the "20+" display label in `tools/toolCount.js`); shared Solana logic in
+- 101 tools in `src/app/tools/` (count and the "100+" display label in `tools/toolCount.js`; tools 48-101 use `tools/moreEngine.js`); shared Solana logic in
   `tools/solanaTools.js` simulates every transaction before the wallet signs.
 - The pass is verified on-chain by `/api/tools-pass`: a payment of exactly 0.015 SOL
   (6 months) or 0.02 SOL (1 year) to `NEXT_PUBLIC_TREASURY_WALLET`. Phantom's Lighthouse,
