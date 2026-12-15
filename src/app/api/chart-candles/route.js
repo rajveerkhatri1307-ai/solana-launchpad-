@@ -148,7 +148,8 @@ export async function GET(request) {
     let cursor = "";
     for (let page = 0; page < 5; page++) {
       const url = `${pfV3}/trades/solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/${encodeURIComponent(mint)}?limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
-      const r = await fetch(url, { headers: { Accept: "application/json", Origin: "https://pump.fun" }, cache: "no-store" });
+      const r = await fetch(url, { headers: { Accept: "application/json" }, cache: "no-store", signal: AbortSignal.timeout(8000) }).catch(() => null);
+      if (!r) break;
       if (!r.ok) break;
       const j = await r.json();
       const rows = Array.isArray(j?.trades) ? j.trades : new Array();
