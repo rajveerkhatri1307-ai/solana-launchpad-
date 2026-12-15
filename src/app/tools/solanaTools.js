@@ -388,10 +388,31 @@ export async function holderSnapshot(connection, mintStr) {
   if (!m.is2022) filters.unshift({ dataSize: 165 });
   // Only the owner (bytes 32-63) and amount (64-71) of each token account: big coins have
   // hundreds of thousands of holders, and the full parsed accounts froze the browser.
-  const accs = await connection.getProgramAccounts(m.programId, { filters, dataSlice: { offset: 32, length: 40 }, encoding: "base64" });
+  // Raw JSON-RPC call: web3.js validates every account in the reply, which alone froze the
+  // page for coins with hundreds of thousands of holders.
+  const res = await fetch(connection.rpcEndpoint, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "getProgramAccounts",
+      params: [m.programId.toBase58(), { encoding: "base64", commitment: "confirmed", dataSlice: { offset: 32, length: 40 }, filters }],
+    }),
+  });
+  const json = await res.json().catch(() => null);
+  if (!res.ok || !json || json.error) throw new Error(json?.error?.message || `The Solana server refused the holder list (HTTP ${res.status}). Try again in a minute.`);
+  const accs = json.result || [];
   const byOwner = new Map();
+  const b64 = (str) => {
+    const bin = atob(str);
+    const out = new Uint8Array(bin.length);
+    for (let k = 0; k < bin.length; k++) out[k] = bin.charCodeAt(k);
+    return out;
+  };
   for (let i = 0; i < accs.length; i++) {
-    const d = accs[i].account.data;
+    const enc = accs[i]?.account?.data?.[0];
+    const d = enc ? b64(enc) : null;
     if (!d || d.length < 40) continue;
     let raw = 0n;
     for (let j = 7; j >= 0; j--) raw = (raw << 8n) | BigInt(d[32 + j]);
