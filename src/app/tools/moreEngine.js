@@ -151,11 +151,31 @@ export async function recentTrades(mintStr) {
 export async function bigCoinLookup(q) {
   const s = String(q || "").trim();
   if (!s) throw new Error("Type a coin name or ticker.");
-  const j = await getJson(`https://api.coingecko.com/api/v3/search?query=${encodeURIComponent(s)}`);
-  const ids = (j?.coins || []).slice(0, 5).map((c) => c.id);
-  if (!ids.length) throw new Error("No coin found.");
-  const m = await getJson(`https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&ids=${ids.join(",")}&price_change_percentage=1h,24h,7d`);
-  return (Array.isArray(m) ? m : []).sort((a, b) => num(b.market_cap || 0) - num(a.market_cap || 0));
+  try {
+    const j = await getJson(`https://api.coingecko.com/api/v3/search?query=${encodeURIComponent(s)}`);
+    const ids = (j?.coins || []).slice(0, 5).map((c) => c.id);
+    if (!ids.length) throw new Error("No coin found.");
+    const m = await getJson(`https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&ids=${ids.join(",")}&price_change_percentage=1h,24h,7d`);
+    return (Array.isArray(m) ? m : []).sort((a, b) => num(b.market_cap || 0) - num(a.market_cap || 0));
+  } catch (e) {
+    if (e.message === "No coin found.") throw e;
+    // CoinGecko busy for this browser: the site's cached CoinGecko top-250 list
+    const d = await getJson("/api/big-coins");
+    const q = s.toLowerCase();
+    const hits = (d?.coins || []).filter((c) => [c.cgId, c.baseToken?.name, c.baseToken?.symbol].some((x) => String(x || "").toLowerCase() === q || String(x || "").toLowerCase().includes(q)));
+    if (!hits.length) throw new Error("CoinGecko is busy and this coin isn't in the top 250. Try again in a minute.");
+    return hits.slice(0, 5).map((c, i) => ({
+      id: c.cgId || c.baseToken?.address || String(i),
+      name: c.baseToken?.name,
+      symbol: c.baseToken?.symbol,
+      current_price: num(c.priceUsd),
+      market_cap: c.marketCap ? num(c.marketCap) : null,
+      market_cap_rank: null,
+      price_change_percentage_1h_in_currency: c.priceChange?.h1 ?? null,
+      price_change_percentage_24h_in_currency: c.priceChange?.h24 ?? null,
+      price_change_percentage_7d_in_currency: null,
+    }));
+  }
 }
 
 // 77
