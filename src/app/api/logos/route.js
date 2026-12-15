@@ -109,7 +109,8 @@ async function fromHelius(mints) {
     const j = await r.json();
     const out = {};
     for (const a of j?.result || []) {
-      const img = a?.content?.links?.image || a?.content?.files?.[0]?.cdn_uri || a?.content?.files?.[0]?.uri || "";
+      // Helius serves its own fast copy of the same image (cdn_uri); IPFS originals can take 5-8 s
+      const img = a?.content?.files?.[0]?.cdn_uri || a?.content?.links?.image || a?.content?.files?.[0]?.uri || "";
       if (a?.id && typeof img === "string" && img.startsWith("http")) out[a.id] = img;
     }
     return out;
