@@ -97,7 +97,18 @@ export default function HomePage() {
     if (hit) {
       linkOpenedRef.current = true;
       setChartCoin(hit);
+      return;
     }
+    // Not in this browser's list (CoinGecko refused it): the server's cached big-coin list
+    linkOpenedRef.current = true;
+    fetch("/api/big-coins")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        const c = (d?.coins || []).find((x) => x?.baseToken?.address === id);
+        if (c) setChartCoin(c);
+        else linkOpenedRef.current = false;
+      })
+      .catch(() => (linkOpenedRef.current = false));
   }, [allCoins, chartCoin]);
   const isFetchingRef = useRef(false);
 

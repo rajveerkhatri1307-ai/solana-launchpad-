@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import TokenLogo from "./TokenLogo";
 import AnalyzerChart from "./AnalyzerChart";
+import BinanceTVChart from "./BinanceTVChart";
 import ChartAlertsCard from "./ChartAlertsCard";
 import LiveTradesList from "./LiveTradesList";
 import { useLiveCandleStream, applyLiveTickToCandles, TF_SECONDS } from "./useLiveCandleStream";
@@ -85,6 +86,7 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
   const [resolvedPool, setResolvedPool] = useState("");
   const pickedPool = useRef(false); // the visitor chose a pool from the list
   const [chartSource, setChartSource] = useState("");
+  const [chartView, setChartView] = useState("binance"); // big coins: Binance's own chart first
   const [poolStats, setPoolStats] = useState(null);
   const [copied, setCopied] = useState("");
   const [intel, setIntel] = useState(null);
@@ -418,7 +420,25 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
                   Not enough {tfLabel(tf)} history yet. Showing real {tfLabel(effectiveTf)} candles.
                 </div>
               )}
+              {chartSource === "binance" && (
+                <div className="flex items-center gap-1 text-[11px] font-bold">
+                  {[["binance", "Binance chart (TradingView)"], ["pro", "pump.royal analyzer"]].map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => setChartView(id)}
+                      className={`px-2.5 py-1 rounded-md border transition ${chartView === id ? "bg-amber-400/15 border-amber-400/60 text-amber-200" : "border-emerald-900/50 text-emerald-200/70 hover:text-white"}`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {chartSource === "binance" && chartView === "binance" ? (
+                <BinanceTVChart pair={`${BINANCE_SOLANA_MINTS[addr] || sym}USDT`} tf={tf} />
+              ) : (
               <AnalyzerChart candles={candles} loading={loadingChart} supplyMultiplier={supplyMultiplier} intervalSec={TF_SECONDS[effectiveTf] || 60} emptyText={isSolana ? "" : otherChain ? (gtNet ? "No real candles for this pool yet. They load on the next refresh (20s)." : "Charts for this chain are not available yet.") : "Binance could not be reached from this network. Real candles load on the next refresh (20s)."} />
+              )}
             </section>
 
             {/* Technical read under the chart */}
