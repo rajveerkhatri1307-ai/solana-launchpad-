@@ -349,7 +349,7 @@ export default function MarketTerminal({
                   setFilter(f.id);
                   setPage(1);
                 }}
-                className={`inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-lg text-[11px] sm:text-sm font-black whitespace-nowrap transition ${
+                className={`inline-flex items-center gap-1 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-lg text-[10px] sm:text-xs font-black whitespace-nowrap transition ${
                   active
                     ? "bg-emerald-500 text-black"
                     : "bg-[#040a07] border border-emerald-900/60 text-emerald-200/75 hover:text-white"
@@ -375,7 +375,7 @@ export default function MarketTerminal({
             <button
               type="button"
               onClick={() => setView("grid")}
-              className={`inline-flex items-center gap-1 px-2 sm:px-2.5 py-1 sm:py-1.5 rounded text-[10px] sm:text-xs font-bold ${
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[9px] sm:text-[11px] font-bold ${
                 view === "grid" ? "bg-emerald-500/20 text-emerald-300" : "text-gray-400"
               }`}
             >
@@ -384,7 +384,7 @@ export default function MarketTerminal({
             <button
               type="button"
               onClick={() => setView("table")}
-              className={`inline-flex items-center gap-1 px-2 sm:px-2.5 py-1 sm:py-1.5 rounded text-[10px] sm:text-xs font-bold ${
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[9px] sm:text-[11px] font-bold ${
                 view === "table" ? "bg-emerald-500/20 text-emerald-300" : "text-gray-400"
               }`}
             >
@@ -401,7 +401,7 @@ export default function MarketTerminal({
                 setPage(1);
               }}
               placeholder="Search any coin on any chain, or paste a contract address..."
-              className="w-full bg-[#040a07] border border-emerald-900/70 focus:border-emerald-400 rounded-lg pl-8 pr-2.5 py-1.5 sm:py-2 text-[11px] sm:text-sm text-white outline-none"
+              className="w-full bg-[#040a07] border border-emerald-900/70 focus:border-emerald-400 rounded-lg pl-8 pr-2.5 py-1 sm:py-1.5 text-[10px] sm:text-xs text-white outline-none"
             />
           </div>
         </div>

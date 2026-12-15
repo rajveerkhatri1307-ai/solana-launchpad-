@@ -53,8 +53,8 @@ export default function MarketPulseBar({ allCoins = [] }) {
   const mood = bullPct === null ? "" : bullPct >= 55 ? "Bullish" : bullPct <= 45 ? "Bearish" : "Neutral";
 
   return (
-    <div className="bg-[#08130e] border border-emerald-900/60 rounded-xl px-3.5 sm:px-4 py-2 sm:py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-[15px]">
-      <div className="flex items-center gap-4 sm:gap-6">
+    <div className="bg-[#08130e] border border-emerald-900/60 rounded-xl px-3 sm:px-3.5 py-1.5 sm:py-2 flex flex-wrap items-center justify-between gap-2 text-[10px] sm:text-xs">
+      <div className="flex items-center gap-3 sm:gap-5">
         <div className="flex items-center gap-1.5">
           <span className="font-black text-emerald-400">SOL</span>
           <span className="font-mono font-bold text-white">
@@ -80,8 +80,8 @@ export default function MarketPulseBar({ allCoins = [] }) {
         </div>
       </div>
 
-      <div className="inline-flex items-center gap-1.5 font-bold text-[11px] sm:text-sm text-emerald-300">
-        <Flame className="w-3.5 h-3.5 text-orange-400" />
+      <div className="inline-flex items-center gap-1.5 font-bold text-[10px] sm:text-[11px] text-emerald-300">
+        <Flame className="w-3 h-3 text-orange-400" />
         <span>{mood ? `Market Sentiment: ${mood} (${bullPct}% Green)` : "Market Sentiment: Loading"}</span>
       </div>
     </div>

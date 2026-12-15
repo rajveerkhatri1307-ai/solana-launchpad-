@@ -85,7 +85,7 @@ export default function KingSpotlight({ allCoins = [], onChart }) {
   // Prefer the table's live row for the crowned coin (freshest figures)
   const king = paid ? list.find((c) => c.baseToken?.address === paid.mint) || paid.coin : autoKing;
 
-  const placeholder = <div className="h-[132px] sm:h-[78px] rounded-2xl border border-yellow-500/20 bg-gradient-to-r from-[#0a1c14] via-[#0d261b] to-[#08130e] animate-pulse" />;
+  const placeholder = <div className="h-[106px] sm:h-[62px] rounded-2xl border border-yellow-500/20 bg-gradient-to-r from-[#0a1c14] via-[#0d261b] to-[#08130e] animate-pulse" />;
 
   const openClaim = (e) => {
     e?.stopPropagation();
@@ -168,7 +168,7 @@ export default function KingSpotlight({ allCoins = [], onChart }) {
   return (
     <>
       <div onClick={() => onChart && !king.noMarket && onChart(king)} className="king-aura rounded-2xl cursor-pointer">
-        <div className="king-inner relative rounded-[15px] p-3 sm:px-5 sm:py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 overflow-hidden">
+        <div className="king-inner relative rounded-[15px] p-2.5 sm:px-4 sm:py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 overflow-hidden">
           <span className="king-shine" aria-hidden />
           <span className="king-spark" style={{ left: "8%", animationDelay: "0s" }} aria-hidden />
           <span className="king-spark" style={{ left: "31%", animationDelay: "1.3s" }} aria-hidden />
@@ -177,14 +177,14 @@ export default function KingSpotlight({ allCoins = [], onChart }) {
           <span className="king-spark" style={{ left: "92%", animationDelay: "2.8s" }} aria-hidden />
 
           <div className="relative flex items-center gap-3 min-w-0">
-            <div className="king-logo w-12 h-12 sm:w-14 sm:h-14 rounded-xl bg-yellow-500/15 border border-yellow-300/70 flex items-center justify-center shrink-0 relative">
+            <div className="king-logo w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-yellow-500/15 border border-yellow-300/70 flex items-center justify-center shrink-0 relative">
               <TokenLogo src={king.info?.imageUrl} mint={king.baseToken?.address} symbol={sym} sizeClass="w-full h-full rounded-xl text-sm" />
-              <Crown className="king-crown absolute -top-3 left-1/2 -translate-x-1/2 w-5 h-5 text-yellow-300" />
+              <Crown className="king-crown absolute -top-2.5 left-1/2 -translate-x-1/2 w-4 h-4 text-yellow-300" />
             </div>
 
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="king-title text-[10px] sm:text-xs font-black uppercase tracking-[0.18em]">King of the Hill</span>
+                <span className="king-title text-[9px] sm:text-[10px] font-black uppercase tracking-[0.18em]">King of the Hill</span>
                 {h24 != null && Number.isFinite(h24) && (
                   <span className={`inline-flex items-center gap-0.5 text-[10px] font-black px-1.5 rounded ${h24 >= 0 ? "bg-emerald-500/20 text-emerald-300" : "bg-red-500/20 text-red-300"}`}>
                     <Flame className="w-3 h-3" /> {h24 >= 0 ? "+" : ""}
@@ -199,22 +199,22 @@ export default function KingSpotlight({ allCoins = [], onChart }) {
                   <span className="text-[9px] font-black px-1.5 rounded bg-emerald-500/10 border border-emerald-500/30 text-emerald-300/80">TOP REAL GAINER</span>
                 )}
               </div>
-              <h3 className="font-black text-sm sm:text-lg text-white truncate mt-0.5">
+              <h3 className="font-black text-xs sm:text-sm text-white truncate mt-0.5">
                 {name} {sym && <span className="text-yellow-300">(${sym})</span>}
               </h3>
             </div>
           </div>
 
-          <div className="relative flex items-center justify-between sm:justify-end gap-3 sm:gap-5 text-xs sm:text-base shrink-0">
+          <div className="relative flex items-center justify-between sm:justify-end gap-2.5 sm:gap-4 text-[11px] sm:text-[13px] shrink-0">
             {fmtUsd(mc) !== "—" && (
               <div>
-                <span className="text-[10px] sm:text-xs text-yellow-100/55 block">Market Cap</span>
+                <span className="text-[9px] sm:text-[10px] text-yellow-100/55 block">Market Cap</span>
                 <b className="text-white">{fmtUsd(mc)}</b>
               </div>
             )}
             {fmtUsd(vol) !== "—" && (
               <div>
-                <span className="text-[10px] sm:text-xs text-yellow-100/55 block">24h Vol</span>
+                <span className="text-[9px] sm:text-[10px] text-yellow-100/55 block">24h Vol</span>
                 <b className="text-emerald-300">{fmtUsd(vol)}</b>
               </div>
             )}
@@ -222,7 +222,7 @@ export default function KingSpotlight({ allCoins = [], onChart }) {
               <button
                 type="button"
                 onClick={openClaim}
-                className="king-btn inline-flex items-center gap-1.5 text-black font-black text-[11px] sm:text-sm px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl"
+                className="king-btn inline-flex items-center gap-1.5 text-black font-black text-[10px] sm:text-xs px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-lg"
               >
                 <Crown className="w-3.5 h-3.5" /> Claim Throne · {CLAIM_FEE_SOL} SOL
               </button>
@@ -233,7 +233,7 @@ export default function KingSpotlight({ allCoins = [], onChart }) {
                     e.stopPropagation();
                     onChart && onChart(king);
                   }}
-                  className="inline-flex items-center gap-1.5 bg-white/5 hover:bg-white/10 border border-yellow-300/40 text-yellow-100 font-black text-[11px] sm:text-sm px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl transition"
+                  className="inline-flex items-center gap-1.5 bg-white/5 hover:bg-white/10 border border-yellow-300/40 text-yellow-100 font-black text-[10px] sm:text-xs px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-lg transition"
                 >
                   <BarChart2 className="w-3.5 h-3.5" /> Chart
                 </button>
