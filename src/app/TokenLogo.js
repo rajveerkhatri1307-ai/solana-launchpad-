@@ -66,6 +66,38 @@ function lookupMintLogo(mint) {
   });
 }
 
+// Coins whose listed image never loads: ask the coin's own on-chain metadata instead
+const CHAIN_LOGOS = new Map(); // mint -> Promise<string>
+const CHAIN_WAIT = new Map();
+let chainTimer = null;
+function lookupChainLogo(mint) {
+  if (CHAIN_LOGOS.has(mint)) return CHAIN_LOGOS.get(mint);
+  const p = new Promise((resolve) => {
+    CHAIN_WAIT.set(mint, resolve);
+    if (chainTimer) return;
+    chainTimer = setTimeout(async () => {
+      chainTimer = null;
+      const all = Array.from(CHAIN_WAIT.entries());
+      CHAIN_WAIT.clear();
+      for (let i = 0; i < all.length; i += 100) {
+        const batch = all.slice(i, i + 100);
+        let logos = {};
+        try {
+          const r = await fetch("/api/logos", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ mints: batch.map(([m]) => m) }),
+          });
+          logos = (r.ok ? (await r.json())?.logos : null) || {};
+        } catch {}
+        for (const [m, fn] of batch) fn(typeof logos[m] === "string" ? logos[m] : "");
+      }
+    }, 500);
+  });
+  CHAIN_LOGOS.set(mint, p);
+  return p;
+}
+
 export default function TokenLogo({ src, mint = "", symbol = "SP", sizeClass = "w-8 h-8 rounded-lg text-xs" }) {
   const cleanMint = String(mint || "").trim();
   const isSolanaMint = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(cleanMint);
@@ -132,6 +164,9 @@ export default function TokenLogo({ src, mint = "", symbol = "SP", sizeClass = "
         proxyUrl,
         primarySrc,
         ipfsMirror !== primarySrc ? ipfsMirror : "",
+        fetchedLogo && fetchedLogo !== primarySrc
+          ? `/api/logo-proxy?mint=${encodeURIComponent(cleanMint)}&url=${encodeURIComponent(fetchedLogo)}`
+          : "",
         fetchedLogo,
         isSolanaMint ? `${dexCdn}/ds-data/tokens/solana/${cleanMint}.png` : "",
         isSolanaMint ? `${dexCdn}/ds-data/tokens/solana/${cleanMint}.webp` : "",
@@ -151,6 +186,19 @@ export default function TokenLogo({ src, mint = "", symbol = "SP", sizeClass = "
 
   const currentUrl = fallbacks[idx] || "";
 
+  const [chainTried, setChainTried] = useState(false);
+  useEffect(() => {
+    if (currentUrl || chainTried || !isSolanaMint) return;
+    setChainTried(true);
+    let cancelled = false;
+    lookupChainLogo(cleanMint).then((img) => {
+      if (!cancelled && img && img !== fetchedLogo && img !== src) setFetchedLogo(img);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUrl, chainTried, isSolanaMint, cleanMint, fetchedLogo, src]);
+
   if (!currentUrl) {
     return (
       <div
@@ -165,7 +213,6 @@ export default function TokenLogo({ src, mint = "", symbol = "SP", sizeClass = "
     <img
       src={currentUrl}
       alt={symbol}
-      loading="lazy"
       decoding="async"
       onError={() => setIdx((prev) => prev + 1)}
       className={`${sizeClass} object-cover border border-emerald-500/30 shrink-0 bg-[#040a07]`}

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { PublicKey } from "@solana/web3.js";
 import { withRpc, rpcUrls } from "../solanaRpc";
+import { getLogo } from "../logoCache";
 
 export const dynamic = "force-dynamic";
 
@@ -173,6 +174,9 @@ export async function POST(request) {
       remember(m, found[m] || "");
       if (found[m]) result[m] = found[m];
     }
+    // Download and shrink the found logos now, so the browser's request right after
+    // this finds them ready in the shared cache
+    for (const [m, img] of Object.entries(found)) getLogo(img, m).catch(() => {});
   }
   return NextResponse.json({ logos: result }, { headers: { "Cache-Control": "no-store" } });
 }
