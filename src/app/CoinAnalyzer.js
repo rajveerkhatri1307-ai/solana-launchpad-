@@ -158,7 +158,7 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
     [effectiveTf, resolvedPool]
   );
   // Live updates follow where the candles really came from (Binance can be blocked in some countries)
-  const binanceLive = useBinanceSource && chartSource !== "dex";
+  const binanceLive = useBinanceSource && chartSource === "binance";
   // Other chains: no live tick feed; the real candles refresh every 20s
   useLiveCandleStream({ addr: coin && !otherChain ? addr : "", symbol: sym, pair: binanceLive ? `${BINANCE_SOLANA_MINTS[addr] || sym}USDT` : activePool, isSolana: !binanceLive && isSolana, onTick });
 
@@ -307,6 +307,7 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
                 {otherChain && <span className="px-1 rounded border border-sky-500/50 text-sky-300">{chainLabel(chain)}</span>}
                 {(main?.dex || (otherChain && coin.dexId)) && <span className="uppercase">{main?.dex || coin.dexId}</span>}
                 {chartSource === "binance" && <span className="text-amber-300">Binance feed</span>}
+                {chartSource === "coingecko" && <span className="text-amber-300">CoinGecko feed</span>}
                 <span>Age {ageText(createdMs)}</span>
               </div>
             </div>

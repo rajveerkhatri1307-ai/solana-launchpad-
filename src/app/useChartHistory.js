@@ -93,7 +93,12 @@ export function useChartHistory({
         // 1. Big Market Cap Coins -> Direct Binance Spot Klines
         if (useBinanceSource) {
           const bnSym = BINANCE_SOLANA_MINTS[requestedAddr] || sym;
-          const rows = await fetchBinanceKlines(`${bnSym}USDT`, tfMeta.bnInt);
+          let rows = await fetchBinanceKlines(`${bnSym}USDT`, tfMeta.bnInt);
+          // Same ticker, different coin? (Binance's "M" or "BTT" isn't always CoinGecko's.)
+          // Only use Binance when its latest price agrees with the coin's real price.
+          const knownPrice = Number(coin?.priceUsd || 0);
+          const bnLast = rows.length ? Number(rows.at(-1).at(4)) : 0;
+          if (knownPrice > 0 && bnLast > 0 && Math.abs(bnLast / knownPrice - 1) > 0.25) rows = [];
           if (!cancelled && activeAddrRef.current === requestedAddr) {
             if (rows.length > 0) {
               const rawBn = rows.map((row) => ({
@@ -127,6 +132,34 @@ export function useChartHistory({
           }
           // Binance had nothing (not listed, or blocked here): a Solana coin still has its real DEX pools
           if (cancelled || activeAddrRef.current !== requestedAddr) return;
+          // A big coin Binance doesn't list (Monero, Kaspa, LEO, OKB...): CoinGecko's real OHLC
+          const cgId = coin?.cgId || (!isSolana && /^[a-z0-9-]+$/.test(requestedAddr) ? requestedAddr : "");
+          if (!network && cgId) {
+            const cRes = await fetch(`/api/cg-ohlc?id=${encodeURIComponent(cgId)}&tf=${encodeURIComponent(tf)}`, { cache: "no-store" }).catch(() => null);
+            let cj = cRes && cRes.ok ? await cRes.json().catch(() => null) : null;
+            if (!cj?.candles?.length) {
+              // Server's CoinGecko allowance used up: this visitor's browser asks CoinGecko itself
+              const days = tf === "1d" ? 365 : tf === "4h" ? 30 : 1;
+              const raw = await fetch(`https://api.coingecko.com/api/v3/coins/${encodeURIComponent(cgId)}/ohlc?vs_currency=usd&days=${days}`)
+                .then((r) => (r.ok ? r.json() : null))
+                .catch(() => null);
+              if (Array.isArray(raw) && raw.length) {
+                cj = {
+                  tf: days === 365 ? "4d" : days === 30 ? "4h" : "30m",
+                  candles: raw.map((row) => ({ time: Math.floor(Number(row[0]) / 1000), open: +row[1], high: +row[2], low: +row[3], close: +row[4], volume: 0 })),
+                };
+              }
+            }
+            if (cancelled || activeAddrRef.current !== requestedAddr) return;
+            const cgSeries = normalizeRealCandles(cj?.candles || []);
+            if (cgSeries.length > 0) {
+              if (typeof setSource === "function") setSource("coingecko");
+              if (typeof setEffectiveTf === "function") setEffectiveTf(cj.tf || tf);
+              setCandles(cgSeries);
+              setLoadingChart(false);
+              return;
+            }
+          }
           if (!network) {
             setLoadingChart(false);
             return;
