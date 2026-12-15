@@ -1,6 +1,7 @@
 import { binanceJson } from "../../binance";
 import { drainPrices } from "../priceObs";
 import { NextResponse } from "next/server";
+import { pickTradingPool } from "../../pickPool";
 import fs from "fs";
 import os from "os";
 import path from "path";
@@ -31,7 +32,11 @@ const MAX_HISTORY = 1500;
 const BACKFILL = new Map(); // addr -> { pts: [[t,c]], ts }
 const HISTORY = new Map(); // addr -> [[t,c]] recorded live prices
 const BINANCE = new Map(); // addr -> { pts, ts }
-const POOLS = new Map(); // mint -> pool address
+// mint -> the ONE pool its line is drawn from. Every recorded price, every backfilled candle
+// and the browser's fill come from this pool, so a line never jumps between two pools that
+// trade at different prices. "*" = not on any DEX yet (pump.fun bonding curve only).
+const POOLS = new Map();
+const POOL_CHECKED = new Map(); // mint -> when its pool choice was last checked
 const ASKED = new Map(); // addr -> { pair, at }
 const QUEUE = new Map(); // addr -> { addr, pair, order }
 const PAUSED = new Map(); // origin -> until
@@ -50,7 +55,8 @@ const nowSec = () => Math.floor(Date.now() / 1000);
 const isSolana = (a) => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(a);
 
 // ---------- persistence ----------
-const DISK_FILE = path.join(os.tmpdir(), "pumproyal-sparklines-v2.json");
+// v3: older files mixed prices from several pools of one coin
+const DISK_FILE = path.join(os.tmpdir(), "pumproyal-sparklines-v3.json");
 try {
   const saved = JSON.parse(fs.readFileSync(DISK_FILE, "utf8"));
   const cutoff = nowSec() - DAY_SEC;
@@ -108,11 +114,50 @@ function record(addr, price, t = nowSec()) {
   while (h.length && (h[0][0] < cutoff || h.length > MAX_HISTORY)) h.shift();
 }
 
+// A price from a coin's own line pool (or any price while the coin is only on its curve)
+const fromLinePool = (addr, pool) => {
+  const mine = POOLS.get(addr);
+  return Boolean(mine) && (mine === "*" || mine === pool);
+};
+
 function drainListPrices() {
-  for (const [addr, [t, p]] of drainPrices()) {
+  for (const [addr, [t, p, pool]] of drainPrices()) {
+    if (!fromLinePool(addr, pool)) continue;
     record(addr, p, t);
     stats.listPrices++;
   }
+}
+
+// Pick (or re-check every 30 min) each coin's line pool from all its DexScreener pools. The
+// choice is sticky: it only moves when the old pool stopped trading or another pool trades
+// over 3x more, and then the coin's line restarts from the new pool.
+async function choosePools(mints) {
+  const now = Date.now();
+  const due = mints.filter((m) => !POOLS.has(m) || now - (POOL_CHECKED.get(m) || 0) > 30 * 60000).slice(0, 40);
+  await Promise.all(
+    due.map(async (m) => {
+      const pairs = await getJson(`https://api.dexscreener.com/token-pairs/v1/solana/${m}`);
+      if (!Array.isArray(pairs)) return; // DexScreener busy: try again next minute
+      POOL_CHECKED.set(m, Date.now());
+      const best = pickTradingPool(pairs, m);
+      const cur = POOLS.get(m);
+      if (!best) {
+        if (!cur) POOLS.set(m, "*");
+        return;
+      }
+      if (cur === best.pairAddress) return;
+      const curPair = pairs.find((p) => p.pairAddress === cur);
+      const vol = (p) => Number(p?.volume?.h24 || 0);
+      const keep = cur && cur !== "*" && curPair && vol(curPair) > 0 && vol(best) < vol(curPair) * 3;
+      if (keep) return;
+      POOLS.set(m, best.pairAddress);
+      if (cur) {
+        HISTORY.delete(m);
+        BACKFILL.delete(m);
+        if (ASKED.has(m)) QUEUE.set(m, { addr: m, pair: best.pairAddress, order: 0 });
+      }
+    })
+  );
 }
 
 async function recordPrices() {
@@ -126,22 +171,25 @@ async function recordPrices() {
       if (now - at > ASKED_WINDOW) ASKED.delete(addr);
       else if (isSolana(addr)) mints.push(addr);
     }
+    await choosePools(mints);
+    // Each coin's price from its own line pool (DexScreener pairs endpoint, 30 pools per request)
+    const byPool = new Map();
+    for (const m of mints.slice(0, 450)) {
+      const pool = POOLS.get(m);
+      if (pool && pool !== "*") byPool.set(pool, m);
+    }
+    const pools = [...byPool.keys()];
     const chunks = [];
-    for (let i = 0; i < Math.min(mints.length, 450); i += 30) chunks.push(mints.slice(i, i + 30));
+    for (let i = 0; i < pools.length; i += 30) chunks.push(pools.slice(i, i + 30));
     const t = nowSec();
     await Promise.all(
       chunks.map(async (chunk) => {
-        const dj = await getJson(`${DEX}/${chunk.join(",")}`);
-        const best = new Map(); // mint -> pair with most liquidity
+        const dj = await getJson(`https://api.dexscreener.com/latest/dex/pairs/solana/${chunk.join(",")}`);
         for (const p of dj?.pairs || []) {
-          if (p.chainId !== "solana" || !chunk.includes(p.baseToken?.address)) continue;
-          const m = p.baseToken.address;
-          if (!best.has(m) || Number(p.liquidity?.usd || 0) > Number(best.get(m).liquidity?.usd || 0)) best.set(m, p);
-        }
-        for (const [m, p] of best) {
+          const m = byPool.get(p.pairAddress);
+          if (!m || p.baseToken?.address !== m) continue;
           record(m, p.priceUsd, t);
           stats.recorderPrices++;
-          if (p.pairAddress && !POOLS.has(m)) POOLS.set(m, p.pairAddress);
         }
       })
     );
@@ -160,13 +208,12 @@ async function recordPrices() {
         for (const pool of j?.data || []) {
           const id = pool?.relationships?.base_token?.data?.id || "";
           const mint = id.startsWith("solana_") ? id.slice(7) : "";
-          if (!wanted.has(mint)) continue;
+          if (!wanted.has(mint) || !fromLinePool(mint, pool?.attributes?.address || "")) continue;
           const h = HISTORY.get(mint);
           const t = Math.floor(ts / 1000);
           if (h && h.length && t - h[h.length - 1][0] < 30) continue; // DexScreener already covered this minute
           record(mint, pool?.attributes?.base_token_price_usd, t);
           stats.listPrices = (stats.listPrices || 0) + 1;
-          if (pool?.attributes?.address && !POOLS.has(mint)) POOLS.set(mint, pool.attributes.address);
         }
       });
     }
@@ -193,19 +240,14 @@ async function backfillFromPool(pool, addr) {
   return merged.length >= day.length ? merged : day;
 }
 
-async function backfill(addr, pair) {
-  const known = POOLS.get(addr) || (pair && pair !== addr ? pair : "");
-  if (known) {
-    const rows = await backfillFromPool(known, addr);
-    if (rows.length >= 2) return rows;
-  }
+async function backfill(addr) {
+  const pool = POOLS.get(addr);
+  if (pool && pool !== "*") return backfillFromPool(pool, addr);
+  if (pool !== "*") return []; // pool not chosen yet: the next run tries again
+  // Only on its bonding curve: GeckoTerminal's pool for it is that curve
   const j = await getJson(`${GT}/tokens/${encodeURIComponent(addr)}/pools?page=1`, GT_HEADERS);
   const gtPool = j?.data?.[0]?.attributes?.address || "";
-  if (gtPool && gtPool !== known) {
-    POOLS.set(addr, gtPool);
-    return backfillFromPool(gtPool, addr);
-  }
-  return [];
+  return gtPool ? backfillFromPool(gtPool, addr) : [];
 }
 
 async function runBackfill() {
@@ -216,7 +258,11 @@ async function runBackfill() {
       const next = [...QUEUE.values()].sort((a, b) => a.order - b.order)[0];
       QUEUE.delete(next.addr);
       if (Date.now() - (ASKED.get(next.addr)?.at || 0) > ASKED_WINDOW) continue;
-      const rows = await backfill(next.addr, next.pair).catch(() => []);
+      if (!POOLS.has(next.addr)) {
+        await choosePools([next.addr]);
+        if (!POOLS.has(next.addr)) continue;
+      }
+      const rows = await backfill(next.addr).catch(() => []);
       const gtPaused = Date.now() < (PAUSED.get(new URL(GT).origin) || 0);
       if (rows.length >= 2) {
         BACKFILL.set(next.addr, { pts: rows.map((r) => [r.t, r.c]), ts: Date.now() });
@@ -288,7 +334,9 @@ export async function POST(request) {
 
     recordPrices(); // at most once a minute, shared by all visitors
     runBackfill();
-    return NextResponse.json({ sparks, partial, pending: QUEUE.size });
+    const pools = {};
+    for (const k of Object.keys(sparks)) if (POOLS.get(k) && POOLS.get(k) !== "*") pools[k] = POOLS.get(k);
+    return NextResponse.json({ sparks, partial, pools, pending: QUEUE.size });
   } catch {
     return NextResponse.json({ sparks: {}, pending: 0 });
   }
@@ -297,6 +345,22 @@ export async function POST(request) {
 export async function GET(request) {
   const { searchParams } = new URL(request.url);
   if (!searchParams.get("status")) return NextResponse.json({ ok: true });
+  // ?status=1&jumpy=1: coins whose line swings back and forth by over 40% (a sign of mixed sources)
+  if (searchParams.get("jumpy")) {
+    const out = {};
+    for (const a of ASKED.keys()) {
+      const l = isSolana(a) && solanaLine(a);
+      if (!l) continue;
+      let swings = 0;
+      for (let k = 2; k < l.length; k++) {
+        const r1 = l[k - 1][1] / l[k - 2][1];
+        const r2 = l[k][1] / l[k - 1][1];
+        if ((r1 > 1.4 && r2 < 0.71) || (r1 < 0.71 && r2 > 1.4)) swings++;
+      }
+      if (swings) out[a] = { swings, pool: POOLS.get(a) || null, points: l.length };
+    }
+    return NextResponse.json(out);
+  }
   const withLine = [...ASKED.keys()].filter((a) => isSolana(a) && solanaLine(a)).length;
   return NextResponse.json({
     coinsBeingViewed: [...ASKED.keys()].filter(isSolana).length,

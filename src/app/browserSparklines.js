@@ -67,12 +67,12 @@ async function lineFor(addr, pair, net = "solana") {
   const known = pair && pair !== addr ? pair : "";
   if (known) {
     const pts = await linePool(known, addr, net);
-    if (pts.length >= 2) return pts;
+    if (pts.length >= 2) return { pts, pool: known };
   }
   // The pool we had may not be indexed by GeckoTerminal: use the coin's own top pool
   const j = await gt(`${GT}/tokens/${encodeURIComponent(addr)}/pools?page=1`);
   const pool = j?.data?.[0]?.attributes?.address || "";
-  return pool && pool !== known ? linePool(pool, addr, net) : [];
+  return pool && pool !== known ? { pts: await linePool(pool, addr, net), pool } : { pts: [], pool: "" };
 }
 
 async function linePool(pool, addr, net = "solana") {
@@ -99,8 +99,8 @@ async function work() {
       QUEUED.delete(addr);
       if (!isWanted(addr)) continue; // server delivered it meanwhile
       DONE.set(addr, Date.now());
-      const pts = await lineFor(addr, pair, net || "solana");
-      if (pts.length >= 2) listener(addr, pts);
+      const { pts, pool } = await lineFor(addr, pair, net || "solana");
+      if (pts.length >= 2) listener(addr, pts, pool);
     }
   } finally {
     running = false;

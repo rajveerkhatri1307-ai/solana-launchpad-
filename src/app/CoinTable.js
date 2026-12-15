@@ -11,11 +11,17 @@ import { coinChain, gtNetworkOf, chainLabel } from "./chains";
 const SPARKLINE_CACHE = new Map();
 const PARTIAL = new Set(); // server line holds only recently recorded prices so far
 const BROWSER_DAY = new Map(); // addr -> full-day [[t,c]] this browser fetched itself
+const BROWSER_POOL = new Map(); // addr -> the pool that browser line came from
+const SERVER_POOL = new Map(); // addr -> the pool the server draws that coin's line from
 
-// Real earlier hours (fetched by this browser) + the server's recorded recent prices
+// Real earlier hours (fetched by this browser) + the server's recorded recent prices. Joined
+// only when both come from the same pool: two pools of one coin can trade at different
+// prices, and splicing them makes the line jump between them.
 function withEarlierHours(addr, serverPts) {
   const day = BROWSER_DAY.get(addr);
   if (!day?.length) return serverPts;
+  const sp = SERVER_POOL.get(addr);
+  if (sp && BROWSER_POOL.get(addr) !== sp) return serverPts?.length ? serverPts : day;
   if (!serverPts?.length) return day;
   const first = serverPts[0][0];
   const earlier = day.filter(([t]) => t < first - 30);
@@ -158,13 +164,44 @@ export const InteractiveMiniSparkline = memo(function InteractiveMiniSparkline({
   const coordsArr = points.map((v, i) => ({ x: xAt(i), y: toY(v), v, t: times ? times[i] : 0 }));
   // Real points joined by straight segments (no smoothing, which would invent in-between prices,
   // and no step "holds", which turn sparse data into staircases)
-  const linePath = coordsArr.map((p, i) => `${i ? "L" : "M"}${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join("");
+  // A long stretch with no trades is not drawn as a solid slope (that would invent a gradual
+  // move): the line breaks there and a faint dotted link shows the gap
+  const gapSec = (() => {
+    if (!times) return Infinity;
+    if (times.length < 3) return 45 * 60;
+    const d = [];
+    for (let k = 1; k < times.length; k++) d.push(times[k] - times[k - 1]);
+    d.sort((a, b) => a - b);
+    return Math.max(45 * 60, d[Math.floor(d.length / 2)] * 8);
+  })();
+  const breakAt = (i) => i > 0 && times && times[i] - times[i - 1] > gapSec;
+  const linePath = coordsArr.map((p, i) => `${i && !breakAt(i) ? "L" : "M"}${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join("");
+  const gapPath = coordsArr
+    .map((p, i) => (breakAt(i) ? `M${coordsArr[i - 1].x.toFixed(1)} ${coordsArr[i - 1].y.toFixed(1)}L${p.x.toFixed(1)} ${p.y.toFixed(1)}` : ""))
+    .join("");
   const sparse = coordsArr.length <= 24; // few real prices: mark each one
 
   // Baseline = the real price at the start of the window (24h ago): green above it, red below
   const base = points[0];
   const baseY = toY(base);
-  const areaPath = `${linePath}L${w} ${baseY.toFixed(1)}L0 ${baseY.toFixed(1)}Z`;
+  // Fill under each unbroken stretch only
+  const areaPath = (() => {
+    let out = "";
+    let seg = [];
+    const close = () => {
+      if (seg.length >= 2) {
+        out += seg.map((p, k) => `${k ? "L" : "M"}${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join("");
+        out += `L${seg[seg.length - 1].x.toFixed(1)} ${baseY.toFixed(1)}L${seg[0].x.toFixed(1)} ${baseY.toFixed(1)}Z`;
+      }
+      seg = [];
+    };
+    coordsArr.forEach((p, i) => {
+      if (breakAt(i)) close();
+      seg.push(p);
+    });
+    close();
+    return out;
+  })();
   const GREEN = "#22c55e";
   const RED = "#ef4444";
   const color = up ? GREEN : RED;
@@ -219,6 +256,9 @@ export const InteractiveMiniSparkline = memo(function InteractiveMiniSparkline({
         <g clipPath={`url(#${uid}b)`}>
           <path d={linePath} fill="none" stroke={RED} strokeOpacity="0.22" strokeWidth="4" strokeLinejoin="round" strokeLinecap="round" />
         </g>
+
+        {/* No trades in between: a faint dotted link, not a drawn price move */}
+        {gapPath && <path d={gapPath} fill="none" stroke="rgba(167,243,208,0.35)" strokeWidth="1" strokeDasharray="1.5 3" />}
 
         {/* The real line, two-tone around the start price */}
         <g clipPath={`url(#${uid}a)`}>
@@ -326,7 +366,9 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, isWatched, isCopied, cre
     const timed = Array.isArray(base) && Array.isArray(base[0]);
     let vals = Array.isArray(base) ? (timed ? base.map((p) => p[1]) : base) : [];
     let times = timed ? base.map((p) => p[0]) : null;
-    if (vals.length >= 2 && price > 0 && vals.at(-1) !== price) {
+    // The row's live price may come from another of the coin's pools: it ends the line only
+    // when it continues it (within 10% of the line's latest real price)
+    if (vals.length >= 2 && price > 0 && vals.at(-1) !== price && Math.abs(price / vals.at(-1) - 1) < 0.1) {
       vals = [...vals, price];
       if (times) times = [...times, Math.max(times.at(-1) + 1, Math.floor(Date.now() / 1000))];
     }
@@ -638,7 +680,7 @@ export default function CoinTable({
       .map((c) => ({
         addr: c.baseToken.address,
         sym: c.baseToken?.symbol || "",
-        pair: c.pairAddress || "",
+        pair: SERVER_POOL.get(c.baseToken.address) || c.pairAddress || "",
         chain: coinChain(c),
       }));
 
@@ -660,6 +702,7 @@ export default function CoinTable({
         if (res.ok && !cancelled) {
           const json = await res.json();
           const map = json?.sparks || {};
+          Object.entries(json?.pools || {}).forEach(([k, v]) => SERVER_POOL.set(k, v));
           (json?.partial || []).forEach((k) => PARTIAL.add(k));
           Object.keys(map).forEach((k) => {
             if (!(json?.partial || []).includes(k)) PARTIAL.delete(k);
@@ -681,8 +724,9 @@ export default function CoinTable({
         .filter((x) => x.chain && gtNetworkOf(x.chain) && needDay(x.addr) && isOnScreen(x.addr))
         .map((x) => ({ ...x, net: gtNetworkOf(x.chain) }));
       if (stale.length > 0) {
-        queueBrowserSparks(stale, needDay, (addr, pts) => {
+        queueBrowserSparks(stale, needDay, (addr, pts, pool) => {
           BROWSER_DAY.set(addr, pts);
+          BROWSER_POOL.set(addr, pool);
           const line = withEarlierHours(addr, SPARKLINE_CACHE.get(addr)?.pts || []);
           SPARKLINE_CACHE.set(addr, { pts: line, ts: SPARKLINE_CACHE.get(addr)?.ts || Date.now() });
           setRealSparks((prev) => ({ ...prev, [addr]: line }));
