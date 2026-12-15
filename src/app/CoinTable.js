@@ -284,9 +284,11 @@ export const InteractiveMiniSparkline = memo(function InteractiveMiniSparkline({
 function useSparkSize() {
   const pick = () => {
     const vw = typeof window === "undefined" ? 1400 : window.innerWidth;
-    return vw >= 1400 ? [160, 52] : vw >= 1024 ? [150, 48] : [130, 44];
+    const table = Math.min(vw, 1880) - 32;
+    const w = Math.max(90, Math.min(170, Math.floor(table * 0.115) - 26));
+    return [w, vw >= 1400 ? 50 : 44];
   };
-  const [size, setSize] = useState([150, 48]);
+  const [size, setSize] = useState([140, 46]);
   useEffect(() => {
     const on = () => setSize((cur) => {
       const n = pick();
@@ -378,14 +380,24 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, isWatched, isCopied, cre
         />
       </td>
 
-      <td className="py-3.5 px-3">
+      <td className="py-3.5 px-2 sm:px-3">
         <div className="flex items-center gap-3 min-w-0">
-          <TokenLogo src={c.info?.imageUrl} mint={addr} symbol={sym} sizeClass="w-10 h-10 sm:w-11 sm:h-11 rounded-xl text-xs" />
+          <TokenLogo src={c.info?.imageUrl} mint={addr} symbol={sym} sizeClass="w-9 h-9 sm:w-11 sm:h-11 rounded-xl text-xs shrink-0" />
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
               <span className="font-semibold text-white text-[14px] sm:text-[15px] group-hover:text-emerald-300 truncate max-w-[150px] sm:max-w-[230px]">
                 {name}
               </span>
+              {addr.length >= 32 && (
+                <button
+                  type="button"
+                  onClick={(e) => handleCopyCa(e, addr, sym)}
+                  title={isCopied ? "Copied" : "Copy contract address"}
+                  className="text-emerald-200/50 hover:text-white shrink-0"
+                >
+                  {isCopied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                </button>
+              )}
               {c.isRoyalVerified && <BadgeCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
               <span className={`text-[9px] font-black px-1 rounded border shrink-0 ${rating.cls}`}>
                 {rating.grade}
@@ -403,9 +415,9 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, isWatched, isCopied, cre
             </div>
             <div className="flex items-center gap-1.5 mt-0.5 text-[11px] sm:text-[13px] text-emerald-200/60">
               <span className="uppercase truncate max-w-[110px]">{sym}</span>
-              <span>•</span>
+              <span className="text-emerald-200/25">|</span>
               <span
-                className={`font-bold px-1 rounded transition-colors duration-200 ${
+                className={`px-1 rounded transition-colors duration-200 ${
                   flashDir === "up"
                     ? "bg-emerald-500 text-black"
                     : flashDir === "down"
@@ -417,42 +429,31 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, isWatched, isCopied, cre
               >
                 {hasLiveStats ? formatExactPrice(price) : "Click to Price"}
               </span>
-              {addr.length >= 32 && (
-                <button
-                  type="button"
-                  onClick={(e) => handleCopyCa(e, addr, sym)}
-                  title="Copy Contract Address"
-                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#040a07] hover:bg-emerald-500/20 border border-emerald-900/70 text-emerald-300 font-sans font-bold text-[9px] sm:text-[10px] ml-0.5 active:scale-95"
-                >
-                  {isCopied ? <Check className="w-2.5 h-2.5 text-emerald-400" /> : <Copy className="w-2.5 h-2.5" />}
-                  <span>{isCopied ? "Copied" : `${addr.slice(0, 4)}..${addr.slice(-4)}`}</span>
-                </button>
-              )}
             </div>
           </div>
         </div>
       </td>
 
-      <td className="py-2 px-3" data-addr={addr} ref={watchRow}>
+      <td className="py-2 px-3 hidden sm:table-cell" data-addr={addr} ref={watchRow}>
         <InteractiveMiniSparkline points={realSeries} times={realSeries ? seriesTimes : null} up={seriesUp} w={sparkW} h={sparkH} />
       </td>
 
-      <td className="py-3.5 px-3 text-right font-medium text-white">
+      <td className="py-3.5 px-3 text-left font-medium text-white">
         {hasLiveStats && mcap > 0 ? formatMoney(mcap) : "—"}
       </td>
 
       {show1h && (
-        <td className={`py-3.5 px-3 text-right font-medium hidden sm:table-cell ${h1 >= 0 ? "text-emerald-400" : "text-red-400"}`}>
+        <td className={`py-3.5 px-3 text-left font-medium hidden sm:table-cell ${h1 >= 0 ? "text-emerald-400" : "text-red-400"}`}>
           {hasLiveStats && h1Known ? `${h1 >= 0 ? "+" : ""}${h1.toFixed(1)}%` : "—"}
         </td>
       )}
 
       {/* Both Change 24h and exact USD price flicker together on every tick */}
-      <td className="py-3.5 px-3 text-right font-medium">
+      <td className="py-3.5 px-3 text-left font-medium">
         {hasLiveStats && h24Known ? (
           <span
             title={h24 >= 1000 ? `${h24.toLocaleString("en-US", { maximumFractionDigits: 1 })}% in 24h (×${(1 + h24 / 100).toLocaleString("en-US", { maximumFractionDigits: 1 })})` : undefined}
-            className={`px-1.5 py-0.5 rounded transition-colors duration-200 ${
+            className={`py-0.5 rounded transition-colors duration-200 ${
               flashDir === "up"
                 ? "bg-emerald-500 text-black"
                 : flashDir === "down"
@@ -463,17 +464,16 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, isWatched, isCopied, cre
             }`}
           >
             {`${up24 ? "+" : ""}${h24.toLocaleString("en-US", { maximumFractionDigits: Math.abs(h24) >= 100 ? 0 : 1 })}%`}
-            {h24 >= 1000 && <span className="ml-1 text-[9px] opacity-80">×{(1 + h24 / 100).toLocaleString("en-US", { maximumFractionDigits: 0 })}</span>}
           </span>
         ) : (
           <span className="text-emerald-200/30">—</span>
         )}
       </td>
 
-      <td className="py-3.5 px-3 text-right hidden md:table-cell">
+      <td className="py-3.5 px-3 text-left hidden md:table-cell">
         {hasLiveStats && realAthMcap > 0 ? (
-          <div className="inline-flex items-center justify-end gap-2">
-            <div className="w-16 h-1.5 bg-emerald-950 rounded-full overflow-hidden">
+          <div className="inline-flex items-center gap-2.5">
+            <div className="w-12 h-1 bg-emerald-950 rounded-full overflow-hidden shrink-0">
               <div
                 className={`h-full rounded-full ${athRatioPct >= 85 ? "bg-emerald-400" : "bg-sky-400"}`}
                 style={{ width: `${athRatioPct}%` }}
@@ -490,15 +490,11 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, isWatched, isCopied, cre
         <AgeText createdAt={createdAt} cex={addr.length < 32} />
       </td>
 
-      <td className="py-3.5 px-3 text-right font-medium text-white hidden lg:table-cell">
+      <td className="py-3.5 px-3 text-left font-medium text-white hidden lg:table-cell">
         {hasLiveStats && c.volume?.h24 != null && Number(c.volume.h24) > 0 ? formatMoney(c.volume.h24) : "—"}
       </td>
 
-      <td className="py-3.5 px-3 text-right font-medium text-white hidden lg:table-cell">
-        {tx24 != null && tx24 > 0 ? tx24.toLocaleString("en-US") : <span className="text-emerald-200/30">—</span>}
-      </td>
-
-      <td className="py-3.5 px-3 text-right font-medium text-white hidden xl:table-cell">
+      <td className="py-3.5 px-3 text-left font-medium text-white hidden xl:table-cell">
         {hasLiveStats && Number(c.liquidity?.usd) > 0 ? (
           formatMoney(c.liquidity.usd)
         ) : c.onCurve || c.dexId === "pumpfun" ? (
@@ -508,7 +504,11 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, isWatched, isCopied, cre
         )}
       </td>
 
-      <td className="py-3.5 pl-2 pr-4 text-right">
+      <td className="py-3.5 px-3 text-left font-medium text-white hidden lg:table-cell">
+        {tx24 != null && tx24 > 0 ? tx24.toLocaleString("en-US") : <span className="text-emerald-200/30">—</span>}
+      </td>
+
+      <td className="py-3.5 pl-2 pr-4 text-right hidden sm:table-cell">
         <div className="inline-flex items-center gap-1.5">
           <button
             type="button"
@@ -729,21 +729,21 @@ export default function CoinTable({
       )}
 
       <div className="bg-[#08130e] border border-emerald-900/60 rounded-xl overflow-x-auto shadow-xl">
-        <table className="w-full text-left border-collapse text-[13px] sm:text-[15px]">
+        <table className="w-full table-fixed text-left border-collapse text-[13px] sm:text-[15px]">
           <thead>
             <tr className="border-b border-emerald-900/60 text-[12px] sm:text-[14px] font-medium text-emerald-200/55 bg-[#050d0a] whitespace-nowrap">
-              <th className="py-3 pl-4 pr-1 w-[3%]"></th>
-              <th className="py-3 px-3 font-medium w-[22%]">Coin</th>
-              <th className="py-3 px-3 font-medium w-[12%]">Last 24h</th>
-              <th className="py-3 px-3 font-medium text-right w-[9%]">Market cap</th>
-              {show1h && <th className="py-3 px-3 font-medium text-right hidden sm:table-cell w-[6%]">1h</th>}
-              <th className="py-3 px-3 font-medium text-right w-[9%]">Change 24h</th>
-              <th className="py-3 px-3 font-medium text-right hidden md:table-cell w-[11%]">24h high</th>
-              <th className="py-3 px-3 font-medium text-left hidden sm:table-cell w-[6%]">Age</th>
-              <th className="py-3 px-3 font-medium text-right hidden lg:table-cell w-[9%]">Volume 24h</th>
-              <th className="py-3 px-3 font-medium text-right hidden lg:table-cell w-[8%]">Trades 24h</th>
-              <th className="py-3 px-3 font-medium text-right hidden xl:table-cell w-[8%]">Liquidity</th>
-              <th className="py-3 pl-2 pr-4 font-medium text-right w-[6%]">Chart</th>
+              <th className="py-3 pl-2 sm:pl-4 pr-1 w-[30px] sm:w-[4%]"></th>
+              <th className="py-3 px-3 font-medium w-[48%] sm:w-[22%]">Coin</th>
+              <th className="py-3 px-3 font-medium hidden sm:table-cell w-[11.5%]">Last 24h</th>
+              <th className="py-3 px-3 font-medium w-[24%] sm:w-[8.5%]">Market cap</th>
+              {show1h && <th className="py-3 px-3 font-medium hidden md:table-cell w-[6%]">1h</th>}
+              <th className="py-3 px-3 font-medium w-[22%] sm:w-[8.5%]"><span className="sm:hidden">24h</span><span className="hidden sm:inline">Change 24h</span></th>
+              <th className="py-3 px-3 font-medium hidden md:table-cell w-[9.5%]">24h high</th>
+              <th className="py-3 px-3 font-medium hidden sm:table-cell w-[5.5%]">Age</th>
+              <th className="py-3 px-3 font-medium hidden lg:table-cell w-[8.5%]">Volume 24h</th>
+              <th className="py-3 px-3 font-medium hidden xl:table-cell w-[8%]">Liquidity</th>
+              <th className="py-3 px-3 font-medium hidden lg:table-cell w-[8%]">Trades 24h</th>
+              <th className="py-3 pl-2 pr-4 font-medium text-right hidden sm:table-cell w-[6%]">Chart</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-emerald-950/70">
