@@ -418,7 +418,9 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
               </div>
               {effectiveTf !== tf && candles.length > 0 && (
                 <div className="text-[10px] font-mono text-amber-300/80">
-                  Not enough {tfLabel(tf)} history yet. Showing real {tfLabel(effectiveTf)} candles.
+                  {chartSource === "coingecko"
+                    ? `CoinGecko gives ${tfLabel(effectiveTf)} candles for this range. Showing its real ${tfLabel(effectiveTf)} candles.`
+                    : `Not enough ${tfLabel(tf)} history yet. Showing real ${tfLabel(effectiveTf)} candles.`}
                 </div>
               )}
               {chartSource === "binance" && (

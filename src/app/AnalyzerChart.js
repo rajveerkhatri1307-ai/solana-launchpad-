@@ -206,7 +206,8 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
 
     x.candle.setData(candles);
     x.area.setData(candles.map((c) => ({ time: c.time, value: c.close })));
-    x.vol.setData(candles.map((c) => ({ time: c.time, value: c.volume, color: c.close >= c.open ? "rgba(14,203,129,0.35)" : "rgba(246,70,93,0.35)" })));
+    const hasVol = candles.some((c) => c.volume > 0);
+    x.vol.setData(!hasVol ? times.map((t) => ({ time: t })) : candles.map((c) => ({ time: c.time, value: c.volume, color: c.close >= c.open ? "rgba(14,203,129,0.35)" : "rgba(246,70,93,0.35)" })));
     x.ema9.setData(toLine(times, ema(closes, 9)));
     x.ema21.setData(toLine(times, ema(closes, 21)));
     x.ema50.setData(toLine(times, ema(closes, 50)));
@@ -214,7 +215,6 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
     x.bbU.setData(toLine(times, bb.upper));
     x.bbM.setData(toLine(times, bb.mid));
     x.bbL.setData(toLine(times, bb.lower));
-    const hasVol = candles.some((c) => c.volume > 0);
     x.vwap.setData(hasVol ? toLine(times, vwap(candles)) : times.map((t) => ({ time: t })));
 
     x.rsi.setData(toLine(times, rsi(closes)));
