@@ -37,7 +37,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   `from_token_address`/`to_token_address` (`gtTradePrice` in `sparkMath.js`), and skip `is_anomalous` trades.
   DexScreener's price/market cap/% change describe the pool's base token.
 - DexScreener `tokens/v1/solana/{mint}` returns ONE pool (often a minor one); use `token-pairs/v1` for every pool.
-  Charts use the coin's deepest pool. Binance charts only for the genuine mints in `BINANCE_SOLANA_MINTS`
+  Charts and live prices use the coin's most-traded pool right now (`pickPool.js`: most trades in the last hour, then 24h volume; pools under $500 liquidity are skipped). When GeckoTerminal has no candles, the chart is built only from pump.fun's real trades; nothing is estimated. Binance charts only for the genuine mints in `BINANCE_SOLANA_MINTS`
   (`useChartHistory.js`), with `data-api.binance.vision` as fallback, then the coin's DEX pools.
 - Live ticks only extend real history: no candle from an empty chart, and no flat candle when the price didn't move.
 - Coin table figures are the sources' own (pump.fun `price_change_24h_bps`, `volume_24h_usd`,

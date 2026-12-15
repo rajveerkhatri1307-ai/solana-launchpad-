@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { pickTradingPool } from "../../pickPool";
 
 export const dynamic = "force-dynamic";
 
@@ -13,7 +14,7 @@ export async function GET(request) {
   }
 
   const cached = POOL_CACHE.get(mint);
-  if (cached && Date.now() - cached.ts < 300000) {
+  if (cached && Date.now() - cached.ts < 120000) {
     return NextResponse.json(cached.data);
   }
 
@@ -22,15 +23,11 @@ export async function GET(request) {
 
   try {
     // 1. DexScreener highest-liquidity Solana pair (PumpSwap / Raydium / Meteora / Pump.fun)
-    const dRes = await fetch(`${dexOrigin}/${encodeURIComponent(mint)}`, { cache: "no-store" }).catch(() => null);
-    if (dRes && dRes.ok) {
-      const dj = await dRes.json();
-      const pairs = Array.isArray(dj?.pairs) ? dj.pairs : new Array();
-      const solPairs = pairs
-        .filter((p) => p.chainId === "solana" && p.pairAddress)
-        .sort((a, b) => Number(b.liquidity?.usd || 0) - Number(a.liquidity?.usd || 0));
-
-      const best = solPairs.at(0);
+    const dj = await fetch(`https://api.dexscreener.com/token-pairs/v1/solana/${encodeURIComponent(mint)}`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null);
+    {
+      const best = pickTradingPool(Array.isArray(dj) ? dj : new Array(), mint);
       if (best?.pairAddress) {
         const payload = {
           pool: best.pairAddress,

@@ -1,17 +1,10 @@
 import { NextResponse } from "next/server";
-import { getSolUsd } from "../solUsd";
-import { PublicKey } from "@solana/web3.js";
+import { pickTradingPool } from "../../pickPool";
+import { buildCandlesFromRealTrades } from "../../tradeCandles";
 
 export const dynamic = "force-dynamic";
 
 const CANDLE_CACHE = new Map();
-const PUMP_PROGRAM_ID = new PublicKey("6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P");
-const WSOL_MINT = "So11111111111111111111111111111111111111112";
-const RPC_ENDPOINTS = new Array(
-  "https://" + new Array("solana-rpc", "publicnode", "com").join("."),
-  "https://" + new Array("api", "mainnet-beta", "solana", "com").join(".")
-);
-
 const TF_CONFIG = {
   "15s": { gtType: "minute", gtAgg: 1, bnInt: "1m", pfTf: 1, sec: 15 },
   "30s": { gtType: "minute", gtAgg: 1, bnInt: "1m", pfTf: 1, sec: 30 },
@@ -23,23 +16,6 @@ const TF_CONFIG = {
   "1d": { gtType: "day", gtAgg: 1, bnInt: "1d", pfTf: 1440, sec: 86400 },
 };
 
-async function rpcPost(body) {
-  for (const url of RPC_ENDPOINTS) {
-    try {
-      const r = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-        cache: "no-store",
-      });
-      if (r.ok) {
-        const j = await r.json();
-        if (j && !j.error) return j;
-      }
-    } catch {}
-  }
-  return null;
-}
 
 function sanitizeCandles(rawCandles) {
   const dedup = new Map();
@@ -75,114 +51,6 @@ function sanitizeCandles(rawCandles) {
   return Array.from(dedup.values()).sort((a, b) => a.time - b.time);
 }
 
-async function buildOnChainCandles(mint, poolAddr, tfSec) {
-  try {
-    const mintPk = new PublicKey(mint);
-    const pdaRes = PublicKey.findProgramAddressSync(
-      new Array(Buffer.from("bonding-curve"), mintPk.toBuffer()),
-      PUMP_PROGRAM_ID
-    );
-    const targetAddr = poolAddr && poolAddr !== mint ? poolAddr : pdaRes.at(0).toBase58();
-
-    const [sigsRes, solRes] = await Promise.all(
-      new Array(
-        rpcPost({
-          jsonrpc: "2.0",
-          id: 1,
-          method: "getSignaturesForAddress",
-          params: new Array(targetAddr, { limit: 75 }),
-        }),
-        getSolUsd()
-      )
-    );
-
-    const solUsd = Number(solRes || 0);
-    if (!(solUsd > 0)) return new Array();
-    const sigList = Array.isArray(sigsRes?.result) ? sigsRes.result : new Array();
-    const sigs = sigList.filter((s) => !s.err && s.blockTime).slice(0, 45);
-    if (sigs.length === 0) return new Array();
-
-    const txBatchRes = await Promise.all(
-      sigs.map((s) =>
-        rpcPost({
-          jsonrpc: "2.0",
-          id: 1,
-          method: "getTransaction",
-          params: new Array(s.signature, { encoding: "jsonParsed", maxSupportedTransactionVersion: 0 }),
-        })
-      )
-    );
-
-    const trades = new Array();
-    for (const item of txBatchRes) {
-      const tx = item?.result;
-      if (!tx || !tx.blockTime || tx.meta?.err) continue;
-
-      const preBals = Array.isArray(tx.meta?.preBalances) ? tx.meta.preBalances : new Array();
-      const postBals = Array.isArray(tx.meta?.postBalances) ? tx.meta.postBalances : new Array();
-      let solDelta = Math.abs(Number(postBals.at(0) || 0) - Number(preBals.at(0) || 0)) / 1e9;
-
-      const preToksAll = Array.isArray(tx.meta?.preTokenBalances) ? tx.meta.preTokenBalances : new Array();
-      const postToksAll = Array.isArray(tx.meta?.postTokenBalances) ? tx.meta.postTokenBalances : new Array();
-
-      const preWsol = preToksAll.filter((b) => b.mint === WSOL_MINT);
-      const postWsol = postToksAll.filter((b) => b.mint === WSOL_MINT);
-      for (const pw of postWsol) {
-        const prev = preWsol.find((x) => x.accountIndex === pw.accountIndex);
-        const diff = Math.abs(Number(pw.uiTokenAmount?.uiAmount || 0) - Number(prev?.uiTokenAmount?.uiAmount || 0));
-        if (diff > solDelta) solDelta = diff;
-      }
-
-      if (solDelta < 0.001) continue;
-
-      let maxTokDelta = 0;
-      const preToks = preToksAll.filter((b) => b.mint === mint);
-      const postToks = postToksAll.filter((b) => b.mint === mint);
-      for (const pt of postToks) {
-        const prev = preToks.find((x) => x.accountIndex === pt.accountIndex);
-        const diff = Math.abs(Number(pt.uiTokenAmount?.uiAmount || 0) - Number(prev?.uiTokenAmount?.uiAmount || 0));
-        if (diff > maxTokDelta) maxTokDelta = diff;
-      }
-
-      if (maxTokDelta > 0) {
-        const execPriceUsd = (solDelta / maxTokDelta) * solUsd;
-        if (execPriceUsd > 0 && Number.isFinite(execPriceUsd)) {
-          trades.push({
-            time: Number(tx.blockTime),
-            price: execPriceUsd,
-            volume: solDelta * solUsd,
-          });
-        }
-      }
-    }
-
-    trades.sort((a, b) => a.time - b.time);
-    const buckets = new Map();
-    for (const tr of trades) {
-      const bucketTs = Math.floor(tr.time / tfSec) * tfSec;
-      const existing = buckets.get(bucketTs);
-      if (!existing) {
-        buckets.set(bucketTs, {
-          time: bucketTs,
-          open: tr.price,
-          high: tr.price,
-          low: tr.price,
-          close: tr.price,
-          volume: tr.volume,
-        });
-      } else {
-        existing.high = Math.max(existing.high, tr.price);
-        existing.low = Math.min(existing.low, tr.price);
-        existing.close = tr.price;
-        existing.volume += tr.volume;
-      }
-    }
-
-    return sanitizeCandles(Array.from(buckets.values()));
-  } catch {
-    return new Array();
-  }
-}
 export async function GET(request) {
   const { searchParams } = new URL(request.url);
   const mint = String(searchParams.get("mint") || "").trim();
@@ -235,20 +103,16 @@ export async function GET(request) {
   let poolAddr = pair && pair !== mint ? pair : "";
   if (!poolAddr) {
     try {
-      const dRes = await fetch(`${dexOrigin}/${encodeURIComponent(mint)}`, { cache: "no-store" });
+      const dRes = await fetch(`https://api.dexscreener.com/token-pairs/v1/solana/${encodeURIComponent(mint)}`, { cache: "no-store" });
       if (dRes.ok) {
-        const dJson = await dRes.json();
-        const pairs = Array.isArray(dJson?.pairs) ? dJson.pairs : new Array();
-        const bestPair = pairs
-          .filter((p) => p.chainId === "solana")
-          .sort((a, b) => Number(b.liquidity?.usd || 0) - Number(a.liquidity?.usd || 0))
-          .at(0);
+        const bestPair = pickTradingPool(await dRes.json(), mint);
         if (bestPair?.pairAddress) poolAddr = bestPair.pairAddress;
       }
     } catch {}
   }
 
-  if (poolAddr && poolAddr !== mint) {
+  // GeckoTerminal has no candles under 1 minute: 15s/30s come only from real trades
+  if (poolAddr && poolAddr !== mint && cfg.sec >= 60) {
     try {
       const oRes = await fetch(
         `${gtOrigin}/pools/${encodeURIComponent(poolAddr)}/ohlcv/${cfg.gtType}?aggregate=${cfg.gtAgg}&limit=1000&token=${encodeURIComponent(mint)}`,
@@ -277,37 +141,31 @@ export async function GET(request) {
     } catch {}
   }
 
+  // Last resort: candles built only from pump.fun's real swaps (its own USD price per trade).
+  // pump.fun's old candle endpoint is gone (404); nothing here is estimated or filled in.
   try {
-    const pfRes = await fetch(
-      `${pfV3}/candlesticks/${encodeURIComponent(mint)}?offset=0&limit=500&timeframe=${cfg.pfTf}`,
-      { headers: { Accept: "application/json" }, cache: "no-store" }
-    );
-    if (pfRes.ok) {
-      const pfRows = await pfRes.json();
-      if (Array.isArray(pfRows) && pfRows.length > 0) {
-        const candles = sanitizeCandles(
-          pfRows.map((r) => ({
-            time: Math.floor(Number(r.timestamp || 0) / (r.timestamp > 1e12 ? 1000 : 1)),
-            open: Number(r.open || 0),
-            high: Number(r.high || 0),
-            low: Number(r.low || 0),
-            close: Number(r.close || 0),
-            volume: Number(r.volume || 0),
-          }))
-        );
-        if (candles.length > 0) {
-          CANDLE_CACHE.set(cacheKey, { data: candles, source: "pumpfun", ts: Date.now() });
-          return NextResponse.json({ candles, source: "pumpfun" });
-        }
+    const trades = new Array();
+    let cursor = "";
+    for (let page = 0; page < 5; page++) {
+      const url = `${pfV3}/trades/solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/${encodeURIComponent(mint)}?limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
+      const r = await fetch(url, { headers: { Accept: "application/json", Origin: "https://pump.fun" }, cache: "no-store" });
+      if (!r.ok) break;
+      const j = await r.json();
+      const rows = Array.isArray(j?.trades) ? j.trades : new Array();
+      for (const t of rows) {
+        const price = Number(t?.priceUsd);
+        const time = Math.floor(Number(t?.blockTimeMs || 0) / 1000);
+        if (price > 0 && time > 0) trades.push({ time, price, usd: Number(t?.valueUsd || 0) });
       }
+      cursor = j?.cursor || j?.nextCursor || "";
+      if (!cursor || rows.length < 100) break;
+    }
+    const candles = sanitizeCandles(buildCandlesFromRealTrades(trades, cfg.sec));
+    if (candles.length > 0) {
+      CANDLE_CACHE.set(cacheKey, { data: candles, source: "pumpfun_trades", ts: Date.now() });
+      return NextResponse.json({ candles, source: "pumpfun_trades" });
     }
   } catch {}
-
-  const rpcCandles = await buildOnChainCandles(mint, poolAddr, cfg.sec);
-  if (rpcCandles.length > 0) {
-    CANDLE_CACHE.set(cacheKey, { data: rpcCandles, source: "solana_onchain", ts: Date.now() });
-    return NextResponse.json({ candles: rpcCandles, source: "solana_onchain" });
-  }
 
   return NextResponse.json({ candles: new Array(), source: "none" });
 }

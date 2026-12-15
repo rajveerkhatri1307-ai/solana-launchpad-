@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { PublicKey } from "@solana/web3.js";
+import { pickTradingPool } from "./pickPool";
 
 const PUMP_PROGRAM_ID = new PublicKey("6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P");
 
@@ -41,7 +42,8 @@ export function applyLiveTickToCandles(prevCandles, price, tf = "1m", volumeDelt
   if (currentBucket > last.time) {
     // A polled price that has not moved is not a trade: no flat candle for a quiet minute
     if (p === last.close && !(volumeDelta > 0)) return prevCandles;
-    const openPrice = last.close > 0 ? last.close : p;
+    // A new candle starts at the first price seen in it (not the previous close)
+    const openPrice = p;
     copy.push({
       time: currentBucket,
       open: openPrice,
@@ -77,6 +79,13 @@ export function useLiveCandleStream({ addr, symbol, pair, isSolana, onTick }) {
       const bnSol = "https://" + ["api", "binance", "com"].join(".") + "/api/v3/ticker/price?symbol=SOLUSDT";
 
       if (addr.endsWith("pump")) {
+        let curvePair = null;
+        try {
+          curvePair = PublicKey.findProgramAddressSync(
+            [Buffer.from("bonding-curve"), new PublicKey(addr).toBuffer()],
+            PUMP_PROGRAM_ID
+          )[0].toBase58();
+        } catch {}
         try {
           const wsUrl = "wss://" + ["api", "mainnet-beta", "solana", "com"].join(".");
           ws = new WebSocket(wsUrl);
@@ -108,12 +117,16 @@ export function useLiveCandleStream({ addr, symbol, pair, isSolana, onTick }) {
               if (bin.length < 49) return;
               const bytes = new Uint8Array(bin.length);
               for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+              // A curve priced in another token (pump.fun custom pair) is not SOL: skip it here
+              if (bytes.length >= 114 && bytes.subarray(82, 114).some((x) => x !== 0)) return;
+              // Only when the chart shows this curve: a graduated coin's chart is another pool
+              if (pair && curvePair && pair !== curvePair) return;
               const vTok = readU64LE(bytes, 8) / 1e6;
               const vSol = readU64LE(bytes, 16) / 1e9;
               const complete = bytes[48] === 1;
               if (solUsd > 0 && !complete && vTok > 0 && vSol > 0 && typeof onTickRef.current === "function") {
                 const p = (vSol / vTok) * solUsd;
-                onTickRef.current({ price: p, mcap: Math.round(p * 1e9) });
+                onTickRef.current({ price: p, mcap: Math.round(p * (readU64LE(bytes, 40) / 1e6 || 1e9)) });
               }
             } catch {}
           };
@@ -135,11 +148,7 @@ export function useLiveCandleStream({ addr, symbol, pair, isSolana, onTick }) {
             const j = await dRes.json();
             const pairs = Array.isArray(j?.pairs) ? j.pairs : [];
             // The pool the chart shows, so live prices match its candles; else the deepest one
-            const best =
-              (pair && pairs.find((p) => p.pairAddress === pair)) ||
-              pairs
-                .filter((p) => p.chainId === "solana")
-                .sort((a, b) => Number(b.liquidity?.usd || 0) - Number(a.liquidity?.usd || 0))[0];
+            const best = (pair && pairs.find((p) => p.pairAddress === pair)) || pickTradingPool(pairs, addr);
 
             const p = Number(best?.priceUsd || 0);
             // Real SOL/USD from the pool itself when Binance is unreachable
