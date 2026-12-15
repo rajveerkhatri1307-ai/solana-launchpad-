@@ -444,7 +444,7 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, isWatched, isCopied, cre
 
       {show1h && (
         <td className={`py-2.5 px-3 text-left font-medium hidden sm:table-cell ${h1 >= 0 ? "text-emerald-400" : "text-red-400"}`}>
-          {hasLiveStats && h1Known ? `${h1 >= 0 ? "+" : ""}${h1.toFixed(1)}%` : "—"}
+          {hasLiveStats && h1Known ? `${h1 >= 0 ? "+" : ""}${h1.toFixed(2)}%` : "—"}
         </td>
       )}
 
@@ -463,7 +463,7 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, isWatched, isCopied, cre
                 : "text-red-400"
             }`}
           >
-            {`${up24 ? "+" : ""}${h24.toLocaleString("en-US", { maximumFractionDigits: Math.abs(h24) >= 100 ? 0 : 1 })}%`}
+            {`${up24 ? "+" : ""}${h24.toLocaleString("en-US", Math.abs(h24) >= 100 ? { minimumFractionDigits: 1, maximumFractionDigits: 1 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`}
           </span>
         ) : (
           <span className="text-emerald-200/30">—</span>

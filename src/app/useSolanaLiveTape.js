@@ -80,6 +80,9 @@ export function useSolanaLiveTape(visibleCoins = [], solUsdPrice = 0, onOnchainT
             const bytes = new Uint8Array(bin.length);
             for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
 
+            // Curves priced in another token (pump.fun custom pairs) are left to the server,
+            // which knows that token's price; only SOL curves are priced here
+            if (bytes.length >= 114 && bytes.subarray(82, 114).some((x) => x !== 0)) return;
             const vTok = readU64LE(bytes, 8) / 1e6;
             const vSol = readU64LE(bytes, 16) / 1e9;
             const realSol = readU64LE(bytes, 32) / 1e9; // SOL actually in the curve
@@ -88,7 +91,7 @@ export function useSolanaLiveTape(visibleCoins = [], solUsdPrice = 0, onOnchainT
             const solUsd = solPriceRef.current;
             if (solUsd > 0 && !complete && vTok > 0 && vSol > 0 && typeof callbackRef.current === "function") {
               const exactPriceUsd = (vSol / vTok) * solUsd;
-              const exactMcapUsd = Math.round(exactPriceUsd * 1e9);
+              const exactMcapUsd = Math.round(exactPriceUsd * (readU64LE(bytes, 40) / 1e6 || 1e9));
               callbackRef.current({
                 [mint]: {
                   priceUsd: exactPriceUsd,

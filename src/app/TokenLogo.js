@@ -18,6 +18,40 @@ function rewriteIpfsUrl(raw) {
   return s.startsWith("http") ? s : "";
 }
 
+const LOGO_WAITERS = new Map(); // mint -> [resolve]
+let logoTimer = null;
+function lookupMintLogo(mint) {
+  if (RESOLVED_MINT_LOGOS.has(mint)) return Promise.resolve(RESOLVED_MINT_LOGOS.get(mint));
+  return new Promise((resolve) => {
+    if (!LOGO_WAITERS.has(mint)) LOGO_WAITERS.set(mint, []);
+    LOGO_WAITERS.get(mint).push(resolve);
+    if (logoTimer) return;
+    logoTimer = setTimeout(async () => {
+      logoTimer = null;
+      const all = Array.from(LOGO_WAITERS.keys());
+      for (let i = 0; i < all.length; i += 30) {
+        const batch = all.slice(i, i + 30);
+        const found = {};
+        try {
+          const r = await fetch(`https://api.dexscreener.com/latest/dex/tokens/${batch.join(",")}`);
+          const j = r.ok ? await r.json() : null;
+          for (const p of j?.pairs || []) {
+            const m = p?.baseToken?.address;
+            const img = p?.info?.imageUrl;
+            if (m && img && img.startsWith("http") && !found[m]) found[m] = img;
+          }
+        } catch {}
+        for (const m of batch) {
+          const img = found[m] || "";
+          RESOLVED_MINT_LOGOS.set(m, img); // remembered even when empty: no repeat lookups
+          (LOGO_WAITERS.get(m) || []).forEach((fn) => fn(img));
+          LOGO_WAITERS.delete(m);
+        }
+      }
+    }, 400);
+  });
+}
+
 export default function TokenLogo({ src, mint = "", symbol = "SP", sizeClass = "w-8 h-8 rounded-lg text-xs" }) {
   const cleanMint = String(mint || "").trim();
   const isSolanaMint = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(cleanMint);
@@ -44,22 +78,11 @@ export default function TokenLogo({ src, mint = "", symbol = "SP", sizeClass = "
     let cancelled = false;
 
     if (isSolanaMint) {
-      const dexApi = "https://" + ["api", "dexscreener", "com"].join(".") + `/latest/dex/tokens/${cleanMint}`;
-
-      fetch(dexApi)
-        .then((r) => (r.ok ? r.json() : null))
-        .then((j) => {
-          if (cancelled) return null;
-          const img = (j?.pairs || []).find((p) => p?.info?.imageUrl)?.info?.imageUrl || "";
-          if (img && img.startsWith("http")) {
-            RESOLVED_MINT_LOGOS.set(cleanMint, img);
-            setFetchedLogo(img);
-          }
-          // No GeckoTerminal lookup here: its small per-visitor allowance is kept for the charts.
-          // The CDN fallbacks and /api/logo-proxy below cover the rest.
-          return null;
-        })
-        .catch(() => {});
+      // One DexScreener request per 30 logos (not one per logo), so the table's live
+      // price requests stay well inside DexScreener's 300-a-minute limit
+      lookupMintLogo(cleanMint).then((img) => {
+        if (!cancelled && img) setFetchedLogo(img);
+      });
     } else if (symUpper.length >= 2) {
       const cgSearch = "https://" + ["api", "coingecko", "com"].join(".") + `/api/v3/search?query=${encodeURIComponent(symUpper)}`;
       fetch(cgSearch)

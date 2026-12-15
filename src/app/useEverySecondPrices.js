@@ -28,6 +28,7 @@ export function useEverySecondPrices(visibleCoins = [], onPriceUpdates) {
   const callbackRef = useRef(onPriceUpdates);
   const inFlightRef = useRef(false);
   const cycleRef = useRef(0);
+  const cursorRef = useRef(0);
 
   coinsRef.current = visibleCoins;
   callbackRef.current = onPriceUpdates;
@@ -39,16 +40,22 @@ export function useEverySecondPrices(visibleCoins = [], onPriceUpdates) {
       if (inFlightRef.current) return;
       if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
 
-      const solanaMints = Array.from(
+      // Every row on the page, not just the first 30: DexScreener takes 30 tokens per
+      // request, so each second fetches the next batch in turn (100 rows = every 4s)
+      const allMints = Array.from(
         new Set(
           (coinsRef.current || [])
             .filter((c) => !c?.chainId || c.chainId === "solana")
             .map((c) => c?.baseToken?.address || "")
             .filter((addr) => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(addr))
         )
-      ).slice(0, 30);
-
-      if (solanaMints.length === 0) return;
+      );
+      if (allMints.length === 0) return;
+      const batches = [];
+      for (let i = 0; i < allMints.length; i += 30) batches.push(allMints.slice(i, i + 30));
+      const batch = batches[cursorRef.current % batches.length];
+      cursorRef.current = (cursorRef.current + 1) % batches.length;
+      const solanaMints = batch;
 
       inFlightRef.current = true;
       cycleRef.current += 1;
@@ -56,17 +63,41 @@ export function useEverySecondPrices(visibleCoins = [], onPriceUpdates) {
       try {
         const updates = {};
 
-        // 1. Every 1.0s: Fetch exact live DEX prices for all visible Solana coins
-        const dRes = await fetch(`${dexOrigin}/${solanaMints.join(",")}`, { cache: "no-store" }).catch(() => null);
-        if (dRes && dRes.ok) {
-          const dJson = await dRes.json();
-          const best = new Map(); // deepest pool per token
-          (dJson?.pairs || []).forEach((pair) => {
+        // 1. Every second: exact live DEX prices for the next 30 coins on the page
+        // Two DexScreener views of the same 30 coins: tokens/v1 always covers every coin (one
+        // pool each, sometimes its old bonding curve), latest/dex lists more pools but stops
+        // at 30 pools in all. Each coin then uses the pool where it is trading right now.
+        const [v1, all] = await Promise.all([
+          fetch(`https://api.dexscreener.com/tokens/v1/solana/${batch.join(",")}`, { cache: "no-store" })
+            .then((r) => (r.ok ? r.json() : null))
+            .catch(() => null),
+          fetch(`${dexOrigin}/${batch.join(",")}`, { cache: "no-store" })
+            .then((r) => (r.ok ? r.json() : null))
+            .catch(() => null),
+        ]);
+        const pairs = [...(Array.isArray(v1) ? v1 : []), ...(all?.pairs || [])];
+        if (pairs.length > 0) {
+          const best = new Map(); // most-traded pool per token
+          // Pool where the price is being set now: most trades in the last hour (a graduated
+          // coin's old bonding curve has none), then 24h volume
+          const score = (p) => [
+            Number(p.txns?.h1?.buys || 0) + Number(p.txns?.h1?.sells || 0),
+            Number(p.volume?.h24 || 0) + Number(p.liquidity?.usd || 0) / 1e6,
+          ];
+          pairs.forEach((pair) => {
             if (pair.chainId !== "solana") return;
             const mint = pair?.baseToken?.address;
+            if (!solanaMints.includes(mint)) return; // the coin must be the pool's base token
+            // Pools with almost no money in them don't set a price (a $0 side pool can show
+            // anything); bonding curves report no liquidity figure and still count
+            if (pair.liquidity?.usd != null && Number(pair.liquidity.usd) < 500) return;
             const p = Number(pair?.priceUsd || 0);
             if (!mint || !(p > 0) || !Number.isFinite(p)) return;
-            if (!best.has(mint) || Number(pair.liquidity?.usd || 0) > Number(best.get(mint).liquidity?.usd || 0)) best.set(mint, pair);
+            const cur = best.get(mint);
+            if (!cur) return best.set(mint, pair);
+            const [va, la] = score(pair);
+            const [vb, lb] = score(cur);
+            if (va > vb || (va === vb && la > lb)) best.set(mint, pair);
           });
           best.forEach((pair, mint) => {
             const p = Number(pair.priceUsd);
