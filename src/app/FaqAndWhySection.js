@@ -1,51 +1,99 @@
 "use client";
 
 import React, { useState } from "react";
-import { ShieldCheck, Zap, Sparkles, Lock, ChevronDown, CheckCircle2 } from "lucide-react";
+import { ShieldCheck, Zap, Sparkles, Lock, ChevronDown, CheckCircle2, Coins, GraduationCap, LineChart } from "lucide-react";
 
 const WHY_CARDS = [
   {
-    title: "Flat 0.01 SOL Launch Fee",
-    desc: "No hidden bonding curve taxes or revenue cuts. Keep 100% of your 1,000,000,000 token supply at creation.",
+    title: "Launch for ~$2.50",
+    desc: "About 0.044 SOL, including your $1 first buy. One wallet approval, live on Meteora in seconds, no liquidity needed.",
     icon: Zap,
   },
   {
-    title: "100% Self-Custodial Security",
-    desc: "We never touch your private keys or hold user funds. Mint & Freeze authorities are permanently revoked at genesis.",
+    title: "Creators Earn Forever",
+    desc: "Half of every trading fee, a free 5% of supply at graduation, and half of the locked pool's fees for as long as the coin trades.",
+    icon: Coins,
+  },
+  {
+    title: "Rug-Proof by Design",
+    desc: "No mint or freeze authority, SOL locked in the curve before graduation, and graduated liquidity permanently locked. Nobody can pull it.",
     icon: ShieldCheck,
   },
   {
-    title: "24 Pro Creator & Whale Tools",
-    desc: "Scan top-10 whale concentration, burn supply, batch-airdrop to 12 wallets per tx, and reclaim locked SOL rent.",
+    title: "Fast Graduation",
+    desc: "Coins graduate at about $1,600 market cap into a real Meteora pool, tradable in Phantom, Trust, Jupiter and on DexScreener.",
+    icon: GraduationCap,
+  },
+  {
+    title: "Real Charts Only",
+    desc: "Candles from Binance, GeckoTerminal, DexScreener and on-chain trades. Never estimated or made-up prices, down to 15-second candles.",
+    icon: LineChart,
+  },
+  {
+    title: "100+ Pro Tools & AI Copilot",
+    desc: "Safety scans, holder maps, airdrops, burns and more, plus an AI copilot that checks coins and answers questions live.",
     icon: Sparkles,
   },
   {
-    title: "Institutional Live DEX Charts",
-    desc: "Track 2,500+ Solana & global markets with real-time candlesticks, liquidity grades, and instant price alerts.",
+    title: "100% Non-Custodial",
+    desc: "We never hold your keys or funds. Every transaction is built in your browser, simulated first, then signed in your own wallet.",
     icon: Lock,
+  },
+  {
+    title: "Fair for Buyers",
+    desc: "Smooth curve pricing, a minimum creator buy, and coin-quality checks that hide fake market caps and unbacked gains.",
+    icon: CheckCircle2,
   },
 ];
 
 const FAQS = [
   {
-    q: "How much does it cost to create a Solana SPL token on pump.royal?",
-    a: "It costs a flat 0.01 SOL platform fee plus ~0.017 SOL in standard Solana network rent (~0.03 SOL total in your wallet). There are zero hidden fees.",
+    q: "How much does it cost to launch a coin?",
+    a: "About 0.044 SOL (~$2.50) in total: ~0.015 SOL of Solana account rent, the 0.01 SOL launch fee, and your own first buy of at least $1, which gets you about 634,000 tokens. You don't need to add any liquidity.",
   },
   {
-    q: "Are Mint and Freeze authorities automatically revoked?",
-    a: "Yes. Every token created on pump.royal permanently revokes both Mint Authority and Freeze Authority inside the exact same atomic transaction—protecting buyers from supply inflation or wallet freezes.",
+    q: "How does the bonding curve work?",
+    a: "Every coin starts at about $1,560 market cap on a Meteora bonding curve. Buyers buy from the curve and sellers sell back to it, so the price moves smoothly with demand. All the SOL people pay stays locked in the curve until graduation.",
   },
   {
-    q: "How do I add liquidity so people can trade my new coin?",
-    a: "Once your 1,000,000,000 tokens land in your wallet, you can pair them with SOL on Raydium or Meteora using our Initial LP & Market Cap Simulator inside the 24 Pro Tools suite.",
+    q: "What is graduation?",
+    a: "When buyers have put in about 13 SOL, the coin reaches about $1,600 market cap and Meteora automatically moves it into a normal Meteora DAMM v2 pool. That pool's liquidity is permanently locked, half for pump.royal and half for the creator, and it trades in every Solana wallet and on DexScreener.",
   },
   {
-    q: "How does the 24 Pro Tools Pass work?",
-    a: "You can preview all 24 tools for free and unlock unlimited access for 6 Months (0.015 SOL) or 1 Year (0.02 SOL) directly from your connected Solana wallet.",
+    q: "What does the creator get?",
+    a: "Half of every trading fee from the first trade (claim it on My Coins), a free 5% of the supply at graduation (claim it on Jupiter Lock, linked from My Coins), and half of the graduated pool's trading fees for as long as the coin trades.",
+  },
+  {
+    q: "What are the fees for traders?",
+    a: "1% on each buy or sell, both on the curve and in the graduated pool. Meteora keeps 20% of that fee; the rest is split equally between the creator and pump.royal.",
+  },
+  {
+    q: "Can a creator rug pull?",
+    a: "Not the usual way. There's no mint or freeze authority, so nobody can print tokens or freeze wallets. Before graduation the SOL is locked inside the curve, and after graduation the pool's liquidity is permanently locked. A creator can still sell the tokens they bought or received, like anyone else.",
+  },
+  {
+    q: "Can I sell my 5% after graduation?",
+    a: "Yes. Right after graduation the pool holds the SOL raised from buyers, so a 5% share can be sold straight away (about $70 at once, more when sold gradually or while people are buying). Use the Simulators above to see the value at any market cap.",
+  },
+  {
+    q: "Which wallets can I use, and how do I get SOL?",
+    a: "Phantom, Solflare, Trust Wallet, Backpack and other Solana wallets. In India, you can buy SOL with UPI in wallets such as Trust Wallet, or on an exchange, then send it to your wallet.",
+  },
+  {
+    q: "What is King of the Hill?",
+    a: "Pay 1 SOL to put a coin on the throne banner on the Market page and Pro Hub for 24 hours. Claims are read from the blockchain and queued, so every visitor sees the current king.",
+  },
+  {
+    q: "How does the Tools pass work?",
+    a: "You can preview all 100+ tools for free. A pass unlocks them for 6 months (0.015 SOL) or 1 year (0.02 SOL), paid from your wallet and verified on-chain.",
+  },
+  {
+    q: "Are the charts and prices real?",
+    a: "Yes. Every chart, sparkline and price comes from Binance, GeckoTerminal, DexScreener, pump.fun or on-chain trades. If a coin has no real data yet, we show a loading or empty state instead of an estimate.",
   },
   {
     q: "Does pump.royal ever hold my funds or private keys?",
-    a: "Never. pump.royal is a 100% non-custodial software interface—every transaction is constructed in your browser and signed directly inside Phantom, Solflare, or Backpack.",
+    a: "Never. Every transaction is built in your browser, simulated before you sign, and signed in your own wallet. We can't move your funds.",
   },
 ];
 
@@ -60,7 +108,7 @@ export default function FaqAndWhySection() {
           <h2 className="font-black text-sm text-white flex items-center gap-1.5">
             <CheckCircle2 className="w-4 h-4 text-emerald-400" /> Why Choose pump.royal?
           </h2>
-          <span className="text-[10px] font-bold text-emerald-400">Verified Non-Custodial Studio</span>
+          <span className="text-[10px] font-bold text-emerald-400">Launch · Trade · Earn</span>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
