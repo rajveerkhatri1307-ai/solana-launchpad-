@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import LiveCoinPreview from "./LiveCoinPreview";
 import { getTreasuryPubkey as getSiteTreasury } from "./treasury";
 import { throneMemoIx } from "./KingSpotlight";
 import {
@@ -122,6 +123,7 @@ export default function CreateModal({ onClose, onOpenMyCoins }) {
   );
 
   const effectiveLogo = uploadedLogo || imageUrl.trim() || themedPreviewUrl;
+  const activeTheme = LOGO_THEMES.find((t) => t.id === logoTheme) || LOGO_THEMES[0];
 
   useEffect(() => {
     fetch("/api/curve", { cache: "no-store" })
@@ -343,7 +345,7 @@ export default function CreateModal({ onClose, onOpenMyCoins }) {
 
   return (
     <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 overflow-y-auto">
-      <div className="bg-[#08130e] border border-emerald-500/40 rounded-2xl max-w-lg w-full p-5 shadow-2xl relative my-auto max-h-[92vh] overflow-y-auto">
+      <div className="bg-[#08130e] border border-emerald-500/40 rounded-2xl max-w-4xl w-full p-5 shadow-2xl shadow-emerald-900/30 relative my-auto max-h-[94vh] overflow-y-auto">
         <button
           type="button"
           onClick={onClose}
@@ -353,8 +355,18 @@ export default function CreateModal({ onClose, onOpenMyCoins }) {
         </button>
 
         {createdMint ? (
-          <div className="text-center space-y-4 py-4">
-            <CheckCircle2 className="w-12 h-12 text-emerald-400 mx-auto" />
+          <div className="text-center space-y-4 py-4 max-w-lg mx-auto">
+            <div className="max-w-[300px] mx-auto">
+              <LiveCoinPreview
+                logo={effectiveLogo}
+                name={name.trim()}
+                symbol={symbol.trim()}
+                accent={activeTheme.c1}
+                ring={activeTheme.ring}
+                startMcap={START_MCAP_USD}
+                gradMcap={GRADUATION_MCAP_USD}
+              />
+            </div>
             <h3 className="text-xl font-black text-white">Your coin is live!</h3>
             <p className="text-xs text-emerald-200/75">
               It's trading on its bonding curve right now, in Phantom, Trust and on pump.royal. Your first buy is in your wallet.
@@ -407,6 +419,86 @@ export default function CreateModal({ onClose, onOpenMyCoins }) {
                 <p className="text-[11px] text-emerald-200/65">Bonding curve • tradeable instantly • graduates to Meteora at ~${GRADUATION_MCAP_USD.toLocaleString("en-US")}</p>
               </div>
             </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-[300px_1fr] gap-4 items-start">
+              {/* Left: live animated preview + logo */}
+              <div className="space-y-3 lg:sticky lg:top-0">
+                <LiveCoinPreview
+                  logo={effectiveLogo}
+                  name={name.trim()}
+                  symbol={symbol.trim()}
+                  accent={activeTheme.c1}
+                  ring={activeTheme.ring}
+                  startMcap={START_MCAP_USD}
+                  gradMcap={GRADUATION_MCAP_USD}
+                  firstBuyTokens={estTokens}
+                />
+                {/* Logo studio: themed logo, upload (GIFs stay animated) or a link */}
+                <div className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-3 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-bold uppercase text-emerald-200/75">
+                      Logo <span className="text-emerald-200/40 font-normal normal-case">(PNG, JPG or animated GIF)</span>
+                    </span>
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="image/*"
+                      onChange={handlePhotoUpload}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 font-bold text-[10px]"
+                    >
+                      <Upload className="w-3 h-3" />
+                      <span>Upload Photo</span>
+                    </button>
+                  </div>
+
+                  <div>
+                    <div className="space-y-2 min-w-0">
+                      <div className="flex flex-wrap gap-1.5">
+                        {LOGO_THEMES.map((t) => {
+                          const active = !uploadedLogo && !imageUrl.trim() && logoTheme === t.id;
+                          return (
+                            <button
+                              key={t.id}
+                              type="button"
+                              onClick={() => {
+                                setUploadedLogo("");
+                                setImageUrl("");
+                                setLogoTheme(t.id);
+                              }}
+                              className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold border transition ${
+                                active
+                                  ? "bg-emerald-500 text-black border-emerald-400"
+                                  : "bg-[#08130e] text-emerald-200/80 border-emerald-900/70 hover:text-white"
+                              }`}
+                            >
+                              <span>{t.badge}</span>
+                              <span>{t.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <input
+                        value={imageUrl}
+                        onChange={(e) => {
+                          setImageUrl(e.target.value);
+                          if (e.target.value.trim()) setUploadedLogo("");
+                        }}
+                        placeholder="Or paste custom logo image URL (https://...)"
+                        className="w-full bg-[#08130e] border border-emerald-900/60 focus:border-emerald-400 rounded-lg px-2.5 py-1 text-[11px] text-white outline-none"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+              </div>
+
+              {/* Right: details, first buy, boosts, launch */}
+              <div className="space-y-3 min-w-0">
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div>
@@ -580,73 +672,6 @@ export default function CreateModal({ onClose, onOpenMyCoins }) {
               </button>
             </div>
 
-            {/* Bottom Token Logo & Badge Studio (Fixed SVG Namespace + Upload Photo) */}
-            <div className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-3 space-y-2.5">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-bold uppercase text-emerald-200/75">
-                  Token Logo & Badge Studio <span className="text-emerald-200/40 font-normal normal-case">(Optional)</span>
-                </span>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/*"
-                  onChange={handlePhotoUpload}
-                  className="hidden"
-                />
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 font-bold text-[10px]"
-                >
-                  <Upload className="w-3 h-3" />
-                  <span>Upload Photo</span>
-                </button>
-              </div>
-
-              <div className="flex items-center gap-3">
-                <img
-                  src={effectiveLogo}
-                  alt="Token Logo Preview"
-                  className="w-16 h-16 rounded-2xl object-cover border border-emerald-500/40 shrink-0 bg-[#08130e] shadow-lg"
-                />
-                <div className="flex-1 space-y-2 min-w-0">
-                  <div className="flex flex-wrap gap-1.5">
-                    {LOGO_THEMES.map((t) => {
-                      const active = !uploadedLogo && !imageUrl.trim() && logoTheme === t.id;
-                      return (
-                        <button
-                          key={t.id}
-                          type="button"
-                          onClick={() => {
-                            setUploadedLogo("");
-                            setImageUrl("");
-                            setLogoTheme(t.id);
-                          }}
-                          className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold border transition ${
-                            active
-                              ? "bg-emerald-500 text-black border-emerald-400"
-                              : "bg-[#08130e] text-emerald-200/80 border-emerald-900/70 hover:text-white"
-                          }`}
-                        >
-                          <span>{t.badge}</span>
-                          <span>{t.label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <input
-                    value={imageUrl}
-                    onChange={(e) => {
-                      setImageUrl(e.target.value);
-                      if (e.target.value.trim()) setUploadedLogo("");
-                    }}
-                    placeholder="Or paste custom logo image URL (https://...)"
-                    className="w-full bg-[#08130e] border border-emerald-900/60 focus:border-emerald-400 rounded-lg px-2.5 py-1 text-[11px] text-white outline-none"
-                  />
-                </div>
-              </div>
-            </div>
-
             {errorMsg && (
               <div className="bg-red-500/15 border border-red-500/40 text-red-300 text-xs p-2.5 rounded-lg flex items-center gap-2">
                 <AlertTriangle className="w-4 h-4 shrink-0" />
@@ -661,11 +686,14 @@ export default function CreateModal({ onClose, onOpenMyCoins }) {
             <button
               type="submit"
               disabled={busy}
-              className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-black text-xs flex items-center justify-center gap-1.5 transition disabled:opacity-50"
+              className="relative overflow-hidden w-full py-3 rounded-xl bg-gradient-to-r from-emerald-500 via-emerald-400 to-teal-400 hover:brightness-110 text-black font-black text-sm flex items-center justify-center gap-1.5 transition disabled:opacity-50 shadow-lg shadow-emerald-500/25"
             >
+              <span aria-hidden="true" className="lc-btn-shine pointer-events-none absolute inset-y-0 left-0 w-1/4 bg-gradient-to-r from-transparent via-white/60 to-transparent" />
               <Sparkles className="w-4 h-4" />
               <span>{busy ? statusMsg || "Launching..." : solUsd > 0 ? `Launch Coin (~${totalSol.toFixed(3)} SOL total)` : "Launch Coin"}</span>
             </button>
+              </div>
+            </div>
           </form>
         )}
       </div>

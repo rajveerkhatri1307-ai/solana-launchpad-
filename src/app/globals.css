@@ -108,3 +108,24 @@ body {
 @keyframes ambDrift { 0%,100% { transform: translate3d(-6%,0,0) scale(1) } 50% { transform: translate3d(6%,3%,0) scale(1.12) } }
 @keyframes ambEmber { 0% { transform: translate3d(0,0,0) scale(.6); opacity: 0 } 12% { opacity: 1 } 80% { opacity: .8 } 100% { transform: translate3d(18px,-78vh,0) scale(1); opacity: 0 } }
 @media (prefers-reduced-motion: reduce) { .amb-root > * { animation: none !important; } }
+
+/* Launch form: live animated coin preview (transform/opacity only) */
+.lc-float { animation: lcFloat 3.6s ease-in-out infinite; }
+.lc-tilt { animation: lcTilt 7s ease-in-out infinite; }
+.lc-ring { animation: lcSpin 9s linear infinite; }
+.lc-ring-rev { animation: lcSpin 14s linear infinite reverse; }
+.lc-glow { animation: lcGlow 2.8s ease-in-out infinite; }
+.lc-shine { animation: lcShine 3.2s ease-in-out infinite; }
+.lc-orbit { animation: lcSpin 6s linear infinite; }
+.lc-orbit-slow { animation: lcSpin 11s linear infinite reverse; }
+.lc-spark { animation: lcSpark 2.6s ease-out infinite; }
+.lc-btn-shine { animation: lcShine 2.6s ease-in-out infinite; }
+@keyframes lcFloat { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
+@keyframes lcTilt { 0%, 100% { transform: rotate(-4deg) scale(1); } 50% { transform: rotate(4deg) scale(1.04); } }
+@keyframes lcSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+@keyframes lcGlow { 0%, 100% { opacity: 0.45; transform: scale(0.92); } 50% { opacity: 0.95; transform: scale(1.08); } }
+@keyframes lcShine { 0% { transform: translateX(-160%) skewX(-20deg); } 55%, 100% { transform: translateX(260%) skewX(-20deg); } }
+@keyframes lcSpark { 0% { transform: translateY(0) scale(0.4); opacity: 0; } 20% { opacity: 1; } 100% { transform: translateY(-46px) scale(1); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .lc-float, .lc-tilt, .lc-ring, .lc-ring-rev, .lc-glow, .lc-shine, .lc-orbit, .lc-orbit-slow, .lc-spark, .lc-btn-shine { animation: none; }
+}
