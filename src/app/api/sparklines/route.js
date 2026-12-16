@@ -299,7 +299,7 @@ async function runBackfill() {
 }
 
 // ---------- 3. pump.fun trades ----------
-async function pumpTrades(addr, maxPages = 3) {
+async function pumpTrades(addr, maxPages = 3, startCursor = "") {
   const pool = POOLS.get(addr);
   // pump.fun's feed names its venues, not DexScreener's pool ids: "pump" is the bonding curve,
   // "pump_amm" is PumpSwap. Other DEX pools (Meteora, Raydium...) are not in this feed.
@@ -308,7 +308,8 @@ async function pumpTrades(addr, maxPages = 3) {
   if (!venue) return [];
   const out = [];
   const cutoff = nowSec() - DAY_SEC;
-  let cursor = "";
+  let cursor = startCursor;
+  let reachedStart = false;
   for (let page = 0; page < maxPages; page++) {
     const j = await getJson(`${PUMP_TRADES}${encodeURIComponent(addr)}?limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`, PUMP_HEADERS);
     const rows = Array.isArray(j?.trades) ? j.trades : [];
@@ -320,10 +321,17 @@ async function pumpTrades(addr, maxPages = 3) {
       // only the coin's line pool; a coin still on its curve has only curve trades
       if (t?.venue === venue && time >= cutoff && price > 0 && Number.isFinite(price)) out.push({ t: time, c: price });
     }
+    if (!j) break; // refused: keep the cursor so the next pass carries on from here
     cursor = j?.cursor || "";
-    if (!cursor || rows.length < 100 || oldest < cutoff) break;
+    if (!cursor || rows.length < 100 || oldest < cutoff) {
+      reachedStart = true;
+      cursor = "";
+      break;
+    }
     if (maxPages > 3) await sleep(150);
   }
+  out.cursor = cursor;
+  out.reachedStart = reachedStart;
   return out;
 }
 
@@ -344,21 +352,32 @@ async function tradeWorker() {
         await choosePools([addr]);
         if (!POOLS.has(addr)) continue;
       }
-      const entry = TRADES.get(addr);
-      const deep = Boolean(entry?.pts?.length) && Date.now() - (entry.deepTs || 0) > 30 * 60000;
-      const rows = await pumpTrades(addr, deep ? 30 : 3).catch(() => []);
-      // keep earlier fetched trades too, so the line grows instead of shrinking to the last pages;
-      // one real price per minute (the minute's last trade) is plenty for a 24h line
-      const byMin = new Map();
-      for (const r of last24h([...(entry?.pts || []).map(([t, c]) => ({ t, c })), ...rows])) byMin.set(Math.floor(r.t / 60), r);
-      const merged = [...byMin.values()];
+      let entry = TRADES.get(addr);
+      // Not looked at for 30+ min: the read back through the day starts again from now
+      if (entry && Date.now() - entry.ts > 30 * 60000) entry = { ...entry, back: "", backDone: false };
+      // Quick pass: the newest 300 trades. Back pass: 30 more pages back in time from where the
+      // previous one stopped, repeated until the whole day is covered (busy coins: 10,000+ trades)
+      const back = Boolean(entry?.pts?.length) && !entry.backDone;
+      const rows = await pumpTrades(addr, back ? 30 : 3, back ? entry.back || "" : "").catch(() => []);
+      const quickDone = !back && rows.reachedStart; // a young or quiet coin: 300 trades were its whole day
+      // keep earlier fetched trades too, so the line grows instead of shrinking to the last pages.
+      // One real price per minute (that minute's last trade) for older hours; every 10 s for the
+      // last hour, so a coin a few minutes old still shows its real moves (at most ~1,800 points).
+      const recent = nowSec() - 3600;
+      const byBucket = new Map();
+      for (const r of last24h([...(entry?.pts || []).map(([t, c]) => ({ t, c })), ...rows])) {
+        byBucket.set(r.t >= recent ? `s${Math.floor(r.t / 10)}` : `m${Math.floor(r.t / 60)}`, r);
+      }
+      const merged = [...byBucket.values()].sort((a, b) => a.t - b.t);
       TRADES.set(addr, {
-        pts: merged.slice(-1500).map((r) => [r.t, r.c]),
+        pts: merged.slice(-2000).map((r) => [r.t, r.c]),
         ts: Date.now(),
-        deepTs: deep && rows.length ? Date.now() : entry?.deepTs || 0,
+        // where the next back pass starts: after this pass, or after the first quick pass
+        back: back ? rows.cursor || "" : entry?.back || (!entry?.pts?.length ? rows.cursor || "" : ""),
+        backDone: quickDone || (back ? Boolean(rows.reachedStart) : Boolean(entry?.backDone)),
       });
-      // a coin with history still to read comes back soon for its full-day pass
-      if (rows.length && !deep && !TRADE_QUEUE.has(addr)) TRADE_QUEUE.set(addr, Date.now() + 60000);
+      // more of the day still to read: come back soon
+      if (rows.length && !TRADES.get(addr).backDone && !TRADE_QUEUE.has(addr)) TRADE_QUEUE.set(addr, Date.now() + 30000);
       if (rows.length) stats.tradeFills++;
       await sleep(Date.now() < (PAUSED.get(new URL(PUMP_TRADES).origin) || 0) ? 15000 : 200);
     }

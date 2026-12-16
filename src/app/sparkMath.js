@@ -16,24 +16,28 @@ export function combine(fine, coarse) {
   return last24h([...coarse.filter((r) => r.t < start), ...f]);
 }
 
-// Keep every bucket's real low and high in the order they happened, so spikes survive
+// Keep every bucket's real low and high in the order they happened, so spikes survive.
+// Buckets are equal slices of TIME (not of point count): dense recent trades must not leave
+// the older hours so thinned out that ordinary stretches look like no-trade gaps.
 export function downsample(rows) {
   if (rows.length <= MAX_POINTS) return rows;
   const buckets = MAX_POINTS / 2;
-  const size = rows.length / buckets;
+  const t0 = rows[0].t;
+  const span = Math.max(1, rows[rows.length - 1].t - t0);
+  const lo = new Array(buckets);
+  const hi = new Array(buckets);
+  for (const r of rows) {
+    const b = Math.min(buckets - 1, Math.floor(((r.t - t0) / span) * buckets));
+    if (!lo[b] || r.c < lo[b].c) lo[b] = r;
+    if (!hi[b] || r.c > hi[b].c) hi[b] = r;
+  }
   const out = [];
   for (let b = 0; b < buckets; b++) {
-    const slice = rows.slice(Math.floor(b * size), Math.floor((b + 1) * size));
-    if (!slice.length) continue;
-    let lo = slice[0];
-    let hi = slice[0];
-    for (const r of slice) {
-      if (r.c < lo.c) lo = r;
-      if (r.c > hi.c) hi = r;
-    }
-    if (lo === hi) out.push(lo);
-    else out.push(...(lo.t < hi.t ? [lo, hi] : [hi, lo]));
+    if (!lo[b]) continue; // no trades in this slice: stays a real gap
+    if (lo[b] === hi[b]) out.push(lo[b]);
+    else out.push(...(lo[b].t < hi[b].t ? [lo[b], hi[b]] : [hi[b], lo[b]]));
   }
+  if (out[0] !== rows[0]) out.unshift(rows[0]);
   const last = rows[rows.length - 1];
   if (out[out.length - 1] !== last) out.push(last);
   return out;
