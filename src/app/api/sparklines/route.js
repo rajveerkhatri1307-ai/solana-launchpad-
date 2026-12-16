@@ -38,7 +38,6 @@ const BINANCE = new Map(); // addr -> { pts, ts }
 const TRADES = new Map(); // addr -> { pts: [[t, priceUsd]], ts }
 const TRADE_QUEUE = new Map(); // addr -> order
 const TRADES_TTL = 6 * 60000;
-let tradeWorker = false;
 const PUMP_TRADES = "https://frontend-api-v3.pump.fun/trades/solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/";
 const PUMP_HEADERS = { Accept: "application/json", Origin: "https://pump.fun", Referer: "https://pump.fun/", "User-Agent": "Mozilla/5.0" };
 // mint -> the ONE pool its line is drawn from. Every recorded price, every backfilled candle
@@ -328,12 +327,16 @@ async function pumpTrades(addr, maxPages = 3) {
   return out;
 }
 
-async function runTrades() {
-  if (tradeWorker) return;
-  tradeWorker = true;
+// Three readers share one queue: coins with no trades yet get a quick pass (newest 300
+// trades) first; the slow read back through the whole day comes after, 30 min apart per coin.
+let tradeWorkers = 0;
+async function tradeWorker() {
+  tradeWorkers++;
   try {
     while (TRADE_QUEUE.size > 0) {
-      const [addr] = [...TRADE_QUEUE].sort((a, b) => a[1] - b[1])[0];
+      const list = [...TRADE_QUEUE];
+      const fresh = list.filter(([a]) => !TRADES.get(a)?.pts?.length);
+      const [addr] = (fresh.length ? fresh : list).sort((a, b) => a[1] - b[1])[0];
       TRADE_QUEUE.delete(addr);
       if (Date.now() - (ASKED.get(addr)?.at || 0) > ASKED_WINDOW) continue;
       if (!POOLS.has(addr) || (POOLS.get(addr) !== "*" && !POOL_DEX.has(addr))) {
@@ -341,24 +344,30 @@ async function runTrades() {
         await choosePools([addr]);
         if (!POOLS.has(addr)) continue;
       }
-      // Every 30 min read back through the whole day (busy coins need many pages); in between
-      // only the newest trades
       const entry = TRADES.get(addr);
-      const deep = !entry || Date.now() - (entry.deepTs || 0) > 30 * 60000;
+      const deep = Boolean(entry?.pts?.length) && Date.now() - (entry.deepTs || 0) > 30 * 60000;
       const rows = await pumpTrades(addr, deep ? 30 : 3).catch(() => []);
-      const prev = entry?.pts || [];
       // keep earlier fetched trades too, so the line grows instead of shrinking to the last pages;
       // one real price per minute (the minute's last trade) is plenty for a 24h line
       const byMin = new Map();
-      for (const r of last24h([...prev.map(([t, c]) => ({ t, c })), ...rows])) byMin.set(Math.floor(r.t / 60), r);
+      for (const r of last24h([...(entry?.pts || []).map(([t, c]) => ({ t, c })), ...rows])) byMin.set(Math.floor(r.t / 60), r);
       const merged = [...byMin.values()];
-      TRADES.set(addr, { pts: merged.slice(-1500).map((r) => [r.t, r.c]), ts: Date.now(), deepTs: deep && rows.length ? Date.now() : entry?.deepTs || 0 });
+      TRADES.set(addr, {
+        pts: merged.slice(-1500).map((r) => [r.t, r.c]),
+        ts: Date.now(),
+        deepTs: deep && rows.length ? Date.now() : entry?.deepTs || 0,
+      });
+      // a coin with history still to read comes back soon for its full-day pass
+      if (rows.length && !deep && !TRADE_QUEUE.has(addr)) TRADE_QUEUE.set(addr, Date.now() + 60000);
       if (rows.length) stats.tradeFills++;
-      await sleep(Date.now() < (PAUSED.get(new URL(PUMP_TRADES).origin) || 0) ? 15000 : 250);
+      await sleep(Date.now() < (PAUSED.get(new URL(PUMP_TRADES).origin) || 0) ? 15000 : 200);
     }
   } finally {
-    tradeWorker = false;
+    tradeWorkers--;
   }
+}
+function runTrades() {
+  while (tradeWorkers < 3 && TRADE_QUEUE.size > tradeWorkers) tradeWorker();
 }
 
 // ---------- line assembly ----------
