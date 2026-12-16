@@ -44,7 +44,7 @@ export function getCopilotReply(rawInput, { solPrice = 0 } = {}) {
   }
   if (/(meteora|pool|liquidity|lp|curve|graduat)/.test(low)) {
     return A(
-      "Every coin launches on a **Meteora bonding curve**:\n- Starts at about **$1,560** market cap and trades straight away\n- **Graduates at about $2,000** market cap: Meteora moves it into a normal pool automatically, with liquidity **permanently locked**\n- 1% trading fee: **half goes to the creator** (claim it on My Coins)\n- Creator gets a free **5% of supply** at graduation; pump.royal 5%\n- Before graduation nobody can withdraw the SOL in the curve, so no rug pull",
+      "Every coin launches on a **Meteora bonding curve**:\n- Starts at about **$1,560** market cap and trades straight away\n- **Graduates at about $1,700** market cap: Meteora moves it into a normal pool automatically, with liquidity **permanently locked**\n- 1% trading fee: **half goes to the creator** (claim it on My Coins)\n- Creator gets a free **5% of supply** at graduation; pump.royal 5%\n- Before graduation nobody can withdraw the SOL in the curve, so no rug pull",
       [{ section: "portfolio", label: "Open My Coins" }]
     );
   }
@@ -56,7 +56,7 @@ export function getCopilotReply(rawInput, { solPrice = 0 } = {}) {
   }
   if (/(best|why|better|compare|pump\.fun)/.test(low)) {
     return A(
-      "**Why pump.royal:**\n- **All-in-one:** launch on a Meteora bonding curve, chart it and run 100+ creator tools in one place\n- **Low cost:** about 0.045 SOL to launch with a $1 first buy\n- **Creators earn:** half of every trading fee + a free 5% at graduation\n- **Fast graduation:** at about $2,000 market cap, into a permanently locked pool\n- **Real data only:** pro charts down to 15-second candles",
+      "**Why pump.royal:**\n- **All-in-one:** launch on a Meteora bonding curve, chart it and run 100+ creator tools in one place\n- **Low cost:** about 0.045 SOL to launch with a $1 first buy\n- **Creators earn:** half of every trading fee + a free 5% at graduation\n- **Fast graduation:** at about $1,700 market cap, into a permanently locked pool\n- **Real data only:** pro charts down to 15-second candles",
       [{ section: "create", label: "Launch a Coin" }]
     );
   }
