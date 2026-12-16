@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { PublicKey } from "@solana/web3.js";
-import { DynamicBondingCurveClient } from "@meteora-ag/dynamic-bonding-curve-sdk";
+import { DynamicBondingCurveClient, DAMM_V2_MIGRATION_FEE_ADDRESS, deriveDammV2PoolAddress } from "@meteora-ag/dynamic-bonding-curve-sdk";
+import { NATIVE_MINT } from "@solana/spl-token";
 import { withRpc } from "../solanaRpc";
 import { getSolUsd } from "../solUsd";
 import { TREASURY_ADDRESS } from "../../treasury";
@@ -51,6 +52,15 @@ async function findConfig() {
   return found;
 }
 
+function graduatedPool(baseMint, cfg) {
+  try {
+    const dammConfig = DAMM_V2_MIGRATION_FEE_ADDRESS[Number(cfg.migrationFeeOption)];
+    return dammConfig ? deriveDammV2PoolAddress(dammConfig, baseMint, NATIVE_MINT).toBase58() : null;
+  } catch {
+    return null;
+  }
+}
+
 function poolView(p, cfg) {
   const s = p.account?.poolState || p.account || p;
   const threshold = num(cfg.migrationQuoteThreshold);
@@ -69,6 +79,8 @@ function poolView(p, cfg) {
     partnerFeeSol: num(s.partnerQuoteFee),
     creatorFeeSol: num(s.creatorQuoteFee),
     migrationFeeWithdrawStatus: Number(s.migrationFeeWithdrawStatus || 0),
+    // The Meteora DAMM v2 pool the coin graduated into (where it trades and earns pool fees)
+    dammPool: Number(s.isMigrated) === 1 ? graduatedPool(s.baseMint, cfg) : null,
   };
 }
 

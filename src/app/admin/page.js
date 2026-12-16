@@ -12,6 +12,7 @@ import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { useWalletModal } from "@solana/wallet-adapter-react-ui";
 import { DynamicBondingCurveClient } from "@meteora-ag/dynamic-bonding-curve-sdk";
 import { TREASURY_ADDRESS } from "../treasury";
+import { buildClaimPoolFeeTxs } from "../poolFees";
 import {
   buildCurveParams,
   START_MCAP_USD,
@@ -135,6 +136,18 @@ export default function AdminPage() {
     run(`Withdraw ${TREASURY_SHARE_PCT}% share`, () => client().migration.withdrawLeftover({ payer: publicKey, pool: new PublicKey(pool) }));
 
   // Meteora's migrator graduates coins automatically; this is a manual fallback.
+  // After graduation: the treasury's locked position in the Meteora pool keeps earning trading fees
+  const claimPoolFees = async (dammPool) => {
+    if (!publicKey) return setVisible(true);
+    try {
+      const txs = await buildClaimPoolFeeTxs(connection, new PublicKey(dammPool), publicKey);
+      if (!txs.length) return setMsg("❌ This wallet has no position in that pool.");
+      for (const tx of txs) await run("Claim pool fees", async () => tx);
+    } catch (e) {
+      setMsg(`❌ Claim pool fees: ${e?.message || e}`);
+    }
+  };
+
   const graduate = async (pool) => {
     if (!publicKey) return setVisible(true);
     const c = client();
@@ -268,6 +281,7 @@ export default function AdminPage() {
                         {c.graduated && (
                           <>
                             <Btn on={() => claimGradFee(c.pool)} dis={!isTreasury || !!busy}>Graduation fee</Btn>
+                            {c.dammPool && <Btn on={() => claimPoolFees(c.dammPool)} dis={!isTreasury || !!busy}>Pool fees</Btn>}
                             <Btn on={() => withdrawShare(c.pool)} dis={!publicKey || !!busy || c.treasuryShareWithdrawn}>
                               {c.treasuryShareWithdrawn ? `${TREASURY_SHARE_PCT}% withdrawn` : `Withdraw ${TREASURY_SHARE_PCT}%`}
                             </Btn>

@@ -121,6 +121,10 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 - My Coins (`CreatedCoinsPage.js`, section "portfolio"; "pool" renders it too) shows each coin's curve progress, the
   creator's unclaimed fees with a Claim button, and `CoinLaunchDetails.js` (metadata, logo, pool, Jupiter quote,
   DexScreener, real 5m chart, holders).
+- After graduation the DAMM v2 pool (`dammPool` in `/api/curve`) has two permanently locked positions, treasury and
+  creator; `src/app/poolFees.js` (`@meteora-ag/cp-amm-sdk`) builds their "Claim pool fees" transactions (`/admin` and
+  My Coins). The whole life cycle (settings, launch, buys, every claim, graduation, 5% withdrawal and sale, pool fees)
+  was tested against Meteora's real programs in a local Solana (LiteSVM).
 
 ## Tools tab (paid)
 

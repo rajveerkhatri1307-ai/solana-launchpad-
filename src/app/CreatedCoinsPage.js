@@ -9,6 +9,7 @@ import BN from "bn.js";
 import { DynamicBondingCurveClient } from "@meteora-ag/dynamic-bonding-curve-sdk";
 import CoinLaunchDetails from "./CoinLaunchDetails";
 import { CREATOR_SHARE_PCT, GRADUATION_MCAP_USD } from "./curveSettings";
+import { buildClaimPoolFeeTxs } from "./poolFees";
 
 // My Coins: every coin this browser launched, plus every coin the connected wallet launched on
 // pump.royal's bonding curve (read from the curve program). Shows real curve progress, the
@@ -190,12 +191,39 @@ export default function CreatedCoinsPage({ onOpenCreate, onChart }) {
         maxBaseAmount: new BN(0),
         maxQuoteAmount: new BN("18446744073709551615"),
       });
+      tx.feePayer = publicKey;
+      tx.recentBlockhash = (await connection.getLatestBlockhash("confirmed")).blockhash;
       const sim = await connection.simulateTransaction(tx).catch(() => null);
       if (sim?.value?.err) throw new Error("Solana rejected the claim in a test run, so nothing was sent.");
       const sig = await sendTransaction(tx, connection);
       await connection.confirmTransaction(sig, "confirmed");
       setClaimMsg((m) => ({ ...m, [c.mint]: `Claimed ${cv.creatorFeeSol.toFixed(4)} SOL` }));
       checkCoin(c.mint);
+    } catch (err) {
+      setClaimMsg((m) => ({ ...m, [c.mint]: err?.message || "Claim failed" }));
+    } finally {
+      setClaiming("");
+    }
+  };
+
+  // After graduation: the creator's locked half of the Meteora pool earns trading fees
+  const claimPoolFees = async (c) => {
+    const cv = curve[c.mint];
+    if (!publicKey || !cv?.dammPool) return;
+    setClaiming(c.mint);
+    setClaimMsg((m) => ({ ...m, [c.mint]: "" }));
+    try {
+      const txs = await buildClaimPoolFeeTxs(connection, new PublicKey(cv.dammPool), publicKey);
+      if (!txs.length) throw new Error("This wallet has no position in the coin's pool.");
+      for (const tx of txs) {
+        tx.feePayer = publicKey;
+        tx.recentBlockhash = (await connection.getLatestBlockhash("confirmed")).blockhash;
+        const sim = await connection.simulateTransaction(tx).catch(() => null);
+        if (sim?.value?.err) throw new Error("Solana rejected the claim in a test run, so nothing was sent.");
+        const sig = await sendTransaction(tx, connection);
+        await connection.confirmTransaction(sig, "confirmed");
+      }
+      setClaimMsg((m) => ({ ...m, [c.mint]: "Pool fees claimed to your wallet" }));
     } catch (err) {
       setClaimMsg((m) => ({ ...m, [c.mint]: err?.message || "Claim failed" }));
     } finally {
@@ -392,6 +420,16 @@ export default function CreatedCoinsPage({ onOpenCreate, onChart }) {
                         >
                           <Gift className="w-3.5 h-3.5" /> {claiming === c.mint ? "Claiming..." : "Claim fees"}
                         </button>
+                        {cv.graduated && cv.dammPool && (
+                          <button
+                            type="button"
+                            disabled={claiming === c.mint}
+                            onClick={() => claimPoolFees(c)}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-emerald-500/60 text-emerald-200 font-black text-[11px] disabled:opacity-40"
+                          >
+                            Claim pool fees
+                          </button>
+                        )}
                         {cv.graduated && (
                           <a href="https://lock.jup.ag" target="_blank" rel="noreferrer" className="text-[11px] font-bold text-emerald-300 underline">
                             Claim your {CREATOR_SHARE_PCT}% →

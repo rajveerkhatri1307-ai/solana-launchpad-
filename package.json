@@ -28,7 +28,8 @@
     "sharp": "^0.33.5",
     "tailwind-merge": "^2.5.4",
     "tweetnacl": "^1.0.3",
-    "@meteora-ag/dynamic-bonding-curve-sdk": "^2.0.1"
+    "@meteora-ag/dynamic-bonding-curve-sdk": "^2.0.1",
+    "@meteora-ag/cp-amm-sdk": "^1.5.1"
   },
   "overrides": {
     "xmlhttprequest-ssl": "2.1.2"
