@@ -32,11 +32,21 @@ const MAX_HISTORY = 1500;
 const BACKFILL = new Map(); // addr -> { pts: [[t,c]], ts }
 const HISTORY = new Map(); // addr -> [[t,c]] recorded live prices
 const BINANCE = new Map(); // addr -> { pts, ts }
+// pump.fun coins: real executed trades from pump.fun's own feed, for the line pool only.
+// GeckoTerminal refuses most of the server's requests, so this fills young and quiet
+// pump.fun coins (often their whole life) and recent hours of busier ones.
+const TRADES = new Map(); // addr -> { pts: [[t, priceUsd]], ts }
+const TRADE_QUEUE = new Map(); // addr -> order
+const TRADES_TTL = 6 * 60000;
+let tradeWorker = false;
+const PUMP_TRADES = "https://frontend-api-v3.pump.fun/trades/solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/";
+const PUMP_HEADERS = { Accept: "application/json", Origin: "https://pump.fun", Referer: "https://pump.fun/", "User-Agent": "Mozilla/5.0" };
 // mint -> the ONE pool its line is drawn from. Every recorded price, every backfilled candle
 // and the browser's fill come from this pool, so a line never jumps between two pools that
 // trade at different prices. "*" = not on any DEX yet (pump.fun bonding curve only).
 const POOLS = new Map();
 const POOL_CHECKED = new Map(); // mint -> when its pool choice was last checked
+const POOL_DEX = new Map(); // mint -> DexScreener dexId of its line pool (pumpfun, pumpswap, meteora...)
 const ASKED = new Map(); // addr -> { pair, at }
 const QUEUE = new Map(); // addr -> { addr, pair, order }
 const PAUSED = new Map(); // origin -> until
@@ -45,7 +55,7 @@ let workerRunning = false;
 let lastRecord = 0;
 let recording = false;
 let lastSave = 0;
-const stats = { recorderRuns: 0, recorderPrices: 0, backfillDone: 0, backfillEmpty: 0, listPrices: 0 };
+const stats = { recorderRuns: 0, recorderPrices: 0, backfillDone: 0, backfillEmpty: 0, listPrices: 0, tradeFills: 0 };
 
 const GT = "https://api.geckoterminal.com/api/v2/networks/solana";
 const DEX = "https://api.dexscreener.com/latest/dex/tokens";
@@ -66,6 +76,7 @@ try {
     if (kept.length) HISTORY.set(a, kept);
   }
   for (const [m, p] of Object.entries(saved.pools || {})) POOLS.set(m, p);
+  for (const [a, e] of Object.entries(saved.trades || {})) if (e?.pts?.length) TRADES.set(a, { pts: e.pts.filter((q) => q[0] >= cutoff), ts: 0 });
 } catch {}
 
 function saveToDisk() {
@@ -76,7 +87,7 @@ function saveToDisk() {
   fs.promises
     .writeFile(
       DISK_FILE,
-      JSON.stringify({ backfill, history: Object.fromEntries(HISTORY), pools: Object.fromEntries(POOLS) })
+      JSON.stringify({ backfill, history: Object.fromEntries(HISTORY), pools: Object.fromEntries(POOLS), trades: Object.fromEntries(TRADES) })
     )
     .catch(() => {});
 }
@@ -133,7 +144,9 @@ function drainListPrices() {
 // over 3x more, and then the coin's line restarts from the new pool.
 async function choosePools(mints) {
   const now = Date.now();
-  const due = mints.filter((m) => !POOLS.has(m) || now - (POOL_CHECKED.get(m) || 0) > 30 * 60000).slice(0, 40);
+  const due = mints.filter((m) => !POOLS.has(m) || now - (POOL_CHECKED.get(m) || 0) > 30 * 60000)
+    .sort((a, b) => Number(POOLS.has(a)) - Number(POOLS.has(b))) // coins with no pool yet first
+    .slice(0, 120);
   await Promise.all(
     due.map(async (m) => {
       const pairs = await getJson(`https://api.dexscreener.com/token-pairs/v1/solana/${m}`);
@@ -141,16 +154,24 @@ async function choosePools(mints) {
       POOL_CHECKED.set(m, Date.now());
       const best = pickTradingPool(pairs, m);
       const cur = POOLS.get(m);
+      const dexOf = (addr) => pairs.find((p) => p.pairAddress === addr)?.dexId || "";
       if (!best) {
         if (!cur) POOLS.set(m, "*");
         return;
       }
-      if (cur === best.pairAddress) return;
+      if (cur === best.pairAddress) {
+        POOL_DEX.set(m, best.dexId || "");
+        return;
+      }
       const curPair = pairs.find((p) => p.pairAddress === cur);
       const vol = (p) => Number(p?.volume?.h24 || 0);
       const keep = cur && cur !== "*" && curPair && vol(curPair) > 0 && vol(best) < vol(curPair) * 3;
-      if (keep) return;
+      if (keep) {
+        POOL_DEX.set(m, dexOf(cur));
+        return;
+      }
       POOLS.set(m, best.pairAddress);
+      POOL_DEX.set(m, best.dexId || "");
       if (cur) {
         HISTORY.delete(m);
         BACKFILL.delete(m);
@@ -278,11 +299,67 @@ async function runBackfill() {
   }
 }
 
+// ---------- 3. pump.fun trades ----------
+async function pumpTrades(addr) {
+  const pool = POOLS.get(addr);
+  // pump.fun's feed names its venues, not DexScreener's pool ids: "pump" is the bonding curve,
+  // "pump_amm" is PumpSwap. Other DEX pools (Meteora, Raydium...) are not in this feed.
+  const dex = POOL_DEX.get(addr) || "";
+  const venue = pool === "*" || dex === "pumpfun" ? "pump" : dex === "pumpswap" ? "pump_amm" : "";
+  if (!venue) return [];
+  const out = [];
+  const cutoff = nowSec() - DAY_SEC;
+  let cursor = "";
+  for (let page = 0; page < 3; page++) {
+    const j = await getJson(`${PUMP_TRADES}${encodeURIComponent(addr)}?limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`, PUMP_HEADERS);
+    const rows = Array.isArray(j?.trades) ? j.trades : [];
+    let oldest = Infinity;
+    for (const t of rows) {
+      const time = Math.floor(Number(t?.blockTimeMs || 0) / 1000);
+      const price = Number(t?.priceUsd);
+      oldest = Math.min(oldest, time || Infinity);
+      // only the coin's line pool; a coin still on its curve has only curve trades
+      if (t?.venue === venue && time >= cutoff && price > 0 && Number.isFinite(price)) out.push({ t: time, c: price });
+    }
+    cursor = j?.cursor || "";
+    if (!cursor || rows.length < 100 || oldest < cutoff) break;
+  }
+  return out;
+}
+
+async function runTrades() {
+  if (tradeWorker) return;
+  tradeWorker = true;
+  try {
+    while (TRADE_QUEUE.size > 0) {
+      const [addr] = [...TRADE_QUEUE].sort((a, b) => a[1] - b[1])[0];
+      TRADE_QUEUE.delete(addr);
+      if (Date.now() - (ASKED.get(addr)?.at || 0) > ASKED_WINDOW) continue;
+      if (!POOLS.has(addr) || (POOLS.get(addr) !== "*" && !POOL_DEX.has(addr))) {
+        POOL_CHECKED.delete(addr); // pool picked before this restart: look up its DEX again
+        await choosePools([addr]);
+        if (!POOLS.has(addr)) continue;
+      }
+      const rows = await pumpTrades(addr).catch(() => []);
+      const prev = TRADES.get(addr)?.pts || [];
+      // keep earlier fetched trades too, so the line grows instead of shrinking to the last pages
+      const merged = last24h([...prev.map(([t, c]) => ({ t, c })), ...rows]);
+      TRADES.set(addr, { pts: merged.slice(-2000).map((r) => [r.t, r.c]), ts: Date.now() });
+      if (rows.length) stats.tradeFills++;
+      await sleep(Date.now() < (PAUSED.get(new URL(PUMP_TRADES).origin) || 0) ? 15000 : 250);
+    }
+  } finally {
+    tradeWorker = false;
+  }
+}
+
 // ---------- line assembly ----------
 function solanaLine(addr) {
   const rec = (HISTORY.get(addr) || []).map(([t, c]) => ({ t, c }));
   const bf = (BACKFILL.get(addr)?.pts || []).map(([t, c]) => ({ t, c }));
-  const rows = fillHoles(last24h(rec), last24h(bf));
+  const tr = (TRADES.get(addr)?.pts || []).map(([t, c]) => ({ t, c }));
+  // recorded prices and pump.fun's executed trades (same pool), then candles in any hole left
+  const rows = fillHoles(last24h([...tr, ...rec]), last24h(bf));
   return rows.length >= 2 ? finish(rows) : null;
 }
 
@@ -320,6 +397,8 @@ export async function POST(request) {
       if (!BACKFILL.get(addr)?.pts?.length) partial.push(addr);
       const bf = BACKFILL.get(addr);
       if ((!bf || now - bf.ts > BACKFILL_TTL) && !QUEUE.has(addr)) QUEUE.set(addr, { addr, pair, order: now + idx });
+      const tr = TRADES.get(addr);
+      if (addr.endsWith("pump") && (!tr || now - tr.ts > TRADES_TTL) && !TRADE_QUEUE.has(addr)) TRADE_QUEUE.set(addr, now + idx);
     });
 
     await Promise.all(
@@ -333,6 +412,7 @@ export async function POST(request) {
 
     recordPrices(); // at most once a minute, shared by all visitors
     runBackfill();
+    runTrades();
     const pools = {};
     for (const k of Object.keys(sparks)) if (POOLS.get(k) && POOLS.get(k) !== "*") pools[k] = POOLS.get(k);
     return NextResponse.json({ sparks, partial, pools, pending: QUEUE.size });
@@ -367,6 +447,8 @@ export async function GET(request) {
     recordedCoins: HISTORY.size,
     backfilledCoins: [...BACKFILL.values()].filter((b) => b.pts.length).length,
     backfillQueue: QUEUE.size,
+    tradeQueue: TRADE_QUEUE.size,
+    tradeCoins: [...TRADES.values()].filter((t) => t.pts.length).length,
     workerRunning,
     stats,
     pausedHosts: Object.fromEntries(

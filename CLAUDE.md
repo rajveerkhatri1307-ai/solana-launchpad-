@@ -26,7 +26,8 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   `src/instrumentation.js`), which caches, de-duplicates and budgets them. Don't add
   uncached GeckoTerminal calls.
 - Table sparklines (`/api/sparklines`): the server records each coin's real price every
-  minute (DexScreener, plus prices the coin-list routes serve via `api/priceObs.js`), and
+  minute (DexScreener, plus prices the coin-list routes serve via `api/priceObs.js`), adds pump.fun coins' real trades
+  from pump.fun's feed (server only, needs `Origin: https://pump.fun`; matched by venue: `pump` = curve, `pump_amm` = PumpSwap), and
   fills earlier hours and recording holes (restarts, nobody viewing) from GeckoTerminal 5m candles of the same pool (`fillHoles` in `sparkMath.js`, refreshed every 40 min). Each line uses ONE pool (`POOLS` in the route, chosen by
   `pickTradingPool`, sticky): recorded prices, backfill and the browser fill all come from it, and the browser joins its
   part only when the pool matches. Long no-trade gaps are drawn as a faint dotted break, never a solid slope. Visitors' browsers fill the full day
