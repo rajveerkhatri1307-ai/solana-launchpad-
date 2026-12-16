@@ -7,7 +7,7 @@ import { Sparkles, ShieldCheck, Zap, Droplets, Crown, PieChart } from "lucide-re
 const FACTS = [
   { icon: Sparkles, label: "Launch a coin", value: "≈0.045 SOL", note: "0.01 SOL fee + rent + $1 first buy" },
   { icon: Droplets, label: "Graduates at", value: "~$2,000", note: "into a locked Meteora pool" },
-  { icon: PieChart, label: "Creator earns", value: "50% fees", note: "+ free 2% at graduation" },
+  { icon: PieChart, label: "Creator earns", value: "50% fees", note: "+ free 5% at graduation" },
   { icon: Crown, label: "King of the Hill", value: "1 SOL", note: "#1 banner for 24 hours" },
 ];
 

@@ -222,7 +222,7 @@ export default function CreateModal({ onClose, onOpenMyCoins }) {
       const mintPubkey = mintKeypair.publicKey;
       const client = new DynamicBondingCurveClient(connection, "confirmed");
       // One transaction: the curve program creates the coin (name, logo, 1B supply, no mint
-      // authority, 5% reserved for pump.royal, 2% locked for the creator), charges the 0.01 SOL
+      // authority, 5% reserved for pump.royal, 5% locked for the creator), charges the 0.01 SOL
       // launch fee, and makes the creator's first buy (at least $1).
       const tx = await client.creator.createPoolWithFirstBuy({
         createPoolParam: {

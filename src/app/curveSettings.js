@@ -4,7 +4,7 @@
 //  - starts at a ~$1,560 market cap and graduates to a Meteora DAMM v2 pool at ~$2,000
 //    (both are converted to SOL with the live SOL price when the config is created)
 //  - 5% of supply reserved for the treasury ("leftover"), withdrawable after graduation
-//  - 2% of supply locked for the coin's creator, released at graduation
+//  - 5% of supply locked for the coin's creator, released at graduation
 //  - 1% trading fee on the curve, split 50/50 between treasury and creator (Meteora keeps 20%)
 //  - 0.01 SOL launch fee (Meteora keeps 10%), 1% graduation fee to the treasury
 //  - the graduated pool charges 1%; its LP is split 50/50 treasury/creator, permanently locked
@@ -28,7 +28,7 @@ export const CURVE_DECIMALS = 6;
 export const START_MCAP_USD = 1560;
 export const GRADUATION_MCAP_USD = 2000;
 export const TREASURY_SHARE_PCT = 5;
-export const CREATOR_SHARE_PCT = 2;
+export const CREATOR_SHARE_PCT = 5;
 export const TRADE_FEE_PCT = 1;
 export const CREATOR_FEE_SPLIT_PCT = 50;
 export const LAUNCH_FEE_SOL = 0.01;
