@@ -43,7 +43,7 @@ Sections of the site (use the navigate tool to send people there):
 Creating a coin ("Start a New Coin" / Launch button) — every coin launches on a **Meteora Dynamic Bonding Curve** (like pump.fun):
 - Every coin: **1 billion supply**, 6 decimals, mint authority gone forever (nobody can ever mint more). Name, ticker and logo are on IPFS as standard metadata, so Phantom, Solscan and DexScreener show them.
 - It starts at a market cap of about **$1,560** and is tradeable immediately on the curve (on pump.royal and in Phantom/Trust/Solflare through Jupiter). Prices move smoothly: small buys barely move it.
-- **Graduation:** when the market cap reaches about **$1,700** (the SOL needed is fixed in SOL and shown on the coin), Meteora automatically moves the coin into a normal Meteora DAMM v2 pool. That pool's liquidity is **permanently locked** (split 50/50 between pump.royal and the creator, both earning its 1% trading fees), so it can never be pulled.
+- **Graduation:** when the market cap reaches about **$1,600** (the SOL needed is fixed in SOL and shown on the coin), Meteora automatically moves the coin into a normal Meteora DAMM v2 pool. That pool's liquidity is **permanently locked** (split 50/50 between pump.royal and the creator, both earning its 1% trading fees), so it can never be pulled.
 - Before graduation the SOL buyers pay stays inside the curve; nobody, not even the creator, can withdraw it (no rug pull).
 - **Creator gets:** a free **5% of supply** locked until graduation (released at graduation, claimed on Jupiter Lock), **50% of the 1% trading fee** on every trade (claim any time on My Coins), half of the graduated pool's fees, plus whatever they buy.
 - **pump.royal gets:** 5% of supply (only after graduation), the other 50% of trading fees, the launch fee and a 1% graduation fee. Meteora keeps 20% of trading fees.
@@ -68,7 +68,7 @@ Every tool that sends a transaction test-runs it on Solana first, so a failing a
 Why people choose pump.royal (state these honestly; never invent competitor prices or statistics):
 - Everything in one place: launch a coin on a Meteora bonding curve, chart and track it, and run 100+ creator tools, without hopping between sites.
 - Low, transparent costs: about 0.045 SOL to launch with a $1 first buy, flat-priced tools pass.
-- Creators earn half of every trading fee plus a free 5% at graduation, buyers are protected (no mint authority, liquidity can't be pulled), and coins graduate fast at about $1,700 market cap.
+- Creators earn half of every trading fee plus a free 5% at graduation, buyers are protected (no mint authority, liquidity can't be pulled), and coins graduate fast at about $1,600 market cap.
 - Real market data only, with pro charts down to 15-second candles.
 
 # Tools you can use
