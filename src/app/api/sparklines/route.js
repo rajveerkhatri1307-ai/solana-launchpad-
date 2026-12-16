@@ -300,7 +300,7 @@ async function runBackfill() {
 }
 
 // ---------- 3. pump.fun trades ----------
-async function pumpTrades(addr) {
+async function pumpTrades(addr, maxPages = 3) {
   const pool = POOLS.get(addr);
   // pump.fun's feed names its venues, not DexScreener's pool ids: "pump" is the bonding curve,
   // "pump_amm" is PumpSwap. Other DEX pools (Meteora, Raydium...) are not in this feed.
@@ -310,7 +310,7 @@ async function pumpTrades(addr) {
   const out = [];
   const cutoff = nowSec() - DAY_SEC;
   let cursor = "";
-  for (let page = 0; page < 3; page++) {
+  for (let page = 0; page < maxPages; page++) {
     const j = await getJson(`${PUMP_TRADES}${encodeURIComponent(addr)}?limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`, PUMP_HEADERS);
     const rows = Array.isArray(j?.trades) ? j.trades : [];
     let oldest = Infinity;
@@ -323,6 +323,7 @@ async function pumpTrades(addr) {
     }
     cursor = j?.cursor || "";
     if (!cursor || rows.length < 100 || oldest < cutoff) break;
+    if (maxPages > 3) await sleep(150);
   }
   return out;
 }
@@ -340,11 +341,18 @@ async function runTrades() {
         await choosePools([addr]);
         if (!POOLS.has(addr)) continue;
       }
-      const rows = await pumpTrades(addr).catch(() => []);
-      const prev = TRADES.get(addr)?.pts || [];
-      // keep earlier fetched trades too, so the line grows instead of shrinking to the last pages
-      const merged = last24h([...prev.map(([t, c]) => ({ t, c })), ...rows]);
-      TRADES.set(addr, { pts: merged.slice(-2000).map((r) => [r.t, r.c]), ts: Date.now() });
+      // Every 30 min read back through the whole day (busy coins need many pages); in between
+      // only the newest trades
+      const entry = TRADES.get(addr);
+      const deep = !entry || Date.now() - (entry.deepTs || 0) > 30 * 60000;
+      const rows = await pumpTrades(addr, deep ? 30 : 3).catch(() => []);
+      const prev = entry?.pts || [];
+      // keep earlier fetched trades too, so the line grows instead of shrinking to the last pages;
+      // one real price per minute (the minute's last trade) is plenty for a 24h line
+      const byMin = new Map();
+      for (const r of last24h([...prev.map(([t, c]) => ({ t, c })), ...rows])) byMin.set(Math.floor(r.t / 60), r);
+      const merged = [...byMin.values()];
+      TRADES.set(addr, { pts: merged.slice(-1500).map((r) => [r.t, r.c]), ts: Date.now(), deepTs: deep && rows.length ? Date.now() : entry?.deepTs || 0 });
       if (rows.length) stats.tradeFills++;
       await sleep(Date.now() < (PAUSED.get(new URL(PUMP_TRADES).origin) || 0) ? 15000 : 250);
     }
