@@ -11,6 +11,8 @@ import { useChartHistory } from "./useChartHistory";
 // is created.
 
 const SOL_MINT = "So11111111111111111111111111111111111111112";
+// Meteora DBC pool authority: owns every bonding curve's token vault
+const DBC_POOL_AUTHORITY = "FhVo3mqL8PW5pH5U2CN4XE33DokiyZnUwuGpH2hmHLuM";
 
 const usd = (n) => {
   const v = Number(n);
@@ -50,7 +52,7 @@ function LinkBtn({ href, children }) {
   );
 }
 
-export default function CoinLaunchDetails({ mint, name, symbol, logoUrl, onOpenAnalyzer }) {
+export default function CoinLaunchDetails({ mint, name, symbol, logoUrl, onOpenAnalyzer, curvePool = "", dammPool = "", graduated = false, hideLinks = false }) {
   const [pool, setPool] = useState(null); // /api/verify-pool
   const [intel, setIntel] = useState(null); // /api/analyzer
   const [jup, setJup] = useState(null); // null | "checking" | { ok, dexes } | { ok:false, reason }
@@ -72,7 +74,7 @@ export default function CoinLaunchDetails({ mint, name, symbol, logoUrl, onOpenA
     ]);
     if (p && !p.error) setPool(p);
     if (a && !a.error) setIntel(a);
-    if (p?.meteoraPoolAddress || p?.pairAddress) {
+    if (curvePool || dammPool || p?.meteoraPoolAddress || p?.pairAddress) {
       setJup((cur) => (cur?.ok ? cur : "checking"));
       try {
         const r = await fetch(
@@ -92,7 +94,7 @@ export default function CoinLaunchDetails({ mint, name, symbol, logoUrl, onOpenA
       setJup(null);
     }
     setRefreshing(false);
-  }, [mint]);
+  }, [mint, curvePool, dammPool]);
 
   useEffect(() => {
     load();
@@ -114,14 +116,16 @@ export default function CoinLaunchDetails({ mint, name, symbol, logoUrl, onOpenA
     };
   }, [uri]);
 
-  const poolAddr = pool?.meteoraPoolAddress || "";
-  const chartCoin = poolAddr || pool?.pairAddress ? { pairAddress: pool?.pairAddress || poolAddr, baseToken: { address: mint, symbol } } : null;
+  // The coin's real pool: its graduated Meteora DAMM v2 pool, else its bonding curve, else what DexScreener knows
+  const poolAddr = dammPool || pool?.meteoraPoolAddress || "";
+  const tradePool = dammPool || pool?.pairAddress || curvePool || poolAddr;
+  const chartCoin = tradePool ? { pairAddress: tradePool, baseToken: { address: mint, symbol } } : null;
   useChartHistory({
     coin: chartCoin,
     addr: chartCoin ? mint : "",
     sym: symbol,
     tf: "5m",
-    activePool: resolvedPool || pool?.pairAddress || poolAddr,
+    activePool: resolvedPool || tradePool,
     isSolana: true,
     useBinanceSource: false,
     setResolvedPool,
@@ -157,7 +161,7 @@ export default function CoinLaunchDetails({ mint, name, symbol, logoUrl, onOpenA
 
   return (
     <div className="space-y-3 text-xs">
-      {stats.length > 0 && (
+      {!hideLinks && stats.length > 0 && (
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
           {stats.map(([k, v]) => (
             <div key={k} className="bg-[#040a07] border border-emerald-900/60 rounded-xl p-2.5">
@@ -192,12 +196,12 @@ export default function CoinLaunchDetails({ mint, name, symbol, logoUrl, onOpenA
           <Check state={pool ? pool.mintAuthorityRevoked : null} label="Mint authority revoked" detail={pool && !pool.mintAuthorityRevoked ? "More tokens can still be minted" : null} />
           <Check state={pool ? pool.freezeAuthorityRevoked : null} label="Freeze authority revoked" />
           <Check
-            state={pool ? Boolean(poolAddr || pool.pairAddress) : null}
-            label="Graduated pool live"
-            detail={poolAddr ? `Meteora pool ${short(poolAddr)}` : pool?.pairAddress ? `Pool ${short(pool.pairAddress)}` : pool ? "Trades on its bonding curve until graduation" : null}
+            state={graduated || curvePool ? true : pool ? Boolean(poolAddr || pool.pairAddress) : null}
+            label={graduated ? "Graduated Meteora pool live" : curvePool ? "Trading live on its Meteora bonding curve" : "Pool live"}
+            detail={dammPool ? `Meteora DAMM v2 pool ${short(dammPool)}` : curvePool ? `Curve pool ${short(curvePool)}; graduates into a locked Meteora pool` : pool?.pairAddress ? `Pool ${short(pool.pairAddress)}` : null}
           />
           <Check
-            state={jup === null ? (pool && !poolAddr && !pool.pairAddress ? false : null) : jup === "checking" ? null : jup.ok}
+            state={jup === null ? (pool && !tradePool ? false : null) : jup === "checking" ? null : jup.ok}
             label="Tradeable in Phantom, Trust & Solflare"
             detail={
               jup === "checking"
@@ -248,7 +252,7 @@ export default function CoinLaunchDetails({ mint, name, symbol, logoUrl, onOpenA
           </span>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 divide-y divide-emerald-950/80 sm:divide-y-0">
             {holders.map((h, i) => {
-              const tag = h.owner === poolAddr || (h.owner && h.owner === pool?.pairAddress) ? "Liquidity pool" : "";
+              const tag = h.owner && (h.owner === poolAddr || h.owner === pool?.pairAddress) ? "Liquidity pool" : h.owner && (h.owner === curvePool || h.owner === DBC_POOL_AUTHORITY) ? "Bonding curve" : "";
               return (
                 <div key={h.account || i} className="py-1.5 flex items-center justify-between gap-2 text-[11px] border-b border-emerald-950/60">
                   <a href={`https://solscan.io/account/${h.owner}`} target="_blank" rel="noreferrer" className="min-w-0 font-mono text-emerald-200/80 hover:text-white truncate">
@@ -262,12 +266,13 @@ export default function CoinLaunchDetails({ mint, name, symbol, logoUrl, onOpenA
         </div>
       )}
 
-      <div className="flex flex-wrap gap-1.5">
-        {poolAddr && <LinkBtn href={`https://app.meteora.ag/pools/${poolAddr}`}>View on Meteora</LinkBtn>}
+      {!hideLinks && <div className="flex flex-wrap gap-1.5">
+        {dammPool && <LinkBtn href={`https://app.meteora.ag/dammv2/${dammPool}`}>View on Meteora</LinkBtn>}
+        {!dammPool && curvePool && <LinkBtn href={`https://solscan.io/account/${curvePool}`}>Meteora curve pool</LinkBtn>}
         <LinkBtn href={`https://solscan.io/token/${mint}`}>Solscan</LinkBtn>
         <LinkBtn href={`https://dexscreener.com/solana/${mint}`}>DexScreener</LinkBtn>
         {jup?.ok && <LinkBtn href={`https://jup.ag/swap/SOL-${mint}`}>Trade on Jupiter</LinkBtn>}
-      </div>
+      </div>}
     </div>
   );
 }

@@ -1,0 +1,230 @@
+"use client";
+
+import React, { useState } from "react";
+import { ArrowLeft, Copy, Check, ExternalLink, GraduationCap, CheckCircle2, Gift, Share2, Link2, BarChart2, Rocket } from "lucide-react";
+import CoinLaunchDetails from "./CoinLaunchDetails";
+import { CREATOR_SHARE_PCT, GRADUATION_MCAP_USD } from "./curveSettings";
+
+// A full page for one coin launched on pump.royal (My Coins → ?mycoin=<mint>). Every figure is
+// read on-chain (/api/curve: curve or graduated-pool price, SOL behind it, fees) or from the
+// coin's real trades; nothing is estimated.
+
+const usd = (n) => {
+  const v = Number(n);
+  if (!(v > 0)) return "—";
+  if (v >= 1e6) return `$${(v / 1e6).toFixed(2)}M`;
+  if (v >= 1e3) return `$${(v / 1e3).toFixed(2)}K`;
+  if (v >= 1) return `$${v.toFixed(2)}`;
+  const d = Math.max(2, -Math.floor(Math.log10(v)) + 3);
+  return `$${v.toFixed(Math.min(d, 14))}`;
+};
+const solFmt = (n, d = 3) => (Number(n) > 0 ? `${Number(n).toLocaleString("en-US", { maximumFractionDigits: d })} SOL` : "—");
+
+export function meteoraLink(cv) {
+  if (cv?.graduated && cv.dammPool) return { href: `https://app.meteora.ag/dammv2/${cv.dammPool}`, label: "View on Meteora" };
+  if (cv?.pool) return { href: `https://solscan.io/account/${cv.pool}`, label: "Meteora curve pool" };
+  return null;
+}
+
+function Stat({ label, value, sub, tone = "text-white" }) {
+  return (
+    <div className="bg-[#040a07] border border-emerald-900/60 rounded-xl p-3">
+      <span className="text-[10px] text-emerald-200/55 block">{label}</span>
+      <b className={`text-sm font-mono ${tone}`}>{value}</b>
+      {sub && <span className="text-[10px] text-emerald-200/45 block">{sub}</span>}
+    </div>
+  );
+}
+
+function LinkBtn({ href, children, primary }) {
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noreferrer"
+      className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-[11px] font-black transition ${
+        primary ? "bg-emerald-500 hover:bg-emerald-400 text-black" : "bg-[#040a07] border border-emerald-800 text-emerald-300 hover:text-white"
+      }`}
+    >
+      {children} <ExternalLink className="w-3 h-3" />
+    </a>
+  );
+}
+
+export default function MyCoinPage({ coin, cv, solUsd, held, isCreator, onBack, onChart, onClaimFees, onClaimPoolFees, claiming, claimMsg }) {
+  const [copied, setCopied] = useState("");
+  const mint = coin.mint;
+  const priceUsd = cv?.priceSol > 0 && solUsd > 0 ? cv.priceSol * solUsd : 0;
+  const mcapUsd = cv?.mcapSol > 0 && solUsd > 0 ? cv.mcapSol * solUsd : 0;
+  const mtr = meteoraLink(cv);
+  const launched = cv?.launchedAt ? new Date(cv.launchedAt * 1000) : null;
+  const pageUrl = typeof window !== "undefined" ? `${window.location.origin}/?coin=${mint}` : "";
+
+  const copy = (text, key) => {
+    navigator.clipboard?.writeText(text);
+    setCopied(key);
+    setTimeout(() => setCopied(""), 1500);
+  };
+
+  const shareText = `${coin.name || "My coin"} ($${coin.symbol || ""}) is live on pump.royal`;
+
+  return (
+    <div className="space-y-3 text-xs">
+      <button type="button" onClick={onBack} className="inline-flex items-center gap-1.5 text-emerald-300 hover:text-white font-bold">
+        <ArrowLeft className="w-4 h-4" /> My Coins
+      </button>
+
+      {/* Header */}
+      <div className="bg-gradient-to-br from-emerald-500/10 via-[#08130e] to-yellow-500/5 border border-emerald-500/40 rounded-2xl p-4 flex flex-col lg:flex-row lg:items-center gap-4">
+        <div className="flex items-center gap-4 min-w-0 flex-1">
+          {coin.logoUrl ? (
+            <img src={coin.logoUrl} alt={coin.symbol} className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl object-cover border-2 border-emerald-400/60 shrink-0" />
+          ) : (
+            <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-emerald-500/20 border-2 border-emerald-400/60 flex items-center justify-center font-black text-emerald-300 text-xl shrink-0">
+              {(coin.symbol || "??").slice(0, 2).toUpperCase()}
+            </div>
+          )}
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="font-black text-lg sm:text-xl text-white truncate">{coin.name || "Loading name..."}</h1>
+              {coin.symbol && <span className="font-black text-emerald-400 text-sm">${coin.symbol}</span>}
+              {cv?.graduated ? (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-yellow-500/15 border border-yellow-500/40 text-yellow-300 font-black text-[10px]">
+                  <GraduationCap className="w-3 h-3" /> Graduated · Meteora pool
+                </span>
+              ) : cv ? (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-500/15 border border-emerald-400/50 text-emerald-300 font-black text-[10px]">
+                  <CheckCircle2 className="w-3 h-3" /> Live on bonding curve
+                </span>
+              ) : null}
+            </div>
+            <button type="button" onClick={() => copy(mint, "ca")} className="mt-1 inline-flex items-center gap-1 font-mono text-[11px] text-emerald-200/70 hover:text-emerald-300 break-all text-left">
+              {mint} {copied === "ca" ? <Check className="w-3 h-3 text-emerald-400 shrink-0" /> : <Copy className="w-3 h-3 shrink-0" />}
+            </button>
+            {launched && <div className="text-[10px] text-emerald-200/45 mt-0.5">Launched {launched.toLocaleString()}</div>}
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-2 lg:justify-end">
+          {mtr && <LinkBtn href={mtr.href} primary>{mtr.label}</LinkBtn>}
+          <LinkBtn href={`https://jup.ag/swap/SOL-${mint}`}>Trade on Jupiter</LinkBtn>
+          <button type="button" onClick={() => onChart?.({ pairAddress: cv?.dammPool || cv?.pool || mint, baseToken: { address: mint, name: coin.name || "Solana Token", symbol: coin.symbol || "SPL" }, info: { imageUrl: coin.logoUrl || "" } })} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#040a07] border border-emerald-800 text-emerald-300 hover:text-white text-[11px] font-black">
+            <BarChart2 className="w-3.5 h-3.5" /> Analyzer
+          </button>
+        </div>
+      </div>
+
+      {/* Live figures */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+        <Stat label="Price" value={usd(priceUsd)} sub={cv?.priceSol > 0 ? `${cv.priceSol.toExponential(3)} SOL` : null} />
+        <Stat label="Market cap" value={usd(mcapUsd)} tone="text-emerald-400" />
+        <Stat label={cv?.graduated ? "SOL in pool" : "SOL in curve"} value={solFmt(cv?.liquiditySol, 2)} sub={cv?.liquiditySol > 0 && solUsd > 0 ? usd(cv.liquiditySol * solUsd) : null} />
+        <Stat label="Total supply" value={cv?.supply ? cv.supply.toLocaleString("en-US") : "—"} />
+        <Stat label="You hold" value={held > 0 ? held.toLocaleString("en-US", { maximumFractionDigits: 0 }) : "—"} sub={held > 0 && priceUsd > 0 ? usd(held * priceUsd) : null} />
+        <Stat label="Progress" value={cv ? (cv.graduated ? "Graduated" : `${(cv.progress * 100).toFixed(1)}%`) : "—"} tone="text-yellow-400" />
+      </div>
+
+      {/* Curve progress & graduation */}
+      {cv && (
+        <div className="bg-[#08130e] border border-emerald-900/60 rounded-2xl p-4 space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="font-black text-white flex items-center gap-1.5">
+              <Rocket className="w-4 h-4 text-emerald-400" /> {cv.graduated ? "Graduated" : "Bonding curve"}
+            </span>
+            <span className="text-[11px] text-emerald-200/70">
+              {cv.graduated ? "Trading in a permanently locked Meteora pool" : `${cv.solRaised.toFixed(2)} / ${cv.solToGraduate.toFixed(2)} SOL raised`}
+            </span>
+          </div>
+          <div className="h-3 rounded-full bg-emerald-950 overflow-hidden">
+            <div className="h-full bg-gradient-to-r from-emerald-500 to-yellow-400" style={{ width: `${cv.graduated ? 100 : Math.max(1, cv.progress * 100)}%` }} />
+          </div>
+          <p className="text-[11px] text-emerald-200/60">
+            {cv.graduated
+              ? `The coin trades in its Meteora pool, in every Solana wallet and on Jupiter. ${CREATOR_SHARE_PCT}% of the supply was released to the creator's Jupiter Lock account.`
+              : cv.readyToGraduate
+              ? "Target reached: Meteora is moving the coin into its pool now."
+              : `Graduates at a ~$${GRADUATION_MCAP_USD.toLocaleString("en-US")} market cap, when ${(cv.solToGraduate - cv.solRaised).toFixed(2)} more SOL of buying comes in.`}
+          </p>
+        </div>
+      )}
+
+      {/* Creator earnings */}
+      {isCreator && cv && (
+        <div className="bg-[#08130e] border border-yellow-500/30 rounded-2xl p-4 space-y-3">
+          <span className="font-black text-white flex items-center gap-1.5">
+            <Gift className="w-4 h-4 text-yellow-400" /> Your earnings as creator
+          </span>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <div className="bg-[#040a07] border border-emerald-900/60 rounded-xl p-3 space-y-2">
+              <span className="text-[10px] text-emerald-200/55 block">Unclaimed curve trading fees</span>
+              <b className="text-sm font-mono text-white">{cv.creatorFeeSol.toFixed(4)} SOL</b>
+              <button
+                type="button"
+                disabled={claiming || !(cv.creatorFeeSol > 0)}
+                onClick={onClaimFees}
+                className="w-full px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-black font-black text-[11px] disabled:opacity-40"
+              >
+                {claiming ? "Claiming..." : "Claim fees"}
+              </button>
+            </div>
+            <div className="bg-[#040a07] border border-emerald-900/60 rounded-xl p-3 space-y-2">
+              <span className="text-[10px] text-emerald-200/55 block">Pool trading fees (after graduation)</span>
+              <b className="text-sm text-white">{cv.graduated ? "Earning on every trade" : "Starts at graduation"}</b>
+              <button
+                type="button"
+                disabled={claiming || !(cv.graduated && cv.dammPool)}
+                onClick={onClaimPoolFees}
+                className="w-full px-3 py-1.5 rounded-lg border border-emerald-500/60 text-emerald-200 font-black text-[11px] disabled:opacity-40"
+              >
+                Claim pool fees
+              </button>
+            </div>
+            <div className="bg-[#040a07] border border-emerald-900/60 rounded-xl p-3 space-y-2">
+              <span className="text-[10px] text-emerald-200/55 block">Your free {CREATOR_SHARE_PCT}% of supply</span>
+              <b className="text-sm text-white">{cv.graduated ? "Released: claim on Jupiter Lock" : "Unlocks at graduation"}</b>
+              {cv.graduated ? (
+                <a href="https://lock.jup.ag" target="_blank" rel="noreferrer" className="block text-center w-full px-3 py-1.5 rounded-lg bg-yellow-500 hover:bg-yellow-400 text-black font-black text-[11px]">
+                  Claim {CREATOR_SHARE_PCT}% on lock.jup.ag
+                </a>
+              ) : (
+                <div className="text-[10px] text-emerald-200/45">{(cv.supply * CREATOR_SHARE_PCT / 100).toLocaleString("en-US")} tokens reserved for you</div>
+              )}
+            </div>
+          </div>
+          {claimMsg && <p className="text-[11px] text-emerald-200/80">{claimMsg}</p>}
+        </div>
+      )}
+
+      {/* Share */}
+      <div className="bg-[#08130e] border border-emerald-900/60 rounded-2xl p-3 flex flex-wrap items-center gap-2">
+        <span className="font-black text-white flex items-center gap-1.5 mr-1">
+          <Share2 className="w-4 h-4 text-emerald-400" /> Share
+        </span>
+        <button type="button" onClick={() => copy(pageUrl, "link")} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#040a07] border border-emerald-800 text-emerald-300 font-bold text-[11px]">
+          {copied === "link" ? <Check className="w-3 h-3" /> : <Link2 className="w-3 h-3" />} {copied === "link" ? "Copied" : "Copy chart link"}
+        </button>
+        <a
+          href={`https://x.com/intent/post?text=${encodeURIComponent(shareText)}&url=${encodeURIComponent(pageUrl)}`}
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#040a07] border border-emerald-800 text-emerald-300 font-bold text-[11px]"
+        >
+          Post on X
+        </a>
+        <a
+          href={`https://t.me/share/url?url=${encodeURIComponent(pageUrl)}&text=${encodeURIComponent(shareText)}`}
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#040a07] border border-emerald-800 text-emerald-300 font-bold text-[11px]"
+        >
+          Share on Telegram
+        </a>
+        <span className="flex-1" />
+        <LinkBtn href={`https://dexscreener.com/solana/${mint}`}>DexScreener</LinkBtn>
+        <LinkBtn href={`https://solscan.io/token/${mint}`}>Solscan</LinkBtn>
+      </div>
+
+      {/* Chart, wallet checklist, holders */}
+      <CoinLaunchDetails mint={mint} name={coin.name} symbol={coin.symbol} logoUrl={coin.logoUrl} onOpenAnalyzer={onChart} curvePool={cv?.pool || ""} dammPool={cv?.dammPool || ""} graduated={Boolean(cv?.graduated)} hideLinks />
+    </div>
+  );
+}

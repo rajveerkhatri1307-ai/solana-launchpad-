@@ -125,6 +125,11 @@ export default function HomePage() {
     }
   }, [section]);
 
+  // A link to a coin's own page (?mycoin=<mint>) opens My Coins
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("mycoin")) setSection("portfolio");
+  }, []);
+
   const saveList = (key, setter, fn) => {
     setter((prev) => {
       const next = fn(prev);
@@ -268,8 +273,15 @@ export default function HomePage() {
       {showCreate && (
         <CreateModal
           onClose={() => setShowCreate(false)}
-          onOpenMyCoins={() => {
+          onOpenMyCoins={(mint) => {
             setShowCreate(false);
+            // Open the new coin's own page in My Coins
+            if (mint) {
+              const u = new URL(window.location.href);
+              u.searchParams.set("mycoin", mint);
+              window.history.pushState({}, "", u);
+              window.dispatchEvent(new PopStateEvent("popstate"));
+            }
             setSection("portfolio");
           }}
         />

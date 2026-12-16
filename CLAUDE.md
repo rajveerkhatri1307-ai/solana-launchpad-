@@ -118,9 +118,11 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 - `CreateModal.js` launches with `createPoolWithFirstBuy` (minimum $1 first buy by the creator, `MIN_FIRST_BUY_USD`),
   simulates, then re-sends the signed transaction until confirmed. There is no separate liquidity-pool step any more
   (the old Meteora DAMM v1 pool page and `/api/meteora-pool` were removed).
-- My Coins (`CreatedCoinsPage.js`, section "portfolio"; "pool" renders it too) shows each coin's curve progress, the
-  creator's unclaimed fees with a Claim button, and `CoinLaunchDetails.js` (metadata, logo, pool, Jupiter quote,
-  DexScreener, real 5m chart, holders).
+- My Coins (`CreatedCoinsPage.js`, section "portfolio"; "pool" renders it too) lists each coin with its curve progress;
+  "Open coin page" shows `MyCoinPage.js` (link `?mycoin=<mint>`; a new launch opens it): on-chain price, market cap and
+  SOL in the curve/pool from `/api/curve?mint=` (`priceSol`, `mcapSol`, `liquiditySol`), the creator's fee and pool-fee
+  claims, View on Meteora (`app.meteora.ag/dammv2/<pool>` after graduation; the curve pool on Solscan before), Jupiter,
+  sharing, and `CoinLaunchDetails.js` (wallet checklist, real chart, holders).
 - After graduation the DAMM v2 pool (`dammPool` in `/api/curve`) has two permanently locked positions, treasury and
   creator; `src/app/poolFees.js` (`@meteora-ag/cp-amm-sdk`) builds their "Claim pool fees" transactions (`/admin` and
   My Coins). The whole life cycle (settings, launch, buys, every claim, graduation, 5% withdrawal and sale, pool fees)

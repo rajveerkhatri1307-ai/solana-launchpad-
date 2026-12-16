@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { PublicKey } from "@solana/web3.js";
 import { DynamicBondingCurveClient, DAMM_V2_MIGRATION_FEE_ADDRESS, deriveDammV2PoolAddress } from "@meteora-ag/dynamic-bonding-curve-sdk";
 import { NATIVE_MINT } from "@solana/spl-token";
+import { CpAmm } from "@meteora-ag/cp-amm-sdk";
 import { withRpc } from "../solanaRpc";
 import { getSolUsd } from "../solUsd";
 import { TREASURY_ADDRESS } from "../../treasury";
@@ -65,6 +66,10 @@ function poolView(p, cfg) {
   const s = p.account?.poolState || p.account || p;
   const threshold = num(cfg.migrationQuoteThreshold);
   const reserve = num(s.quoteReserve);
+  // Real on-chain price on the curve: sqrtPrice is Q64 lamports per base unit (6-decimal coin)
+  const sp = Number(s.sqrtPrice?.toString?.() || 0);
+  const priceSol = sp > 0 ? (sp / 2 ** 64) ** 2 * 1e-3 : 0;
+  const supply = num(cfg.postMigrationTokenSupply || cfg.preMigrationTokenSupply, 6) || 1e9;
   return {
     pool: p.publicKey?.toBase58?.() || null,
     mint: s.baseMint.toBase58(),
@@ -79,6 +84,11 @@ function poolView(p, cfg) {
     partnerFeeSol: num(s.partnerQuoteFee),
     creatorFeeSol: num(s.creatorQuoteFee),
     migrationFeeWithdrawStatus: Number(s.migrationFeeWithdrawStatus || 0),
+    priceSol,
+    mcapSol: priceSol * supply,
+    liquiditySol: reserve,
+    supply,
+    launchedAt: Number(s.activationPoint?.toString?.() || 0) || null,
     // The Meteora DAMM v2 pool the coin graduated into (where it trades and earns pool fees)
     dammPool: Number(s.isMigrated) === 1 ? graduatedPool(s.baseMint, cfg) : null,
   };
@@ -110,7 +120,20 @@ export async function GET(req) {
           const p = await client.state.getPoolByBaseMint(new PublicKey(mint));
           if (!p) return null;
           const c = p.account.poolState.config.toBase58() === found.address ? cfg : await client.state.getPoolConfig(p.account.poolState.config);
-          return { ...poolView(p, c), onSiteConfig: p.account.poolState.config.toBase58() === found.address };
+          const view = { ...poolView(p, c), onSiteConfig: p.account.poolState.config.toBase58() === found.address };
+          // After graduation the coin trades in its Meteora DAMM v2 pool: read price and SOL there
+          if (view.graduated && view.dammPool) {
+            try {
+              const ps = await new CpAmm(connection).fetchPoolState(new PublicKey(view.dammPool));
+              const raw = (Number(ps.sqrtPrice.toString()) / 2 ** 64) ** 2;
+              const coinIsA = ps.tokenAMint.toBase58() === mint;
+              view.priceSol = (coinIsA ? raw : 1 / raw) * 1e-3;
+              view.mcapSol = view.priceSol * view.supply;
+              const vault = coinIsA ? ps.tokenBVault : ps.tokenAVault;
+              view.liquiditySol = (await connection.getTokenAccountBalance(vault)).value.uiAmount || 0;
+            } catch {}
+          }
+          return view;
         }, { skip: ["publicnode"] })
       );
       return NextResponse.json({ config, solUsd, coin: data }, { headers: { "Cache-Control": "no-store" } });

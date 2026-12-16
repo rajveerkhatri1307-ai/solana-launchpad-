@@ -1,13 +1,13 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { Coins, PlusCircle, BarChart2, Copy, Check, RefreshCw, CheckCircle2, ChevronDown, ChevronUp, Gift, GraduationCap } from "lucide-react";
+import { Coins, PlusCircle, BarChart2, Copy, Check, RefreshCw, CheckCircle2, Gift, GraduationCap, ExternalLink, ArrowRight } from "lucide-react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { PublicKey } from "@solana/web3.js";
 import { TOKEN_PROGRAM_ID } from "@solana/spl-token";
 import BN from "bn.js";
 import { DynamicBondingCurveClient } from "@meteora-ag/dynamic-bonding-curve-sdk";
-import CoinLaunchDetails from "./CoinLaunchDetails";
+import MyCoinPage, { meteoraLink } from "./MyCoinPage";
 import { CREATOR_SHARE_PCT, GRADUATION_MCAP_USD } from "./curveSettings";
 import { buildClaimPoolFeeTxs } from "./poolFees";
 
@@ -56,7 +56,32 @@ export default function CreatedCoinsPage({ onOpenCreate, onChart }) {
   const [holdings, setHoldings] = useState({}); // mint -> tokens the connected wallet holds
   const [syncing, setSyncing] = useState(false);
   const [copied, setCopied] = useState("");
-  const [detailsFor, setDetailsFor] = useState("");
+  const [solUsd, setSolUsd] = useState(0);
+  // The coin whose full page is open (?mycoin=<mint>, so it has its own link and Back works)
+  const [openMint, setOpenMint] = useState("");
+  useEffect(() => {
+    const read = () => setOpenMint(new URLSearchParams(window.location.search).get("mycoin") || "");
+    read();
+    window.addEventListener("popstate", read);
+    return () => {
+      window.removeEventListener("popstate", read);
+      // Leaving My Coins: drop the coin from the address so other tabs don't reopen it
+      const u = new URL(window.location.href);
+      if (u.searchParams.has("mycoin")) {
+        u.searchParams.delete("mycoin");
+        window.history.replaceState({}, "", u);
+      }
+    };
+  }, []);
+  const openPage = (mint) => {
+    const u = new URL(window.location.href);
+    if (mint) u.searchParams.set("mycoin", mint);
+    else u.searchParams.delete("mycoin");
+    if (mint) window.history.pushState({}, "", u);
+    else window.history.replaceState({}, "", u);
+    setOpenMint(mint);
+    window.scrollTo({ top: 0, behavior: "instant" });
+  };
 
   // Coins launched in this browser; refreshed when a new one is created
   useEffect(() => {
@@ -73,6 +98,7 @@ export default function CreatedCoinsPage({ onOpenCreate, onChart }) {
     ]);
     if (j && !j.error) setStatus((s) => ({ ...s, [mint]: j }));
     if (cv?.coin) setCurve((s) => ({ ...s, [mint]: cv.coin }));
+    if (cv?.solUsd > 0) setSolUsd(cv.solUsd);
     return j;
   }, []);
 
@@ -234,7 +260,7 @@ export default function CreatedCoinsPage({ onOpenCreate, onChart }) {
   const openChart = (c) => {
     const st = status[c.mint];
     onChart?.({
-      pairAddress: st?.pairAddress || c.mint,
+      pairAddress: curve[c.mint]?.dammPool || st?.pairAddress || curve[c.mint]?.pool || c.mint,
       baseToken: { address: c.mint, name: c.name || "Solana Token", symbol: c.symbol || "SPL" },
       info: { imageUrl: c.logoUrl || "" },
       priceUsd: st?.livePriceUsd || null,
@@ -242,6 +268,60 @@ export default function CreatedCoinsPage({ onOpenCreate, onChart }) {
       liquidity: st?.liveLiquidityUsd ? { usd: st.liveLiquidityUsd } : undefined,
     });
   };
+
+  // Load a coin opened from a link that isn't in this browser's list yet
+  useEffect(() => {
+    if (openMint && isMint(openMint) && !curve[openMint]) checkCoin(openMint);
+  }, [openMint, curve, checkCoin]);
+
+  // Name, ticker and logo for the open coin: its on-chain metadata, else DexScreener's listing
+  const [pageMeta, setPageMeta] = useState({});
+  useEffect(() => {
+    if (!openMint || !isMint(openMint)) return;
+    const have = coins.find((x) => x.mint === openMint);
+    if (have?.name && have?.logoUrl) return;
+    let cancelled = false;
+    (async () => {
+      let meta = {};
+      const a = await fetch(`/api/analyzer?mint=${openMint}`).then((r) => r.json()).catch(() => null);
+      const md = a?.safety?.metadata;
+      if (md?.name) {
+        meta = { name: md.name, symbol: md.symbol };
+        if (/^https?:/.test(md.uri || "")) meta.logoUrl = await fetch(md.uri).then((r) => r.json()).then((j) => j?.image || "").catch(() => "");
+      }
+      if (!meta.name || !meta.logoUrl) {
+        const pairs = await fetch(`https://api.dexscreener.com/token-pairs/v1/solana/${openMint}`).then((r) => r.json()).catch(() => []);
+        const p = (Array.isArray(pairs) ? pairs : []).find((x) => x?.baseToken?.address === openMint);
+        if (p) meta = { name: meta.name || p.baseToken.name, symbol: meta.symbol || p.baseToken.symbol, logoUrl: meta.logoUrl || p.info?.imageUrl || "" };
+      }
+      if (!cancelled) setPageMeta((m) => ({ ...m, [openMint]: meta }));
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [openMint, coins]);
+
+  if (openMint && isMint(openMint)) {
+    const saved = coins.find((x) => x.mint === openMint) || { mint: openMint, name: "", symbol: "", logoUrl: "" };
+    const pm = pageMeta[openMint] || {};
+    const c = { ...saved, name: saved.name || pm.name || "", symbol: saved.symbol || pm.symbol || "", logoUrl: saved.logoUrl || pm.logoUrl || "" };
+    const cv = curve[openMint];
+    return (
+      <MyCoinPage
+        coin={c}
+        cv={cv}
+        solUsd={solUsd}
+        held={holdings[openMint] || 0}
+        isCreator={Boolean(cv && publicKey && cv.creator === publicKey.toBase58())}
+        onBack={() => openPage("")}
+        onChart={onChart}
+        onClaimFees={() => claimFees(c)}
+        onClaimPoolFees={() => claimPoolFees(c)}
+        claiming={claiming === openMint}
+        claimMsg={claimMsg[openMint]}
+      />
+    );
+  }
 
   return (
     <div className="space-y-4 text-xs">
@@ -297,15 +377,18 @@ export default function CreatedCoinsPage({ onOpenCreate, onChart }) {
             const checking = !st && !cv;
             const isCreator = Boolean(cv && publicKey && cv.creator === publicKey.toBase58());
             const held = holdings[c.mint] || 0;
-            const value = held * Number(st?.livePriceUsd || 0);
+            // On-chain curve/pool figures first (real, instant); DexScreener's for older coins
+            const priceUsd = cv?.priceSol > 0 && solUsd > 0 ? cv.priceSol * solUsd : Number(st?.livePriceUsd || 0);
+            const mcapUsd = cv?.mcapSol > 0 && solUsd > 0 ? cv.mcapSol * solUsd : Number(st?.liveMarketCapUsd || 0);
+            const liqUsd = cv?.liquiditySol > 0 && solUsd > 0 ? cv.liquiditySol * solUsd : Number(st?.liveLiquidityUsd || 0);
+            const value = held * priceUsd;
             const stats = [
               ["You hold", held > 0 ? `${held.toLocaleString("en-US", { maximumFractionDigits: 0 })} ${c.symbol ? "$" + c.symbol : ""}` : null],
               ["Value", usd(value)],
-              ["Price", usd(st?.livePriceUsd)],
-              ["Market cap", usd(st?.liveMarketCapUsd)],
-              ["Liquidity", usd(st?.liveLiquidityUsd)],
+              ["Price", usd(priceUsd)],
+              ["Market cap", usd(mcapUsd)],
+              [cv ? (cv.graduated ? "SOL in pool" : "SOL in curve") : "Liquidity", usd(liqUsd)],
             ].filter(([, v]) => v);
-            const showDetails = detailsFor === c.mint;
 
             return (
               <div key={c.mint} className="bg-[#08130e] border border-emerald-500/40 rounded-2xl p-4 space-y-3 shadow-lg">
@@ -364,14 +447,22 @@ export default function CreatedCoinsPage({ onOpenCreate, onChart }) {
                         <BarChart2 className="w-4 h-4" /> Chart
                       </button>
                     )}
+                    {meteoraLink(cv) && (
+                      <a
+                        href={meteoraLink(cv).href}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-[#040a07] border border-emerald-800 text-emerald-300 hover:text-white font-bold text-xs"
+                      >
+                        {meteoraLink(cv).label} <ExternalLink className="w-3 h-3" />
+                      </a>
+                    )}
                     <button
                       type="button"
-                      onClick={() => {
-                        setDetailsFor(showDetails ? "" : c.mint);
-                      }}
-                      className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-[#040a07] border border-emerald-800 text-emerald-300 hover:text-white font-bold text-xs"
+                      onClick={() => openPage(c.mint)}
+                      className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-yellow-500 hover:bg-yellow-400 text-black font-black text-xs"
                     >
-                      Details {showDetails ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                      Open coin page <ArrowRight className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 </div>
@@ -441,9 +532,6 @@ export default function CreatedCoinsPage({ onOpenCreate, onChart }) {
                   </div>
                 )}
 
-                {showDetails && (
-                  <CoinLaunchDetails mint={c.mint} name={c.name} symbol={c.symbol} logoUrl={c.logoUrl} onOpenAnalyzer={onChart} />
-                )}
 
               </div>
             );
