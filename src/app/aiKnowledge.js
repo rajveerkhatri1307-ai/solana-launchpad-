@@ -28,7 +28,7 @@ export function getCopilotReply(rawInput, { solPrice = 0 } = {}) {
     return A("Anytime! Ask me whenever you need help with your coin, pool or tools.", []);
   }
   if (/(who are you|what are you|your name|kaun ho)/.test(low)) {
-    return A("I'm **Royal**, pump.royal's AI copilot. I help you launch Solana coins, set up Meteora pools, use the creator tools and check tokens for safety.", []);
+    return A("I'm **Royal**, pump.royal's AI copilot. I help you launch Solana coins on a bonding curve, use the creator tools and check tokens for safety.", []);
   }
   if (/[1-9A-HJ-NP-Za-km-z]{32,44}/.test(rawInput || "")) {
     return A(
@@ -38,14 +38,14 @@ export function getCopilotReply(rawInput, { solPrice = 0 } = {}) {
   }
   if (/(cost|price|how much|fee|sol (do|will)|budget|kitna)/.test(low)) {
     return A(
-      `**Coin:** 0.01 SOL site fee + ~0.0175 SOL Solana rent ≈ **0.028 SOL**${usd(0.028)}.\n**Meteora pool:** ≈ **0.045 SOL**${usd(0.045)} (0.01 SOL starting liquidity + 0.005 SOL fee + rent; creators can choose more starting SOL: 0.1, 0.25, 0.5, 1, 2 or 5).\nKeep about **0.1 SOL** in your wallet for both. Optional: Royal Verified badge +0.01 SOL, King of the Hill +1 SOL at launch (or 1 SOL later from the King of the Hill banner on the Market page or Pro Hub).`,
+      `**Launching a coin:** a first buy of at least **$1** in SOL (your own tokens) + **0.01 SOL** launch fee + ~0.016 SOL Solana rent ≈ **0.045 SOL**${usd(0.045)} total. No separate pool step: the coin trades on its bonding curve straight away.\nKeep about **0.06 SOL** in your wallet. Optional: Royal Verified badge +0.01 SOL, King of the Hill +1 SOL at launch (or 1 SOL later from the King of the Hill banner on the Market page or Pro Hub).`,
       [{ section: "create", label: "Launch a Coin" }]
     );
   }
-  if (/(meteora|pool|liquidity|lp)/.test(low)) {
+  if (/(meteora|pool|liquidity|lp|curve|graduat)/.test(low)) {
     return A(
-      "On **My Coins & Liquidity**, press **Create Liquidity Pool** on your coin:\n- **79% of total supply** (790M for a 1B coin; you keep 20%, pump.royal 1%) + starting SOL you choose (0.01 to 5 SOL)\n- 1% trading fee; tradable in Phantom, Trust and other wallets through Jupiter, and the page checks this with a live Jupiter quote\n- More starting SOL = deeper pool, smaller price jumps, and Jupiter keeps routing it long-term\n- Not locked: the pool's LP tokens go to your wallet\n- About **0.045 SOL** total (0.005 SOL pump.royal fee). Use the wallet that holds the tokens, and revoke freeze authority first.",
-      [{ section: "portfolio", label: "Open My Coins & Liquidity" }]
+      "Every coin launches on a **Meteora bonding curve**:\n- Starts at about **$1,560** market cap and trades straight away\n- **Graduates at about $2,000** market cap: Meteora moves it into a normal pool automatically, with liquidity **permanently locked**\n- 1% trading fee: **half goes to the creator** (claim it on My Coins)\n- Creator gets a free **2% of supply** at graduation; pump.royal 5%\n- Before graduation nobody can withdraw the SOL in the curve, so no rug pull",
+      [{ section: "portfolio", label: "Open My Coins" }]
     );
   }
   if (/(tool|burn|airdrop|rent|reclaim|revoke|scan|pass)/.test(low)) {
@@ -56,18 +56,18 @@ export function getCopilotReply(rawInput, { solPrice = 0 } = {}) {
   }
   if (/(best|why|better|compare|pump\.fun)/.test(low)) {
     return A(
-      "**Why pump.royal:**\n- **All-in-one:** create a coin, open a Meteora pool, chart it and run 100+ creator tools in one place\n- **Low cost:** ~0.028 SOL per coin, ~0.045 SOL per pool\n- **You get 99% of your supply** (1% platform allocation): no bonding curve to sell into\n- **Trust by default:** mint/freeze revoked by default\n- **Real data only:** pro charts down to 15-second candles",
+      "**Why pump.royal:**\n- **All-in-one:** launch on a Meteora bonding curve, chart it and run 100+ creator tools in one place\n- **Low cost:** about 0.045 SOL to launch with a $1 first buy\n- **Creators earn:** half of every trading fee + a free 2% at graduation\n- **Fast graduation:** at about $2,000 market cap, into a permanently locked pool\n- **Real data only:** pro charts down to 15-second candles",
       [{ section: "create", label: "Launch a Coin" }]
     );
   }
   if (/(launch|create|mint|make (a |my )?(coin|token)|start|guide|steps?|kaise banaye|banana)/.test(low)) {
     return A(
-      "**Launch in 4 steps:**\n1. Connect Phantom or Solflare (mainnet) with ~0.1 SOL\n2. Press **Launch**, add a logo, name and ticker\n3. Keep mint & freeze revoke on, approve one transaction (~0.028 SOL)\n4. Press **Add Meteora Liquidity Now** (or Create Liquidity Pool on My Coins) to make it tradable (~0.045 SOL)",
-      [{ section: "create", label: "Launch a Coin" }, { section: "portfolio", label: "My Coins & Liquidity" }]
+      "**Launch in 3 steps:**\n1. Connect Phantom or Solflare (mainnet) with ~0.06 SOL\n2. Press **Launch**, add a logo, name, ticker and your first buy (min $1)\n3. Approve one transaction (~0.045 SOL). Your coin is live and tradable on its bonding curve right away",
+      [{ section: "create", label: "Launch a Coin" }, { section: "portfolio", label: "My Coins" }]
     );
   }
   return A(
-    "I'm in offline mode right now, so I can only answer questions about pump.royal. Try asking how to launch a coin, what it costs, how the Meteora pool works, or which tools you get.",
+    "I'm in offline mode right now, so I can only answer questions about pump.royal. Try asking how to launch a coin, what it costs, how the bonding curve works, or which tools you get.",
     [{ section: "create", label: "Launch a Coin" }]
   );
 }

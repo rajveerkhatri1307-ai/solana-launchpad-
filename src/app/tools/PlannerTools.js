@@ -8,9 +8,8 @@ import { ToolCard, Field, useSolPrice, usd } from "./ui";
 const num = (v, d = 0) => (Number.isFinite(Number(v)) && String(v).trim() !== "" ? Number(v) : d);
 const tiny = (n) => (n > 0 && n < 0.01 ? "$" + n.toPrecision(4) : usd(n, 4));
 
-// Real costs measured on mainnet (see CLAUDE.md): coin ≈ 0.0275 SOL, Meteora pool ≈ 0.045 SOL (0.005 SOL fee)
-const COIN_SOL = { fee: 0.01, rent: 0.0175 };
-const POOL_SOL = { liquidity: 0.01, fee: 0.005, rent: 0.0273 };
+// Bonding-curve launch (see curveSettings.js): 0.01 SOL launch fee + ~0.016 SOL rent + first buy (min $1)
+const COIN_SOL = { fee: 0.01, rent: 0.016 };
 
 export default function PlannerTools() {
   const liveSol = useSolPrice();
@@ -24,7 +23,7 @@ export default function PlannerTools() {
   const [buyUsd, setBuyUsd] = useState("1000");
   const [dropCount, setDropCount] = useState("250");
   const [verified, setVerified] = useState(false);
-  const [withPool, setWithPool] = useState(true);
+  const [firstBuy, setFirstBuy] = useState("1");
 
   // 17. LP simulator
   const sup = Math.max(1, num(supply, 1e9));
@@ -45,7 +44,7 @@ export default function PlannerTools() {
 
   // 21. Launch budget
   const coinSol = COIN_SOL.fee + COIN_SOL.rent + (verified ? 0.01 : 0);
-  const poolSol = withPool ? POOL_SOL.liquidity + POOL_SOL.fee + POOL_SOL.rent : 0;
+  const poolSol = solPrice > 0 ? Math.max(1, num(firstBuy, 1)) / solPrice : 0;
   const totalSol = coinSol + poolSol;
 
   return (
@@ -105,14 +104,14 @@ export default function PlannerTools() {
           <p className="text-[10px] text-emerald-200/50">Uses the supply and % from tool 17.</p>
         </ToolCard>
 
-        <ToolCard n={21} icon={DollarSign} title="Total Launch Budget" desc="Exact SOL to create a coin and its Meteora pool on pump.royal.">
+        <ToolCard n={21} icon={DollarSign} title="Total Launch Budget" desc="SOL to launch a coin on pump.royal's bonding curve.">
           <div className="flex flex-wrap gap-3 text-[11px]">
             <label className="inline-flex items-center gap-1"><input type="checkbox" checked={verified} onChange={(e) => setVerified(e.target.checked)} /> Royal Verified (+0.01)</label>
-            <label className="inline-flex items-center gap-1"><input type="checkbox" checked={withPool} onChange={(e) => setWithPool(e.target.checked)} /> Meteora pool</label>
+            <label className="inline-flex items-center gap-1">First buy $<input className="w-16 bg-black/40 border border-white/10 rounded px-1" value={firstBuy} onChange={(e) => setFirstBuy(e.target.value)} /> (min $1)</label>
           </div>
           <div className="bg-[#040a07] rounded-lg p-2 text-[11px] space-y-0.5">
-            <p>• Create coin: <b className="text-white">~{coinSol.toFixed(4)} SOL</b></p>
-            {withPool && <p>• Meteora pool (incl. 0.01 SOL liquidity): <b className="text-white">~{poolSol.toFixed(4)} SOL</b></p>}
+            <p>• Launch fee + Solana rent: <b className="text-white">~{coinSol.toFixed(4)} SOL</b></p>
+            <p>• Your first buy: <b className="text-white">{solPrice ? `~${poolSol.toFixed(4)} SOL` : "waiting for SOL price"}</b></p>
             <p>• Total: <b className="text-yellow-300">~{totalSol.toFixed(4)} SOL</b>{solPrice ? ` (${usd(totalSol * solPrice)})` : ""}</p>
             <p className="text-emerald-200/60">Keep ~0.01 SOL extra for network fees.</p>
           </div>

@@ -1,15 +1,18 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Coins, PlusCircle, BarChart2, Copy, Check, RefreshCw, CheckCircle2, Droplets, ChevronDown, ChevronUp, AlertCircle } from "lucide-react";
+import React, { useCallback, useEffect, useState } from "react";
+import { Coins, PlusCircle, BarChart2, Copy, Check, RefreshCw, CheckCircle2, ChevronDown, ChevronUp, Gift, GraduationCap } from "lucide-react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
+import { PublicKey } from "@solana/web3.js";
 import { TOKEN_PROGRAM_ID } from "@solana/spl-token";
+import BN from "bn.js";
+import { DynamicBondingCurveClient } from "@meteora-ag/dynamic-bonding-curve-sdk";
 import CoinLaunchDetails from "./CoinLaunchDetails";
-import MeteoraPoolPage from "./MeteoraPoolPage";
+import { CREATOR_SHARE_PCT, GRADUATION_MCAP_USD } from "./curveSettings";
 
-// My Coins: every coin this browser launched (plus coins the connected wallet mostly owns),
-// with real on-chain status. A coin without a pool gets "Create Liquidity Pool" right here;
-// a coin with a pool expands into its full details (wallet checklist, chart, holders, links).
+// My Coins: every coin this browser launched, plus every coin the connected wallet launched on
+// pump.royal's bonding curve (read from the curve program). Shows real curve progress, the
+// creator's unclaimed trading fees (claimable here), graduation, and full details.
 
 const STORE = "pumproyal_created_coins";
 const isMint = (s) => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(String(s || ""));
@@ -40,9 +43,12 @@ const usd = (n) => {
   return `$${v.toFixed(12).replace(/0+$/, "")}`;
 };
 
-export default function CreatedCoinsPage({ onOpenCreate, onChart, openPoolFor = "", onPoolForHandled }) {
+export default function CreatedCoinsPage({ onOpenCreate, onChart }) {
   const { connection } = useConnection();
-  const { publicKey } = useWallet();
+  const { publicKey, sendTransaction } = useWallet();
+  const [curve, setCurve] = useState({}); // mint -> /api/curve coin view
+  const [claiming, setClaiming] = useState("");
+  const [claimMsg, setClaimMsg] = useState({});
 
   const [coins, setCoins] = useState([]);
   const [status, setStatus] = useState({}); // mint -> /api/verify-pool result
@@ -50,8 +56,6 @@ export default function CreatedCoinsPage({ onOpenCreate, onChart, openPoolFor = 
   const [syncing, setSyncing] = useState(false);
   const [copied, setCopied] = useState("");
   const [detailsFor, setDetailsFor] = useState("");
-  const [poolFor, setPoolFor] = useState("");
-  const panelRef = useRef(null);
 
   // Coins launched in this browser; refreshed when a new one is created
   useEffect(() => {
@@ -61,19 +65,13 @@ export default function CreatedCoinsPage({ onOpenCreate, onChart, openPoolFor = 
     return () => window.removeEventListener("pumproyal:coin-created", onCreated);
   }, []);
 
-  // Opened from the launch screen's "Add liquidity" button
-  useEffect(() => {
-    if (!isMint(openPoolFor)) return;
-    setCoins(readSaved());
-    setPoolFor(openPoolFor);
-    setDetailsFor("");
-    onPoolForHandled?.();
-    setTimeout(() => panelRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 300);
-  }, [openPoolFor, onPoolForHandled]);
-
   const checkCoin = useCallback(async (mint) => {
-    const j = await fetch(`/api/verify-pool?mint=${mint}`, { cache: "no-store" }).then((r) => r.json()).catch(() => null);
+    const [j, cv] = await Promise.all([
+      fetch(`/api/verify-pool?mint=${mint}`, { cache: "no-store" }).then((r) => r.json()).catch(() => null),
+      fetch(`/api/curve?mint=${mint}`, { cache: "no-store" }).then((r) => r.json()).catch(() => null),
+    ]);
     if (j && !j.error) setStatus((s) => ({ ...s, [mint]: j }));
+    if (cv?.coin) setCurve((s) => ({ ...s, [mint]: cv.coin }));
     return j;
   }, []);
 
@@ -94,8 +92,24 @@ export default function CreatedCoinsPage({ onOpenCreate, onChart, openPoolFor = 
         setHoldings(held);
       }
 
-      // Check each saved coin, plus wallet tokens it holds at least half of (coins this wallet
-      // launched on another device); other tokens in the wallet aren't "my coins"
+      // Coins this wallet launched on the site's bonding curve (from any device)
+      if (publicKey) {
+        const mine = await fetch(`/api/curve?creator=${publicKey.toBase58()}`, { cache: "no-store" })
+          .then((r) => r.json())
+          .catch(() => null);
+        const have = new Set(list.map((c) => c.mint));
+        const added = (mine?.coins || []).filter((c) => !have.has(c.mint)).map((c) => ({ mint: c.mint, name: "", symbol: "", logoUrl: "", createdAt: Date.now(), launchType: "curve" }));
+        (mine?.coins || []).forEach((c) => setCurve((s) => ({ ...s, [c.mint]: c })));
+        if (added.length) {
+          list = [...added, ...list];
+          try {
+            localStorage.setItem(STORE, JSON.stringify([...added, ...JSON.parse(localStorage.getItem(STORE) || "[]")]));
+          } catch {}
+        }
+      }
+
+      // Check each saved coin, plus wallet tokens it holds at least half of (older coins this
+      // wallet launched on another device); other tokens in the wallet aren't "my coins"
       const known = new Set(list.map((c) => c.mint));
       const candidates = Object.keys(held).filter((m) => !known.has(m)).slice(0, 10);
       const results = await Promise.all([...list.map((c) => c.mint).slice(0, 20), ...candidates].map((m) => checkCoin(m)));
@@ -161,6 +175,34 @@ export default function CreatedCoinsPage({ onOpenCreate, onChart, openPoolFor = 
     setTimeout(() => setCopied(""), 1600);
   };
 
+  // Creator's share of trading fees: claimed straight from the curve program to the wallet
+  const claimFees = async (c) => {
+    const cv = curve[c.mint];
+    if (!publicKey || !cv?.pool) return;
+    setClaiming(c.mint);
+    setClaimMsg((m) => ({ ...m, [c.mint]: "" }));
+    try {
+      const client = new DynamicBondingCurveClient(connection, "confirmed");
+      const tx = await client.creator.claimCreatorTradingFee({
+        creator: publicKey,
+        payer: publicKey,
+        pool: new PublicKey(cv.pool),
+        maxBaseAmount: new BN(0),
+        maxQuoteAmount: new BN("18446744073709551615"),
+      });
+      const sim = await connection.simulateTransaction(tx).catch(() => null);
+      if (sim?.value?.err) throw new Error("Solana rejected the claim in a test run, so nothing was sent.");
+      const sig = await sendTransaction(tx, connection);
+      await connection.confirmTransaction(sig, "confirmed");
+      setClaimMsg((m) => ({ ...m, [c.mint]: `Claimed ${cv.creatorFeeSol.toFixed(4)} SOL` }));
+      checkCoin(c.mint);
+    } catch (err) {
+      setClaimMsg((m) => ({ ...m, [c.mint]: err?.message || "Claim failed" }));
+    } finally {
+      setClaiming("");
+    }
+  };
+
   const openChart = (c) => {
     const st = status[c.mint];
     onChart?.({
@@ -181,7 +223,7 @@ export default function CreatedCoinsPage({ onOpenCreate, onChart, openPoolFor = 
             <Coins className="w-5 h-5 text-emerald-400" /> My Coins ({coins.length})
           </h2>
           <p className="text-[11px] text-emerald-200/70 mt-0.5">
-            Launch a coin, add its Meteora liquidity, and track everything wallets and traders see, all live from Solana.
+            Every coin you launch trades on its bonding curve right away. Track its progress to graduation and claim your trading fees here.
           </p>
         </div>
         <div className="flex items-center gap-2 shrink-0">
@@ -208,7 +250,7 @@ export default function CreatedCoinsPage({ onOpenCreate, onChart, openPoolFor = 
         <div className="bg-[#08130e] border border-emerald-900/60 rounded-2xl p-10 text-center space-y-3">
           <h3 className="font-black text-sm text-white">No coins yet</h3>
           <p className="text-[11px] text-emerald-200/65">
-            Launch your first Solana coin, then add Meteora liquidity here to make it tradeable in Phantom, Trust and every wallet.
+            Launch your first Solana coin. It's tradeable in Phantom, Trust and every wallet the moment it's created.
           </p>
           <button
             type="button"
@@ -222,8 +264,10 @@ export default function CreatedCoinsPage({ onOpenCreate, onChart, openPoolFor = 
         <div className="space-y-3">
           {coins.map((c) => {
             const st = status[c.mint];
-            const hasPool = Boolean(st?.meteoraPoolAddress || (st?.pairAddress && st.pairAddress !== c.mint));
-            const checking = !st;
+            const cv = curve[c.mint];
+            const hasPool = Boolean(cv || st?.meteoraPoolAddress || (st?.pairAddress && st.pairAddress !== c.mint));
+            const checking = !st && !cv;
+            const isCreator = Boolean(cv && publicKey && cv.creator === publicKey.toBase58());
             const held = holdings[c.mint] || 0;
             const value = held * Number(st?.livePriceUsd || 0);
             const stats = [
@@ -234,7 +278,6 @@ export default function CreatedCoinsPage({ onOpenCreate, onChart, openPoolFor = 
               ["Liquidity", usd(st?.liveLiquidityUsd)],
             ].filter(([, v]) => v);
             const showDetails = detailsFor === c.mint;
-            const showPool = poolFor === c.mint;
 
             return (
               <div key={c.mint} className="bg-[#08130e] border border-emerald-500/40 rounded-2xl p-4 space-y-3 shadow-lg">
@@ -254,13 +297,21 @@ export default function CreatedCoinsPage({ onOpenCreate, onChart, openPoolFor = 
                         </h3>
                         {checking ? (
                           <span className="text-[9px] text-emerald-200/50">checking on-chain...</span>
+                        ) : cv?.graduated ? (
+                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/50 text-emerald-300 font-black text-[9px]">
+                            <GraduationCap className="w-2.5 h-2.5" /> Graduated · Meteora pool
+                          </span>
+                        ) : cv ? (
+                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/50 text-emerald-300 font-black text-[9px]">
+                            <CheckCircle2 className="w-2.5 h-2.5" /> On curve · tradeable
+                          </span>
                         ) : hasPool ? (
                           <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/50 text-emerald-300 font-black text-[9px]">
                             <CheckCircle2 className="w-2.5 h-2.5" /> Pool live · tradeable
                           </span>
                         ) : (
                           <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-amber-300 font-black text-[9px]">
-                            <AlertCircle className="w-2.5 h-2.5" /> No pool yet · not tradeable
+                            No market
                           </span>
                         )}
                       </div>
@@ -276,18 +327,6 @@ export default function CreatedCoinsPage({ onOpenCreate, onChart, openPoolFor = 
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    {!checking && !hasPool && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPoolFor(showPool ? "" : c.mint);
-                          setDetailsFor("");
-                        }}
-                        className="inline-flex items-center gap-1.5 bg-emerald-500 hover:bg-emerald-400 text-black font-black text-xs px-3.5 py-2 rounded-xl transition shadow-lg shadow-emerald-500/20"
-                      >
-                        <Droplets className="w-4 h-4" /> {showPool ? "Close" : "Create Liquidity Pool"}
-                      </button>
-                    )}
                     {hasPool && (
                       <button
                         type="button"
@@ -301,7 +340,6 @@ export default function CreatedCoinsPage({ onOpenCreate, onChart, openPoolFor = 
                       type="button"
                       onClick={() => {
                         setDetailsFor(showDetails ? "" : c.mint);
-                        setPoolFor("");
                       }}
                       className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-[#040a07] border border-emerald-800 text-emerald-300 hover:text-white font-bold text-xs"
                     >
@@ -321,20 +359,54 @@ export default function CreatedCoinsPage({ onOpenCreate, onChart, openPoolFor = 
                   </div>
                 )}
 
+                {cv && (
+                  <div className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-3 space-y-2">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="text-emerald-200/70">
+                        {cv.graduated
+                          ? "Graduated to a Meteora pool"
+                          : `Bonding curve: ${cv.solRaised.toFixed(2)} / ${cv.solToGraduate.toFixed(2)} SOL raised`}
+                      </span>
+                      <b className="text-white font-mono">{cv.graduated ? "100%" : `${(cv.progress * 100).toFixed(1)}%`}</b>
+                    </div>
+                    <div className="h-2 rounded-full bg-emerald-950 overflow-hidden">
+                      <div className="h-full bg-emerald-500" style={{ width: `${cv.graduated ? 100 : Math.max(1, cv.progress * 100)}%` }} />
+                    </div>
+                    <div className="text-[10px] text-emerald-200/55">
+                      {cv.graduated
+                        ? `Your ${CREATOR_SHARE_PCT}% unlocked at graduation into a Jupiter Lock account for your wallet; claim it at lock.jup.ag.`
+                        : cv.readyToGraduate
+                        ? "Target reached: Meteora is moving it into its pool now."
+                        : `Graduates at a ~$${GRADUATION_MCAP_USD.toLocaleString("en-US")} market cap. Your ${CREATOR_SHARE_PCT}% unlocks then.`}
+                    </div>
+                    {isCreator && (
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        <span className="text-[11px] text-emerald-100">
+                          Your unclaimed trading fees: <b className="font-mono text-white">{cv.creatorFeeSol.toFixed(4)} SOL</b>
+                        </span>
+                        <button
+                          type="button"
+                          disabled={claiming === c.mint || !(cv.creatorFeeSol > 0)}
+                          onClick={() => claimFees(c)}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-black font-black text-[11px] disabled:opacity-40"
+                        >
+                          <Gift className="w-3.5 h-3.5" /> {claiming === c.mint ? "Claiming..." : "Claim fees"}
+                        </button>
+                        {cv.graduated && (
+                          <a href="https://lock.jup.ag" target="_blank" rel="noreferrer" className="text-[11px] font-bold text-emerald-300 underline">
+                            Claim your {CREATOR_SHARE_PCT}% →
+                          </a>
+                        )}
+                        {claimMsg[c.mint] && <span className="text-[10px] text-emerald-200/70">{claimMsg[c.mint]}</span>}
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {showDetails && (
                   <CoinLaunchDetails mint={c.mint} name={c.name} symbol={c.symbol} logoUrl={c.logoUrl} onOpenAnalyzer={onChart} />
                 )}
 
-                {showPool && (
-                  <div ref={panelRef} className="border-t border-emerald-900/60 pt-3">
-                    <MeteoraPoolPage
-                      initialMint={c.mint}
-                      onChart={onChart}
-                      onOpenCreate={onOpenCreate}
-                      onPoolCreated={(m) => checkCoin(m)}
-                    />
-                  </div>
-                )}
               </div>
             );
           })}

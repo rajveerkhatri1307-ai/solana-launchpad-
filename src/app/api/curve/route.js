@@ -1,0 +1,127 @@
+import { NextResponse } from "next/server";
+import { PublicKey } from "@solana/web3.js";
+import { DynamicBondingCurveClient } from "@meteora-ag/dynamic-bonding-curve-sdk";
+import { withRpc } from "../solanaRpc";
+import { getSolUsd } from "../solUsd";
+import { TREASURY_ADDRESS } from "../../treasury";
+
+export const dynamic = "force-dynamic";
+
+// Bonding-curve launches (Meteora Dynamic Bonding Curve).
+//   GET /api/curve                 -> the site's launch config (or null until /admin creates it)
+//   GET /api/curve?mint=<mint>     -> one coin's real curve status
+//   GET /api/curve?creator=<addr>  -> coins that wallet launched on the site's config
+//   GET /api/curve?all=1           -> every coin on the config, with the treasury's unclaimed fees
+// All figures are read from the program's accounts; nothing is estimated.
+
+const isAddr = (s) => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(String(s || ""));
+const num = (bn, dec = 9) => Number(bn?.toString?.() || 0) / 10 ** dec;
+
+let CONFIG = { value: null, ts: 0 };
+const CACHE = new Map(); // key -> { ts, data }
+
+async function cached(key, ttl, fn) {
+  const hit = CACHE.get(key);
+  if (hit && Date.now() - hit.ts < ttl) return hit.data;
+  const data = await fn();
+  CACHE.set(key, { ts: Date.now(), data });
+  if (CACHE.size > 500) CACHE.delete(CACHE.keys().next().value);
+  return data;
+}
+
+// The config is the one whose fee claimer and leftover receiver are the treasury.
+// CURVE_CONFIG (Hostinger env) pins it; otherwise it is found on-chain.
+async function findConfig() {
+  const pinned = (process.env.CURVE_CONFIG || process.env.NEXT_PUBLIC_CURVE_CONFIG || "").trim();
+  if (CONFIG.value && Date.now() - CONFIG.ts < 10 * 60_000) return CONFIG.value;
+  if (!pinned && CONFIG.ts && !CONFIG.value && Date.now() - CONFIG.ts < 30_000) return null;
+  const found = await withRpc(async (connection) => {
+    const client = new DynamicBondingCurveClient(connection, "confirmed");
+    if (isAddr(pinned)) {
+      const c = await client.state.getPoolConfig(new PublicKey(pinned));
+      return c ? { address: pinned, account: c } : null;
+    }
+    const list = await client.state.getPoolConfigsByOwner(new PublicKey(TREASURY_ADDRESS));
+    const mine = list.filter((c) => c.account.leftoverReceiver?.toBase58() === TREASURY_ADDRESS);
+    if (!mine.length) return null;
+    // Oldest config wins, so a second one created by mistake never takes over
+    return { address: mine[mine.length - 1].publicKey.toBase58(), account: mine[mine.length - 1].account, all: mine.map((c) => c.publicKey.toBase58()) };
+  }, { skip: ["publicnode"] });
+  CONFIG = { value: found, ts: Date.now() };
+  return found;
+}
+
+function poolView(p, cfg) {
+  const s = p.account?.poolState || p.account || p;
+  const threshold = num(cfg.migrationQuoteThreshold);
+  const reserve = num(s.quoteReserve);
+  return {
+    pool: p.publicKey?.toBase58?.() || null,
+    mint: s.baseMint.toBase58(),
+    creator: s.creator.toBase58(),
+    config: s.config.toBase58(),
+    solRaised: reserve,
+    solToGraduate: threshold,
+    progress: threshold > 0 ? Math.min(1, reserve / threshold) : 0,
+    graduated: Number(s.isMigrated) === 1,
+    readyToGraduate: threshold > 0 && reserve >= threshold && Number(s.isMigrated) !== 1,
+    treasuryShareWithdrawn: Number(s.isWithdrawLeftover) === 1,
+    partnerFeeSol: num(s.partnerQuoteFee),
+    creatorFeeSol: num(s.creatorQuoteFee),
+    migrationFeeWithdrawStatus: Number(s.migrationFeeWithdrawStatus || 0),
+  };
+}
+
+export async function GET(req) {
+  const { searchParams } = new URL(req.url);
+  const mint = String(searchParams.get("mint") || "").trim();
+  const creator = String(searchParams.get("creator") || "").trim();
+  const all = searchParams.get("all") === "1";
+  try {
+    const found = await findConfig();
+    const solUsd = await getSolUsd().catch(() => 0);
+    if (!found) {
+      return NextResponse.json({ config: null, treasury: TREASURY_ADDRESS, solUsd }, { headers: { "Cache-Control": "no-store" } });
+    }
+    const cfg = found.account;
+    const config = {
+      address: found.address,
+      solToGraduate: num(cfg.migrationQuoteThreshold),
+      launchFeeSol: num(cfg.creationFee ?? cfg.poolCreationFee ?? 0),
+      others: found.all || [],
+    };
+
+    if (isAddr(mint)) {
+      const data = await cached(`m:${mint}`, 15_000, () =>
+        withRpc(async (connection) => {
+          const client = new DynamicBondingCurveClient(connection, "confirmed");
+          const p = await client.state.getPoolByBaseMint(new PublicKey(mint));
+          if (!p) return null;
+          const c = p.account.poolState.config.toBase58() === found.address ? cfg : await client.state.getPoolConfig(p.account.poolState.config);
+          return { ...poolView(p, c), onSiteConfig: p.account.poolState.config.toBase58() === found.address };
+        }, { skip: ["publicnode"] })
+      );
+      return NextResponse.json({ config, solUsd, coin: data }, { headers: { "Cache-Control": "no-store" } });
+    }
+
+    if (isAddr(creator) || all) {
+      const key = all ? "all" : `c:${creator}`;
+      const list = await cached(key, 20_000, () =>
+        withRpc(async (connection) => {
+          const client = new DynamicBondingCurveClient(connection, "confirmed");
+          const pools = all
+            ? await client.state.getPoolsByConfig(new PublicKey(found.address))
+            : (await client.state.getPoolsByCreator(new PublicKey(creator))).filter(
+                (p) => (p.account.poolState || p.account).config.toBase58() === found.address
+              );
+          return pools.map((p) => poolView(p, cfg));
+        }, { skip: ["publicnode"] })
+      );
+      return NextResponse.json({ config, solUsd, coins: list }, { headers: { "Cache-Control": "no-store" } });
+    }
+
+    return NextResponse.json({ config, solUsd, treasury: TREASURY_ADDRESS }, { headers: { "Cache-Control": "no-store" } });
+  } catch (err) {
+    return NextResponse.json({ error: err?.message || "Could not read the bonding curve" }, { status: 502 });
+  }
+}

@@ -2,7 +2,7 @@
 
 All-in-one Solana token creation, Meteora liquidity provisioning and real-time trading
 terminal. Next.js 14 (App Router, `src/app/`), React 18, Tailwind, `@solana/web3.js`,
-`@solana/spl-token`, `@coral-xyz/anchor`, `@mercurial-finance/dynamic-amm-sdk`, Solana
+`@solana/spl-token`, `@coral-xyz/anchor`, `@meteora-ag/dynamic-bonding-curve-sdk`, Solana
 Wallet Adapter, TradingView `lightweight-charts`.
 
 Deployed on Hostinger, which auto-deploys from GitHub `main`
@@ -15,7 +15,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   DexScreener, pump.fun or Solana RPC execution data. If no real data exists yet, show an
   empty/loading state, not a made-up chart.
 - **Keep Web3 SDK compatibility.** Keep the `package.json` override
-  `"xmlhttprequest-ssl": "2.1.2"` so Anchor and the Meteora Dynamic AMM SDK build on Hostinger.
+  `"xmlhttprequest-ssl": "2.1.2"` so Anchor and the Meteora SDK build on Hostinger.
 - **Verify the build.** Run `npm run build` with zero errors before pushing to `main`.
   Don't commit `node_modules/`, `.next/` or a generated `package-lock.json`.
 
@@ -104,23 +104,23 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 - Server routes get a connection via `withRpc()` in `src/app/api/solanaRpc.js`: the site's
   Helius RPC (`NEXT_PUBLIC_SOLANA_RPC_URL`) first, then public servers. publicnode blocks
   `getTokenLargestAccounts`/`getTokenAccountsByOwner`; api.mainnet-beta rate-limits them.
-- `/api/meteora-pool` uses Meteora's public Dynamic AMM config
-  `87umT3FP4ezojp6p1e5ALXGSJWmn3h7pusmuk6t3o3Jg` (1% fee, trades immediately), overridable
-  with `METEORA_POOL_CONFIG`. Pools do not lock the creator's LP (`lockLiquidity: false`): the LP tokens go to the creator's wallet. Strip the SDK's compute-budget instructions before adding ours
-  (duplicates make Solana reject the transaction). Token-2022 mints are not supported.
-- Coin creation mints 99% of the chosen total supply to the creator and exactly 1% to the treasury
-  (`treasury.js`, never skipped). The pool takes 79% of total supply (790M for a 1B coin; creator keeps 20%) plus starting SOL the
-  creator picks (0.01–5 SOL, `LIQUIDITY_OPTIONS` in the route and the page). The page checks tradeability with a
-  live Jupiter quote (`lite-api.jup.ag`), which Phantom/Trust use for swaps.
-- pump.royal's pool fee is 0.005 SOL (`SERVICE_FEE_SOL` in the route, `FIXED_FEE_SOL` on the page). With 0.01 SOL
-  liquidity a pool costs about 0.045 SOL in total (measured by simulation); the route simulates before
-  returning transactions, and the page re-sends signed transactions until confirmed.
-
-- There is no separate pool tab: My Coins & Liquidity (`CreatedCoinsPage.js`, section "portfolio"; "pool" renders it too) lists launched coins with real status from `/api/verify-pool`; a coin without a
-  pool gets "Create Liquidity Pool" inline (embeds `MeteoraPoolPage` with `initialMint`), and the launch screen's
-  "Add Meteora Liquidity Now" opens it there. `CoinLaunchDetails.js` (My Coins details and the post-pool screen)
-  shows what wallets see (metadata, logo, authorities, pool, Jupiter quote, DexScreener), a real 5m chart, holders
-  and Meteora/Solscan/DexScreener/Jupiter links.
+- **Launches use Meteora's Dynamic Bonding Curve** (`@meteora-ag/dynamic-bonding-curve-sdk`, program
+  `dbcij3LWUppWqq96dh6gJWwBifmcGfLSB5D4DuSMaqN`). All rules live in `src/app/curveSettings.js`: 1B supply, 6 decimals,
+  no mint authority, start ~$1,560 market cap, graduation (auto-migration to a DAMM v2 pool by Meteora's migrator) at
+  ~$2,000 market cap (both converted to SOL when the config is created), 5% of supply to the treasury ("leftover",
+  withdrawable only after graduation), 2% locked for the creator (released at graduation, claimed on Jupiter Lock),
+  1% trading fee split 50/50 treasury/creator (Meteora keeps 20%), 0.01 SOL launch fee (Meteora keeps 10%), 1%
+  graduation fee, graduated pool LP 50/50 treasury/creator, permanently locked.
+- The treasury creates ONE config, once, on `/admin` (`src/app/admin/page.js`), which also claims the treasury's
+  trading fees, launch fees, graduation fees and 5% share per coin. `/api/curve` finds that config on-chain
+  (fee claimer + leftover receiver = treasury; pin with env `CURVE_CONFIG` if more than one exists) and returns
+  coin status (`?mint=`, `?creator=`, `?all=1`). Until the config exists the launch form says launches are being set up.
+- `CreateModal.js` launches with `createPoolWithFirstBuy` (minimum $1 first buy by the creator, `MIN_FIRST_BUY_USD`),
+  simulates, then re-sends the signed transaction until confirmed. There is no separate liquidity-pool step any more
+  (the old Meteora DAMM v1 pool page and `/api/meteora-pool` were removed).
+- My Coins (`CreatedCoinsPage.js`, section "portfolio"; "pool" renders it too) shows each coin's curve progress, the
+  creator's unclaimed fees with a Claim button, and `CoinLaunchDetails.js` (metadata, logo, pool, Jupiter quote,
+  DexScreener, real 5m chart, holders).
 
 ## Tools tab (paid)
 

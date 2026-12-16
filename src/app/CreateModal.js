@@ -1,12 +1,11 @@
 "use client";
 
-import React, { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { getTreasuryPubkey as getSiteTreasury } from "./treasury";
 import { throneMemoIx } from "./KingSpotlight";
 import {
   X,
   Rocket,
-  ShieldCheck,
   CheckCircle2,
   AlertTriangle,
   Sparkles,
@@ -23,26 +22,24 @@ import {
   PublicKey,
   SystemProgram,
   Transaction,
-  TransactionInstruction,
   LAMPORTS_PER_SOL,
 } from "@solana/web3.js";
+import BN from "bn.js";
+import { DynamicBondingCurveClient } from "@meteora-ag/dynamic-bonding-curve-sdk";
 import {
-  TOKEN_PROGRAM_ID,
-  MINT_SIZE,
-  getMinimumBalanceForRentExemptMint,
-  createInitializeMintInstruction,
-  getAssociatedTokenAddressSync,
-  createAssociatedTokenAccountIdempotentInstruction,
-  createMintToInstruction,
-  createSetAuthorityInstruction,
-  AuthorityType,
-} from "@solana/spl-token";
+  CURVE_SUPPLY,
+  START_MCAP_USD,
+  GRADUATION_MCAP_USD,
+  TREASURY_SHARE_PCT,
+  CREATOR_SHARE_PCT,
+  CREATOR_FEE_SPLIT_PCT,
+  TRADE_FEE_PCT,
+  LAUNCH_FEE_SOL,
+  MIN_FIRST_BUY_USD,
+} from "./curveSettings";
 
-const TOKEN_METADATA_PROGRAM_ID = new PublicKey("metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s");
-
-const MIN_SUPPLY = 100000000;
-const MAX_SUPPLY = 10000000000;
-const DEFAULT_SUPPLY = 1000000000;
+// Solana account costs of a curve launch (coin, metadata, curve accounts), measured on mainnet
+const ACCOUNT_COSTS_SOL = 0.016;
 
 const LOGO_THEMES = [
   { id: "emerald", label: "Emerald", c1: "#10b981", c2: "#042f2e", ring: "#6ee7b7", text: "#ecfdf5", badge: "💎" },
@@ -52,12 +49,6 @@ const LOGO_THEMES = [
   { id: "cyber", label: "Cyber Neon", c1: "#ec4899", c2: "#3b0764", ring: "#f472b6", text: "#fdf2f8", badge: "⚡" },
   { id: "ocean", label: "Ocean", c1: "#06b6d4", c2: "#083344", ring: "#67e8f9", text: "#ecfeff", badge: "🌊" },
 ];
-
-function formatSupplyLabel(num) {
-  if (num >= 1e9) return `${Number((num / 1e9).toFixed(2))}B`;
-  if (num >= 1e6) return `${Math.round(num / 1e6)}M`;
-  return num.toLocaleString("en-US");
-}
 
 // Your treasury wallet (Hostinger NEXT_PUBLIC_TREASURY_WALLET, with the real wallet as backup), so
 // the 1% allocation and fee are never skipped.
@@ -103,54 +94,15 @@ function cutBytes(str, max) {
   return enc.encode(out);
 }
 
-function encodeCreateMetadataV3({ name, symbol, uri }) {
-  const nameBytes = cutBytes(name, 32);
-  const symBytes = cutBytes(symbol, 10);
-  const uriBytes = cutBytes(uri, 200);
-
-  const size = 1 + 4 + nameBytes.length + 4 + symBytes.length + 4 + uriBytes.length + 2 + 1 + 1 + 1 + 1 + 1;
-  const buf = new Uint8Array(size);
-  const view = new DataView(buf.buffer);
-  let offset = 0;
-
-  buf[offset++] = 33;
-  view.setUint32(offset, nameBytes.length, true);
-  offset += 4;
-  buf.set(nameBytes, offset);
-  offset += nameBytes.length;
-
-  view.setUint32(offset, symBytes.length, true);
-  offset += 4;
-  buf.set(symBytes, offset);
-  offset += symBytes.length;
-
-  view.setUint32(offset, uriBytes.length, true);
-  offset += 4;
-  buf.set(uriBytes, offset);
-  offset += uriBytes.length;
-
-  view.setUint16(offset, 0, true);
-  offset += 2;
-  buf[offset++] = 0;
-  buf[offset++] = 0;
-  buf[offset++] = 0;
-  buf[offset++] = 1;
-  buf[offset++] = 0;
-
-  return Buffer.from(buf.slice(0, offset));
-}
-
-export default function CreateModal({ onClose, onAddLiquidity }) {
+export default function CreateModal({ onClose, onOpenMyCoins }) {
   const [name, setName] = useState("");
   const [symbol, setSymbol] = useState("");
   const [description, setDescription] = useState("");
   const [website, setWebsite] = useState("");
   const [twitter, setTwitter] = useState("");
   const [telegram, setTelegram] = useState("");
-  const [creatorSupply, setCreatorSupply] = useState(DEFAULT_SUPPLY);
-  const [decimals, setDecimals] = useState(6);
-  const [revokeMint, setRevokeMint] = useState(true);
-  const [revokeFreeze, setRevokeFreeze] = useState(true);
+  const [firstBuyUsd, setFirstBuyUsd] = useState(MIN_FIRST_BUY_USD);
+  const [curve, setCurve] = useState(null); // /api/curve: launch config + live SOL price
   const [royalVerified, setRoyalVerified] = useState(false);
   const [kingOfHill, setKingOfHill] = useState(false);
   const [logoTheme, setLogoTheme] = useState("emerald");
@@ -171,13 +123,21 @@ export default function CreateModal({ onClose, onAddLiquidity }) {
 
   const effectiveLogo = uploadedLogo || imageUrl.trim() || themedPreviewUrl;
 
-  // Total supply is what the creator picks; exactly 1% of it goes to the platform treasury
-  // and 99% to the creator (e.g. 1B: 10M to pump.royal, 990M to the creator).
-  const totalMintedSupply = Math.min(MAX_SUPPLY, Math.max(MIN_SUPPLY, Math.floor(Number(creatorSupply) || DEFAULT_SUPPLY)));
-  const platformFeeTokens = Math.floor(totalMintedSupply / 100);
-  const creatorTokens = totalMintedSupply - platformFeeTokens;
+  useEffect(() => {
+    fetch("/api/curve", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((j) => setCurve(j && !j.error ? j : null))
+      .catch(() => setCurve(null));
+  }, []);
 
-  const totalSolFee = Number((0.01 + (royalVerified ? 0.01 : 0) + (kingOfHill ? 1.0 : 0)).toFixed(2));
+  const solUsd = Number(curve?.solUsd || 0);
+  const buyUsd = Math.max(MIN_FIRST_BUY_USD, Number(firstBuyUsd) || 0);
+  const buySol = solUsd > 0 ? buyUsd / solUsd : 0;
+  // Tokens at the starting price (the first buy moves it only slightly); minus the 1% fee
+  const estTokens = solUsd > 0 ? Math.floor((buyUsd * (1 - TRADE_FEE_PCT / 100)) / (START_MCAP_USD / CURVE_SUPPLY)) : 0;
+  const extrasSol = (royalVerified ? 0.01 : 0) + (kingOfHill ? 1.0 : 0);
+  const launchTotalSol = (buy) => LAUNCH_FEE_SOL + ACCOUNT_COSTS_SOL + buy + extrasSol;
+  const totalSol = launchTotalSol(buySol);
 
   const handlePhotoUpload = (e) => {
     const file = e.target.files?.[0];
@@ -249,31 +209,44 @@ export default function CreateModal({ onClose, onAddLiquidity }) {
       }
       const metadataUri = metaJson.uri;
 
-      setStatusMsg("Building SPL mint transaction...");
+      setStatusMsg("Building your bonding-curve launch...");
+      const curveInfo = await fetch("/api/curve", { cache: "no-store" }).then((r) => r.json()).catch(() => null);
+      const configAddr = curveInfo?.config?.address;
+      if (!configAddr) throw new Error("Launches are being set up right now. Please try again in a little while.");
+      const liveSolUsd = Number(curveInfo?.solUsd || 0);
+      if (!(liveSolUsd > 0)) throw new Error("Couldn't load the live SOL price. Please try again.");
+      const buyUsd = Math.max(MIN_FIRST_BUY_USD, Number(firstBuyUsd) || MIN_FIRST_BUY_USD);
+      const buyLamports = Math.ceil((buyUsd / liveSolUsd) * LAMPORTS_PER_SOL);
+
       const mintKeypair = Keypair.generate();
       const mintPubkey = mintKeypair.publicKey;
-      const mintRent = await getMinimumBalanceForRentExemptMint(connection);
-
-      const creatorAta = getAssociatedTokenAddressSync(mintPubkey, creatorPubkey);
-      const treasuryAta = getAssociatedTokenAddressSync(mintPubkey, treasuryPubkey);
-
-      const [metadataPda] = PublicKey.findProgramAddressSync(
-        [Buffer.from("metadata"), TOKEN_METADATA_PROGRAM_ID.toBuffer(), mintPubkey.toBuffer()],
-        TOKEN_METADATA_PROGRAM_ID
-      );
-
-      const decFactor = BigInt(10) ** BigInt(decimals);
-      const creatorRaw = BigInt(creatorTokens) * decFactor;
-      const treasuryRaw = BigInt(platformFeeTokens) * decFactor;
-
-      const tx = new Transaction();
-
-      {
+      const client = new DynamicBondingCurveClient(connection, "confirmed");
+      // One transaction: the curve program creates the coin (name, logo, 1B supply, no mint
+      // authority, 5% reserved for pump.royal, 2% locked for the creator), charges the 0.01 SOL
+      // launch fee, and makes the creator's first buy (at least $1).
+      const tx = await client.creator.createPoolWithFirstBuy({
+        createPoolParam: {
+          baseMint: mintPubkey,
+          config: new PublicKey(configAddr),
+          name: cleanName,
+          symbol: cleanSym,
+          uri: metadataUri,
+          payer: creatorPubkey,
+          poolCreator: creatorPubkey,
+        },
+        firstBuyParam: {
+          buyer: creatorPubkey,
+          buyAmount: new BN(buyLamports),
+          minimumAmountOut: new BN(1),
+          referralTokenAccount: null,
+        },
+      });
+      if (extrasSol > 0) {
         tx.add(
           SystemProgram.transfer({
             fromPubkey: creatorPubkey,
             toPubkey: treasuryPubkey,
-            lamports: Math.round(totalSolFee * LAMPORTS_PER_SOL),
+            lamports: Math.round(extrasSol * LAMPORTS_PER_SOL),
           })
         );
         // King of the Hill at launch: the memo makes the 1 SOL a throne claim on-chain,
@@ -281,67 +254,42 @@ export default function CreateModal({ onClose, onAddLiquidity }) {
         if (kingOfHill) tx.add(throneMemoIx(creatorPubkey, mintPubkey.toBase58()));
       }
 
-      tx.add(
-        SystemProgram.createAccount({
-          fromPubkey: creatorPubkey,
-          newAccountPubkey: mintPubkey,
-          space: MINT_SIZE,
-          lamports: mintRent,
-          programId: TOKEN_PROGRAM_ID,
-        }),
-        createInitializeMintInstruction(
-          mintPubkey,
-          decimals,
-          creatorPubkey,
-          revokeFreeze ? null : creatorPubkey
-        )
-      );
-
-      tx.add(
-        new TransactionInstruction({
-          keys: [
-            { pubkey: metadataPda, isSigner: false, isWritable: true },
-            { pubkey: mintPubkey, isSigner: false, isWritable: false },
-            { pubkey: creatorPubkey, isSigner: true, isWritable: false },
-            { pubkey: creatorPubkey, isSigner: true, isWritable: true },
-            { pubkey: creatorPubkey, isSigner: false, isWritable: false },
-            { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
-          ],
-          programId: TOKEN_METADATA_PROGRAM_ID,
-          data: encodeCreateMetadataV3({ name: cleanName, symbol: cleanSym, uri: metadataUri }),
-        })
-      );
-
-      tx.add(
-        createAssociatedTokenAccountIdempotentInstruction(creatorPubkey, creatorAta, creatorPubkey, mintPubkey),
-        createMintToInstruction(mintPubkey, creatorAta, creatorPubkey, creatorRaw)
-      );
-
-      if (treasuryRaw > 0n) {
-        tx.add(
-          createAssociatedTokenAccountIdempotentInstruction(creatorPubkey, treasuryAta, treasuryPubkey, mintPubkey),
-          createMintToInstruction(mintPubkey, treasuryAta, creatorPubkey, treasuryRaw)
-        );
-      }
-
-      if (revokeMint) {
-        tx.add(createSetAuthorityInstruction(mintPubkey, creatorPubkey, AuthorityType.MintTokens, null));
-      }
-
       const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash("confirmed");
       tx.recentBlockhash = blockhash;
       tx.feePayer = creatorPubkey;
       tx.partialSign(mintKeypair);
 
+      // Check it on Solana before the wallet asks, so a shortfall is explained instead of failing
+      setStatusMsg("Checking the launch on Solana...");
+      const sim = await connection.simulateTransaction(tx).catch(() => null);
+      if (sim?.value?.err) {
+        const logs = (sim.value.logs || []).join(" ");
+        if (/insufficient lamports|insufficient funds|0x1\b/i.test(logs) || JSON.stringify(sim.value.err).includes("InsufficientFunds")) {
+          throw new Error(`Not enough SOL. You need about ${launchTotalSol(buyLamports / LAMPORTS_PER_SOL).toFixed(3)} SOL in this wallet.`);
+        }
+        throw new Error("Solana rejected the launch in a test run, so nothing was sent. Please try again.");
+      }
+
       setStatusMsg("Approve launch in your wallet...");
       const signedTx = await provider.signTransaction(tx);
-      const signature = await connection.sendRawTransaction(signedTx.serialize(), { skipPreflight: false });
+      const raw = signedTx.serialize();
+      const signature = await connection.sendRawTransaction(raw, { skipPreflight: false });
 
+      // Re-send until Solana confirms it or the blockhash expires
       setStatusMsg("Confirming on Solana mainnet...");
-      await connection.confirmTransaction({ signature, blockhash, lastValidBlockHeight }, "confirmed");
+      let confirmed = false;
+      const resend = setInterval(() => connection.sendRawTransaction(raw, { skipPreflight: true }).catch(() => {}), 2000);
+      try {
+        const res = await connection.confirmTransaction({ signature, blockhash, lastValidBlockHeight }, "confirmed");
+        if (res?.value?.err) throw new Error("The launch failed on Solana. Nothing was created.");
+        confirmed = true;
+      } finally {
+        clearInterval(resend);
+      }
+      if (!confirmed) throw new Error("The launch expired before Solana confirmed it. Nothing was charged; please try again.");
 
-      // Saved for "My Coins", the pool page and the Copilot. Only real facts: no price or
-      // market cap until the coin has a pool and real trades.
+      // Saved for "My Coins" and the Copilot. Only real facts: price and market cap come
+      // from the live curve, never from here.
       const hostedLogo = /^https?:/.test(metaJson.image || "") ? metaJson.image : "";
       const newCoinObj = {
         mint: mintPubkey.toBase58(),
@@ -349,8 +297,9 @@ export default function CreateModal({ onClose, onAddLiquidity }) {
         symbol: cleanSym,
         logoUrl: hostedLogo,
         metadataUri,
-        supply: totalMintedSupply,
-        decimals,
+        supply: CURVE_SUPPLY,
+        decimals: 6,
+        launchType: "curve",
         txSig: signature,
         pairAddress: mintPubkey.toBase58(),
         createdAt: Date.now(),
@@ -406,26 +355,26 @@ export default function CreateModal({ onClose, onAddLiquidity }) {
         {createdMint ? (
           <div className="text-center space-y-4 py-4">
             <CheckCircle2 className="w-12 h-12 text-emerald-400 mx-auto" />
-            <h3 className="text-xl font-black text-white">Token Launched on Solana!</h3>
+            <h3 className="text-xl font-black text-white">Your coin is live!</h3>
             <p className="text-xs text-emerald-200/75">
-              <b>{creatorTokens.toLocaleString("en-US")}</b> tokens minted to your wallet (Total Minted Supply:{" "}
-              <b>{totalMintedSupply.toLocaleString("en-US")}</b>).
+              It's trading on its bonding curve right now, in Phantom, Trust and on pump.royal. Your first buy is in your wallet.
             </p>
             <div className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-3 text-left text-xs font-mono space-y-1.5">
-              <div className="text-emerald-200/60 text-[10px]">MINT ADDRESS (CA)</div>
+              <div className="text-emerald-200/60 text-[10px]">CONTRACT ADDRESS (CA)</div>
               <div className="text-emerald-300 break-all font-bold">{createdMint}</div>
             </div>
-            <div className="bg-amber-500/10 border border-amber-500/40 rounded-xl p-3 text-left text-[11px] text-amber-100 leading-relaxed">
-              <b>Next step: add Meteora liquidity.</b> Your coin can't be bought or sold in Phantom, Trust or any wallet
-              until it has a pool. It takes one click on the Liquidity page.
+            <div className="bg-emerald-500/10 border border-emerald-500/40 rounded-xl p-3 text-left text-[11px] text-emerald-100 leading-relaxed space-y-1">
+              <div>• It graduates to a Meteora pool automatically at a ~${GRADUATION_MCAP_USD.toLocaleString("en-US")} market cap.</div>
+              <div>• You earn {CREATOR_FEE_SPLIT_PCT}% of every trading fee from now on, and {CREATOR_SHARE_PCT}% of the supply unlocks for you at graduation.</div>
+              <div>• Track progress and claim your fees in My Coins.</div>
             </div>
-            {onAddLiquidity && (
+            {onOpenMyCoins && (
               <button
                 type="button"
-                onClick={() => onAddLiquidity(createdMint)}
+                onClick={() => onOpenMyCoins(createdMint)}
                 className="w-full px-5 py-2.5 rounded-xl bg-emerald-500 text-black text-sm font-black"
               >
-                Add Meteora Liquidity Now →
+                Open My Coins →
               </button>
             )}
             <div className="flex items-center justify-center gap-2 pt-2">
@@ -454,8 +403,8 @@ export default function CreateModal({ onClose, onAddLiquidity }) {
                 <Rocket className="w-5 h-5" />
               </div>
               <div>
-                <h2 className="text-base font-black text-white">Launch SPL Token on Solana</h2>
-                <p className="text-[11px] text-emerald-200/65">Instant on-chain mint • Total supply {totalMintedSupply.toLocaleString("en-US")}</p>
+                <h2 className="text-base font-black text-white">Launch a Coin on Solana</h2>
+                <p className="text-[11px] text-emerald-200/65">Bonding curve • tradeable instantly • graduates to Meteora at ~${GRADUATION_MCAP_USD.toLocaleString("en-US")}</p>
               </div>
             </div>
 
@@ -536,84 +485,58 @@ export default function CreateModal({ onClose, onAddLiquidity }) {
               </div>
             </div>
 
-            {/* Creator Supply Slider Bar (100M to 10B, Default 1B Recommended) */}
+            {/* How every pump.royal coin launches (fixed settings on Meteora's bonding curve) */}
             <div className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-3 space-y-2">
-              <div className="flex items-center justify-between">
-                <label className="text-[10px] font-bold uppercase text-emerald-200/75">
-                  Total Supply (100M – 10B) · 99% to you, 1% platform
-                </label>
-                <span className="text-xs font-black font-mono text-emerald-400">
-                  {totalMintedSupply.toLocaleString("en-US")} ({formatSupplyLabel(totalMintedSupply)})
-                  {totalMintedSupply === DEFAULT_SUPPLY && (
-                    <span className="ml-1.5 text-[9px] bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 px-1.5 py-0.5 rounded">
-                      Recommended
-                    </span>
-                  )}
-                </span>
+              <div className="text-[10px] font-bold uppercase text-emerald-200/75">How your coin launches</div>
+              <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[11px] text-emerald-100/90">
+                <div>Supply: <b className="text-white">1,000,000,000</b></div>
+                <div>Starts at: <b className="text-white">~${START_MCAP_USD.toLocaleString("en-US")}</b> mcap</div>
+                <div>Graduates at: <b className="text-white">~${GRADUATION_MCAP_USD.toLocaleString("en-US")}</b> mcap</div>
+                <div>Mint authority: <b className="text-white">none</b> (fixed supply)</div>
+                <div>You get: <b className="text-white">{CREATOR_SHARE_PCT}%</b> at graduation</div>
+                <div>Your fee share: <b className="text-white">{CREATOR_FEE_SPLIT_PCT}%</b> of trading fees</div>
               </div>
-
-              <input
-                type="range"
-                min={MIN_SUPPLY}
-                max={MAX_SUPPLY}
-                step={100000000}
-                value={totalMintedSupply}
-                onChange={(e) => setCreatorSupply(Number(e.target.value))}
-                className="w-full accent-emerald-500 cursor-pointer h-2 bg-[#08130e] rounded-lg"
-              />
-
-              <div className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5">
-                <div className="flex flex-wrap items-center gap-1">
-                  {[
-                    { label: "100M", val: 100000000 },
-                    { label: "500M", val: 500000000 },
-                    { label: "1B ★", val: 1000000000 },
-                    { label: "5B", val: 5000000000 },
-                    { label: "10B", val: 10000000000 },
-                  ].map((p) => {
-                    const isSelected = totalMintedSupply === p.val;
-                    return (
-                      <button
-                        key={p.label}
-                        type="button"
-                        onClick={() => setCreatorSupply(p.val)}
-                        className={`px-2 py-0.5 rounded font-bold text-[10px] border transition ${
-                          isSelected
-                            ? "bg-emerald-500 text-black border-emerald-400"
-                            : "bg-[#08130e] text-emerald-300 border-emerald-900/70 hover:border-emerald-500/50"
-                        }`}
-                      >
-                        {p.label}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <div className="flex items-center gap-1.5">
-                  <span className="text-[10px] font-bold uppercase text-emerald-200/60">Decimals</span>
-                  <input
-                    type="number"
-                    min={0}
-                    max={9}
-                    value={decimals}
-                    onChange={(e) => setDecimals(Number(e.target.value))}
-                    className="w-14 bg-[#08130e] border border-emerald-900/70 rounded px-2 py-0.5 text-xs text-white font-mono text-center outline-none"
-                  />
-                </div>
+              <div className="text-[10px] text-emerald-200/55">
+                {TREASURY_SHARE_PCT}% of supply is reserved for pump.royal and released at graduation. Trading fee {TRADE_FEE_PCT}%.
               </div>
             </div>
 
-            {/* Authority Revokes */}
-            <div className="flex items-center gap-4 text-[11px] text-emerald-200/80">
-              <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                <input type="checkbox" checked={revokeMint} onChange={(e) => setRevokeMint(e.target.checked)} className="accent-emerald-500" />
-                <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-                <span>Revoke Mint Authority</span>
-              </label>
-              <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                <input type="checkbox" checked={revokeFreeze} onChange={(e) => setRevokeFreeze(e.target.checked)} className="accent-emerald-500" />
-                <span>Revoke Freeze Authority</span>
-              </label>
+            {/* Creator's first buy (minimum $1) */}
+            <div className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-[10px] font-bold uppercase text-emerald-200/75">Your first buy (min ${MIN_FIRST_BUY_USD})</label>
+                <span className="text-[10px] text-emerald-200/60 font-mono">
+                  {solUsd > 0 ? `≈ ${buySol.toFixed(4)} SOL · ~${estTokens.toLocaleString("en-US")} tokens` : "Loading live SOL price..."}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <div className="flex items-center bg-[#08130e] border border-emerald-900/70 rounded-lg px-2">
+                  <span className="text-xs text-emerald-300">$</span>
+                  <input
+                    type="number"
+                    min={MIN_FIRST_BUY_USD}
+                    step="1"
+                    value={firstBuyUsd}
+                    onChange={(e) => setFirstBuyUsd(e.target.value)}
+                    onBlur={() => setFirstBuyUsd(Math.max(MIN_FIRST_BUY_USD, Number(firstBuyUsd) || MIN_FIRST_BUY_USD))}
+                    className="w-20 bg-transparent py-1 text-xs text-white font-mono outline-none"
+                  />
+                </div>
+                {[1, 5, 10, 25, 50].map((v) => (
+                  <button
+                    key={v}
+                    type="button"
+                    onClick={() => setFirstBuyUsd(v)}
+                    className={`px-2 py-1 rounded font-bold text-[10px] border transition ${
+                      Number(firstBuyUsd) === v
+                        ? "bg-emerald-500 text-black border-emerald-400"
+                        : "bg-[#08130e] text-emerald-300 border-emerald-900/70 hover:border-emerald-500/50"
+                    }`}
+                  >
+                    ${v}
+                  </button>
+                ))}
+              </div>
             </div>
 
             {/* Optional Growth Boosts: Royal Verified Badge (+0.01 SOL) & King of the Hill (+1 SOL) */}
@@ -731,13 +654,17 @@ export default function CreateModal({ onClose, onAddLiquidity }) {
               </div>
             )}
 
+            <div className="text-[10px] text-emerald-200/60 text-center">
+              Launch fee {LAUNCH_FEE_SOL} SOL + ~{ACCOUNT_COSTS_SOL} SOL Solana account costs + your first buy
+              {extrasSol > 0 ? ` + ${extrasSol} SOL extras` : ""}. One wallet approval.
+            </div>
             <button
               type="submit"
               disabled={busy}
               className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-black text-xs flex items-center justify-center gap-1.5 transition disabled:opacity-50"
             >
               <Sparkles className="w-4 h-4" />
-              <span>{busy ? statusMsg || "Launching..." : `Launch Token (${totalSolFee} SOL + 1% Fee)`}</span>
+              <span>{busy ? statusMsg || "Launching..." : solUsd > 0 ? `Launch Coin (~${totalSol.toFixed(3)} SOL total)` : "Launch Coin"}</span>
             </button>
           </form>
         )}

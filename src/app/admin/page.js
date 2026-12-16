@@ -1,0 +1,306 @@
+"use client";
+
+// Treasury admin for pump.royal bonding-curve launches.
+//  1. Create the launch settings (Meteora Dynamic Bonding Curve config) once, signed by the treasury.
+//  2. Collect the treasury's money from every coin: trading fees, launch fees, graduation fees and
+//     the 5% share (after graduation). Every transaction is simulated before the wallet signs.
+import React, { useCallback, useEffect, useState } from "react";
+import { Keypair, PublicKey } from "@solana/web3.js";
+import { NATIVE_MINT } from "@solana/spl-token";
+import BN from "bn.js";
+import { useConnection, useWallet } from "@solana/wallet-adapter-react";
+import { useWalletModal } from "@solana/wallet-adapter-react-ui";
+import { DynamicBondingCurveClient } from "@meteora-ag/dynamic-bonding-curve-sdk";
+import { TREASURY_ADDRESS } from "../treasury";
+import {
+  buildCurveParams,
+  START_MCAP_USD,
+  GRADUATION_MCAP_USD,
+  TREASURY_SHARE_PCT,
+  CREATOR_SHARE_PCT,
+  TRADE_FEE_PCT,
+  CREATOR_FEE_SPLIT_PCT,
+  LAUNCH_FEE_SOL,
+  GRADUATION_FEE_PCT,
+} from "../curveSettings";
+
+const MAX_U64 = new BN("18446744073709551615");
+const short = (a) => (a ? `${a.slice(0, 4)}…${a.slice(-4)}` : "");
+const fmt = (n, d = 4) => (Number.isFinite(n) ? n.toFixed(d) : "—");
+
+export default function AdminPage() {
+  const { connection } = useConnection();
+  const { publicKey, sendTransaction, signTransaction } = useWallet();
+  const { setVisible } = useWalletModal();
+  const [mounted, setMounted] = useState(false);
+  const [data, setData] = useState(null);
+  const [busy, setBusy] = useState("");
+  const [msg, setMsg] = useState("");
+
+  useEffect(() => setMounted(true), []);
+
+  const load = useCallback(async () => {
+    try {
+      const base = await fetch("/api/curve", { cache: "no-store" }).then((r) => r.json());
+      if (base?.config) {
+        const all = await fetch("/api/curve?all=1", { cache: "no-store" }).then((r) => r.json());
+        setData({ ...base, coins: all?.coins || [] });
+      } else setData(base);
+    } catch (e) {
+      setData({ error: e.message });
+    }
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const isTreasury = publicKey?.toBase58() === TREASURY_ADDRESS;
+
+  // Simulate, sign, send and re-send until confirmed.
+  const run = async (label, build, extraSigners = []) => {
+    if (!publicKey) return setVisible(true);
+    setBusy(label);
+    setMsg("");
+    try {
+      const built = await build();
+      const tx = built?.transaction || built;
+      const signers = [...extraSigners, ...(built?.signers || [])];
+      const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash("confirmed");
+      tx.recentBlockhash = blockhash;
+      tx.feePayer = publicKey;
+      if (signers.length) tx.partialSign(...signers);
+      const sim = await connection.simulateTransaction(tx);
+      if (sim.value.err) {
+        const log = (sim.value.logs || []).filter((l) => /Error|failed|insufficient/i.test(l)).slice(-2).join(" ");
+        throw new Error(`Solana would reject this: ${log || JSON.stringify(sim.value.err)}`);
+      }
+      let sig;
+      if (signTransaction) {
+        const signed = await signTransaction(tx);
+        const raw = signed.serialize();
+        sig = await connection.sendRawTransaction(raw, { skipPreflight: true, maxRetries: 3 });
+        let done = false;
+        const resend = setInterval(() => !done && connection.sendRawTransaction(raw, { skipPreflight: true }).catch(() => {}), 2000);
+        try {
+          const res = await connection.confirmTransaction({ signature: sig, blockhash, lastValidBlockHeight }, "confirmed");
+          if (res.value.err) throw new Error("Transaction failed on-chain");
+        } finally {
+          done = true;
+          clearInterval(resend);
+        }
+      } else {
+        sig = await sendTransaction(tx, connection);
+        await connection.confirmTransaction({ signature: sig, blockhash, lastValidBlockHeight }, "confirmed");
+      }
+      setMsg(`✅ ${label} done: ${sig.slice(0, 12)}…`);
+      setTimeout(load, 3000);
+    } catch (e) {
+      setMsg(`❌ ${label}: ${e?.message || e}`);
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const client = () => new DynamicBondingCurveClient(connection, "confirmed");
+
+  const createConfig = async () => {
+    const solUsd = Number(data?.solUsd);
+    if (!(solUsd > 0)) return setMsg("❌ Live SOL price unavailable, try again in a minute.");
+    const cfg = Keypair.generate();
+    await run(
+      "Create launch settings",
+      () =>
+        client().partner.createConfig({
+          config: cfg.publicKey,
+          feeClaimer: new PublicKey(TREASURY_ADDRESS),
+          leftoverReceiver: new PublicKey(TREASURY_ADDRESS),
+          payer: publicKey,
+          quoteMint: NATIVE_MINT,
+          ...buildCurveParams(solUsd),
+        }),
+      [cfg]
+    );
+  };
+
+  const claimTrading = (pool) =>
+    run("Claim trading fees", () =>
+      client().partner.claimPartnerTradingFee({ pool: new PublicKey(pool), feeClaimer: publicKey, payer: publicKey, maxBaseAmount: new BN(0), maxQuoteAmount: MAX_U64 })
+    );
+  const claimLaunchFee = (pool) =>
+    run("Claim launch fee", () => client().partner.claimPartnerPoolCreationFee({ pool: new PublicKey(pool), feeReceiver: publicKey }));
+  const claimGradFee = (pool) =>
+    run("Withdraw graduation fee", () => client().partner.partnerWithdrawMigrationFee({ pool: new PublicKey(pool), sender: publicKey }));
+  const withdrawShare = (pool) =>
+    run(`Withdraw ${TREASURY_SHARE_PCT}% share`, () => client().migration.withdrawLeftover({ payer: publicKey, pool: new PublicKey(pool) }));
+
+  // Meteora's migrator graduates coins automatically; this is a manual fallback.
+  const graduate = async (pool) => {
+    if (!publicKey) return setVisible(true);
+    const c = client();
+    try {
+      const lockTx = await c.migration.createLocker({ payer: publicKey, pool: new PublicKey(pool) });
+      lockTx.feePayer = publicKey;
+      lockTx.recentBlockhash = (await connection.getLatestBlockhash()).blockhash;
+      const sim = await connection.simulateTransaction(lockTx);
+      if (!sim.value.err) await run("Create creator lock", async () => lockTx);
+    } catch {
+      /* locker already exists or not needed */
+    }
+    await run("Graduate coin", async () => {
+      const r = await c.migration.migrateToDammV2({ payer: publicKey, pool: new PublicKey(pool) });
+      return { transaction: r.transaction, signers: [r.firstPositionNftKeypair, r.secondPositionNftKeypair] };
+    });
+  };
+
+  if (!mounted) return null;
+  const coins = data?.coins || [];
+  const totals = coins.reduce(
+    (a, c) => ({ fees: a.fees + (c.partnerFeeSol || 0), raised: a.raised + (c.solRaised || 0), grads: a.grads + (c.graduated ? 1 : 0) }),
+    { fees: 0, raised: 0, grads: 0 }
+  );
+
+  return (
+    <main className="min-h-screen bg-[#07090f] text-white p-4 sm:p-8">
+      <div className="max-w-5xl mx-auto space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="text-2xl font-black">pump.royal · Treasury admin</h1>
+            <p className="text-xs text-gray-400">Treasury {TREASURY_ADDRESS}</p>
+          </div>
+          <button
+            onClick={() => setVisible(true)}
+            className="px-4 py-2 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-sm font-bold"
+          >
+            {publicKey ? `Wallet ${short(publicKey.toBase58())}` : "Connect wallet"}
+          </button>
+        </div>
+
+        {publicKey && !isTreasury && (
+          <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-200">
+            This wallet is not the treasury. Connect {short(TREASURY_ADDRESS)} to create settings or collect fees.
+          </div>
+        )}
+        {msg && <div className="rounded-xl border border-white/10 bg-white/5 p-3 text-sm break-all">{msg}</div>}
+
+        <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-5 space-y-3">
+          <h2 className="font-bold text-lg">Launch settings</h2>
+          <ul className="text-sm text-gray-300 grid sm:grid-cols-2 gap-x-6 gap-y-1">
+            <li>Start market cap: ~${START_MCAP_USD.toLocaleString()}</li>
+            <li>Graduates at: ~${GRADUATION_MCAP_USD.toLocaleString()} market cap</li>
+            <li>Treasury share: {TREASURY_SHARE_PCT}% of supply (after graduation)</li>
+            <li>Creator share: {CREATOR_SHARE_PCT}% locked, released at graduation</li>
+            <li>Trading fee: {TRADE_FEE_PCT}% ({100 - CREATOR_FEE_SPLIT_PCT}/{CREATOR_FEE_SPLIT_PCT} treasury/creator)</li>
+            <li>Launch fee: {LAUNCH_FEE_SOL} SOL · graduation fee {GRADUATION_FEE_PCT}%</li>
+          </ul>
+          {!data ? (
+            <p className="text-sm text-gray-400">Loading…</p>
+          ) : data.error ? (
+            <p className="text-sm text-red-400">{data.error}</p>
+          ) : data.config ? (
+            <div className="text-sm space-y-1">
+              <p className="text-emerald-400 font-bold">✅ Live. Coins can be launched.</p>
+              <p className="text-gray-300 break-all">Config: {data.config.address}</p>
+              <p className="text-gray-400">SOL to graduate: {fmt(data.config.solToGraduate, 2)} SOL</p>
+              {data.config.others?.length > 1 && (
+                <p className="text-amber-300">
+                  {data.config.others.length} configs found. Pin the right one with the Hostinger env var CURVE_CONFIG={data.config.address}
+                </p>
+              )}
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <p className="text-sm text-amber-300">
+                Not set up yet: coins can't be launched until the treasury creates the settings (one time, about 0.004 SOL).
+                The start and graduation market caps are fixed in SOL at today's price (${fmt(Number(data.solUsd), 2)}/SOL).
+              </p>
+              <button
+                disabled={!isTreasury || !!busy}
+                onClick={createConfig}
+                className="px-5 py-2.5 rounded-lg bg-emerald-500 text-black font-black disabled:opacity-40"
+              >
+                {busy === "Create launch settings" ? "Creating…" : "Create launch settings"}
+              </button>
+            </div>
+          )}
+        </section>
+
+        {data?.config && (
+          <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-bold text-lg">Coins ({coins.length ? "on the curve and graduated" : "none yet"})</h2>
+              <div className="text-xs text-gray-400">
+                Unclaimed trading fees {fmt(totals.fees)} SOL · SOL raised {fmt(totals.raised, 2)} · graduated {totals.grads}
+              </div>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead className="text-gray-400 text-left">
+                  <tr>
+                    <th className="py-2 pr-3">Coin</th>
+                    <th className="pr-3">Progress</th>
+                    <th className="pr-3">Fees (SOL)</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {coins.map((c) => (
+                    <tr key={c.pool} className="border-t border-white/5 align-top">
+                      <td className="py-2 pr-3">
+                        <a className="text-emerald-300 hover:underline" href={`/?coin=${c.mint}`} target="_blank" rel="noreferrer">
+                          {short(c.mint)}
+                        </a>
+                        <div className="text-gray-500">by {short(c.creator)}</div>
+                      </td>
+                      <td className="pr-3">
+                        {c.graduated ? (
+                          <span className="text-emerald-400 font-bold">Graduated</span>
+                        ) : (
+                          <span>
+                            {fmt(c.solRaised, 2)} / {fmt(c.solToGraduate, 2)} SOL ({Math.round(c.progress * 100)}%)
+                          </span>
+                        )}
+                      </td>
+                      <td className="pr-3">{fmt(c.partnerFeeSol)}</td>
+                      <td className="space-x-1 space-y-1">
+                        <Btn on={() => claimTrading(c.pool)} dis={!isTreasury || !!busy || !(c.partnerFeeSol > 0)}>Trading fees</Btn>
+                        <Btn on={() => claimLaunchFee(c.pool)} dis={!isTreasury || !!busy}>Launch fee</Btn>
+                        {c.graduated && (
+                          <>
+                            <Btn on={() => claimGradFee(c.pool)} dis={!isTreasury || !!busy}>Graduation fee</Btn>
+                            <Btn on={() => withdrawShare(c.pool)} dis={!publicKey || !!busy || c.treasuryShareWithdrawn}>
+                              {c.treasuryShareWithdrawn ? `${TREASURY_SHARE_PCT}% withdrawn` : `Withdraw ${TREASURY_SHARE_PCT}%`}
+                            </Btn>
+                          </>
+                        )}
+                        {c.readyToGraduate && (
+                          <Btn on={() => graduate(c.pool)} dis={!publicKey || !!busy}>Graduate now</Btn>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="text-[11px] text-gray-500">
+              Meteora's migrator graduates coins automatically when they reach the target; "Graduate now" is only a fallback.
+              The {TREASURY_SHARE_PCT}% share always goes to the treasury, whoever presses the button.
+            </p>
+          </section>
+        )}
+      </div>
+    </main>
+  );
+}
+
+function Btn({ on, dis, children }) {
+  return (
+    <button
+      onClick={on}
+      disabled={dis}
+      className="px-2 py-1 rounded-md border border-white/15 bg-white/5 hover:bg-white/10 disabled:opacity-30 whitespace-nowrap"
+    >
+      {children}
+    </button>
+  );
+}

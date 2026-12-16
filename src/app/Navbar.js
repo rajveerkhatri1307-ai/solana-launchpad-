@@ -9,7 +9,7 @@ const NAV_ITEMS = [
   { id: "home", label: "Pro Hub", icon: BarChart2 },
   { id: "tools", label: "Tools", icon: Wrench },
   { id: "calculators", label: "Simulators", icon: Calculator },
-  { id: "portfolio", label: "My Coins & Liquidity", icon: Coins },
+  { id: "portfolio", label: "My Coins", icon: Coins },
 ];
 
 export default function Navbar({ section, setSection }) {

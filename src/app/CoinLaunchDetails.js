@@ -193,8 +193,8 @@ export default function CoinLaunchDetails({ mint, name, symbol, logoUrl, onOpenA
           <Check state={pool ? pool.freezeAuthorityRevoked : null} label="Freeze authority revoked" />
           <Check
             state={pool ? Boolean(poolAddr || pool.pairAddress) : null}
-            label="Liquidity pool live"
-            detail={poolAddr ? `Meteora pool ${short(poolAddr)}` : pool?.pairAddress ? `Pool ${short(pool.pairAddress)}` : pool ? "No pool yet: not tradeable" : null}
+            label="Graduated pool live"
+            detail={poolAddr ? `Meteora pool ${short(poolAddr)}` : pool?.pairAddress ? `Pool ${short(pool.pairAddress)}` : pool ? "Trades on its bonding curve until graduation" : null}
           />
           <Check
             state={jup === null ? (pool && !poolAddr && !pool.pairAddress ? false : null) : jup === "checking" ? null : jup.ok}
@@ -234,7 +234,7 @@ export default function CoinLaunchDetails({ mint, name, symbol, logoUrl, onOpenA
             )
           ) : (
             <div className="h-[160px] flex items-center justify-center text-[11px] text-emerald-200/60 text-center px-4">
-              The chart appears once the coin has a liquidity pool and real trades.
+              The chart appears with the coin's first real trades.
             </div>
           )}
         </div>

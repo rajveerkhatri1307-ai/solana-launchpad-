@@ -406,7 +406,7 @@ export async function launchChecklist(connection, mintStr) {
     { label: "Mint authority revoked", ok: !m.mintAuthority, detail: m.mintAuthority ? fix(1) : "Supply is fixed" },
     { label: "Freeze authority revoked", ok: !m.freezeAuthority, detail: m.freezeAuthority ? fix(2) + " (needed for pools)" : "Holders can't be frozen" },
     { label: "Metadata locked", ok: meta ? !meta.isMutable : false, detail: meta?.isMutable ? `Do this last, once name and logo are final: ${fix(3)}` : "Name and logo locked" },
-    { label: "Trading pool live", ok: Boolean(p), detail: p ? `${p.pair.dexId} pool, $${Math.round(p.liquidityUsd).toLocaleString("en-US")} liquidity` : "Create one on the Liquidity Pool page" },
+    { label: "Trading pool live", ok: Boolean(p), detail: p ? `${p.pair.dexId} pool, $${Math.round(p.liquidityUsd).toLocaleString("en-US")} liquidity` : "No pool yet (curve coins trade on their bonding curve until graduation)" },
     { label: "Liquidity over $1k", ok: p ? p.liquidityUsd >= 1000 : false, detail: p ? `$${Math.round(p.liquidityUsd).toLocaleString("en-US")}` : "No pool yet" },
     { label: "Website or socials on DexScreener", ok: Boolean((info.websites || []).length || (info.socials || []).length), detail: (info.socials || []).length || (info.websites || []).length ? "Profile links found" : "Claim your token's DexScreener profile and add links" },
     { label: "More than 5 holders", ok: holders > 5, detail: largest ? `${holders >= 20 ? "20+" : holders} holders found` : "Holder data unavailable" },

@@ -5,9 +5,9 @@ import { Sparkles, ShieldCheck, Zap, Droplets, Crown, PieChart } from "lucide-re
 
 // The site's real launch terms (keep in step with the fees in the code and the Copilot facts)
 const FACTS = [
-  { icon: Sparkles, label: "Create a coin", value: "0.01 SOL", note: "+ ~0.018 SOL Solana rent" },
-  { icon: Droplets, label: "Meteora pool fee", value: "0.005 SOL", note: "≈0.045 SOL total with 0.01 SOL liquidity" },
-  { icon: PieChart, label: "Supply split", value: "79 / 20 / 1", note: "pool / creator / platform" },
+  { icon: Sparkles, label: "Launch a coin", value: "≈0.045 SOL", note: "0.01 SOL fee + rent + $1 first buy" },
+  { icon: Droplets, label: "Graduates at", value: "~$2,000", note: "into a locked Meteora pool" },
+  { icon: PieChart, label: "Creator earns", value: "50% fees", note: "+ free 2% at graduation" },
   { icon: Crown, label: "King of the Hill", value: "1 SOL", note: "#1 banner for 24 hours" },
 ];
 
@@ -33,8 +33,8 @@ export default function HeroBanner({ onOpenCreate }) {
           </h1>
 
           <p className="text-[11px] sm:text-xs 2xl:text-sm text-emerald-100/75 leading-relaxed max-w-2xl mx-auto lg:mx-0">
-            Mint your own 1,000,000,000 supply SPL token in 60 seconds for a flat <b className="text-white">0.01 SOL</b> fee—zero coding, instant
-            authority revocation, and live DEX charts.
+            Launch a 1,000,000,000 supply coin on a Meteora bonding curve in 60 seconds for about <b className="text-white">0.045 SOL</b>. It trades
+            instantly, graduates at ~$2,000 market cap into a locked pool, and you earn half of every trading fee.
           </p>
 
           <div className="pt-1 flex flex-wrap items-center justify-center lg:justify-start gap-3">
@@ -43,14 +43,14 @@ export default function HeroBanner({ onOpenCreate }) {
               onClick={onOpenCreate}
               className="inline-flex items-center gap-2 bg-emerald-400 hover:bg-emerald-300 text-black font-black text-xs px-4 py-2 rounded-lg shadow-lg shadow-emerald-500/25 transition"
             >
-              <Sparkles className="w-3.5 h-3.5 sm:w-4 sm:h-4" /> Create Coin (0.01 SOL)
+              <Sparkles className="w-3.5 h-3.5 sm:w-4 sm:h-4" /> Launch a Coin
             </button>
             <div className="inline-flex items-center gap-3 text-[10px] sm:text-[11px] text-emerald-200/75 font-bold px-1">
               <span className="inline-flex items-center gap-1.5">
-                <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" /> Authorities Revoked
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" /> No mint authority
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <Zap className="w-3.5 h-3.5 text-yellow-400" /> Zero Bonding Curve
+                <Zap className="w-3.5 h-3.5 text-yellow-400" /> Locked liquidity
               </span>
             </div>
           </div>
