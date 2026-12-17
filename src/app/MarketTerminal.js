@@ -23,6 +23,28 @@ const FILTERS = [
 // addr -> last merged row, reused while its live figures are unchanged
 const MERGED_ROWS = new Map();
 
+// Same seed, same order: rows only move when the tick changes, not on every price update
+function shuffleInBlocks(list, size, seed) {
+  if (!seed) return list;
+  let x = (seed * 2654435761) >>> 0;
+  const rnd = () => {
+    x = (x + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(x ^ (x >>> 15), 1 | x);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const out = [];
+  for (let i = 0; i < list.length; i += size) {
+    const block = list.slice(i, i + size);
+    for (let k = block.length - 1; k > 0; k--) {
+      const j = Math.floor(rnd() * (k + 1));
+      [block[k], block[j]] = [block[j], block[k]];
+    }
+    out.push(...block);
+  }
+  return out;
+}
+
 export default function MarketTerminal({
   allCoins = [],
   loading,
@@ -37,6 +59,14 @@ export default function MarketTerminal({
   const [view, setView] = useState("table");
   const [query, setQuery] = useState("");
   const [liveMap, setLiveMap] = useState({});
+  const [shuffleTick, setShuffleTick] = useState(0);
+  useEffect(() => {
+    if (filter !== "trending") return;
+    const id = setInterval(() => {
+      if (document.visibilityState === "visible") setShuffleTick((t) => t + 1);
+    }, 6000);
+    return () => clearInterval(id);
+  }, [filter]);
   const [secondPriceMap, setSecondPriceMap] = useState({});
   const [localListedPools, setLocalListedPools] = useState([]);
   const [remoteHits, setRemoteHits] = useState([]);
@@ -315,9 +345,12 @@ export default function MarketTerminal({
         if (a.isRoyalVerified !== b.isRoyalVerified) return a.isRoyalVerified ? -1 : 1;
         return Number(b.priceChange?.h24 ?? -Infinity) - Number(a.priceChange?.h24 ?? -Infinity);
       });
+      // Rotate places inside each block of 4 (1-4, 5-8, 9-12, ...) every few seconds, so the
+      // board feels live while every coin stays in its own band of the ranking
+      return shuffleInBlocks(shown, 4, shuffleTick);
     }
     return shown;
-  }, [pageSlice, secondPriceMap, liveMap, filter, query]);
+  }, [pageSlice, secondPriceMap, liveMap, filter, query, shuffleTick]);
 
 
   const formatMoney = (n) => {

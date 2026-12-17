@@ -1,4 +1,5 @@
 "use client";
+import { isGenuine } from "./coinQuality";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fetchSolanaCoins } from "./fetchSolanaCoins";
@@ -222,9 +223,10 @@ export default function HomePage() {
   const hotCoins = useMemo(
     () =>
       [...allCoins]
-        .filter((c) => Number(c.priceUsd || 0) > 0)
-        .sort((a, b) => (b.priceChange?.h24 || -999) - (a.priceChange?.h24 || -999))
-        .slice(0, 12),
+        // same coins as the Trending tab: real priced coins that pass the quality check
+        .filter((c) => Number(c.priceUsd || 0) > 0 && c.priceChange?.h24 != null && (c.isRoyalVerified || isGenuine(c)))
+        .sort((a, b) => Number(b.priceChange.h24) - Number(a.priceChange.h24))
+        .slice(0, 20),
     [allCoins]
   );
 
