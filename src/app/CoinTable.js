@@ -382,7 +382,7 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, isWatched, isCopied, cre
   const mcap = Number(c.marketCap || c.fdv || 0);
   const h1Known = c.priceChange?.h1 != null; // null = no real 1h figure from the source
   const h1 = Number(c.priceChange?.h1 || 0);
-  const h24Known = c.priceChange?.h24 != null && Number.isFinite(Number(c.priceChange.h24)) && Number(c.priceChange.h24) > -100;
+  const h24Known = c.priceChange?.h24 != null && Number.isFinite(Number(c.priceChange.h24)) && Number(c.priceChange.h24) >= -100;
   const h24 = h24Known ? Number(c.priceChange.h24) : 0;
   const hasLiveStats = price > 0;
   const up24 = h24 >= 0;

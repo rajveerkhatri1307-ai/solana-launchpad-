@@ -17,9 +17,12 @@ export function computeLiveGrowthRates(mint, livePrice, h24 = null, h1 = null, f
   if ((fresh || !BASELINE_1H_CACHE.has(mint)) && okPct(h1)) BASELINE_1H_CACHE.set(mint, p / (1 + Number(h1) / 100));
   const b24 = BASELINE_24H_CACHE.get(mint);
   const b1 = BASELINE_1H_CACHE.get(mint);
+  // A coin that lost (almost) everything: the source rounds it to -100%, which has no
+  // reference price to work from, so pass the source's own figure through
+  const wiped = (v) => (v != null && Number.isFinite(Number(v)) && Number(v) <= -100 ? -100 : null);
   return {
-    h24: b24 > 0 ? Number(((p / b24 - 1) * 100).toFixed(2)) : null,
-    h1: b1 > 0 ? Number(((p / b1 - 1) * 100).toFixed(2)) : null,
+    h24: b24 > 0 ? Number(((p / b24 - 1) * 100).toFixed(2)) : wiped(h24),
+    h1: b1 > 0 ? Number(((p / b1 - 1) * 100).toFixed(2)) : wiped(h1),
   };
 }
 
