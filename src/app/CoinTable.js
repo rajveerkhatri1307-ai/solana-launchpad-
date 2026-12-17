@@ -193,24 +193,14 @@ export const InteractiveMiniSparkline = memo(function InteractiveMiniSparkline({
   // Baseline = the real price at the start of the window (24h ago): green above it, red below
   const base = points[0];
   const baseY = toY(base);
-  // Fill under each unbroken stretch only
-  const areaPath = (() => {
-    let out = "";
-    let seg = [];
-    const close = () => {
-      if (seg.length >= 2) {
-        out += seg.map((p, k) => `${k ? "L" : "M"}${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join("");
-        out += `L${seg[seg.length - 1].x.toFixed(1)} ${baseY.toFixed(1)}L${seg[0].x.toFixed(1)} ${baseY.toFixed(1)}Z`;
-      }
-      seg = [];
-    };
-    coordsArr.forEach((p, i) => {
-      if (breakAt(i)) close();
-      seg.push(p);
-    });
-    close();
-    return out;
-  })();
+  const last0 = coordsArr[coordsArr.length - 1];
+  // One soft fill under the whole day (a fill per stretch looked like broken bars when a coin
+  // had quiet hours); the line itself still breaks at quiet hours
+  const areaPath =
+    coordsArr.map((p, k) => `${k ? "L" : "M"}${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join("") +
+    `L${last0.x.toFixed(1)} ${baseY.toFixed(1)}L${coordsArr[0].x.toFixed(1)} ${baseY.toFixed(1)}Z`;
+  // A real price on its own between two quiet stretches has no segment: mark it with a dot
+  const lonely = coordsArr.filter((p, i) => breakAt(i) || i === 0 ? i === coordsArr.length - 1 || breakAt(i + 1) : false);
   const GREEN = "#22c55e";
   const RED = "#ef4444";
   const color = up ? GREEN : RED;
@@ -276,6 +266,9 @@ export const InteractiveMiniSparkline = memo(function InteractiveMiniSparkline({
         <g clipPath={`url(#${uid}b)`}>
           <path d={linePath} pathLength="1" className="spark-draw" fill="none" stroke={RED} strokeWidth="1.4" strokeLinejoin="round" strokeLinecap="round" />
         </g>
+
+        {!sparse && !activePt &&
+          lonely.map((p, i) => <circle key={"l" + i} cx={p.x} cy={p.y} r="1.2" fill={p.v >= base ? GREEN : RED} fillOpacity="0.85" />)}
 
         {sparse && !activePt &&
           coordsArr.slice(0, -1).map((p, i) => (
