@@ -462,7 +462,8 @@ export default function MarketTerminal({
               onChart={onChart}
               watchlist={watchlist}
               onToggleWatch={onToggleWatch}
-              show1h={filter === "movers"}
+              show1h={filter === "movers" || filter === "new" || filter === "mcap"}
+              show24={filter !== "movers" && filter !== "new"}
             />
           )}
         </div>
