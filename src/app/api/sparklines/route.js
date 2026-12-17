@@ -389,6 +389,41 @@ function runTrades() {
   while (tradeWorkers < 3 && TRADE_QUEUE.size > tradeWorkers) tradeWorker();
 }
 
+// ---------- lines shared by visitors' browsers ----------
+// A visitor's browser fetches a coin's real GeckoTerminal 5m candles under its own allowance
+// (the server's is often used up). It sends them here so every other visitor gets the full day
+// too. Kept only when they come from the same pool the server draws this coin from, look like a
+// real candle series, and end near the price the server itself recorded.
+function acceptShared(x) {
+  try {
+    const addr = String(x?.addr || "").trim();
+    const pool = String(x?.pool || "").trim();
+    if (!isSolana(addr) || !ASKED.has(addr) || !Array.isArray(x?.pts)) return;
+    const sticky = POOLS.get(addr);
+    if (sticky && sticky !== "*" && sticky !== pool) return;
+    const now = Math.floor(Date.now() / 1000);
+    const pts = [];
+    for (const r of x.pts.slice(0, 600)) {
+      const t = Number(r?.[0]);
+      const c = Number(r?.[1]);
+      if (!Number.isFinite(t) || !(c > 0) || t < now - 90000 || t > now + 120) return;
+      if (pts.length && t <= pts[pts.length - 1][0]) return;
+      pts.push([t, c]);
+    }
+    if (pts.length < 40) return;
+    const rec = HISTORY.get(addr);
+    const lastRec = rec?.length ? rec[rec.length - 1] : null;
+    if (!lastRec || now - lastRec[0] > 1800) return; // nothing of our own to check it against
+    const lastShared = pts[pts.length - 1][1];
+    if (Math.abs(lastShared / lastRec[1] - 1) > 0.15) return;
+    const bf = BACKFILL.get(addr);
+    if (bf?.pts?.length >= pts.length && Date.now() - bf.ts < BACKFILL_TTL) return;
+    BACKFILL.set(addr, { pts, ts: Date.now() });
+    if (!sticky && pool) POOLS.set(addr, pool);
+    QUEUE.delete(addr);
+  } catch {}
+}
+
 // ---------- line assembly ----------
 function solanaLine(addr) {
   const rec = (HISTORY.get(addr) || []).map(([t, c]) => ({ t, c }));
@@ -415,6 +450,7 @@ export async function POST(request) {
     const partial = [];
     const now = Date.now();
     drainListPrices(); // prices the coin-list routes just served
+    if (Array.isArray(body?.share)) body.share.slice(0, 10).forEach(acceptShared);
 
     items.forEach((item, idx) => {
       const addr = String(item?.addr || "").trim();

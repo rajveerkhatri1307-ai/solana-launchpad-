@@ -125,11 +125,19 @@ function formatAge(createdAt, nowTs, isGlobalSpot = false) {
 }
 
 // Pump.fun-style "Last 24h" line: dense real 5m closes, thin jagged stroke, soft fade fill
-export const InteractiveMiniSparkline = memo(function InteractiveMiniSparkline({ points, times, up, w = 160, h = 52 }) {
+export const InteractiveMiniSparkline = memo(function InteractiveMiniSparkline({ points, times, up, w = 160, h = 52, trades = null }) {
   const [hoverIdx, setHoverIdx] = useState(null);
   const uid = "spk" + useId().replace(/[^a-zA-Z0-9]/g, "");
 
   if (!Array.isArray(points) || points.length < 2) {
+    // Fewer than two real trades: there is no line to draw yet, so say so instead of "loading"
+    if (trades !== null && trades < 2) {
+      return (
+        <div className="flex items-center justify-center rounded-md border border-dashed border-emerald-500/15 text-[11px] text-emerald-200/45" style={{ width: w, height: h }}>
+          {trades === 1 ? "1 trade so far" : "No trades yet"}
+        </div>
+      );
+    }
     return (
       <div className="relative overflow-hidden rounded-md" style={{ width: w, height: h }} aria-label="Loading real 24h prices">
         <svg width={w} height={h} viewBox="0 0 160 52" preserveAspectRatio="none" className="absolute inset-0 opacity-20">
@@ -478,7 +486,7 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, isWatched, isCopied, cre
       </td>
 
       <td className="py-1.5 px-3 hidden sm:table-cell" data-addr={addr} ref={watchRow}>
-        <InteractiveMiniSparkline points={realSeries} times={realSeries ? seriesTimes : null} up={seriesUp} w={sparkW} h={sparkH} />
+        <InteractiveMiniSparkline points={realSeries} times={realSeries ? seriesTimes : null} up={seriesUp} w={sparkW} h={sparkH} trades={tx24} />
       </td>
 
       <td className="py-2.5 px-3 text-left font-medium text-white">
@@ -729,6 +737,14 @@ export default function CoinTable({
         queueBrowserSparks(stale, needDay, (addr, pts, pool) => {
           BROWSER_DAY.set(addr, pts);
           BROWSER_POOL.set(addr, pool);
+          // Share the real candles so the server can draw this coin's full day for every visitor
+          if (pool && pts.length >= 40) {
+            fetch("/api/sparklines", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ items: [], share: [{ addr, pool, pts }] }),
+            }).catch(() => {});
+          }
           const line = withEarlierHours(addr, SPARKLINE_CACHE.get(addr)?.pts || []);
           SPARKLINE_CACHE.set(addr, { pts: line, ts: SPARKLINE_CACHE.get(addr)?.ts || Date.now() });
           setRealSparks((prev) => ({ ...prev, [addr]: line }));
