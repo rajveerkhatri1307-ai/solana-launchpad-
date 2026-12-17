@@ -3,6 +3,7 @@ import { binanceJson } from "./binance";
 
 import { useEffect, useRef } from "react";
 import { normalizeRealCandles } from "./chartNormalization";
+import { cgRangeFor, cgRowsToCandles } from "./cgOhlc";
 import { buildCandlesFromRealTrades } from "./tradeCandles";
 
 export const TIMEFRAMES = new Array(
@@ -136,7 +137,14 @@ export function useChartHistory({
           // Only use Binance when its latest price agrees with the coin's real price.
           const knownPrice = Number(coin?.priceUsd || 0);
           const bnLast = rows.length ? Number(rows.at(-1).at(4)) : 0;
-          if (knownPrice > 0 && bnLast > 0 && Math.abs(bnLast / knownPrice - 1) > 0.25) rows = [];
+          const mapped = Boolean(BINANCE_SOLANA_MINTS[requestedAddr]);
+          // A different coin with the same ticker (Binance's LIT, BTT...): prices must agree
+          if (!mapped && !(knownPrice > 0)) rows = [];
+          if (knownPrice > 0 && bnLast > 0 && Math.abs(bnLast / knownPrice - 1) > 0.1) rows = [];
+          // A delisted pair (e.g. XMR) still returns its old candles: the last one must be current
+          const stepMs = { "1m": 60e3, "5m": 300e3, "15m": 900e3, "1h": 3600e3, "4h": 14400e3, "1d": 86400e3 }[tfMeta.bnInt] || 60e3;
+          if (rows.length && !rows.subSec && Date.now() - Number(rows.at(-1).at(0)) > stepMs * 3 + 120e3) rows = [];
+          if (rows.subSec && rows.length && Date.now() - Number(rows.at(-1).at(0)) > 600e3) rows = [];
           if (!cancelled && activeAddrRef.current === requestedAddr) {
             if (rows.length > 0) {
               const rawBn = rows.map((row) => ({
@@ -177,16 +185,12 @@ export function useChartHistory({
             let cj = cRes && cRes.ok ? await cRes.json().catch(() => null) : null;
             if (!cj?.candles?.length) {
               // Server's CoinGecko allowance used up: this visitor's browser asks CoinGecko itself
-              const days = tf === "1d" ? 365 : tf === "4h" ? 30 : 1;
-              const raw = await fetch(`https://api.coingecko.com/api/v3/coins/${encodeURIComponent(cgId)}/ohlc?vs_currency=usd&days=${days}`)
+              const range = cgRangeFor(tf);
+              const raw = await fetch(`https://api.coingecko.com/api/v3/coins/${encodeURIComponent(cgId)}/ohlc?vs_currency=usd&days=${range.days}`)
                 .then((r) => (r.ok ? r.json() : null))
                 .catch(() => null);
-              if (Array.isArray(raw) && raw.length) {
-                cj = {
-                  tf: days === 365 ? "4d" : days === 30 ? "4h" : "30m",
-                  candles: raw.map((row) => ({ time: Math.floor(Number(row[0]) / 1000), open: +row[1], high: +row[2], low: +row[3], close: +row[4], volume: 0 })),
-                };
-              }
+              const got = cgRowsToCandles(raw, range);
+              if (got.length) cj = { tf: range.tf, candles: got };
             }
             if (cancelled || activeAddrRef.current !== requestedAddr) return;
             const cgSeries = normalizeRealCandles(cj?.candles || []);
