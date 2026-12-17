@@ -118,6 +118,10 @@ export async function fetchSolanaCoins(onBackgroundReady) {
       const key = `GLOBAL_${sym}`;
       const prev = merged.get(key);
       if (!extra || !prev) return;
+      // Same ticker, different coin? (Binance's LIT is Litentry, CoinGecko's top LIT is Lighter.)
+      // Only use Binance when its price agrees with CoinGecko's price for this coin.
+      const cgPrice = Number(prev.priceUsd || 0);
+      if (!(cgPrice > 0) || Math.abs(price / cgPrice - 1) > 0.1) return;
       merged.set(key, {
         ...prev,
         pairAddress: t.symbol,

@@ -281,7 +281,10 @@ export default function MarketTerminal({
       }
 
       const tick = liveMap[sym];
-      if (tick && addr.length < 32 && tick.price > 0) {
+      // Binance ticks only for the same coin: a ticker shared by two coins shows a price far
+      // from this coin's own (CoinGecko) price, and is ignored
+      const ref = Number(c.priceUsd || 0);
+      if (tick && addr.length < 32 && tick.price > 0 && ref > 0 && Math.abs(tick.price / ref - 1) < 0.1) {
         const sig = `${tick.price}|${tick.pct24}|${tick.vol}`;
         const prev = MERGED_ROWS.get(addr);
         if (prev && prev.src === c && prev.sig === sig) return prev.out;

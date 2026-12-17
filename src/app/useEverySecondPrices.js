@@ -78,6 +78,7 @@ export function useEverySecondPrices(visibleCoins = [], onPriceUpdates) {
         const pairs = [...(Array.isArray(v1) ? v1 : []), ...(all?.pairs || [])];
         if (pairs.length > 0) {
           const best = new Map(); // most-traded pool per token
+          const thin = new Map(); // mint -> its biggest pool when every pool is under $500
           // Pool where the price is being set now: most trades in the last hour (a graduated
           // coin's old bonding curve has none), then 24h volume
           const score = (p) => [
@@ -90,7 +91,11 @@ export function useEverySecondPrices(visibleCoins = [], onPriceUpdates) {
             if (!solanaMints.includes(mint)) return; // the coin must be the pool's base token
             // Pools with almost no money in them don't set a price (a $0 side pool can show
             // anything); bonding curves report no liquidity figure and still count
-            if (pair.liquidity?.usd != null && Number(pair.liquidity.usd) < 500) return;
+            if (pair.liquidity?.usd != null && Number(pair.liquidity.usd) < 500) {
+              const t = thin.get(mint);
+              if (!t || Number(pair.liquidity.usd) > Number(t.liquidity.usd)) thin.set(mint, pair);
+              return;
+            }
             const p = Number(pair?.priceUsd || 0);
             if (!mint || !(p > 0) || !Number.isFinite(p)) return;
             const cur = best.get(mint);
@@ -98,6 +103,25 @@ export function useEverySecondPrices(visibleCoins = [], onPriceUpdates) {
             const [va, la] = score(pair);
             const [vb, lb] = score(cur);
             if (va > vb || (va === vb && la > lb)) best.set(mint, pair);
+          });
+          // Every pool drained (e.g. a rug pull): report the real, tiny liquidity so the quality
+          // check removes the coin, instead of the row keeping its old price and liquidity
+          thin.forEach((pair, mint) => {
+            if (best.has(mint) || pair.dexId === "pumpfun") return;
+            const p = Number(pair.priceUsd || 0);
+            if (!(p > 0)) return;
+            updates[mint] = {
+              priceUsd: p,
+              h1: null,
+              h24: null,
+              liq: Math.max(Number(pair.liquidity?.usd || 0), 0.01),
+              mcap: Number(pair.marketCap || pair.fdv || 0),
+              vol: pair.volume?.h24 ?? null,
+              onCurve: false,
+              drained: true,
+              createdAt: pair.pairCreatedAt || null,
+              imageUrl: pair.info?.imageUrl || "",
+            };
           });
           best.forEach((pair, mint) => {
             const p = Number(pair.priceUsd);
