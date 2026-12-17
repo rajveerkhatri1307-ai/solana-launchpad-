@@ -488,9 +488,18 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, show24 = true, isWatched
 
       {show1h && (
         <td className={`py-2.5 px-3 text-left font-medium whitespace-nowrap overflow-hidden text-ellipsis ${show24 ? "hidden md:table-cell " : ""}${h1 >= 0 ? "text-emerald-400" : "text-red-400"}`}>
-          {hasLiveStats && h1Known
-            ? `${h1 >= 0 ? "+" : ""}${h1.toLocaleString("en-US", Math.abs(h1) >= 100 ? { minimumFractionDigits: 1, maximumFractionDigits: 1 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`
-            : "—"}
+          {hasLiveStats && h1Known ? (
+            // flashes with each live price tick, like the 24h change
+            <span
+              className={`py-0.5 rounded transition-colors duration-200 ${
+                flashDir === "up" ? "bg-emerald-500 text-black" : flashDir === "down" ? "bg-red-500 text-white" : ""
+              }`}
+            >
+              {`${h1 >= 0 ? "+" : ""}${h1.toLocaleString("en-US", Math.abs(h1) >= 100 ? { minimumFractionDigits: 1, maximumFractionDigits: 1 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`}
+            </span>
+          ) : (
+            "—"
+          )}
         </td>
       )}
 

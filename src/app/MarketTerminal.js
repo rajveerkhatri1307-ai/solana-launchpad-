@@ -321,7 +321,15 @@ export default function MarketTerminal({
         const merged = {
           ...c,
           priceUsd: tick.price,
-          priceChange: { ...c.priceChange, h24: Number(tick.pct24.toFixed(2)) },
+          // 1h moves with the live price from CoinGecko's own 1h figure (its reference price is
+          // the list price / (1 + 1h change)); no 1h figure from the source stays unknown
+          priceChange: {
+            ...c.priceChange,
+            h24: Number(tick.pct24.toFixed(2)),
+            h1: c.priceChange?.h1 != null && Number(c.priceChange.h1) > -100
+              ? Number(((tick.price / (ref / (1 + Number(c.priceChange.h1) / 100)) - 1) * 100).toFixed(2))
+              : c.priceChange?.h1 ?? null,
+          },
           // volume stays CoinGecko's all-exchange figure; Binance's stream only counts its own pair
         };
         MERGED_ROWS.set(addr, { src: c, sig, out: merged });
