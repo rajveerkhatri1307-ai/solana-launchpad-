@@ -487,14 +487,15 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, isWatched, isCopied, cre
       </td>
 
       {show1h && (
-        <td className={`py-2.5 px-3 text-left font-medium whitespace-nowrap overflow-hidden text-ellipsis hidden xl:table-cell ${h1 >= 0 ? "text-emerald-400" : "text-red-400"}`}>
+        <td className={`py-2.5 px-3 text-left font-medium whitespace-nowrap overflow-hidden text-ellipsis ${h1 >= 0 ? "text-emerald-400" : "text-red-400"}`}>
           {hasLiveStats && h1Known
             ? `${h1 >= 0 ? "+" : ""}${h1.toLocaleString("en-US", Math.abs(h1) >= 100 ? { minimumFractionDigits: 1, maximumFractionDigits: 1 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`
             : "—"}
         </td>
       )}
 
-      {/* Both Change 24h and exact USD price flicker together on every tick */}
+      {/* Both Change 24h and exact USD price flicker together on every tick (Movers shows 1h instead) */}
+      {!show1h && (
       <td className="py-2.5 px-3 text-left font-medium whitespace-nowrap">
         {hasLiveStats && h24Known ? (
           <span
@@ -515,6 +516,7 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, isWatched, isCopied, cre
           <span className="text-emerald-200/30">—</span>
         )}
       </td>
+      )}
 
       <td className="py-2.5 px-3 text-left whitespace-nowrap overflow-hidden hidden md:table-cell">
         {hasLiveStats && realAthMcap > 0 ? (
@@ -790,11 +792,14 @@ export default function CoinTable({
           <thead>
             <tr className="border-b border-emerald-900/60 text-[12px] sm:text-[14px] 2xl:text-[15px] font-medium text-emerald-200/55 bg-[#050d0a] whitespace-nowrap">
               <th className="py-3 pl-2 sm:pl-4 pr-1 w-[30px] sm:w-[4%]"></th>
-              <th className={`py-2.5 px-3 font-medium w-[48%] ${show1h ? "sm:w-[22%] xl:w-[18%]" : "sm:w-[22%]"}`}>Coin</th>
+              <th className={`py-2.5 px-3 font-medium w-[48%] sm:w-[22%]`}>Coin</th>
               <th className="py-2.5 px-3 font-medium hidden sm:table-cell w-[11.5%]">Last 24h</th>
               <th className="py-2.5 px-3 font-medium w-[24%] sm:w-[8.5%]">Market cap</th>
-              {show1h && <th className="py-2.5 px-3 font-medium hidden xl:table-cell w-[8.5%]">1h</th>}
-              <th className="py-2.5 px-3 font-medium w-[22%] sm:w-[8.5%]"><span className="sm:hidden">24h</span><span className="hidden sm:inline">Change 24h</span></th>
+              {show1h ? (
+                <th className="py-2.5 px-3 font-medium w-[22%] sm:w-[8.5%]"><span className="sm:hidden">1h</span><span className="hidden sm:inline">Change 1h</span></th>
+              ) : (
+                <th className="py-2.5 px-3 font-medium w-[22%] sm:w-[8.5%]"><span className="sm:hidden">24h</span><span className="hidden sm:inline">Change 24h</span></th>
+              )}
               <th className="py-2.5 px-3 font-medium hidden md:table-cell w-[9.5%]">24h high</th>
               <th className="py-2.5 px-3 font-medium hidden sm:table-cell w-[5.5%]">Age</th>
               <th className="py-2.5 px-3 font-medium hidden lg:table-cell w-[8.5%]">Volume 24h</th>
