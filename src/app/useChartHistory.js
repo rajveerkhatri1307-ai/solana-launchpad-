@@ -41,6 +41,40 @@ export async function fetchBinanceKlines(pair, interval, limit = 500) {
   return Array.isArray(rows) ? rows : [];
 }
 
+// Binance's real 1s klines (last ~50 min, 3 pages) grouped into 15s / 30s candles.
+// Each bucket's open/high/low/close/volume come straight from the real seconds inside it.
+export async function fetchBinanceSecondKlines(pair, bucketSec) {
+  let all = [];
+  let endTime = "";
+  for (let page = 0; page < 3; page++) {
+    const rows = await binanceJson(`/api/v3/klines?symbol=${encodeURIComponent(pair)}&interval=1s&limit=1000${endTime}`).catch(() => null);
+    if (!Array.isArray(rows) || !rows.length) break;
+    all = rows.concat(all);
+    endTime = `&endTime=${Number(rows[0][0]) - 1}`;
+    if (rows.length < 1000) break;
+  }
+  if (!all.length) return [];
+  const buckets = new Map();
+  for (const r of all) {
+    if (!(Number(r[8]) > 0)) continue; // Binance repeats the last price for seconds with no trades: skip them
+    const ms = Number(r[0]);
+    const key = Math.floor(ms / 1000 / bucketSec) * bucketSec * 1000;
+    const o = Number(r[1]), h = Number(r[2]), l = Number(r[3]), c = Number(r[4]), v = Number(r[7] || 0);
+    const b = buckets.get(key);
+    if (!b) buckets.set(key, [key, o, h, l, c, 0, 0, v, ms]);
+    else {
+      if (ms < b[8]) { b[1] = o; b[8] = ms; }
+      b[2] = Math.max(b[2], h);
+      b[3] = Math.min(b[3], l);
+      b[4] = c; // rows are in time order, so the last one sets the close
+      b[7] += v;
+    }
+  }
+  const out = [...buckets.values()].sort((x, y) => x[0] - y[0]).map((b) => [b[0], b[1], b[2], b[3], b[4], 0, 0, b[7]]);
+  out.subSec = true;
+  return out;
+}
+
 export function useChartHistory({
   coin,
   addr,
@@ -93,7 +127,11 @@ export function useChartHistory({
         // 1. Big Market Cap Coins -> Direct Binance Spot Klines
         if (useBinanceSource) {
           const bnSym = BINANCE_SOLANA_MINTS[requestedAddr] || sym;
-          let rows = await fetchBinanceKlines(`${bnSym}USDT`, tfMeta.bnInt);
+          const subMin = tf === "15s" || tf === "30s";
+          // 15s / 30s: Binance's real 1-second candles, grouped into 15s or 30s buckets
+          let rows = subMin ? await fetchBinanceSecondKlines(`${bnSym}USDT`, tf === "15s" ? 15 : 30) : [];
+          if (!rows.length) rows = await fetchBinanceKlines(`${bnSym}USDT`, tfMeta.bnInt);
+          const gotSubMin = subMin && rows.length && rows.subSec;
           // Same ticker, different coin? (Binance's "M" or "BTT" isn't always CoinGecko's.)
           // Only use Binance when its latest price agrees with the coin's real price.
           const knownPrice = Number(coin?.priceUsd || 0);
@@ -112,7 +150,7 @@ export function useChartHistory({
               const bnSeries = normalizeRealCandles(rawBn);
               if (bnSeries.length > 0) {
                 if (typeof setSource === "function") setSource("binance");
-                if (typeof setEffectiveTf === "function") setEffectiveTf(tfMeta.bnInt === "1m" ? "1m" : tf);
+                if (typeof setEffectiveTf === "function") setEffectiveTf(gotSubMin ? tf : tfMeta.bnInt === "1m" ? "1m" : tf);
                 setCandles((prev) => {
                   const lastFetched = bnSeries.at(-1);
                   const liveSame = prev.find((c) => c.time === lastFetched.time);

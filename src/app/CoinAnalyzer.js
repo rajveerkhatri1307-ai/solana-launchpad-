@@ -86,7 +86,7 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
   const [resolvedPool, setResolvedPool] = useState("");
   const pickedPool = useRef(false); // the visitor chose a pool from the list
   const [chartSource, setChartSource] = useState("");
-  const [chartView, setChartView] = useState("binance"); // big coins: Binance's own chart first
+  const [chartView, setChartView] = useState("pro"); // big coins: our chart of Binance's real candles first; TradingView optional
   const [poolStats, setPoolStats] = useState(null);
   const [copied, setCopied] = useState("");
   const [intel, setIntel] = useState(null);
@@ -425,7 +425,7 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
               )}
               {chartSource === "binance" && (
                 <div className="flex items-center gap-1 text-[11px] font-bold">
-                  {[["binance", "Binance chart (TradingView)"], ["pro", "pump.royal analyzer"]].map(([id, label]) => (
+                  {[["pro", "Binance candles · pump.royal analyzer"], ["binance", "TradingView chart"]].map(([id, label]) => (
                     <button
                       key={id}
                       type="button"
