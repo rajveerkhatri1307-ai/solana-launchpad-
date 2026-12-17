@@ -64,7 +64,7 @@ function toCoins(json) {
       info: { imageUrl: img },
       priceUsd: price,
       priceChange: { m5: num(pc.m5), h1: num(pc.h1), h6: num(pc.h6), h24: num(pc.h24) },
-      volume: { h24: num(a.volume_usd?.h24) },
+      volume: { h24: num(a.volume_usd?.h24), h1: num(a.volume_usd?.h1) },
       liquidity: { usd: num(a.reserve_in_usd) },
       marketCap: num(a.market_cap_usd) ?? num(a.fdv_usd),
       fdv: num(a.fdv_usd),

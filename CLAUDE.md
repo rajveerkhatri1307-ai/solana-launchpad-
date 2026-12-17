@@ -80,7 +80,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 
 - `HomeHubPage.js`: moonshot/pair cards with real 24h sparklines (`/api/sparklines`), `MarketBreadth.js` (shares and
   money totals only, never coin counts), `HubMultiChart.js` (four `MiniCandleChart`s from GeckoTerminal pool candles in
-  the browser) and `HubCallouts.js` (auto-scrolling callouts; each lists the real figures that triggered it and the
+  the browser) `HubScanners.js` (buy pressure, volume surge, turnover, fresh runners, sell-off radar; real txns/volume/liquidity only, coins missing a figure are left out) and `HubCallouts.js` (auto-scrolling callouts; each lists the real figures that triggered it and the
   move since the price recorded when first called; user calls must resolve to a real priced coin).
 
 ## King of the Hill

@@ -12,6 +12,7 @@ import HubCallouts from "./HubCallouts";
 import HubTicker from "./HubTicker";
 import HubMultiChart from "./HubMultiChart";
 import MarketBreadth from "./MarketBreadth";
+import HubScanners from "./HubScanners";
 import { InteractiveMiniSparkline } from "./CoinTable";
 import { isGenuine } from "./coinQuality";
 
@@ -109,7 +110,7 @@ export default function HomeHubPage({ allCoins = [], onChart, onGoToTable }) {
               h6: attr.price_change_percentage?.h6 == null ? null : Number(attr.price_change_percentage.h6),
               h24: attr.price_change_percentage?.h24 == null ? null : Number(attr.price_change_percentage.h24),
             },
-            volume: { h24: attr.volume_usd?.h24 == null ? null : Number(attr.volume_usd.h24) },
+            volume: { h24: attr.volume_usd?.h24 == null ? null : Number(attr.volume_usd.h24), h1: attr.volume_usd?.h1 == null ? null : Number(attr.volume_usd.h1) },
             liquidity: { usd: liq },
             txns: attr.transactions || undefined,
             marketCap: Number(attr.market_cap_usd || attr.fdv_usd || 0) || null,
@@ -285,6 +286,7 @@ export default function HomeHubPage({ allCoins = [], onChart, onGoToTable }) {
           </div>
 
           <MarketBreadth coins={mergedCoins} onChart={onChart} />
+          <HubScanners coins={mergedCoins} onChart={onChart} />
           <HubMultiChart coins={filteredSolanaPairsAll} onChart={onChart} />
           <SolanaDexEmbedChart />
           <CryptoHeatmapAndCompare onChart={onChart} />

@@ -186,7 +186,7 @@ export async function GET() {
             h6: p.priceChange?.h6 ?? null,
             h24,
           },
-          volume: { h24: Number(p.volume?.h24 || 0) },
+          volume: { h24: Number(p.volume?.h24 || 0), h1: p.volume?.h1 ?? null },
           liquidity: { usd: liq },
           txns: p.txns || undefined,
           marketCap: mcap || (mint.endsWith("pump") ? Math.round(price * 1e9) : 0), // pump.fun supply is 1B
@@ -233,7 +233,7 @@ export async function GET() {
                 h6: p.priceChange?.h6 ?? null,
                 h24: p.priceChange?.h24 ?? existing.priceChange.h24 ?? null,
               },
-              volume: { h24: p.volume?.h24 ?? null },
+              volume: { h24: p.volume?.h24 ?? null, h1: p.volume?.h1 ?? null },
               liquidity: { usd: liq || existing.liquidity.usd || null },
               txns: p.txns || undefined,
               marketCap: mcap || existing.marketCap,

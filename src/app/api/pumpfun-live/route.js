@@ -120,7 +120,7 @@ export async function GET() {
             h6: num(attr.price_change_percentage?.h6),
             h24,
           },
-          volume: { h24: vol },
+          volume: { h24: vol, h1: num(attr.volume_usd?.h1) },
           liquidity: { usd: liq },
           txns: attr.transactions || undefined,
           marketCap: mcap,
