@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { Home, BarChart2, Wrench, Calculator, Coins, Crown } from "lucide-react";
-import { WalletMultiButton } from "@solana/wallet-adapter-react-ui";
+import NavWallet from "./NavWallet";
 
 const NAV_ITEMS = [
   { id: "market", label: "Home", icon: Home },
@@ -62,7 +62,7 @@ export default function Navbar({ section, setSection }) {
           {/* The wallet button depends on the saved wallet in this browser, so it renders after
               load (rendering it on the server made the whole page re-render for returning users) */}
           {mounted ? (
-            <WalletMultiButton className="!bg-emerald-500 hover:!bg-emerald-400 !text-black !font-black !text-xs !h-9 !px-3.5 !rounded-xl" />
+            <NavWallet onMyCoins={() => setSection("portfolio")} />
           ) : (
             <span className="inline-block w-[132px] h-9 rounded-xl bg-emerald-500/80" />
           )}
