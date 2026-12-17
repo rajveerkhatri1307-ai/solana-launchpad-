@@ -487,13 +487,15 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, isWatched, isCopied, cre
       </td>
 
       {show1h && (
-        <td className={`py-2.5 px-3 text-left font-medium hidden sm:table-cell ${h1 >= 0 ? "text-emerald-400" : "text-red-400"}`}>
-          {hasLiveStats && h1Known ? `${h1 >= 0 ? "+" : ""}${h1.toFixed(2)}%` : "—"}
+        <td className={`py-2.5 px-3 text-left font-medium whitespace-nowrap overflow-hidden text-ellipsis hidden xl:table-cell ${h1 >= 0 ? "text-emerald-400" : "text-red-400"}`}>
+          {hasLiveStats && h1Known
+            ? `${h1 >= 0 ? "+" : ""}${h1.toLocaleString("en-US", Math.abs(h1) >= 100 ? { minimumFractionDigits: 1, maximumFractionDigits: 1 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`
+            : "—"}
         </td>
       )}
 
       {/* Both Change 24h and exact USD price flicker together on every tick */}
-      <td className="py-2.5 px-3 text-left font-medium">
+      <td className="py-2.5 px-3 text-left font-medium whitespace-nowrap">
         {hasLiveStats && h24Known ? (
           <span
             title={h24 >= 1000 ? `${h24.toLocaleString("en-US", { maximumFractionDigits: 1 })}% in 24h (×${(1 + h24 / 100).toLocaleString("en-US", { maximumFractionDigits: 1 })})` : undefined}
@@ -514,10 +516,10 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, isWatched, isCopied, cre
         )}
       </td>
 
-      <td className="py-2.5 px-3 text-left hidden md:table-cell">
+      <td className="py-2.5 px-3 text-left whitespace-nowrap overflow-hidden hidden md:table-cell">
         {hasLiveStats && realAthMcap > 0 ? (
           <div className="inline-flex items-center gap-2.5">
-            <div className="w-12 h-1 bg-emerald-950 rounded-full overflow-hidden shrink-0">
+            <div className="hidden 2xl:block w-12 h-1 bg-emerald-950 rounded-full overflow-hidden shrink-0">
               <div
                 className={`h-full rounded-full ${athRatioPct >= 85 ? "bg-emerald-400" : "bg-sky-400"}`}
                 style={{ width: `${athRatioPct}%` }}
@@ -788,10 +790,10 @@ export default function CoinTable({
           <thead>
             <tr className="border-b border-emerald-900/60 text-[12px] sm:text-[14px] 2xl:text-[15px] font-medium text-emerald-200/55 bg-[#050d0a] whitespace-nowrap">
               <th className="py-3 pl-2 sm:pl-4 pr-1 w-[30px] sm:w-[4%]"></th>
-              <th className="py-2.5 px-3 font-medium w-[48%] sm:w-[22%]">Coin</th>
+              <th className={`py-2.5 px-3 font-medium w-[48%] ${show1h ? "sm:w-[22%] xl:w-[18%]" : "sm:w-[22%]"}`}>Coin</th>
               <th className="py-2.5 px-3 font-medium hidden sm:table-cell w-[11.5%]">Last 24h</th>
               <th className="py-2.5 px-3 font-medium w-[24%] sm:w-[8.5%]">Market cap</th>
-              {show1h && <th className="py-2.5 px-3 font-medium hidden md:table-cell w-[6%]">1h</th>}
+              {show1h && <th className="py-2.5 px-3 font-medium hidden xl:table-cell w-[8.5%]">1h</th>}
               <th className="py-2.5 px-3 font-medium w-[22%] sm:w-[8.5%]"><span className="sm:hidden">24h</span><span className="hidden sm:inline">Change 24h</span></th>
               <th className="py-2.5 px-3 font-medium hidden md:table-cell w-[9.5%]">24h high</th>
               <th className="py-2.5 px-3 font-medium hidden sm:table-cell w-[5.5%]">Age</th>
