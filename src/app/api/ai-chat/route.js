@@ -4,6 +4,8 @@ import net from "node:net";
 import { withRpc } from "../solanaRpc";
 import { getSolUsd } from "../solUsd";
 import { rugReport } from "../../tools/solanaTools";
+import { cleanCandles, technicalRead, keyLevels } from "../../analyzerMath";
+import { PublicKey } from "@solana/web3.js";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -100,6 +102,8 @@ Why people choose pump.royal (state these honestly; never invent competitor pric
 - navigate: show the user a button to a section of the site or the create-coin form. Use it when your answer points them somewhere on pump.royal.
 - web_search: current events, news, or facts you don't know. Prefer the site tools for coin data. Mention sources with links.
 - read_webpage: open a web page by its URL and read its text.
+- analyze_chart: technical read of a coin's real candles (trend, RSI, MACD, volume, levels). Use it when asked about a chart, trend, support/resistance or "should I buy" (explain the data, never predict or advise).
+- wallet_holdings: what's in a wallet (SOL, tokens, USD values). Use the connected wallet from <site_context> when the user says "my wallet".
 The <site_context> block in the user's message is live data from the page they're on (their wallet, the coins on screen, their created coins). Use it naturally; don't recite it.
 
 # Follow-up suggestions
@@ -184,6 +188,30 @@ const FN_TOOLS = [
   },
 ];
 FN_TOOLS.push({
+  name: "analyze_chart",
+  description:
+    "Technical read of a coin's REAL recent candles: trend vs EMA 20/50, RSI, MACD, momentum, volume trend, Bollinger position, support/resistance levels and the period's high/low. Give a Solana mint for any Solana coin, or a symbol (BTC, ETH, SOL...) for big exchange coins.",
+  input_schema: {
+    type: "object",
+    properties: {
+      mint: { type: "string", description: "Solana mint address (CA)" },
+      symbol: { type: "string", description: "Exchange ticker such as BTC, ETH, SOL (when there is no mint)" },
+      timeframe: { type: "string", enum: ["5m", "15m", "1h", "4h", "1d"], description: "Candle size (default 1h)" },
+    },
+    additionalProperties: false,
+  },
+});
+FN_TOOLS.push({
+  name: "wallet_holdings",
+  description: "A Solana wallet's SOL balance and token holdings with live USD values (biggest first). Use the user's connected wallet from <site_context> unless they give another address.",
+  input_schema: {
+    type: "object",
+    properties: { address: { type: "string", description: "Solana wallet address" } },
+    required: ["address"],
+    additionalProperties: false,
+  },
+});
+FN_TOOLS.push({
   name: "tools_catalog",
   description: "The full numbered list of the 101 tools in pump.royal's Tools tab, by group.",
   input_schema: { type: "object", properties: {}, additionalProperties: false },
@@ -244,6 +272,97 @@ async function freeWebSearch(q) {
   return {
     answer: lines.join("\n") + "\nUse read_webpage on a link for details. Headlines only: don't claim more than they say.",
     sources: [...items.slice(0, 4).map((i) => ({ title: i.title, url: i.url })), ...pages.slice(0, 1).map((w) => ({ title: w.title, url: w.url }))],
+  };
+}
+
+// Technical read from the site's own real-candle route (same data the charts show)
+async function analyzeChart(input) {
+  const tf = ["5m", "15m", "1h", "4h", "1d"].includes(input?.timeframe) ? input.timeframe : "1h";
+  const mint = isMint(input?.mint) ? input.mint.trim() : "";
+  const symbol = String(input?.symbol || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 12);
+  if (!mint && !symbol) return { error: "Give a Solana mint address or an exchange symbol like BTC." };
+  const origin = g.origin || "http://localhost:" + (process.env.PORT || 3000);
+  const qs = mint ? `mint=${mint}` : `symbol=${symbol}&pair=${symbol}USDT`;
+  const r = await fetch(`${origin}/api/chart-candles?${qs}&tf=${tf}`, { cache: "no-store", signal: AbortSignal.timeout(20000) });
+  const j = await r.json().catch(() => ({}));
+  const candles = cleanCandles(Array.isArray(j.candles) ? j.candles : []);
+  if (candles.length < 30) return { error: `Not enough real ${tf} candles yet (${candles.length}). Try a longer timeframe.`, bars: candles.length };
+  const read = technicalRead(candles);
+  const last = candles.at(-1), first = candles[0];
+  const lv = keyLevels(candles) || {};
+  const p = (n) => (n == null ? null : Number(Number(n).toPrecision(5)));
+  return {
+    timeframe: tf,
+    source: j.source,
+    candles: candles.length,
+    from: new Date(first.time * 1000).toISOString().slice(0, 16),
+    to: new Date(last.time * 1000).toISOString().slice(0, 16),
+    last_price_usd: p(last.close),
+    change_over_period_pct: Number((((last.close - first.open) / first.open) * 100).toFixed(2)),
+    period_high: p(read.rangeHigh),
+    period_low: p(read.rangeLow),
+    verdict: read.verdict,
+    score: `${read.score} of ±${read.max}`,
+    rsi14: read.rsi == null ? null : Number(read.rsi.toFixed(1)),
+    volatility_atr_pct: read.atrPct == null ? null : Number(read.atrPct.toFixed(2)),
+    factors: read.factors.map((f) => `${f.label}: ${f.value}`),
+    support_levels: (lv.support || []).map((l) => ({ price: p(l.price), touches: l.touches })),
+    resistance_levels: (lv.resistance || []).map((l) => ({ price: p(l.price), touches: l.touches })),
+    note: "Computed from real candles only. Describe, don't predict.",
+  };
+}
+
+// Wallet: SOL + SPL token balances, priced live from DexScreener
+async function walletHoldings(address) {
+  let owner;
+  try {
+    owner = new PublicKey(String(address || "").trim());
+  } catch {
+    return { error: "That isn't a valid Solana wallet address." };
+  }
+  const TOKEN = new PublicKey("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
+  const TOKEN22 = new PublicKey("TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb");
+  const { sol, accs } = await withRpc(
+    async (c) => {
+      const [bal, a, b] = await Promise.all([c.getBalance(owner), c.getParsedTokenAccountsByOwner(owner, { programId: TOKEN }), c.getParsedTokenAccountsByOwner(owner, { programId: TOKEN22 })]);
+      return { sol: bal / 1e9, accs: [...a.value, ...b.value] };
+    },
+    { skip: ["publicnode"] }
+  );
+  const held = accs
+    .map((x) => x.account.data.parsed?.info)
+    .filter((i) => i && Number(i.tokenAmount?.uiAmount) > 0)
+    .map((i) => ({ mint: i.mint, amount: Number(i.tokenAmount.uiAmount) }));
+  const solUsd = await getSolUsd();
+  const prices = new Map();
+  for (let k = 0; k < held.length && k < 90; k += 30) {
+    const ids = held.slice(k, k + 30).map((h) => h.mint).join(",");
+    const r = await fetch(`https://api.dexscreener.com/tokens/v1/solana/${ids}`, { cache: "no-store" }).catch(() => null);
+    const arr = r?.ok ? await r.json().catch(() => []) : [];
+    for (const pr of Array.isArray(arr) ? arr : []) {
+      const m = pr.baseToken?.address;
+      if (!m || !(Number(pr.priceUsd) > 0)) continue;
+      const liq = Number(pr.liquidity?.usd || 0);
+      const cur = prices.get(m);
+      if (!cur || liq > cur.liq) prices.set(m, { usd: Number(pr.priceUsd), liq, symbol: pr.baseToken.symbol, name: pr.baseToken.name });
+    }
+  }
+  const tokens = held
+    .map((h) => {
+      const pr = prices.get(h.mint);
+      return { symbol: pr?.symbol || null, name: pr?.name || null, mint: h.mint, amount: Number(h.amount.toPrecision(6)), usd: pr ? round(h.amount * pr.usd, 2) : null };
+    })
+    .sort((a, b) => (b.usd ?? -1) - (a.usd ?? -1));
+  const tokUsd = tokens.reduce((s, t) => s + (t.usd || 0), 0);
+  return {
+    address: owner.toBase58(),
+    sol: round(sol, 4),
+    sol_usd_value: solUsd ? round(sol * solUsd, 2) : null,
+    tokens_held: tokens.length,
+    tokens_usd_value: round(tokUsd, 2),
+    total_usd: solUsd ? round(sol * solUsd + tokUsd, 2) : null,
+    top: tokens.slice(0, 15),
+    unpriced_note: tokens.some((t) => t.usd == null) ? "Tokens without a DexScreener price have no USD value (often dead or spam tokens)." : undefined,
   };
 }
 
@@ -345,6 +464,9 @@ const TOOL_STATUS = {
   navigate: "",
   web_search: "Searching the web...",
   read_webpage: "Reading the page...",
+  analyze_chart: "Reading the real chart...",
+  wallet_holdings: "Checking the wallet...",
+  tools_catalog: "",
   convert_currency: "Getting the live exchange rate...",
 };
 
@@ -562,6 +684,8 @@ async function runTool(name, input, send) {
     return { shown: true };
   }
   if (name === "tools_catalog") return { tools: TOOLS_CATALOG };
+  if (name === "analyze_chart") return analyzeChart(input);
+  if (name === "wallet_holdings") return walletHoldings(input?.address);
   if (name === "read_webpage") {
     const out = await readWebpage(input?.url);
     if (out.url) send({ t: "w", sources: [{ title: out.title || out.url, url: out.url }] });
@@ -609,6 +733,7 @@ function contextBlock(ctx) {
     lines.push("Coins on the site's live table right now:");
     for (const coin of c.coins.slice(0, 15)) lines.push("- " + String(coin).slice(0, 160));
   }
+  if (c.focus && typeof c.focus === "string") lines.push("Coin the user has open on screen right now: " + c.focus.slice(0, 200));
   if (Array.isArray(c.myCoins) && c.myCoins.length) {
     lines.push("Coins this user created on pump.royal: " + c.myCoins.slice(0, 8).map((x) => String(x).slice(0, 80)).join("; "));
   }
@@ -632,6 +757,9 @@ export async function POST(req) {
   if (limited) return Response.json({ limited: true, reply: limited });
 
   const body = await req.json().catch(() => ({}));
+  try {
+    g.origin = new URL(req.url).origin;
+  } catch {}
   const history = cleanHistory(body.messages);
   if (!history.length || history.at(-1).role !== "user") return Response.json({ error: "No question" }, { status: 400 });
   const last = history.pop();
@@ -656,7 +784,7 @@ export async function POST(req) {
       let lastErr = null;
       try {
         for (const p of chain) {
-          raw({ t: "p", v: p.label, b: 5 });
+          raw({ t: "p", v: p.label, b: 6 });
           try {
             await p.run(send, history, last, ctx, image);
             lastErr = null;

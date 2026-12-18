@@ -6,9 +6,11 @@ export const QUICK_PROMPTS = [
   "Why is pump.royal the best?",
   "How do I launch a coin?",
   "How much SOL do I need?",
-  "How do I add liquidity on Meteora?",
+  "Analyze SOL's chart",
   "What tools do I get?",
   "Is this coin safe? (paste a CA)",
+  "Latest crypto news today",
+  "₹1,000 is how much SOL?",
 ];
 
 const A = (text, actions = []) => ({ text, actions });

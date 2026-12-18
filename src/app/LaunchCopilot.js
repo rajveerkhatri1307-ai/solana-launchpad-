@@ -34,6 +34,61 @@ function inline(text, keyBase) {
   return out;
 }
 
+function MdTable({ rows, k }) {
+  const cells = (r) => r.replace(/^\s*\|/, "").replace(/\|\s*$/, "").split("|").map((c) => c.trim());
+  const head = cells(rows[0]);
+  const body = rows.slice(2).map(cells);
+  return (
+    <div className="overflow-x-auto -mx-1 my-1">
+      <table className="min-w-full text-[11px] border-collapse">
+        <thead>
+          <tr>
+            {head.map((h, j) => (
+              <th key={j} className="text-left font-black text-white bg-emerald-500/10 border border-emerald-900/70 px-1.5 py-1">
+                {inline(h, `${k}h${j}`)}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {body.map((r, x) => (
+            <tr key={x} className="odd:bg-white/[0.02]">
+              {head.map((_, j) => (
+                <td key={j} className="border border-emerald-900/70 px-1.5 py-1 align-top">
+                  {inline(r[j] || "", `${k}r${x}c${j}`)}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function CodeBlock({ code, lang }) {
+  const [done, setDone] = useState(false);
+  return (
+    <div className="relative my-1 rounded-lg border border-emerald-900/70 bg-black/50">
+      <div className="flex items-center justify-between px-2 py-0.5 text-[10px] text-emerald-300/60 border-b border-emerald-900/70">
+        <span>{lang || "code"}</span>
+        <button
+          type="button"
+          onClick={() => {
+            navigator.clipboard?.writeText(code);
+            setDone(true);
+            setTimeout(() => setDone(false), 1200);
+          }}
+          className="hover:text-white"
+        >
+          {done ? "Copied" : "Copy"}
+        </button>
+      </div>
+      <pre className="overflow-x-auto p-2 text-[11px] leading-snug text-emerald-100 font-mono whitespace-pre">{code}</pre>
+    </div>
+  );
+}
+
 function Markdown({ text }) {
   const lines = String(text || "").replace(/\n{3,}/g, "\n\n").split("\n");
   const blocks = [];
@@ -42,10 +97,39 @@ function Markdown({ text }) {
     if (list) blocks.push(list);
     list = null;
   };
-  lines.forEach((raw, i) => {
-    const line = raw.replace(/^#{1,4}\s+/, (h) => (h ? "" : h));
-    const bullet = line.match(/^\s*[-*•]\s+(.*)/);
-    const num = line.match(/^\s*(\d+)[.)]\s+(.*)/);
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i];
+    const fence = raw.match(/^\s*```\s*([\w+-]*)/);
+    if (fence) {
+      flush();
+      const code = [];
+      i++;
+      while (i < lines.length && !/^\s*```/.test(lines[i])) code.push(lines[i++]);
+      blocks.push({ type: "code", lang: fence[1], code: code.join("\n") });
+      continue;
+    }
+    if (/^\s*\|.*\|\s*$/.test(raw) && i + 1 < lines.length && /^\s*\|?\s*:?-{2,}/.test(lines[i + 1])) {
+      flush();
+      const rows = [];
+      while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) rows.push(lines[i++]);
+      i--;
+      blocks.push({ type: "table", rows });
+      continue;
+    }
+    if (/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(raw)) {
+      flush();
+      blocks.push({ type: "hr" });
+      continue;
+    }
+    const quote = raw.match(/^\s*>\s?(.*)/);
+    if (quote && !raw.trim().startsWith(">>")) {
+      flush();
+      blocks.push({ type: "quote", text: quote[1] });
+      continue;
+    }
+    const heading = raw.match(/^\s*(#{1,4})\s+(.*)/);
+    const bullet = raw.match(/^\s*[-*•]\s+(.*)/);
+    const num = raw.match(/^\s*(\d+)[.)]\s+(.*)/);
     if (bullet || num) {
       const type = bullet ? "ul" : "ol";
       if (!list || list.type !== type) {
@@ -53,12 +137,13 @@ function Markdown({ text }) {
         list = { type, items: [] };
       }
       list.items.push(bullet ? bullet[1] : num[2]);
-      return;
+      continue;
     }
     flush();
-    if (line.trim()) blocks.push({ type: "p", text: line, heading: /^#{1,4}\s/.test(raw) });
+    if (heading) blocks.push({ type: "h", level: heading[1].length, text: heading[2] });
+    else if (raw.trim()) blocks.push({ type: "p", text: raw });
     else blocks.push({ type: "gap" });
-  });
+  }
   flush();
   return (
     <div className="space-y-1">
@@ -69,10 +154,24 @@ function Markdown({ text }) {
             { key: i, className: `${b.type === "ul" ? "list-disc" : "list-decimal"} pl-4 space-y-0.5 marker:text-emerald-500` },
             b.items.map((it, j) => <li key={j}>{inline(it, `${i}-${j}`)}</li>)
           )
+        ) : b.type === "code" ? (
+          <CodeBlock key={i} code={b.code} lang={b.lang} />
+        ) : b.type === "table" ? (
+          <MdTable key={i} rows={b.rows} k={String(i)} />
+        ) : b.type === "hr" ? (
+          <hr key={i} className="border-emerald-900/70 my-1" />
+        ) : b.type === "quote" ? (
+          <div key={i} className="border-l-2 border-emerald-500/60 pl-2 text-emerald-100/80 italic">
+            {inline(b.text, String(i))}
+          </div>
+        ) : b.type === "h" ? (
+          <p key={i} className={`font-black text-white ${b.level <= 2 ? "text-[13px] pt-1" : ""}`}>
+            {inline(b.text, String(i))}
+          </p>
         ) : b.type === "gap" ? (
           <div key={i} className="h-0.5" />
         ) : (
-          <p key={i} className={b.heading ? "font-black text-white" : ""}>{inline(b.text, String(i))}</p>
+          <p key={i}>{inline(b.text, String(i))}</p>
         )
       )}
     </div>
@@ -165,7 +264,7 @@ function CoinCard({ c, onChart, onAsk }) {
   );
 }
 
-export default function LaunchCopilot({ onOpenCreate, onNavigate, onOpenChart, section = "market", allCoins = [] }) {
+export default function LaunchCopilot({ onOpenCreate, onNavigate, onOpenChart, section = "market", allCoins = [], focusCoin = null }) {
   const wallet = useWallet();
   const [open, setOpen] = useState(false);
   const [big, setBig] = useState(false);
@@ -288,7 +387,7 @@ export default function LaunchCopilot({ onOpenCreate, onNavigate, onOpenChart, s
   useEffect(() => {
     if (busy) return;
     try {
-      localStorage.setItem(STORE_KEY, JSON.stringify(messages.slice(-30)));
+      localStorage.setItem(STORE_KEY, JSON.stringify(messages.slice(-30).map(({ img, ...m }) => (img ? { ...m, hadImg: true } : m))));
     } catch {}
   }, [messages, busy]);
 
@@ -314,7 +413,11 @@ export default function LaunchCopilot({ onOpenCreate, onNavigate, onOpenChart, s
       const mine = JSON.parse(localStorage.getItem("pumproyal_created_coins") || "[]");
       if (Array.isArray(mine)) myCoins = mine.slice(0, 8).map((c) => `${c.name} ($${c.symbol}) ${c.mint || c.address || ""}`);
     } catch {}
-    return { section, wallet: wallet.publicKey?.toBase58() || "", coins, myCoins };
+    const fc = focusCoin?.baseToken ? focusCoin : null;
+    const focus = fc
+      ? `${fc.baseToken.symbol} (${fc.baseToken.name || ""}) chain ${fc.chainId || "solana"}, price $${Number(fc.priceUsd || 0).toPrecision(5)}, mcap ${fmtUsd(fc.marketCap || fc.fdv)}, 24h ${fc.priceChange?.h24 ?? "n/a"}%, CA ${fc.baseToken.address || ""}`
+      : "";
+    return { section, wallet: wallet.publicKey?.toBase58() || "", coins, myCoins, focus };
   };
 
   const doAction = (a) => {
@@ -438,7 +541,9 @@ export default function LaunchCopilot({ onOpenCreate, onNavigate, onOpenChart, s
     } catch {}
   };
 
-  const suggestions = messages.length <= 1 ? (wallet.publicKey ? ["Which tools should I use for my coin?", ...QUICK_PROMPTS.slice(0, 5)] : QUICK_PROMPTS) : [];
+  const focusSym = focusCoin?.baseToken?.symbol;
+  const base = wallet.publicKey ? ["What's in my wallet?", ...QUICK_PROMPTS.slice(0, 5)] : QUICK_PROMPTS;
+  const suggestions = messages.length <= 1 ? (focusSym ? [`Analyze $${focusSym}'s chart`, `Is $${focusSym} safe?`, ...base.slice(0, 4)] : base) : [];
 
   if (!open) {
     return (
@@ -568,6 +673,20 @@ export default function LaunchCopilot({ onOpenCreate, onNavigate, onOpenChart, s
                       {copiedIdx === i ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
                       {copiedIdx === i ? "Copied" : "Copy"}
                     </button>
+                    {i === messages.length - 1 && !busy && messages[i - 1]?.role === "user" && (
+                      <button
+                        type="button"
+                        title="Ask again for a new answer"
+                        onClick={() => {
+                          const q = messages[i - 1].text;
+                          setMessages((prev) => prev.slice(0, i - 1));
+                          setTimeout(() => send(q), 0);
+                        }}
+                        className="inline-flex items-center gap-1 text-[10px] text-emerald-400/70 hover:text-emerald-300 font-bold"
+                      >
+                        <RotateCcw className="w-3 h-3" /> Retry
+                      </button>
+                    )}
                     <button type="button" onClick={() => speak(i, splitFollowups(m.text).body)} className="inline-flex items-center gap-1 text-[10px] text-emerald-400/70 hover:text-emerald-300 font-bold">
                       {speakingIdx === i ? <VolumeX className="w-3 h-3" /> : <Volume2 className="w-3 h-3" />}
                       {speakingIdx === i ? "Stop" : "Listen"}
