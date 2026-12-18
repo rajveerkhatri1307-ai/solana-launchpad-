@@ -433,8 +433,15 @@ export async function marketInfo(mintStr) {
   const res = await fetch(`https://api.dexscreener.com/latest/dex/tokens/${mint}`);
   const pairs = ((await res.json().catch(() => null))?.pairs || []).filter((p) => p.chainId === "solana");
   if (!pairs.length) return null;
-  pairs.sort((a, b) => Number(b.liquidity?.usd || 0) - Number(a.liquidity?.usd || 0));
-  const p = pairs[0];
+  // Only pools where this coin is the base token describe its price and market cap, and a pool whose
+  // price is far from the others' (e.g. a mispriced coin-vs-coin pool) is skipped.
+  const own = pairs.filter((x) => x.baseToken?.address === mint && Number(x.priceUsd) > 0);
+  const prices = own.map((x) => Number(x.priceUsd)).sort((a, b) => a - b);
+  const mid = prices.length ? prices[Math.floor(prices.length / 2)] : 0;
+  const sane = own.filter((x) => { const r = Number(x.priceUsd) / mid; return r > 0.5 && r < 2; });
+  const pick = (sane.length ? sane : own.length ? own : pairs).slice();
+  pick.sort((a, b) => Number(b.liquidity?.usd || 0) - Number(a.liquidity?.usd || 0));
+  const p = pick[0];
   return {
     pools: pairs.length,
     dex: p.dexId,

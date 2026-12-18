@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { GET as chartCandlesGET } from "../chart-candles/route";
 import { lookup } from "node:dns/promises";
 import net from "node:net";
 import { withRpc } from "../solanaRpc";
@@ -34,9 +35,10 @@ const liveModels = () => {
 };
 const GROQ_BASE = process.env.GROQ_BASE_URL || "https://api.groq.com/openai/v1";
 // Each Groq model has its own free per-minute limit, so a busy one hands over to the next
-const GROQ_MODELS = [...new Set([process.env.GROQ_MODEL, "openai/gpt-oss-120b", "llama-3.3-70b-versatile", "openai/gpt-oss-20b", "meta-llama/llama-4-scout-17b-16e-instruct"].filter(Boolean))];
+const GROQ_MODELS = [...new Set([process.env.GROQ_MODEL, "openai/gpt-oss-120b", "llama-3.3-70b-versatile", "openai/gpt-oss-20b"].filter(Boolean))];
 const groqBusyUntil = new Map();
-const GROQ_VISION_MODEL = process.env.GROQ_VISION_MODEL || "meta-llama/llama-4-scout-17b-16e-instruct";
+// Groq retired its Llama 4 Scout vision model; pictures use Groq only when a vision model is set
+const GROQ_VISION_MODEL = process.env.GROQ_VISION_MODEL || "";
 const DAILY_LIMIT = Number(process.env.COPILOT_DAILY_LIMIT || 1500);
 const PER_IP_PER_HOUR = 40;
 
@@ -281,9 +283,12 @@ async function analyzeChart(input) {
   const mint = isMint(input?.mint) ? input.mint.trim() : "";
   const symbol = String(input?.symbol || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 12);
   if (!mint && !symbol) return { error: "Give a Solana mint address or an exchange symbol like BTC." };
-  const origin = g.origin || "http://localhost:" + (process.env.PORT || 3000);
   const qs = mint ? `mint=${mint}` : `symbol=${symbol}&pair=${symbol}USDT`;
-  const r = await fetch(`${origin}/api/chart-candles?${qs}&tf=${tf}`, { cache: "no-store", signal: AbortSignal.timeout(20000) });
+  // call the candle route's handler directly: an HTTP call back to our own address fails behind Hostinger's proxy
+  const r = await Promise.race([
+    chartCandlesGET(new Request(`http://local/api/chart-candles?${qs}&tf=${tf}`)),
+    new Promise((_, rej) => setTimeout(() => rej(new Error("chart data timed out")), 20000)),
+  ]);
   const j = await r.json().catch(() => ({}));
   const candles = cleanCandles(Array.isArray(j.candles) ? j.candles : []);
   if (candles.length < 30) return { error: `Not enough real ${tf} candles yet (${candles.length}). Try a longer timeframe.`, bars: candles.length };
@@ -746,7 +751,7 @@ function providers(withImage) {
   const claude = process.env.ANTHROPIC_API_KEY ? { id: "claude", label: "Claude", run: runClaude } : null;
   const gemini = process.env.GEMINI_API_KEY ? { id: "gemini", label: "Gemini", run: runGemini } : null;
   const groq = process.env.GROQ_API_KEY ? { id: "groq", label: "Groq", run: runGroq } : null;
-  return (withImage ? [claude, gemini, groq] : [claude, groq, gemini]).filter(Boolean);
+  return (withImage ? [claude, gemini, GROQ_VISION_MODEL ? groq : null] : [claude, groq, gemini]).filter(Boolean);
 }
 
 export async function POST(req) {
@@ -784,7 +789,7 @@ export async function POST(req) {
       let lastErr = null;
       try {
         for (const p of chain) {
-          raw({ t: "p", v: p.label, b: 6 });
+          raw({ t: "p", v: p.label, b: 7 });
           try {
             await p.run(send, history, last, ctx, image);
             lastErr = null;

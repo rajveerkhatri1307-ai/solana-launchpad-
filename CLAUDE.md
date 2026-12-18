@@ -146,7 +146,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   questions (Groq is fastest) and Claude → Gemini → Groq when a picture is attached;
   web search uses Gemini's Google Search grounding (free) or Claude's web search tool; `read_webpage` opens a public
   link (public addresses only, never private/internal ones). Visitors can attach a picture (shrunk to 1280px JPEG in the
-  browser): Claude and Gemini read it directly, Groq switches to its vision model (`GROQ_VISION_MODEL`). Optional
+  browser): Claude and Gemini read it directly; Groq reads pictures only when `GROQ_VISION_MODEL` names a vision model it serves. Optional
   `GEMINI_MODEL`, `GROQ_MODEL`, `COPILOT_MODEL`, `COPILOT_DAILY_LIMIT`.
   Without a key it falls back to the offline answers in `aiKnowledge.js`.
 - The site facts in the route's system prompt and in `aiKnowledge.js` must match the real
