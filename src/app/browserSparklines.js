@@ -40,12 +40,22 @@ let running = false;
 let listener = () => {};
 let pausedUntil = 0;
 let lastCall = 0;
+const BURST = 8;
+let tokens = BURST;
 
 async function gt(url) {
   await waitWhileChartOpen();
-  const wait = Math.max(pausedUntil, lastCall + GAP_MS) - Date.now();
-  if (wait > 0) await new Promise((r) => setTimeout(r, wait));
-  lastCall = Date.now();
+  // Token bucket: a quick burst for the rows on screen, then one call per GAP_MS (stays
+  // inside GeckoTerminal's ~30 calls a minute per visitor)
+  for (;;) {
+    const now = Date.now();
+    tokens = Math.min(BURST, tokens + (now - lastCall) / GAP_MS);
+    lastCall = now;
+    const wait = Math.max(pausedUntil - now, tokens >= 1 ? 0 : (1 - tokens) * GAP_MS);
+    if (wait <= 0) break;
+    await new Promise((r) => setTimeout(r, wait));
+  }
+  tokens -= 1;
   try {
     const r = await fetch(url, { headers: HEADERS });
     if (r.status === 429) pausedUntil = Date.now() + 60000;
@@ -80,7 +90,7 @@ async function linePool(pool, addr, net = "solana") {
   const base = `${GT}/pools/${encodeURIComponent(pool)}/ohlcv/minute`;
   const m5 = rowsOf(await gt(`${base}?aggregate=5&limit=288&token=${encodeURIComponent(addr)}`));
   const day = last24h(m5);
-  if (day.length >= 40) return finish(day);
+  if (day.length >= 12) return finish(day); // enough real candles; the server's recorded prices fill the rest
   // Young coin: its last 300 real trades usually cover its whole life
   const trades = gtTradeRows(await gt(`${GT}/pools/${encodeURIComponent(pool)}/trades`), addr);
   const merged = combine(trades, m5);

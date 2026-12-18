@@ -752,9 +752,14 @@ export default function CoinTable({
         const want = Math.max(Date.now() / 1000 - 86400, (createdOf.get(addr) || 0) / 1000);
         return Number(pts[0][0]) - want > 45 * 60;
       };
-      const needDay = (addr) =>
-        !BROWSER_DAY.has(addr) &&
-        (!SPARKLINE_CACHE.has(addr) || PARTIAL.has(addr) || shortCover(addr) || longestHole(SPARKLINE_CACHE.get(addr)?.pts) > 20 * 60);
+      // Only lines that really miss hours: a coin whose recorded line already starts at its
+      // launch (most New coins) needs no extra fetch, which keeps the queue short and fast
+      const needDay = (addr) => {
+        if (BROWSER_DAY.has(addr)) return false;
+        if (!SPARKLINE_CACHE.has(addr)) return true;
+        if (longestHole(SPARKLINE_CACHE.get(addr)?.pts) > 20 * 60) return true;
+        return createdOf.get(addr) ? shortCover(addr) : PARTIAL.has(addr) || shortCover(addr);
+      };
       const stale = candidates
         .filter((x) => x.chain && gtNetworkOf(x.chain) && needDay(x.addr) && isOnScreen(x.addr))
         .map((x) => ({ ...x, net: gtNetworkOf(x.chain) }));
