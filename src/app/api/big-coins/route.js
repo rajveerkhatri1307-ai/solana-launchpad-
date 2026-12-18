@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { warmCoinAges } from "../coinAges";
 
 // CoinGecko's top 250 coins by market cap, for browsers where CoinGecko refuses direct
 // requests. Kept in memory for 60s and served at once (refreshed in the background), so it
@@ -36,6 +37,8 @@ async function refresh() {
       };
     });
   CACHE = { coins, ts: Date.now() };
+  // look up every big coin's launch date in the background (the table's Age column)
+  warmCoinAges(coins.map((c) => ({ id: c.cgId, symbol: c.baseToken.symbol, name: c.baseToken.name })));
 }
 
 export async function GET() {
