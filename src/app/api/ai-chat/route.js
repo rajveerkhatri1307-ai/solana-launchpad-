@@ -95,7 +95,8 @@ Why people choose pump.royal (state these honestly; never invent competitor pric
 # Tools you can use
 - lookup_token: live on-chain safety + market check for a token mint (CA). Use it whenever someone pastes a CA or asks if a coin is safe. Report the score and the key findings plainly. The user also sees a live coin card with an Open Chart button, so don't repeat every number.
 - search_coins: find Solana coins by name or ticker with live price, market cap and liquidity (also shown to the user as coin cards).
-- get_sol_price: live SOL/USD.
+- get_sol_price: live SOL price in USD and INR.
+- convert_currency: live exchange rates. Use it for EVERY money conversion (dollars to rupees, SOL to INR, euros, dirhams...). Never guess a rate from memory. Show the result and the rate used, e.g. "$100 = **₹8,512** (1 USD = ₹85.12)".
 - navigate: show the user a button to a section of the site or the create-coin form. Use it when your answer points them somewhere on pump.royal.
 - web_search: current events, news, or facts you don't know. Prefer the site tools for coin data. Mention sources with links.
 - read_webpage: open a web page by its URL and read its text.
@@ -139,8 +140,23 @@ const FN_TOOLS = [
   },
   {
     name: "get_sol_price",
-    description: "Live SOL price in USD.",
+    description: "Live SOL price in USD and INR.",
     input_schema: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
+    name: "convert_currency",
+    description:
+      "Live exchange rate and conversion between currencies: any ISO code (USD, INR, EUR, GBP, AED, JPY...) and SOL. Use it for every money conversion, e.g. dollars to rupees or SOL to INR.",
+    input_schema: {
+      type: "object",
+      properties: {
+        amount: { type: "number", description: "Amount to convert (default 1)" },
+        from: { type: "string", description: "Currency code, e.g. USD or SOL" },
+        to: { type: "string", description: "Currency code, e.g. INR" },
+      },
+      required: ["from", "to"],
+      additionalProperties: false,
+    },
   },
   {
     name: "navigate",
@@ -176,6 +192,18 @@ function privateIp(ip) {
   }
   const v = ip.toLowerCase();
   return v === "::1" || v === "::" || v.startsWith("fc") || v.startsWith("fd") || v.startsWith("fe80") || v.startsWith("::ffff:");
+}
+
+// Live fiat rates (USD base), cached 10 minutes
+async function usdRates() {
+  const c = (globalThis.__copilotFx ||= { at: 0, v: null });
+  if (c.v && Date.now() - c.at < 600000) return c.v;
+  const r = await fetch("https://open.er-api.com/v6/latest/USD", { cache: "no-store", signal: AbortSignal.timeout(8000) });
+  const j = await r.json();
+  if (j?.result !== "success" || !j.rates?.INR) throw new Error("fx unavailable");
+  c.v = { rates: j.rates, updated: j.time_last_update_utc };
+  c.at = Date.now();
+  return c.v;
 }
 
 async function readWebpage(raw) {
@@ -264,6 +292,7 @@ const TOOL_STATUS = {
   navigate: "",
   web_search: "Searching the web...",
   read_webpage: "Reading the page...",
+  convert_currency: "Getting the live exchange rate...",
 };
 
 // ---------- limits (protect the free quotas / API bill) ----------
@@ -323,7 +352,8 @@ async function bestPair(mint) {
 // Keep Gemini's "thinking" short so answers start in seconds. Newer models take thinkingLevel,
 // 2.5 models take thinkingBudget; whichever this key's model rejects is dropped and remembered.
 let thinkingMode = 0; // 0 = thinkingLevel low, 1 = thinkingBudget 0, 2 = none
-const THINKING = [{ thinkingLevel: "low" }, { thinkingBudget: 0 }, null];
+// Fastest first answer: minimal thinking (a 400 about thinking drops to the next setting)
+const THINKING = [{ thinkingLevel: "minimal" }, { thinkingBudget: 0 }, null];
 async function geminiFetch(model, payload, timeoutMs, extraGen = {}) {
   for (;;) {
     const thinking = THINKING[thinkingMode];
@@ -395,7 +425,25 @@ async function geminiWebSearch(query) {
 async function runTool(name, input, send) {
   if (name === "get_sol_price") {
     const price = await getSolUsd();
-    return price ? { sol_usd: round(price, 2) } : { error: "SOL price unavailable right now" };
+    if (!price) return { error: "SOL price unavailable right now" };
+    const fx = await usdRates().catch(() => null);
+    return { sol_usd: round(price, 2), ...(fx?.rates?.INR ? { sol_inr: round(price * fx.rates.INR, 0), usd_inr: round(fx.rates.INR, 2) } : {}) };
+  }
+  if (name === "convert_currency") {
+    const from = String(input?.from || "").trim().toUpperCase();
+    const to = String(input?.to || "").trim().toUpperCase();
+    const amount = Number.isFinite(Number(input?.amount)) && Number(input.amount) > 0 ? Number(input.amount) : 1;
+    const fx = await usdRates().catch(() => null);
+    if (!fx) return { error: "Exchange rates are unavailable right now." };
+    const rates = { ...fx.rates };
+    if (from === "SOL" || to === "SOL") {
+      const sol = await getSolUsd();
+      if (!sol) return { error: "SOL price unavailable right now" };
+      rates.SOL = 1 / sol; // SOL per 1 USD
+    }
+    if (!rates[from] || !rates[to]) return { error: `Unknown currency code: ${!rates[from] ? from : to}` };
+    const rate = rates[to] / rates[from];
+    return { amount, from, to, result: round(amount * rate, rate < 0.01 ? 8 : 4), rate: round(rate, rate < 0.01 ? 10 : 6), rates_updated: fx.updated, source: "open.er-api.com (ExchangeRate-API)" + (rates.SOL ? " + live SOL price" : "") };
   }
   if (name === "lookup_token") {
     if (!isMint(input?.mint)) return { error: "That isn't a valid Solana mint address." };
@@ -709,7 +757,7 @@ async function geminiStream(model, rawContents, onPart, plain = false) {
   const res = await geminiFetch(
     model,
     { _stream: true, systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] }, contents, tools: GEMINI_TOOLS },
-    20000,
+    12000,
     { maxOutputTokens: 4096, temperature: 0.7 }
   );
   if (!res.ok) {
