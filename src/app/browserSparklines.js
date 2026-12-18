@@ -9,7 +9,7 @@ import { combine, finish, last24h, gtTradeRows } from "./sparkMath";
 
 const GT_ROOT = "https://api.geckoterminal.com/api/v2/networks";
 const HEADERS = { Accept: "application/json;version=20230302" };
-const GAP_MS = 2400;
+const GAP_MS = 2100; // ~28 calls a minute, inside GeckoTerminal's 30/min per visitor
 
 const QUEUE = []; // [{ addr, pair }] in table order
 const ON_SCREEN = new Set(); // rows currently visible

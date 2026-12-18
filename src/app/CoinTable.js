@@ -11,6 +11,10 @@ import { coinChain, gtNetworkOf, chainLabel } from "./chains";
 
 const SPARKLINE_CACHE = new Map();
 const PARTIAL = new Set(); // server line holds only recently recorded prices so far
+const toMs = (v) => {
+  const n = typeof v === "number" ? v : Date.parse(v || "");
+  return Number.isFinite(n) && n > 0 ? (n < 1e12 ? n * 1000 : n) : 0;
+};
 const BROWSER_DAY = new Map(); // addr -> full-day [[t,c]] this browser fetched itself
 const BROWSER_POOL = new Map(); // addr -> the pool that browser line came from
 const SERVER_POOL = new Map(); // addr -> the pool the server draws that coin's line from
@@ -22,7 +26,10 @@ function withEarlierHours(addr, serverPts) {
   const day = BROWSER_DAY.get(addr);
   if (!day?.length) return serverPts;
   const sp = SERVER_POOL.get(addr);
-  if (sp && BROWSER_POOL.get(addr) !== sp) return serverPts?.length ? serverPts : day;
+  if (sp && BROWSER_POOL.get(addr) !== sp) {
+    const span = (pts) => (pts?.length > 1 ? pts.at(-1)[0] - pts[0][0] : 0);
+    return serverPts?.length && span(serverPts) >= span(day) / 2 ? serverPts : day;
+  }
   if (!serverPts?.length) return day;
   // Same pool: this browser's real candles fill the earlier hours and any hole in the server's line
   const rows = fillHoles(serverPts.map(([t, c]) => ({ t, c })), day.map(([t, c]) => ({ t, c })));
@@ -698,7 +705,9 @@ export default function CoinTable({
         sym: c.baseToken?.symbol || "",
         pair: SERVER_POOL.get(c.baseToken.address) || c.pairAddress || "",
         chain: coinChain(c),
+        created: toMs(c.createdAt || RESOLVED_AGES_CACHE.get(c.baseToken.address)),
       }));
+    const createdOf = new Map(candidates.map((x) => [x.addr, x.created]));
 
     if (candidates.length === 0) return;
 
@@ -735,8 +744,17 @@ export default function CoinTable({
 
       // Rows on screen with no line, or only the last few minutes of one: this browser asks
       // GeckoTerminal for the full day itself (each visitor has their own request allowance)
+      // A line that starts long after the coin's 24h window (or its launch) begins is missing
+      // real hours: e.g. a coin up 1,000% today drawn from only its last 30 minutes looks flat
+      const shortCover = (addr) => {
+        const pts = SPARKLINE_CACHE.get(addr)?.pts;
+        if (!pts?.length) return true;
+        const want = Math.max(Date.now() / 1000 - 86400, (createdOf.get(addr) || 0) / 1000);
+        return Number(pts[0][0]) - want > 45 * 60;
+      };
       const needDay = (addr) =>
-        !BROWSER_DAY.has(addr) && (!SPARKLINE_CACHE.has(addr) || PARTIAL.has(addr) || longestHole(SPARKLINE_CACHE.get(addr)?.pts) > 20 * 60);
+        !BROWSER_DAY.has(addr) &&
+        (!SPARKLINE_CACHE.has(addr) || PARTIAL.has(addr) || shortCover(addr) || longestHole(SPARKLINE_CACHE.get(addr)?.pts) > 20 * 60);
       const stale = candidates
         .filter((x) => x.chain && gtNetworkOf(x.chain) && needDay(x.addr) && isOnScreen(x.addr))
         .map((x) => ({ ...x, net: gtNetworkOf(x.chain) }));
