@@ -1,4 +1,5 @@
 "use client";
+import { gtJson as gtQueue, GT_PRIORITY } from "./gtBrowser";
 
 import React, { useEffect, useState } from "react";
 import { Rocket, BarChart2, RefreshCw } from "lucide-react";
@@ -20,7 +21,7 @@ export default function SolanaMoonshotRunners({ onChart }) {
       ];
 
       const results = await Promise.allSettled(
-        urls.map((u) => fetch(u, { headers }).then((r) => (r.ok ? r.json() : null)))
+        urls.map((u) => gtQueue(u, GT_PRIORITY.NORMAL))
       );
 
       const map = new Map();

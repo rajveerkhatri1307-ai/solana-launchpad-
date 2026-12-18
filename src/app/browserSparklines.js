@@ -1,4 +1,5 @@
 "use client";
+import { gtJson as gtQueue, GT_PRIORITY } from "./gtBrowser";
 import { waitWhileChartOpen } from "./gtPriority";
 
 // Backup source for the coin table: fetches real 24h lines straight from GeckoTerminal
@@ -8,8 +9,6 @@ import { waitWhileChartOpen } from "./gtPriority";
 import { combine, finish, last24h, gtTradeRows } from "./sparkMath";
 
 const GT_ROOT = "https://api.geckoterminal.com/api/v2/networks";
-const HEADERS = { Accept: "application/json;version=20230302" };
-const GAP_MS = 2100; // ~28 calls a minute, inside GeckoTerminal's 30/min per visitor
 
 const QUEUE = []; // [{ addr, pair }] in table order
 const ON_SCREEN = new Set(); // rows currently visible
@@ -38,33 +37,10 @@ const QUEUED = new Set();
 const DONE = new Map(); // addr -> last attempt
 let running = false;
 let listener = () => {};
-let pausedUntil = 0;
-let lastCall = 0;
-const BURST = 8;
-let tokens = BURST;
 
 async function gt(url) {
   await waitWhileChartOpen();
-  // Token bucket: a quick burst for the rows on screen, then one call per GAP_MS (stays
-  // inside GeckoTerminal's ~30 calls a minute per visitor)
-  for (;;) {
-    const now = Date.now();
-    tokens = Math.min(BURST, tokens + (now - lastCall) / GAP_MS);
-    lastCall = now;
-    const wait = Math.max(pausedUntil - now, tokens >= 1 ? 0 : (1 - tokens) * GAP_MS);
-    if (wait <= 0) break;
-    await new Promise((r) => setTimeout(r, wait));
-  }
-  tokens -= 1;
-  try {
-    const r = await fetch(url, { headers: HEADERS });
-    if (r.status === 429) pausedUntil = Date.now() + 60000;
-    return r.ok ? await r.json() : null;
-  } catch {
-    // GeckoTerminal's 429 replies carry no CORS header, so a refusal surfaces as a network error
-    pausedUntil = Date.now() + 30000;
-    return null;
-  }
+  return gtQueue(url, GT_PRIORITY.NORMAL);
 }
 
 const rowsOf = (j) => {

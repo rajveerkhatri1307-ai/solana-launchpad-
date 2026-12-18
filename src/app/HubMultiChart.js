@@ -1,4 +1,5 @@
 "use client";
+import { gtJson as gtQueue, GT_PRIORITY } from "./gtBrowser";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { LayoutGrid, Maximize2 } from "lucide-react";
@@ -23,8 +24,7 @@ const POOL_CACHE = new Map(); // addr -> pool address GeckoTerminal indexes
 async function gtJson(url) {
   await waitWhileChartOpen();
   try {
-    const r = await fetch(url, { headers: HEADERS });
-    return r.ok ? await r.json() : null;
+    return await gtQueue(url, GT_PRIORITY.CHART);
   } catch {
     return null;
   }
@@ -59,6 +59,8 @@ export default function HubMultiChart({ coins = [], onChart }) {
   const [mode, setMode] = useState("candles");
   const [data, setData] = useState({}); // `${addr}:${tf}` -> candles
   const [loading, setLoading] = useState({});
+  const dataRef = useRef(data);
+  dataRef.current = data;
   const slotsRef = useRef(slots);
   slotsRef.current = slots;
 
@@ -86,14 +88,20 @@ export default function HubMultiChart({ coins = [], onChart }) {
         // keep the last real series if a refresh comes back empty (rate limit)
         if (rows.length) setData((p) => ({ ...p, [key]: rows }));
         setLoading((p) => ({ ...p, [key]: false }));
-        await new Promise((r) => setTimeout(r, 1500));
+      }
+      // A chart that came back empty (GeckoTerminal busy) tries again soon, not in a minute
+      if (!dead && slotsRef.current.some((a) => !dataRef.current[`${a}:${tf}`]?.length)) {
+        clearTimeout(retry);
+        retry = setTimeout(run, 8000);
       }
     };
+    let retry = null;
     run();
     const id = setInterval(run, 60000);
     return () => {
       dead = true;
       clearInterval(id);
+      clearTimeout(retry);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slots.join(","), tf]);

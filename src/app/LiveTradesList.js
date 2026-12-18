@@ -1,4 +1,5 @@
 "use client";
+import { gtJson as gtQueue, GT_PRIORITY } from "./gtBrowser";
 
 import React, { useEffect, useState } from "react";
 import { ExternalLink } from "lucide-react";
@@ -17,10 +18,7 @@ function timeAgo(unixSec) {
 
 // Other chains: real swaps straight from GeckoTerminal, read in this browser
 async function gtTrades(network, pool, mint) {
-  const r = await fetch(`https://api.geckoterminal.com/api/v2/networks/${network}/pools/${encodeURIComponent(pool)}/trades`, {
-    headers: { Accept: "application/json;version=20230302" },
-  });
-  const j = r.ok ? await r.json() : null;
+  const j = await gtQueue(`https://api.geckoterminal.com/api/v2/networks/${network}/pools/${encodeURIComponent(pool)}/trades`, GT_PRIORITY.CHART);
   return (Array.isArray(j?.data) ? j.data : [])
     .map((x) => x?.attributes || {})
     .filter((a) => !a.is_anomalous)

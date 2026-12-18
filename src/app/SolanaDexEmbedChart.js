@@ -1,4 +1,5 @@
 "use client";
+import { gtJson as gtQueue, GT_PRIORITY } from "./gtBrowser";
 
 import React, { useEffect, useRef, useState } from "react";
 import { Search, CandlestickChart, ShieldCheck } from "lucide-react";
@@ -26,10 +27,7 @@ const RESOLUTIONS = [
 
 const GT = "https://api.geckoterminal.com/api/v2/networks/solana";
 const GT_HEADERS = { Accept: "application/json;version=20230302" };
-const gtGet = (url) =>
-  fetch(url, { headers: GT_HEADERS, signal: AbortSignal.timeout(10000) })
-    .then((r) => (r.ok ? r.json() : null))
-    .catch(() => null);
+const gtGet = (url) => gtQueue(url, GT_PRIORITY.CHART);
 
 export default function SolanaDexEmbedChart() {
   const [sel, setSel] = useState(FEATURED_POOLS[0]); // { label, mint, pool }

@@ -1,4 +1,5 @@
 "use client";
+import { gtJson as gtQueue, GT_PRIORITY } from "./gtBrowser";
 
 import React, { useEffect, useMemo, useState } from "react";
 import { Flame, BarChart2, ArrowUpRight, RefreshCw } from "lucide-react";
@@ -78,8 +79,8 @@ export default function HomeHubPage({ allCoins = [], onChart, onGoToTable }) {
       const gtOrigin = "https://" + ["api", "geckoterminal", "com"].join(".") + "/api/v2/networks/solana";
       const gtHeaders = { Accept: "application/json;version=20230302" };
       const [trendRes, newRes] = await Promise.allSettled([
-        fetch(`${gtOrigin}/trending_pools?include=base_token&page=1`, { headers: gtHeaders }).then((r) => (r.ok ? r.json() : null)),
-        fetch(`${gtOrigin}/new_pools?include=base_token&page=1`, { headers: gtHeaders }).then((r) => (r.ok ? r.json() : null)),
+        gtQueue(`${gtOrigin}/trending_pools?include=base_token&page=1`, GT_PRIORITY.NORMAL),
+        gtQueue(`${gtOrigin}/new_pools?include=base_token&page=1`, GT_PRIORITY.NORMAL),
       ]);
 
       const map = new Map();

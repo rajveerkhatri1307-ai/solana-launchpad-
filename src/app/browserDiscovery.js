@@ -1,4 +1,5 @@
 "use client";
+import { gtRequest, GT_PRIORITY } from "./gtBrowser";
 
 import { isGenuine } from "./coinQuality";
 import { waitWhileChartOpen } from "./gtPriority";
@@ -76,10 +77,10 @@ function toCoins(json) {
 
 async function fetchFeed(path) {
   try {
-    const r = await fetch(`${GT}/${path}`, { headers: { Accept: "application/json;version=20230302" }, signal: AbortSignal.timeout(10000) });
-    if (r.status === 429) return "busy";
-    if (!r.ok) return [];
-    return toCoins(await r.json()).filter(isGenuine);
+    const r = await gtRequest(`${GT}/${path}`, GT_PRIORITY.BACKGROUND);
+    if (r.status === 429 || r.status === 0) return "busy";
+    if (!r.json) return [];
+    return toCoins(r.json).filter(isGenuine);
   } catch {
     return "busy"; // GeckoTerminal's 429 has no CORS header, so the browser reports a network error
   }
