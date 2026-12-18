@@ -29,17 +29,24 @@ const toMs = (t) => {
 function signalsOf(c) {
   const out = [];
   const pc = c.priceChange || {};
-  const m5 = num(pc.m5), h1 = num(pc.h1), h24 = num(pc.h24);
+  const m5 = num(pc.m5), h1 = num(pc.h1), h6 = num(pc.h6), h24 = num(pc.h24);
   const t1 = c.txns?.h1;
   const buys = Number(t1?.buys || 0), sells = Number(t1?.sells || 0);
   const vol = num(c.volume?.h24), liq = num(c.liquidity?.usd);
   const born = toMs(c.createdAt);
-  if (buys + sells >= 30 && buys / (buys + sells) >= 0.65) out.push({ kind: "buys", score: 40 + (buys / (buys + sells)) * 40, text: `${Math.round((buys / (buys + sells)) * 100)}% buys in 1h (${buys + sells} trades)` });
-  if (m5 != null && m5 >= 8) out.push({ kind: "momentum", score: 50 + Math.min(m5, 100), text: `5m breakout ${pct(m5)}` });
-  if (h1 != null && h1 >= 15) out.push({ kind: "momentum", score: 35 + Math.min(h1, 200) / 2, text: `1h momentum ${pct(h1)}` });
-  if (h24 != null && h24 >= 100) out.push({ kind: "momentum", score: 25 + Math.min(h24, 2000) / 40, text: `24h runner ${pct(h24)}` });
-  if (born && Date.now() - born < 3 * 3600000 && vol > 0) out.push({ kind: "new", score: 45, text: `New pool · ${ago(born)} old · ${usd(vol)} traded` });
-  if (vol > 0 && liq > 0 && vol / liq >= 5) out.push({ kind: "volume", score: 30 + Math.min(vol / liq, 50), text: `Volume ${(vol / liq).toFixed(1)}× its liquidity` });
+  const vol1 = num(c.volume?.h1);
+  const n1 = buys + sells, share = n1 > 0 ? buys / n1 : 0;
+  const age = born ? Date.now() - born : null;
+  if (n1 >= 20 && share >= 0.58) out.push({ kind: "buys", score: 30 + share * 45 + Math.min(n1, 400) / 40, text: `${Math.round(share * 100)}% buys in 1h (${n1} trades)` });
+  if (m5 != null && m5 >= 3) out.push({ kind: "momentum", score: 40 + Math.min(m5, 100), text: `5m ${m5 >= 8 ? "breakout" : "push"} ${pct(m5)}` });
+  if (h1 != null && h1 >= 5) out.push({ kind: "momentum", score: 25 + Math.min(h1, 200) / 2, text: `1h momentum ${pct(h1)}` });
+  if (h6 != null && h6 >= 20) out.push({ kind: "momentum", score: 22 + Math.min(h6, 1000) / 20, text: `6h trend ${pct(h6)}` });
+  if (h24 != null && h24 >= 30) out.push({ kind: "momentum", score: 20 + Math.min(h24, 2000) / 40, text: `24h runner ${pct(h24)}` });
+  if (m5 != null && h1 != null && h6 != null && h24 != null && m5 > 0 && h1 > 0 && h6 > 0 && h24 > 0) out.push({ kind: "momentum", score: 42, text: "Up on 5m, 1h, 6h and 24h" });
+  if (age != null && age < 6 * 3600000 && vol > 0) out.push({ kind: "new", score: 45 - age / 3600000 * 3, text: `New pool · ${ago(born)} old · ${usd(vol)} traded` });
+  if (vol > 0 && liq > 0 && vol / liq >= 2) out.push({ kind: "volume", score: 25 + Math.min(vol / liq, 50), text: `Volume ${(vol / liq).toFixed(1)}× its liquidity` });
+  if (vol1 > 0 && vol > 0 && age != null && age >= 3 * 3600000 && vol1 / (vol / 24) >= 2.5) out.push({ kind: "volume", score: 35 + Math.min(vol1 / (vol / 24), 30), text: `Last hour ${(vol1 / (vol / 24)).toFixed(1)}× its average hour` });
+  if (n1 >= 150) out.push({ kind: "volume", score: 28 + Math.min(n1, 2000) / 100, text: `${n1.toLocaleString("en-US")} trades in the last hour` });
   return out.sort((a, b) => b.score - a.score);
 }
 
@@ -62,6 +69,7 @@ export default function HubCallouts({ coins = [], onChart }) {
   const [err, setErr] = useState("");
   const [copied, setCopied] = useState("");
   const [paused, setPaused] = useState(false);
+  const [speed, setSpeed] = useState(2); // 1 slow, 2 normal, 3 fast
   const [hover, setHover] = useState(false);
   const [atTop, setAtTop] = useState(true);
   const box = useRef(null);
@@ -93,7 +101,7 @@ export default function HubCallouts({ coins = [], onChart }) {
         .map((c) => ({ coin: c, sig: signalsOf(c) }))
         .filter((x) => x.sig.length > 0)
         .sort((a, b) => b.sig[0].score + b.sig.length * 5 - (a.sig[0].score + a.sig.length * 5))
-        .slice(0, 40),
+        .slice(0, 400),
     [coins]
   );
 
@@ -171,13 +179,31 @@ export default function HubCallouts({ coins = [], onChart }) {
   useEffect(() => {
     const el = box.current;
     if (!el || paused || hover) return;
-    const id = setInterval(() => {
-      if (el.scrollHeight <= el.clientHeight + 4) return;
-      if (el.scrollTop + el.clientHeight >= el.scrollHeight - 2) el.scrollTop = 0;
-      else el.scrollTop += 1;
-    }, 45);
-    return () => clearInterval(id);
-  }, [paused, hover, items.length]);
+    const pxPerSec = [0, 14, 28, 56][speed];
+    let raf = 0, last = 0, carry = 0, holdUntil = 0;
+    const step = (t) => {
+      raf = requestAnimationFrame(step);
+      if (!last) last = t;
+      const dt = Math.min(100, t - last);
+      last = t;
+      if (t < holdUntil || el.scrollHeight <= el.clientHeight + 4) return;
+      if (el.scrollTop + el.clientHeight >= el.scrollHeight - 2) {
+        el.scrollTop = 0; // back to the strongest calls, after a short pause at the end
+        holdUntil = t + 1200;
+        carry = 0;
+        return;
+      }
+      carry += (pxPerSec * dt) / 1000;
+      const whole = Math.floor(carry);
+      if (whole >= 1) {
+        el.scrollTop += whole;
+        carry -= whole;
+      }
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [paused, hover, speed, items.length]);
+  const touchTimer = useRef(null);
 
   const post = async (e) => {
     e.preventDefault();
@@ -260,6 +286,31 @@ export default function HubCallouts({ coins = [], onChart }) {
       </div>
 
       <div className="flex items-center justify-between gap-1 text-[10.5px] font-black">
+        <span className="text-emerald-200/45">Auto-scroll</span>
+        <div className="flex gap-1">
+          {[[0, "Off"], [1, "Slow"], [2, "Normal"], [3, "Fast"]].map(([v, label]) => {
+            const on = v === 0 ? paused : !paused && speed === v;
+            return (
+              <button
+                key={label}
+                type="button"
+                onClick={() => {
+                  if (v === 0) setPaused(true);
+                  else {
+                    setPaused(false);
+                    setSpeed(v);
+                  }
+                }}
+                className={`px-1.5 py-0.5 rounded ${on ? "bg-emerald-500/20 text-emerald-200 border border-emerald-400/50" : "border border-emerald-900/70 text-emerald-200/60 hover:text-white"}`}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="flex items-center justify-between gap-1 text-[10.5px] font-black">
         <span className="text-emerald-200/45">Sort</span>
         <div className="flex gap-1">
           {[["strong", "Strongest"], ["newest", "Newest"], ["best", "Best since call"]].map(([id, label]) => (
@@ -287,7 +338,14 @@ export default function HubCallouts({ coins = [], onChart }) {
           ref={box}
           onMouseEnter={() => setHover(true)}
           onMouseLeave={() => setHover(false)}
-          onTouchStart={() => setHover(true)}
+          onTouchStart={() => {
+            clearTimeout(touchTimer.current);
+            setHover(true);
+          }}
+          onTouchEnd={() => {
+            clearTimeout(touchTimer.current);
+            touchTimer.current = setTimeout(() => setHover(false), 3000); // phones: auto-scroll resumes after a touch
+          }}
           onScroll={(e) => setAtTop(e.currentTarget.scrollTop < 8)}
           className="absolute inset-0 overflow-y-auto pr-1 space-y-1.5 callout-scroll"
         >
@@ -300,8 +358,8 @@ export default function HubCallouts({ coins = [], onChart }) {
           const h24 = num(c.priceChange?.h24);
           const chain = coinChain(c);
           return (
-            <div key={item.id} onClick={() => onChart?.(c)} className={`bg-[#040a07] hover:border-emerald-400/60 border rounded-xl p-2 space-y-1 cursor-pointer transition ${item.isMine ? "border-fuchsia-500/40" : "border-emerald-900/70"}`}>
-              <div className="flex items-center justify-between gap-1">
+            <div key={item.id} onClick={() => onChart?.(c)} className={`callout-card bg-[#040a07] hover:border-emerald-400/60 border rounded-xl p-2 space-y-1 cursor-pointer transition ${item.isMine ? "border-fuchsia-500/40" : "border-emerald-900/70"}`}>
+              <div className="flex items-center justify-between gap-1 h-5 overflow-hidden">
                 <div className="flex items-center gap-1.5 min-w-0">
                   <TokenLogo src={c.info?.imageUrl} mint={a} symbol={c.baseToken.symbol} sizeClass="w-5 h-5 rounded text-[8px]" />
                   <span className="font-black text-white text-[11px] truncate">${c.baseToken.symbol}</span>
@@ -309,17 +367,18 @@ export default function HubCallouts({ coins = [], onChart }) {
                 </div>
                 {h24 != null && <span className={`text-[11px] sm:text-xs font-black shrink-0 ${h24 >= 0 ? "text-emerald-400" : "text-red-400"}`}>{pct(h24)} 24h</span>}
               </div>
-              {!item.isMine && item.sig[0]?.score > 0 && (
-                <div className="h-1 rounded-full bg-emerald-950 overflow-hidden" title="Signal strength">
-                  <div className="h-full bg-gradient-to-r from-emerald-500 to-amber-400" style={{ width: `${Math.min(100, item.sig[0].score + item.sig.length * 5)}%` }} />
-                </div>
-              )}
-              {item.sig.slice(0, 2).map((s, i) => (
-                <div key={i} className={`text-[11px] sm:text-xs sm:text-[11px] font-bold truncate ${KIND_CLS[s.kind] || "text-emerald-300"}`}>
-                  ▸ {s.text}
-                </div>
-              ))}
-              <div className="flex items-center justify-between text-[11px] sm:text-xs sm:text-[11px] pt-1 border-t border-emerald-950 gap-1">
+              <div className="h-1 rounded-full bg-emerald-950 overflow-hidden" title="Signal strength">
+                {!item.isMine && item.sig[0]?.score > 0 && <div className="h-full bg-gradient-to-r from-emerald-500 to-amber-400" style={{ width: `${Math.min(100, item.sig[0].score + item.sig.length * 5)}%` }} />}
+              </div>
+              {[0, 1].map((i) => {
+                const s = item.sig[i];
+                return (
+                  <div key={i} className={`text-[11px] sm:text-xs sm:text-[11px] font-bold truncate leading-4 h-4 ${s ? KIND_CLS[s.kind] || "text-emerald-300" : ""}`}>
+                    {s ? `▸ ${s.text}` : "\u00a0"}
+                  </div>
+                );
+              })}
+              <div className="flex items-center justify-between text-[11px] sm:text-xs sm:text-[11px] pt-1 border-t border-emerald-950 gap-1 h-7 whitespace-nowrap overflow-hidden">
                 <span className="font-mono text-white/90 truncate">{formatExactPrice(now)}</span>
                 {item.called && (
                   <span className="font-mono text-emerald-200/60 shrink-0" title={`Called at ${formatExactPrice(item.called.price)}`}>
