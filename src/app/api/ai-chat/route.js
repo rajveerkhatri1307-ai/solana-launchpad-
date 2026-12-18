@@ -23,7 +23,13 @@ const GEMINI_MODELS = process.env.GEMINI_MODEL
   ? [process.env.GEMINI_MODEL, "gemini-flash-latest", "gemini-flash-lite-latest"]
   : ["gemini-flash-latest", "gemini-3.5-flash-lite", "gemini-flash-lite-latest"];
 const deadModels = new Set();
-const liveModels = () => GEMINI_MODELS.filter((m) => !deadModels.has(m));
+// A model that was too slow to start answering is skipped for 5 minutes (Google's free tier queues)
+const slowUntil = new Map();
+const liveModels = () => {
+  const ok = GEMINI_MODELS.filter((m) => !deadModels.has(m));
+  const fast = ok.filter((m) => !(slowUntil.get(m) > Date.now()));
+  return fast.length ? [...fast, ...ok.filter((m) => !fast.includes(m))] : ok;
+};
 const GROQ_BASE = process.env.GROQ_BASE_URL || "https://api.groq.com/openai/v1";
 const GROQ_MODELS = process.env.GROQ_MODEL ? [process.env.GROQ_MODEL] : ["openai/gpt-oss-120b", "llama-3.3-70b-versatile"];
 const GROQ_VISION_MODEL = process.env.GROQ_VISION_MODEL || "meta-llama/llama-4-scout-17b-16e-instruct";
@@ -753,12 +759,12 @@ function plainContents(contents) {
   }, []);
 }
 
-async function geminiStream(model, rawContents, onPart, plain = false) {
+async function geminiStream(model, rawContents, onPart, plain = false, firstByteMs = 12000) {
   const contents = plain ? plainContents(rawContents) : rawContents.map(({ role, parts }) => ({ role, parts }));
   const res = await geminiFetch(
     model,
     { _stream: true, systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] }, contents, tools: GEMINI_TOOLS },
-    12000,
+    firstByteMs,
     { maxOutputTokens: 4096, temperature: 0.7 }
   );
   if (!res.ok) {
@@ -806,7 +812,10 @@ async function runGemini(send, history, last, ctx, image) {
         }
       };
       try {
-        finish = await geminiStream(model, contents, onPart, plainMode);
+        // Don't wait long on a slow model while a faster one is left to try
+        const spare = liveModels().some((m) => m !== model && !tried.has(m));
+        send({ t: "m", v: model });
+        finish = await geminiStream(model, contents, onPart, plainMode, spare ? 7000 : 20000);
       } catch (err) {
         // After a tool call, retry the same turn once with the results as plain text
         if (turn > 0 && !plainMode && !parts.length && err.status >= 400 && err.status < 500 && ![401, 403, 404, 429].includes(err.status)) {
@@ -824,6 +833,7 @@ async function runGemini(send, history, last, ctx, image) {
       if (!parts.length && (modelGone || busyErr) && retries < 4) {
         retries++;
         console.error("[ai-chat] gemini", model, err.status, String(err.message).slice(0, 160));
+        if (err.status === 504) slowUntil.set(model, Date.now() + 5 * 60000);
         const nm = nextModel();
         if (nm) {
           model = nm;
