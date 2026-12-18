@@ -61,6 +61,9 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   Links use `?coin=<addr>&chain=<id>`. The site never shows a total coin count. Search hits skip `isGenuine` but carry `suspect` (shown as RISKY).
   pump.fun's `coins?sort=`, `coins/for-you` and `coins/{mint}` return 404; `coins/currently-live` and
   `coins/search-v2?searchTerm=` work (search-v2 also returns other chains: filter `chain_id`).
+- Exchange coins' Age is their real launch date from `/api/coin-ages` (CoinGecko `genesis_date`, else CoinPaprika `started_at`;
+  looked up one coin at a time and kept in a temp file). No published date shows "—", never "1y+". In Big Market Cap the
+  Liquidity/Trades columns become Supply and From ATH (CoinGecko), since exchange coins have no single pool.
 - Big exchange coins: the browser asks CoinGecko, else `/api/big-coins` (CoinGecko top 250 cached in memory); Binance
   only updates coins CoinGecko knows (never adds nameless pairs) and never replaces CoinGecko's all-exchange volume.
 - SOL/USD comes from `api/solUsd.js` (Binance → CoinGecko → DexScreener). Never fall back

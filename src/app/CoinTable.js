@@ -63,7 +63,10 @@ const getServerNow = () => 0;
 function AgeText({ createdAt, cex }) {
   const now = useSyncExternalStore(subscribeClock, getNow, getServerNow);
   // 0 while the page hydrates: render nothing then, so server and browser HTML match
-  return now ? formatAge(createdAt, now, cex) : "";
+  if (!now) return "";
+  const t = typeof createdAt === "number" ? createdAt : Date.parse(createdAt || "");
+  const title = t > 0 ? `Launched ${new Date(t).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}` : cex && createdAt === 0 ? "Launch date not published" : undefined;
+  return <span title={title}>{formatAge(createdAt, now, cex)}</span>;
 }
 const RESOLVED_AGES_CACHE = new Map();
 
@@ -116,9 +119,11 @@ function copyTextUniversal(text) {
 }
 
 function formatAge(createdAt, nowTs, isGlobalSpot = false) {
-  if (!createdAt) return isGlobalSpot ? "1y+" : "—";
+  // exchange coins: "…" while the launch date is being looked up, "—" when no source publishes it (0)
+  if (createdAt === 0) return "—";
+  if (!createdAt) return isGlobalSpot ? "…" : "—";
   const ts = typeof createdAt === "number" ? createdAt : Date.parse(createdAt);
-  if (!ts || Number.isNaN(ts)) return isGlobalSpot ? "1y+" : "—";
+  if (!ts || Number.isNaN(ts)) return "—";
   const diffSec = Math.max(1, Math.floor((nowTs - ts) / 1000));
   if (diffSec < 60) return `${diffSec}s`;
   const diffMin = Math.floor(diffSec / 60);
@@ -127,8 +132,10 @@ function formatAge(createdAt, nowTs, isGlobalSpot = false) {
   if (diffHr < 24) return `${diffHr}h`;
   const diffDays = Math.floor(diffHr / 24);
   if (diffDays < 30) return `${diffDays}d`;
-  if (diffDays < 365) return `${Math.floor(diffDays / 30)}mo`;
-  return `${Math.floor(diffDays / 365)}y`;
+  if (diffDays < 365) return `${Math.floor(diffDays / 30.44)}mo`;
+  const y = Math.floor(diffDays / 365.25);
+  const mo = Math.floor((diffDays - y * 365.25) / 30.44);
+  return mo > 0 ? `${y}y ${mo}mo` : `${y}y`;
 }
 
 // Pump.fun-style "Last 24h" line: dense real 5m closes, thin jagged stroke, soft fade fill
@@ -688,6 +695,47 @@ export default function CoinTable({
     };
   }, [visibleKeys]);
 
+  // Launch dates of exchange coins (CoinGecko ids), looked up and kept by the server
+  const cexIdsKey = useMemo(
+    () =>
+      (list || [])
+        .slice(0, 100)
+        .map((c) => c?.baseToken?.address || "")
+        .filter((a) => a && a.length < 32 && /^[a-z0-9-_.]+$/.test(a))
+        .join(","),
+    [list]
+  );
+  useEffect(() => {
+    if (!cexIdsKey) return;
+    let stop = false;
+    let timer = null;
+    const ask = () => {
+      const ids = cexIdsKey.split(",").filter((id) => !RESOLVED_AGES_CACHE.has(id));
+      if (!ids.length) return;
+      fetch(`/api/coin-ages?ids=${ids.join(",")}`, { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (stop || !d) return;
+          const got = {};
+          for (const [id, t] of Object.entries(d.ages || {})) {
+            const v = Number(t) > 0 ? Number(t) : 0; // 0 = no source publishes a launch date
+            RESOLVED_AGES_CACHE.set(id, v);
+            got[id] = v;
+          }
+          if (Object.keys(got).length) setResolvedAges((prev) => ({ ...prev, ...got }));
+          if (d.pending > 0) timer = setTimeout(ask, 15000);
+        })
+        .catch(() => {
+          if (!stop) timer = setTimeout(ask, 30000);
+        });
+    };
+    ask();
+    return () => {
+      stop = true;
+      clearTimeout(timer);
+    };
+  }, [cexIdsKey]);
+
   // Real prices seen live this session (a line for rows with no history yet)
   useEffect(() => {
     for (const c of list) {
@@ -881,7 +929,7 @@ export default function CoinTable({
                   cexCols={cexCols}
                   isWatched={watchSet.has(addr)}
                   isCopied={copiedAddr === addr}
-                  createdAt={c.createdAt || resolvedAges[addr] || RESOLVED_AGES_CACHE.get(addr) || null}
+                  createdAt={c.createdAt || resolvedAges[addr] || RESOLVED_AGES_CACHE.get(addr) || (resolvedAges[addr] === 0 || RESOLVED_AGES_CACHE.get(addr) === 0 ? 0 : null)}
                   sparkBase={
                     realSparks[addr] ||
                     SPARKLINE_CACHE.get(addr)?.pts ||
