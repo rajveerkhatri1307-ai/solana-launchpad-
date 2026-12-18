@@ -613,6 +613,8 @@ export async function POST(req) {
           } catch (err) {
             lastErr = err;
             console.error("[ai-chat]", p.id, err?.status || "", String(err?.message || err).slice(0, 300));
+            // short, secret-free reason for diagnosing provider switches (the chat ignores it)
+            raw({ t: "x", v: `${p.id} ${err?.status || ""}: ${String(err?.message || err).replace(/key=[^&\s]+|gsk_[A-Za-z0-9]+/gi, "…").slice(0, 200)}` });
             if (committed) break; // partial answer already shown
           }
         }
