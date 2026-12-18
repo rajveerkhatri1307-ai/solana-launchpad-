@@ -55,7 +55,7 @@ Warm, sharp and genuinely helpful, like a friend who knows Solana inside out. Ma
 - Be conversational and remember what was said earlier in the chat.
 
 # Web
-- web_search: use it for anything current or that you aren't sure about (news, prices of things outside Solana, launches, regulations, people, events, "latest" anything). Search first, then answer from the results and cite sources as markdown links like [CoinDesk](https://...). Never write citation marks like 【1†source】.
+- web_search: use it for anything current or that you aren't sure about (news, prices of things outside Solana, launches, regulations, people, events, "latest" anything). Search first, then answer from the results in your own words. Add sources as markdown links like [CoinDesk](https://...) ONLY when the user asks for sources, links or proof; otherwise write no links or URLs at all. Never write citation marks like 【1†source】.
 - read_webpage: when the user gives a link, or a search result needs a closer read, open the page and use what it says. Quote briefly and say where it came from.
 
 # Images
@@ -102,7 +102,7 @@ Why people choose pump.royal (state these honestly; never invent competitor pric
 - get_sol_price: live SOL price in USD and INR.
 - convert_currency: live exchange rates. Use it for EVERY money conversion (dollars to rupees, SOL to INR, euros, dirhams...). Never guess a rate from memory. Show the result and the rate used, e.g. "$100 = **₹8,512** (1 USD = ₹85.12)".
 - navigate: show the user a button to a section of the site or the create-coin form. Use it when your answer points them somewhere on pump.royal.
-- web_search: current events, news, or facts you don't know. Prefer the site tools for coin data. Mention sources with links.
+- web_search: current events, news, or facts you don't know. Prefer the site tools for coin data. Give links only when asked for them.
 - read_webpage: open a web page by its URL and read its text.
 - analyze_chart: technical read of a coin's real candles (trend, RSI, MACD, volume, levels). Use it when asked about a chart, trend, support/resistance or "should I buy" (explain the data, never predict or advise).
 - wallet_holdings: what's in a wallet (SOL, tokens, USD values). Use the connected wallet from <site_context> when the user says "my wallet".
@@ -768,7 +768,13 @@ export async function POST(req) {
   const history = cleanHistory(body.messages);
   if (!history.length || history.at(-1).role !== "user") return Response.json({ error: "No question" }, { status: 400 });
   const last = history.pop();
-  const ctx = contextBlock(body.context);
+  // Source links only when the visitor asks for them
+  const wantLinks = /\b(sources?|links?|urls?|references?|citations?|cite|proof|articles?|websites?|read more)\b|स्रोत|लिंक/i.test(last.content || "");
+  const ctx =
+    contextBlock(body.context) +
+    (wantLinks
+      ? "\nLinks: the user asked for sources or links; include them as markdown links."
+      : "\nLinks: the user did NOT ask for sources or links. Do not write any links, URLs or source names in this answer.");
   // An attached picture (sent once, with the newest question): png / jpeg / webp / gif, up to ~3 MB
   const im = body.image;
   const image =
@@ -783,13 +789,15 @@ export async function POST(req) {
       const raw = (obj) => controller.enqueue(enc.encode(JSON.stringify(obj) + "\n"));
       let committed = false; // once the user has seen output, don't switch providers
       const send = (obj) => {
+        if (obj.t === "w" && !wantLinks) return; // no source chips unless asked
         if (obj.t === "d") committed = true; // only visible answer text locks in this provider
         raw(obj);
       };
       let lastErr = null;
       try {
         for (const p of chain) {
-          raw({ t: "p", v: p.label, b: 7 });
+          raw({ t: "p", v: p.label, b: 8 });
+          if (!wantLinks) raw({ t: "nl" });
           try {
             await p.run(send, history, last, ctx, image);
             lastErr = null;

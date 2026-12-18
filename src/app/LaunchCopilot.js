@@ -207,6 +207,9 @@ function splitFollowups(text, streaming) {
   return { body, followups };
 }
 
+// Answers to questions that didn't ask for sources show no links: [text](url) keeps its text, bare URLs go
+const dropLinks = (t, on) =>
+  on ? t.replace(/\[([^\]]+)\]\((?:https?:)?\/\/[^)\s]+\)/g, "$1").replace(/\s*\(?https?:\/\/[^\s)]+\)?/g, "") : t;
 const plain = (t) => String(t || "").replace(/\*\*|`|#+\s/g, "").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/https?:\/\/\S+/g, "");
 
 function CoinCard({ c, onChart, onAsk }) {
@@ -509,6 +512,7 @@ export default function LaunchCopilot({ onOpenCreate, onNavigate, onOpenChart, s
           } else if (ev.t === "s") setStatus(ev.v);
           else if (ev.t === "p") setProvider(ev.v);
           else if (ev.t === "c") patch((m) => (m.coins = [...(m.coins || []).filter((x) => !ev.coins.some((y) => y.pairAddress === x.pairAddress)), ...ev.coins].slice(-6)));
+          else if (ev.t === "nl") patch((m) => (m.noLinks = true));
           else if (ev.t === "w") patch((m) => (m.sources = [...(m.sources || []), ...ev.sources].slice(0, 6)));
           else if (ev.t === "a") patch((m) => (m.actions = [...(m.actions || []).filter((x) => x.section !== ev.section), { section: ev.section, label: ev.label }]));
           else if (ev.t === "e") {
@@ -609,7 +613,7 @@ export default function LaunchCopilot({ onOpenCreate, onNavigate, onOpenChart, s
               </div>
               <div className="min-w-0 max-w-[88%] space-y-1.5">
                 <div className="bg-[#040a07] border border-emerald-900/70 text-emerald-50/90 rounded-2xl rounded-tl-md px-3 py-2 text-[12px] leading-relaxed break-words">
-                  {m.text ? <Markdown text={splitFollowups(m.text, m.streaming).body.replace(/【[^】]*】/g, "")} /> : null}
+                  {m.text ? <Markdown text={dropLinks(splitFollowups(m.text, m.streaming).body.replace(/【[^】]*】/g, ""), m.noLinks)} /> : null}
                   {m.streaming && !m.text && (
                     <span className="inline-flex items-center gap-1.5 text-emerald-300">
                       {status ? <Loader2 className="w-3 h-3 animate-spin" /> : null}
