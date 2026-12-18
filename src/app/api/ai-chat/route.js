@@ -202,6 +202,44 @@ function privateIp(ip) {
   return v === "::1" || v === "::" || v.startsWith("fc") || v.startsWith("fd") || v.startsWith("fe80") || v.startsWith("::ffff:");
 }
 
+// Backup web search with no key: Google News (headlines with dates and links) + Wikipedia
+const unxml = (t) =>
+  String(t || "")
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .trim();
+async function freeWebSearch(q) {
+  const get = (u) => fetch(u, { cache: "no-store", signal: AbortSignal.timeout(8000), headers: { "User-Agent": "Mozilla/5.0 (compatible; pumproyal-copilot/1.0)" } });
+  const [news, wiki] = await Promise.all([
+    get(`https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=en-IN&gl=IN&ceid=IN:en`).then((r) => (r.ok ? r.text() : "")).catch(() => ""),
+    get(`https://en.wikipedia.org/w/api.php?action=query&list=search&format=json&srlimit=3&srsearch=${encodeURIComponent(q)}`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+  ]);
+  const items = [...news.matchAll(/<item>([\s\S]*?)<\/item>/g)].slice(0, 8).map((m) => {
+    const x = m[1];
+    return {
+      title: unxml(x.match(/<title>([\s\S]*?)<\/title>/)?.[1]),
+      url: unxml(x.match(/<link>([\s\S]*?)<\/link>/)?.[1]),
+      date: unxml(x.match(/<pubDate>([\s\S]*?)<\/pubDate>/)?.[1]),
+      source: unxml(x.match(/<source[^>]*>([\s\S]*?)<\/source>/)?.[1]),
+    };
+  }).filter((i) => i.title && i.url);
+  const pages = (wiki?.query?.search || []).map((w) => ({ title: w.title, url: `https://en.wikipedia.org/wiki/${encodeURIComponent(w.title.replace(/ /g, "_"))}`, snippet: unxml(w.snippet) }));
+  if (!items.length && !pages.length) return null;
+  const lines = [
+    ...(items.length ? ["Latest news headlines:", ...items.map((i) => `- ${i.title} (${i.source || "news"}, ${i.date}) ${i.url}`)] : []),
+    ...(pages.length ? ["Encyclopedia:", ...pages.map((w) => `- ${w.title}: ${w.snippet} ${w.url}`)] : []),
+  ];
+  return {
+    answer: lines.join("\n") + "\nUse read_webpage on a link for details. Headlines only: don't claim more than they say.",
+    sources: [...items.slice(0, 4).map((i) => ({ title: i.title, url: i.url })), ...pages.slice(0, 1).map((w) => ({ title: w.title, url: w.url }))],
+  };
+}
+
 // Live fiat rates (USD base), cached 10 minutes
 async function usdRates() {
   const c = (globalThis.__copilotFx ||= { at: 0, v: null });
@@ -522,10 +560,13 @@ async function runTool(name, input, send) {
     return out;
   }
   if (name === "web_search") {
-    if (!process.env.GEMINI_API_KEY) return { error: "Web search isn't available right now." };
     const q = String(input?.query || "").trim().slice(0, 200);
     if (!q) return { error: "Empty search" };
-    const out = await geminiWebSearch(q);
+    // Google Search through Gemini first; when its free quota is used up, free news + encyclopedia search
+    let out = null;
+    if (process.env.GEMINI_API_KEY) out = await geminiWebSearch(q).catch((e) => (console.error("[ai-chat] gemini search", e?.status, String(e?.message).slice(0, 120)), null));
+    if (!out) out = await freeWebSearch(q);
+    if (!out) return { error: "Web search isn't available right now." };
     if (out.sources.length) send({ t: "w", sources: out.sources });
     return out;
   }
@@ -607,7 +648,7 @@ export async function POST(req) {
       let lastErr = null;
       try {
         for (const p of chain) {
-          raw({ t: "p", v: p.label });
+          raw({ t: "p", v: p.label, b: 4 });
           try {
             await p.run(send, history, last, ctx, image);
             lastErr = null;
