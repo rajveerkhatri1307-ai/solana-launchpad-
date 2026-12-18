@@ -9,7 +9,7 @@ import path from "node:path";
 
 export const dynamic = "force-dynamic";
 
-const FILE = path.join(os.tmpdir(), "pumproyal-coin-ages-v2.json");
+const FILE = path.join(os.tmpdir(), "pumproyal-coin-ages-v3.json");
 const RETRY_UNKNOWN_MS = 24 * 3600 * 1000;
 const CG_STEP_MS = 4500; // CoinGecko: one coin every 4.5 s
 const PAPRIKA_STEP_MS = 250; // CoinPaprika: up to 4 coins a second
@@ -88,6 +88,13 @@ async function cgGenesis(id) {
   return { t: ts(cg?.genesis_date), symbol: cg?.symbol, name: cg?.name };
 }
 
+async function cgFirstPriceWithinYear(id) {
+  await new Promise((r) => setTimeout(r, CG_STEP_MS));
+  const d = await getJson(`https://api.coingecko.com/api/v3/coins/${encodeURIComponent(id)}/market_chart?vs_currency=usd&days=365&interval=daily`);
+  const first = Array.isArray(d?.prices) && d.prices[0] ? Number(d.prices[0][0]) : 0;
+  return first > Date.now() - 355 * 86400000 ? first : null;
+}
+
 const setAge = (id, t, src) => {
   S.ages[id] = { t: t || null, src: t ? src : null, at: Date.now() };
   save();
@@ -135,7 +142,10 @@ async function cgWork() {
         else {
           // we didn't know its ticker before: try CoinPaprika with CoinGecko's ticker and name
           const p = g.symbol ? await paprikaDate(g.symbol, g.name).catch(() => null) : null;
-          setAge(id, p?.t, p?.src);
+          // last resort for young coins: the first day CoinGecko has a price for it, when that is within its
+          // free year of history (an older start would just be the edge of that window, so it isn't used)
+          const t = p?.t || (await cgFirstPriceWithinYear(id).catch(() => null));
+          setAge(id, t, p?.src || "first-trade");
         }
       } catch (e) {
         if (e?.status === 429) {
