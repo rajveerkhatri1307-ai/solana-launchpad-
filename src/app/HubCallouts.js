@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Radio, Send, Copy, Check, Zap, TrendingUp, Flame, Sparkles, User, Pause, Play, ChevronUp, ChevronDown, MousePointer2 } from "lucide-react";
+import { Radio, Send, Copy, Check, Zap, TrendingUp, Flame, Sparkles, User, Pause, Play, ChevronUp, ChevronDown, MousePointer2, Bell, BellOff, Share2, Trophy } from "lucide-react";
 import TokenLogo from "./TokenLogo";
 import { formatExactPrice } from "./chartHelpers";
 import { isGenuine } from "./coinQuality";
@@ -66,6 +66,9 @@ export default function HubCallouts({ coins = [], onChart }) {
   const [atTop, setAtTop] = useState(true);
   const box = useRef(null);
   const [, tick] = useState(0);
+  const [sort, setSort] = useState("strong");
+  const [notify, setNotify] = useState(false);
+  const notified = useRef(new Set());
 
   useEffect(() => {
     setMine(readJson(MINE_KEY, []));
@@ -119,10 +122,50 @@ export default function HubCallouts({ coins = [], onChart }) {
     const own = mine.map((m) => ({ id: m.id, coin: live.get(m.coin.baseToken.address) || m.coin, sig: [{ kind: "mine", text: m.note }], called: { price: m.price, at: m.at }, isMine: true }));
     const autos = auto.map(({ coin, sig }) => ({ id: coin.baseToken.address, coin, sig, called: log[coin.baseToken.address] || null, isMine: false }));
     const all = [...own, ...autos];
-    if (tab === "mine") return own;
-    if (tab === "all") return all;
-    return autos.filter((x) => x.sig.some((s) => s.kind === tab));
-  }, [mine, auto, log, live, tab]);
+    const picked = tab === "mine" ? own : tab === "all" ? all : autos.filter((x) => x.sig.some((s) => s.kind === tab));
+    const sinceOf = (x) => {
+      const now = Number(x.coin.priceUsd || 0);
+      return x.called?.price > 0 && now > 0 ? (now - x.called.price) / x.called.price : -Infinity;
+    };
+    if (sort === "newest") return [...picked].sort((a, b) => (b.called?.at || 0) - (a.called?.at || 0));
+    if (sort === "best") return [...picked].sort((a, b) => sinceOf(b) - sinceOf(a));
+    return picked;
+  }, [mine, auto, log, live, tab, sort]);
+
+  // Scoreboard: how the calls made in this browser over the last 24h have done since the call
+  const board = useMemo(() => {
+    const rows = [];
+    for (const [a, v] of Object.entries(log)) {
+      const c = live.get(a);
+      const now = Number(c?.priceUsd || 0);
+      if (!c || !(now > 0) || !(v.price > 0)) continue;
+      rows.push({ c, since: ((now - v.price) / v.price) * 100 });
+    }
+    if (rows.length < 3) return null;
+    rows.sort((x, y) => y.since - x.since);
+    return { best: rows[0], upShare: Math.round((rows.filter((r) => r.since > 0).length / rows.length) * 100) };
+  }, [log, live]);
+
+  // Optional browser alerts for new strong calls (the visitor turns them on)
+  useEffect(() => {
+    if (!notify || typeof Notification === "undefined" || Notification.permission !== "granted") return;
+    for (const { coin, sig } of auto.slice(0, 5)) {
+      const a = coin.baseToken.address;
+      if (notified.current.has(a) || sig[0].score < 70) continue;
+      notified.current.add(a);
+      try {
+        new Notification(`$${coin.baseToken.symbol} called on pump.royal`, { body: sig[0].text, tag: a });
+      } catch {}
+    }
+  }, [auto, notify]);
+  const toggleNotify = async () => {
+    if (notify) return setNotify(false);
+    if (typeof Notification === "undefined") return;
+    // Calls already on screen are not re-announced
+    auto.forEach(({ coin }) => notified.current.add(coin.baseToken.address));
+    const p = Notification.permission === "granted" ? "granted" : await Notification.requestPermission().catch(() => "denied");
+    setNotify(p === "granted");
+  };
 
   // Auto-scroll the feed; pauses while hovered or when the visitor presses pause
   useEffect(() => {
@@ -187,9 +230,14 @@ export default function HubCallouts({ coins = [], onChart }) {
         <span className="inline-flex items-center gap-1.5 font-black text-xs text-white">
           <Radio className="w-4 h-4 text-emerald-400 animate-pulse" /> Live Alpha Callouts
         </span>
+        <span className="flex items-center gap-1">
+        <button type="button" onClick={toggleNotify} title={notify ? "Alerts on: new strong calls pop up" : "Get a browser alert for new strong calls"} className={`p-1 rounded ${notify ? "bg-emerald-500 text-black" : "bg-emerald-500/15 text-emerald-300"}`}>
+          {notify ? <Bell className="w-3 h-3" /> : <BellOff className="w-3 h-3" />}
+        </button>
         <button type="button" onClick={() => setPaused((p) => !p)} title={paused ? "Resume auto-scroll" : "Pause auto-scroll"} className="inline-flex items-center gap-1 text-[11px] sm:text-xs sm:text-[11px] font-black px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300">
           {paused ? <Play className="w-2.5 h-2.5" /> : <Pause className="w-2.5 h-2.5" />} {paused ? "PAUSED" : "LIVE"}
         </button>
+        </span>
       </div>
 
       <form onSubmit={post} className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-2 space-y-1.5">
@@ -210,6 +258,29 @@ export default function HubCallouts({ coins = [], onChart }) {
           </button>
         ))}
       </div>
+
+      <div className="flex items-center justify-between gap-1 text-[10.5px] font-black">
+        <span className="text-emerald-200/45">Sort</span>
+        <div className="flex gap-1">
+          {[["strong", "Strongest"], ["newest", "Newest"], ["best", "Best since call"]].map(([id, label]) => (
+            <button key={id} type="button" onClick={() => setSort(id)} className={`px-1.5 py-0.5 rounded ${sort === id ? "bg-amber-400/20 text-amber-200 border border-amber-400/50" : "border border-emerald-900/70 text-emerald-200/60 hover:text-white"}`}>
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {board && (
+        <button type="button" onClick={() => onChart?.(board.best.c)} className="flex items-center justify-between gap-2 bg-gradient-to-r from-amber-500/10 to-emerald-500/10 border border-amber-400/30 rounded-xl px-2 py-1.5 text-left">
+          <span className="flex items-center gap-1.5 min-w-0 text-[11px]">
+            <Trophy className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+            <span className="text-emerald-200/70 shrink-0">Top call today</span>
+            <b className="text-white truncate">${board.best.c.baseToken.symbol}</b>
+            <b className={board.best.since >= 0 ? "text-emerald-400" : "text-red-400"}>{pct(board.best.since)}</b>
+          </span>
+          <span className="text-[10.5px] text-emerald-200/60 shrink-0">{board.upShare}% of calls up</span>
+        </button>
+      )}
 
       <div className="relative flex-1 min-h-[420px] lg:min-h-0">
         <div
@@ -238,6 +309,11 @@ export default function HubCallouts({ coins = [], onChart }) {
                 </div>
                 {h24 != null && <span className={`text-[11px] sm:text-xs font-black shrink-0 ${h24 >= 0 ? "text-emerald-400" : "text-red-400"}`}>{pct(h24)} 24h</span>}
               </div>
+              {!item.isMine && item.sig[0]?.score > 0 && (
+                <div className="h-1 rounded-full bg-emerald-950 overflow-hidden" title="Signal strength">
+                  <div className="h-full bg-gradient-to-r from-emerald-500 to-amber-400" style={{ width: `${Math.min(100, item.sig[0].score + item.sig.length * 5)}%` }} />
+                </div>
+              )}
               {item.sig.slice(0, 2).map((s, i) => (
                 <div key={i} className={`text-[11px] sm:text-xs sm:text-[11px] font-bold truncate ${KIND_CLS[s.kind] || "text-emerald-300"}`}>
                   ▸ {s.text}
@@ -262,6 +338,16 @@ export default function HubCallouts({ coins = [], onChart }) {
                 >
                   {copied === a ? <Check className="w-2.5 h-2.5" /> : <Copy className="w-2.5 h-2.5" />} CA
                 </button>
+                <a
+                  href={`https://x.com/intent/tweet?text=${encodeURIComponent(`$${c.baseToken.symbol}: ${item.sig[0]?.text || "called"}\n${typeof window !== "undefined" ? window.location.origin : ""}/?coin=${a}`)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={(e) => e.stopPropagation()}
+                  title="Share on X"
+                  className="p-0.5 rounded bg-[#08130e] border border-emerald-900/70 text-emerald-300 shrink-0"
+                >
+                  <Share2 className="w-2.5 h-2.5" />
+                </a>
               </div>
             </div>
           );

@@ -1,14 +1,25 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { createContext, useContext, useEffect, useState } from "react";
 import { ExternalLink, Loader2 } from "lucide-react";
 
+// Search and favourites across every tool: the Tools tab provides these, each card reads them
+export const ToolFilter = createContext({ query: "", onlyFavs: false, favs: new Set(), toggleFav: () => {} });
+
 export function ToolCard({ n, icon: Icon, iconCls = "text-emerald-400", title, desc, children, wide = false }) {
+  const { query, onlyFavs, favs, toggleFav } = useContext(ToolFilter);
+  const q = query.trim().toLowerCase();
+  if (q && !`${n} ${title} ${desc || ""}`.toLowerCase().includes(q)) return null;
+  if (onlyFavs && !favs.has(n)) return null;
+  const fav = favs.has(n);
   return (
     <div className={`bg-[#08130e] border border-emerald-900/60 rounded-xl p-3.5 space-y-2.5 ${wide ? "md:col-span-2" : ""}`}>
       <div className="space-y-1">
         <h3 className="font-black text-white flex items-center gap-1.5">
-          {Icon && <Icon className={`w-4 h-4 shrink-0 ${iconCls}`} />} {n}. {title}
+          {Icon && <Icon className={`w-4 h-4 shrink-0 ${iconCls}`} />} <span className="flex-1 min-w-0">{n}. {title}</span>
+          <button type="button" onClick={() => toggleFav(n)} title={fav ? "Remove from favourites" : "Add to favourites"} className={`shrink-0 text-base leading-none ${fav ? "text-amber-300" : "text-emerald-200/30 hover:text-amber-200"}`}>
+            {fav ? "★" : "☆"}
+          </button>
         </h3>
         {desc && <p className="text-[10.5px] text-emerald-200/60 leading-snug">{desc}</p>}
       </div>

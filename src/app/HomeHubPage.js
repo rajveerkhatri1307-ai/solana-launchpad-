@@ -12,6 +12,8 @@ import HubCallouts from "./HubCallouts";
 import HubTicker from "./HubTicker";
 import HubMultiChart from "./HubMultiChart";
 import MarketBreadth from "./MarketBreadth";
+import HubMomentumMatrix from "./HubMomentumMatrix";
+import HubDexShare from "./HubDexShare";
 import HubScanners from "./HubScanners";
 import { InteractiveMiniSparkline } from "./CoinTable";
 import { isGenuine } from "./coinQuality";
@@ -287,6 +289,8 @@ export default function HomeHubPage({ allCoins = [], onChart, onGoToTable }) {
 
           <MarketBreadth coins={mergedCoins} onChart={onChart} />
           <HubScanners coins={mergedCoins} onChart={onChart} />
+          <HubMomentumMatrix coins={mergedCoins} onChart={onChart} />
+          <HubDexShare coins={mergedCoins} />
           <HubMultiChart coins={filteredSolanaPairsAll} onChart={onChart} />
           <SolanaDexEmbedChart />
           <CryptoHeatmapAndCompare onChart={onChart} />

@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { TrendingUp, ShieldCheck } from "lucide-react";
+import { ToolCard } from "./tools/ui";
 
 export default function McapHealthTools() {
   const [startMc, setStartMc] = useState("20000");
@@ -28,10 +29,7 @@ export default function McapHealthTools() {
 
   return (
     <>
-      <div className="bg-[#08130e] border border-emerald-900/60 rounded-xl p-3.5 space-y-2">
-        <h3 className="font-black text-white flex items-center gap-1.5">
-          <TrendingUp className="w-4 h-4 text-emerald-400" /> 15. MCap Multiplier &amp; Target
-        </h3>
+      <ToolCard n={15} icon={TrendingUp} title="MCap Multiplier & Target" desc="How many times a market cap must grow to reach a target, and what your bag is worth there.">
         <div className="grid grid-cols-3 gap-1.5">
           <div>
             <span className="text-[10px] text-emerald-200/60">Start MCap ($)</span>
@@ -51,12 +49,9 @@ export default function McapHealthTools() {
           <div><span className="text-[9px] text-emerald-200/50 block">Token Price</span><b className="text-white">${targetPrice.toFixed(7)}</b></div>
           <div><span className="text-[9px] text-emerald-200/50 block">Bag Value</span><b className="text-yellow-400">${bagVal.toLocaleString("en-US", { maximumFractionDigits: 0 })}</b></div>
         </div>
-      </div>
+      </ToolCard>
 
-      <div className="bg-[#08130e] border border-emerald-900/60 rounded-xl p-3.5 space-y-2">
-        <h3 className="font-black text-white flex items-center gap-1.5">
-          <ShieldCheck className="w-4 h-4 text-yellow-400" /> 16. Liquidity-to-MCap Health
-        </h3>
+      <ToolCard n={16} icon={ShieldCheck} iconCls="text-yellow-400" title="Liquidity-to-MCap Health" desc="How deep a pool is compared with the coin's market cap.">
         <div className="grid grid-cols-2 gap-2">
           <div>
             <span className="text-[10px] text-emerald-200/60">Pool Liquidity ($ USD)</span>
@@ -71,7 +66,7 @@ export default function McapHealthTools() {
           <p>Liquidity Ratio: <b className={liqHealth.cls}>{lRatio.toFixed(1)}% ({liqHealth.label})</b></p>
           <p className="text-[10px] text-emerald-200/60">{liqHealth.desc}</p>
         </div>
-      </div>
+      </ToolCard>
     </>
   );
 }

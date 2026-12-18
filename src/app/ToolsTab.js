@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
-import { Wrench, Shield, Calculator, Megaphone, Sparkles, Gauge, Wallet, LineChart, Hammer } from "lucide-react";
+import React, { useEffect, useMemo, useState } from "react";
+import { Wrench, Shield, Calculator, Megaphone, Sparkles, Gauge, Wallet, LineChart, Hammer, Search, Star, X } from "lucide-react";
 import ToolsGate from "./ToolsGate";
 import OnChainTools from "./tools/OnChainTools";
 import ScannerTools from "./tools/ScannerTools";
@@ -13,6 +13,9 @@ import WalletTools from "./tools/WalletTools";
 import MarketIntelTools from "./tools/MarketIntelTools";
 import UtilityTools from "./tools/UtilityTools";
 import { TOOL_LABEL } from "./tools/toolCount";
+import { ToolFilter } from "./tools/ui";
+
+const FAV_KEY = "pumproyal_tool_favs_v1";
 
 const TABS = [
   { id: "onchain", label: "Creator Actions (8)", icon: Wrench },
@@ -28,6 +31,27 @@ const TABS = [
 
 export default function ToolsTab() {
   const [cat, setCat] = useState("onchain");
+  const [query, setQuery] = useState("");
+  const [favs, setFavs] = useState(() => new Set());
+  useEffect(() => {
+    try {
+      setFavs(new Set(JSON.parse(localStorage.getItem(FAV_KEY) || "[]")));
+    } catch {}
+  }, []);
+  const toggleFav = (n) =>
+    setFavs((prev) => {
+      const next = new Set(prev);
+      next.has(n) ? next.delete(n) : next.add(n);
+      try {
+        localStorage.setItem(FAV_KEY, JSON.stringify([...next]));
+      } catch {}
+      return next;
+    });
+  const onlyFavs = cat === "favs";
+  const searching = query.trim().length > 0;
+  const filter = useMemo(() => ({ query, onlyFavs, favs, toggleFav }), [query, onlyFavs, favs]);
+  // Searching or Favourites: every category is shown and each card filters itself
+  const show = (id) => searching || onlyFavs || cat === id;
 
   const nav = (
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -55,22 +79,48 @@ export default function ToolsTab() {
           <span className="text-[11px] font-black text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 px-2.5 py-1 rounded-lg">
             {TOOL_LABEL} Pro Tools
           </span>
+          <div className="w-full flex flex-wrap items-center gap-2">
+            <label className="flex-1 min-w-[200px] flex items-center gap-2 bg-[#040a07] border border-emerald-900/70 focus-within:border-emerald-400 rounded-xl px-3 py-2">
+              <Search className="w-4 h-4 text-emerald-300 shrink-0" />
+              <input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search all tools: holders, burn, airdrop, sniper, tax…"
+                className="flex-1 min-w-0 bg-transparent text-sm text-white outline-none placeholder:text-emerald-200/35"
+              />
+              {searching && (
+                <button type="button" onClick={() => setQuery("")} title="Clear search" className="text-emerald-200/60 hover:text-white">
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </label>
+            <button
+              type="button"
+              onClick={() => setCat(onlyFavs ? "onchain" : "favs")}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-black whitespace-nowrap ${onlyFavs ? "bg-amber-400 text-black" : "bg-[#08130e] border border-amber-400/40 text-amber-200 hover:text-white"}`}
+            >
+              <Star className="w-3.5 h-3.5" /> Favourites ({favs.size})
+            </button>
+          </div>
+          {onlyFavs && favs.size === 0 && <p className="w-full text-[11px] text-emerald-200/55">Tap ☆ on any tool to keep it here.</p>}
         </div>
   );
 
   return (
     <ToolsGate nav={nav}>
-      <div className="space-y-3">
-        {cat === "onchain" && <OnChainTools />}
-        {cat === "scanners" && <ScannerTools />}
-        {cat === "planners" && <PlannerTools />}
-        {cat === "growth" && <GrowthTools />}
-        {cat === "advanced" && <AdvancedTools />}
-        {cat === "pro" && <ProUtilityTools />}
-        {cat === "wallet" && <WalletTools />}
-        {cat === "intel" && <MarketIntelTools />}
-        {cat === "utils" && <UtilityTools />}
-      </div>
+      <ToolFilter.Provider value={filter}>
+        <div className="space-y-3">
+          {show("onchain") && <OnChainTools />}
+          {show("scanners") && <ScannerTools />}
+          {show("planners") && <PlannerTools />}
+          {show("growth") && <GrowthTools />}
+          {show("advanced") && <AdvancedTools />}
+          {show("pro") && <ProUtilityTools />}
+          {show("wallet") && <WalletTools />}
+          {show("intel") && <MarketIntelTools />}
+          {show("utils") && <UtilityTools />}
+        </div>
+      </ToolFilter.Provider>
     </ToolsGate>
   );
 }
