@@ -111,7 +111,10 @@ async function work() {
       let p = null;
       try {
         if (m.symbol) p = await paprikaDate(m.symbol, m.name);
-      } catch {}
+        S.paprikaOk = (S.paprikaOk || 0) + 1;
+      } catch (e) {
+        S.paprikaErr = String(e?.message || e).slice(0, 80);
+      }
       if (p?.src === "coinpaprika") setAge(id, p.t, p.src);
       else {
         // no published launch date on CoinPaprika: ask CoinGecko (slow queue); keep its first trade day meanwhile
@@ -178,7 +181,8 @@ function answer(list) {
     if (!S.queue.includes(id) && !S.cgQueue.includes(id)) S.queue.push(id);
   }
   if (S.queue.length) work();
-  return Response.json({ ages, firstTrade, pending }, { headers: { "Cache-Control": "no-store" } });
+  const diag = { paprikaCoins: S.paprika?.length || 0, paprikaOk: S.paprikaOk || 0, paprikaErr: S.paprikaErr || null, fast: S.queue.length, slow: S.cgQueue.length };
+  return Response.json({ ages, firstTrade, pending, diag }, { headers: { "Cache-Control": "no-store" } });
 }
 
 const okId = (s) => /^[a-z0-9-_.]{1,80}$/.test(s);
