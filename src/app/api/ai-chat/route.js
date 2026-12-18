@@ -31,7 +31,9 @@ const liveModels = () => {
   return fast.length ? [...fast, ...ok.filter((m) => !fast.includes(m))] : ok;
 };
 const GROQ_BASE = process.env.GROQ_BASE_URL || "https://api.groq.com/openai/v1";
-const GROQ_MODELS = process.env.GROQ_MODEL ? [process.env.GROQ_MODEL] : ["openai/gpt-oss-120b", "llama-3.3-70b-versatile"];
+// Each Groq model has its own free per-minute limit, so a busy one hands over to the next
+const GROQ_MODELS = [...new Set([process.env.GROQ_MODEL, "openai/gpt-oss-120b", "llama-3.3-70b-versatile", "openai/gpt-oss-20b", "meta-llama/llama-4-scout-17b-16e-instruct"].filter(Boolean))];
+const groqBusyUntil = new Map();
 const GROQ_VISION_MODEL = process.env.GROQ_VISION_MODEL || "meta-llama/llama-4-scout-17b-16e-instruct";
 const DAILY_LIMIT = Number(process.env.COPILOT_DAILY_LIMIT || 1500);
 const PER_IP_PER_HOUR = 40;
@@ -614,7 +616,7 @@ export async function POST(req) {
             lastErr = err;
             console.error("[ai-chat]", p.id, err?.status || "", String(err?.message || err).slice(0, 300));
             // short, secret-free reason for diagnosing provider switches (the chat ignores it)
-            raw({ t: "x", v: `${p.id} ${err?.status || ""}: ${String(err?.message || err).replace(/key=[^&\s]+|gsk_[A-Za-z0-9]+/gi, "…").slice(0, 200)}` });
+            raw({ t: "x", v: `${p.id} ${err?.status || ""}: ${String(err?.message || err).replace(/key=[^&\s]+|gsk_[A-Za-z0-9]+|org_[A-Za-z0-9]+/gi, "…").slice(0, 200)}` });
             if (committed) break; // partial answer already shown
           }
         }
@@ -895,7 +897,9 @@ async function runGroq(send, history, last, ctx, image) {
     },
   ];
   // Groq's vision model reads pictures; text-only models can't
-  const models = image ? [GROQ_VISION_MODEL] : GROQ_MODELS;
+  const pool = image ? [GROQ_VISION_MODEL] : GROQ_MODELS;
+  // models that hit their per-minute limit lately go last
+  const models = [...pool.filter((m) => !(groqBusyUntil.get(m) > Date.now())), ...pool.filter((m) => groqBusyUntil.get(m) > Date.now())];
   let modelIdx = 0;
   for (let turn = 0; turn < 6; turn++) {
     const res = await fetch(`${GROQ_BASE}/chat/completions`, {
@@ -906,7 +910,9 @@ async function runGroq(send, history, last, ctx, image) {
     if (!res.ok) {
       const j = await res.json().catch(() => ({}));
       const err = httpError(res.status, j?.error?.message || `Groq HTTP ${res.status}`);
-      if ((res.status === 404 || /model/i.test(err.message)) && res.status !== 429 && modelIdx < models.length - 1) {
+      if (res.status === 429) groqBusyUntil.set(models[modelIdx], Date.now() + 60000);
+      // busy (429), retired (404) or a model that can't take this request: the next Groq model usually can
+      if ((res.status === 429 || res.status === 404 || /model/i.test(err.message)) && modelIdx < models.length - 1) {
         modelIdx++;
         turn--;
         continue;
