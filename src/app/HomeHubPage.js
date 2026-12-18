@@ -10,6 +10,9 @@ import TradingViewTechnicalWidget from "./TradingViewTechnicalWidget";
 import TradingViewScreener from "./TradingViewScreener";
 import { formatExactPrice } from "./chartHelpers";
 import HubCallouts from "./HubCallouts";
+import HubTreemap from "./HubTreemap";
+import HubOrderFlow from "./HubOrderFlow";
+import HubLeaders from "./HubLeaders";
 import HubTicker from "./HubTicker";
 import HubMultiChart from "./HubMultiChart";
 import MarketBreadth from "./MarketBreadth";
@@ -289,7 +292,10 @@ export default function HomeHubPage({ allCoins = [], onChart, onGoToTable }) {
           </div>
 
           <MarketBreadth coins={mergedCoins} onChart={onChart} />
+          <HubTreemap coins={mergedCoins} onChart={onChart} />
+          <HubOrderFlow coins={mergedCoins} />
           <HubScanners coins={mergedCoins} onChart={onChart} />
+          <HubLeaders coins={mergedCoins} onChart={onChart} />
           <HubMomentumMatrix coins={mergedCoins} onChart={onChart} />
           <HubDexShare coins={mergedCoins} />
           <HubMultiChart coins={filteredSolanaPairsAll} onChart={onChart} />
