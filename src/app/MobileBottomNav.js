@@ -1,13 +1,14 @@
 "use client";
 
 import React from "react";
-import { Home, BarChart2, PlusCircle, Calculator, Wrench, Coins } from "lucide-react";
+import { Home, BarChart2, Calculator, Wrench, Coins } from "lucide-react";
+import CreateCoinButton from "./CreateCoinButton";
 
 export default function MobileBottomNav({ section, setSection, onOpenCreate }) {
   const items = [
     { id: "market", label: "Home", icon: Home },
     { id: "home", label: "Pro Hub", icon: BarChart2 },
-    { id: "create", label: "Create", icon: PlusCircle, action: onOpenCreate },
+    { id: "create", label: "Create", action: onOpenCreate },
     { id: "calculators", label: "Sims", icon: Calculator },
     { id: "tools", label: "Tools", icon: Wrench },
     { id: "portfolio", label: "My Coins", icon: Coins },
@@ -19,6 +20,13 @@ export default function MobileBottomNav({ section, setSection, onOpenCreate }) {
         {items.map((item) => {
           const Icon = item.icon;
           const active = !item.action && section === item.id;
+          if (item.action)
+            return (
+              <div key={item.id} className="flex flex-col items-center justify-end">
+                <CreateCoinButton onClick={item.action} size={48} raised />
+                <span className="mt-0.5 text-[10px] font-black text-yellow-200">Create</span>
+              </div>
+            );
           return (
             <button
               key={item.id}

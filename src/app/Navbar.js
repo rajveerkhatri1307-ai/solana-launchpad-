@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { Home, BarChart2, Wrench, Calculator, Coins, Crown } from "lucide-react";
 import NavWallet from "./NavWallet";
+import CreateCoinButton from "./CreateCoinButton";
 
 const NAV_ITEMS = [
   { id: "market", label: "Home", icon: Home },
@@ -12,7 +13,7 @@ const NAV_ITEMS = [
   { id: "portfolio", label: "My Coins", icon: Coins },
 ];
 
-export default function Navbar({ section, setSection }) {
+export default function Navbar({ section, setSection, onOpenCreate }) {
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
   return (
@@ -56,6 +57,11 @@ export default function Navbar({ section, setSection }) {
               </button>
             );
           })}
+          {onOpenCreate && (
+            <span className="pl-1.5 ml-0.5 border-l border-emerald-900/60 flex items-center">
+              <CreateCoinButton onClick={onOpenCreate} size={34} />
+            </span>
+          )}
         </nav>
 
         <div className="shrink-0">
