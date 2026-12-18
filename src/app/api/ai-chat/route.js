@@ -353,7 +353,7 @@ async function bestPair(mint) {
 // 2.5 models take thinkingBudget; whichever this key's model rejects is dropped and remembered.
 let thinkingMode = 0; // 0 = thinkingLevel low, 1 = thinkingBudget 0, 2 = none
 // Fastest first answer: minimal thinking (a 400 about thinking drops to the next setting)
-const THINKING = [{ thinkingLevel: "minimal" }, { thinkingBudget: 0 }, null];
+const THINKING = [{ thinkingLevel: "minimal" }, { thinkingLevel: "low" }, { thinkingBudget: 0 }, null];
 async function geminiFetch(model, payload, timeoutMs, extraGen = {}) {
   for (;;) {
     const thinking = THINKING[thinkingMode];
@@ -374,9 +374,10 @@ async function geminiFetch(model, payload, timeoutMs, extraGen = {}) {
       })
       .finally(() => clearTimeout(timer));
     if (res.status === 404) deadModels.add(model);
-    if (res.status === 400 && thinking && thinkingMode < 2) {
+    if (res.status === 400 && thinking && thinkingMode < THINKING.length - 1) {
       const j = await res.clone().json().catch(() => ({}));
-      if (/thinking/i.test(j?.error?.message || "")) {
+      // Google answers an unsupported thinking setting with "thinking..." or a bare "invalid argument"
+      if (/thinking|invalid argument/i.test(j?.error?.message || "")) {
         thinkingMode++;
         continue;
       }
