@@ -13,6 +13,8 @@ import HubCallouts from "./HubCallouts";
 import HubTreemap from "./HubTreemap";
 import HubOrderFlow from "./HubOrderFlow";
 import HubLeaders from "./HubLeaders";
+import HubWhales from "./HubWhales";
+import HubLaunchAge from "./HubLaunchAge";
 import HubTicker from "./HubTicker";
 import HubMultiChart from "./HubMultiChart";
 import MarketBreadth from "./MarketBreadth";
@@ -296,6 +298,8 @@ export default function HomeHubPage({ allCoins = [], onChart, onGoToTable }) {
           <HubOrderFlow coins={mergedCoins} />
           <HubScanners coins={mergedCoins} onChart={onChart} />
           <HubLeaders coins={mergedCoins} onChart={onChart} />
+          <HubWhales coins={mergedCoins} onChart={onChart} />
+          <HubLaunchAge coins={mergedCoins} />
           <HubMomentumMatrix coins={mergedCoins} onChart={onChart} />
           <HubDexShare coins={mergedCoins} />
           <HubMultiChart coins={filteredSolanaPairsAll} onChart={onChart} />
