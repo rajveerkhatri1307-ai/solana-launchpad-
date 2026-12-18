@@ -32,6 +32,7 @@ async function refresh() {
         volume: { h24: Number(c.total_volume || 0) },
         liquidity: { usd: null },
         marketCap: Number(c.market_cap || 0),
+        cex: { supply: Number.isFinite(Number(c.circulating_supply)) && c.circulating_supply != null ? Number(c.circulating_supply) : null, athPct: Number.isFinite(Number(c.ath_change_percentage)) && c.ath_change_percentage != null ? Number(c.ath_change_percentage) : null },
       };
     });
   CACHE = { coins, ts: Date.now() };

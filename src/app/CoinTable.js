@@ -350,7 +350,18 @@ function useSparkSize() {
   return size;
 }
 
-const CoinRow = memo(function CoinRow({ c, idx, show1h, show24 = true, isWatched, isCopied, createdAt, sparkBase, formatMoney, onChart, onToggleWatch, onCopy, sparkW = 220, sparkH = 58 }) {
+// 19,970,000 -> "19.97M"
+function compactNum(n) {
+  const v = Number(n);
+  if (!(v > 0)) return "—";
+  if (v >= 1e12) return `${(v / 1e12).toFixed(2)}T`;
+  if (v >= 1e9) return `${(v / 1e9).toFixed(2)}B`;
+  if (v >= 1e6) return `${(v / 1e6).toFixed(2)}M`;
+  if (v >= 1e3) return `${(v / 1e3).toFixed(1)}K`;
+  return v.toLocaleString("en-US", { maximumFractionDigits: 2 });
+}
+
+const CoinRow = memo(function CoinRow({ c, idx, show1h, show24 = true, cexCols = false, isWatched, isCopied, createdAt, sparkBase, formatMoney, onChart, onToggleWatch, onCopy, sparkW = 220, sparkH = 58 }) {
   const handleCopyCa = onCopy;
   const addr = c.baseToken?.address || String(idx);
   const price = Number(c.priceUsd || 0);
@@ -558,6 +569,17 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, show24 = true, isWatched
         {hasLiveStats && c.volume?.h24 != null && Number(c.volume.h24) > 0 ? formatMoney(c.volume.h24) : "—"}
       </td>
 
+      {cexCols ? (
+        <>
+          <td className="py-2.5 px-3 text-left font-medium text-white hidden xl:table-cell whitespace-nowrap overflow-hidden text-ellipsis">
+            {c.cex?.supply > 0 ? `${compactNum(c.cex.supply)} ${sym}` : <span className="text-emerald-200/30">—</span>}
+          </td>
+          <td className={`py-2.5 px-3 text-left font-medium hidden lg:table-cell whitespace-nowrap ${c.cex?.athPct != null && c.cex.athPct > -0.5 ? "text-emerald-400" : "text-red-300"}`}>
+            {/USD|DAI|EUR/.test(sym) && Math.abs(Number(c.priceUsd) - 1) < 0.05 ? <span className="text-emerald-200/50" title="Stablecoin: its all-time high was a brief price spike">Stable</span> : c.cex?.athPct == null ? <span className="text-emerald-200/30">—</span> : c.cex.athPct > -0.5 ? "At ATH" : `${c.cex.athPct.toFixed(1)}%`}
+          </td>
+        </>
+      ) : (
+      <>
       <td className="py-2.5 px-3 text-left font-medium text-white hidden xl:table-cell">
         {hasLiveStats && Number(c.liquidity?.usd) > 0 ? (
           formatMoney(c.liquidity.usd)
@@ -571,6 +593,8 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, show24 = true, isWatched
       <td className="py-2.5 px-3 text-left font-medium text-white hidden lg:table-cell">
         {tx24 != null && tx24 > 0 ? tx24.toLocaleString("en-US") : <span className="text-emerald-200/30">—</span>}
       </td>
+      </>
+      )}
 
       <td className="py-2.5 pl-2 pr-4 text-right hidden sm:table-cell">
         <div className="inline-flex items-center gap-1.5">
@@ -608,6 +632,7 @@ export default function CoinTable({
   onToggleWatch,
   show1h = false,
   show24 = true,
+  cexCols = false,
 }) {
   const watchSet = new Set(watchlist);
   const [copiedAddr, setCopiedAddr] = useState("");
@@ -837,8 +862,8 @@ export default function CoinTable({
               <th className="py-2.5 px-3 font-medium hidden md:table-cell w-[9.5%]">24h high</th>
               <th className="py-2.5 px-3 font-medium hidden sm:table-cell w-[5.5%]">Age</th>
               <th className="py-2.5 px-3 font-medium hidden lg:table-cell w-[8.5%]">Volume 24h</th>
-              <th className="py-2.5 px-3 font-medium hidden xl:table-cell w-[8%]">Liquidity</th>
-              <th className="py-2.5 px-3 font-medium hidden lg:table-cell w-[8%]">Trades 24h</th>
+              <th className="py-2.5 px-3 font-medium hidden xl:table-cell w-[8%]">{cexCols ? <span title="Coins in circulation (CoinGecko)">Supply</span> : "Liquidity"}</th>
+              <th className="py-2.5 px-3 font-medium hidden lg:table-cell w-[8%]">{cexCols ? <span title="How far the price is below its all-time high (CoinGecko)">From ATH</span> : "Trades 24h"}</th>
               <th className="py-3 pl-2 pr-4 font-medium text-right hidden sm:table-cell w-[6%]">Chart</th>
             </tr>
           </thead>
@@ -853,6 +878,7 @@ export default function CoinTable({
                   idx={idx}
                   show1h={show1h}
                   show24={show24}
+                  cexCols={cexCols}
                   isWatched={watchSet.has(addr)}
                   isCopied={copiedAddr === addr}
                   createdAt={c.createdAt || resolvedAges[addr] || RESOLVED_AGES_CACHE.get(addr) || null}

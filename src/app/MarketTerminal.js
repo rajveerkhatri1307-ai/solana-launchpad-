@@ -472,6 +472,7 @@ export default function MarketTerminal({
               onToggleWatch={onToggleWatch}
               show1h={filter === "movers" || filter === "new" || filter === "mcap"}
               show24={filter !== "movers" && filter !== "new"}
+              cexCols={filter === "mcap"}
             />
           )}
         </div>
