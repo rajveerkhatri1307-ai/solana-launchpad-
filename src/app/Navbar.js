@@ -38,12 +38,17 @@ export default function Navbar({ section, setSection, onOpenCreate }) {
         </button>
 
         <nav className="hidden md:flex items-center gap-1 bg-[#08130e] border border-emerald-900/60 rounded-xl p-1">
-          {NAV_ITEMS.map((item) => {
+          {NAV_ITEMS.map((item, i) => {
             const Icon = item.icon;
             const active = section === item.id;
             return (
+              <React.Fragment key={item.id}>
+              {i === 3 && onOpenCreate && (
+                <span className="px-1.5 flex items-center">
+                  <CreateCoinButton onClick={onOpenCreate} size={36} />
+                </span>
+              )}
               <button
-                key={item.id}
                 type="button"
                 onClick={() => setSection(item.id)}
                 className={`inline-flex items-center gap-1.5 px-3 lg:px-4 py-1.5 lg:py-2 rounded-lg text-xs lg:text-sm font-black transition ${
@@ -55,13 +60,9 @@ export default function Navbar({ section, setSection, onOpenCreate }) {
                 <Icon className="w-3.5 h-3.5 lg:w-4 lg:h-4" />
                 <span>{item.label}</span>
               </button>
+              </React.Fragment>
             );
           })}
-          {onOpenCreate && (
-            <span className="pl-1.5 ml-0.5 border-l border-emerald-900/60 flex items-center">
-              <CreateCoinButton onClick={onOpenCreate} size={34} />
-            </span>
-          )}
         </nav>
 
         <div className="shrink-0">
