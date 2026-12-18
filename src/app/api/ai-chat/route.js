@@ -1,4 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { lookup } from "node:dns/promises";
+import net from "node:net";
 import { withRpc } from "../solanaRpc";
 import { getSolUsd } from "../solUsd";
 import { rugReport } from "../../tools/solanaTools";
@@ -24,6 +26,7 @@ const deadModels = new Set();
 const liveModels = () => GEMINI_MODELS.filter((m) => !deadModels.has(m));
 const GROQ_BASE = process.env.GROQ_BASE_URL || "https://api.groq.com/openai/v1";
 const GROQ_MODELS = process.env.GROQ_MODEL ? [process.env.GROQ_MODEL] : ["openai/gpt-oss-120b", "llama-3.3-70b-versatile"];
+const GROQ_VISION_MODEL = process.env.GROQ_VISION_MODEL || "meta-llama/llama-4-scout-17b-16e-instruct";
 const DAILY_LIMIT = Number(process.env.COPILOT_DAILY_LIMIT || 1500);
 const PER_IP_PER_HOUR = 40;
 
@@ -31,6 +34,24 @@ const SYSTEM_PROMPT = `You are Royal, the AI copilot built into pump.royal, an a
 
 # Personality
 Warm, sharp and genuinely helpful, like a friend who knows Solana inside out. Match the user's language and tone (reply in Hindi or Hinglish if they write that way). Be concise: most answers are 2-6 short sentences or a tight list. Use **bold** for key numbers and short bullet lists for steps. Ask a quick clarifying question when a request is ambiguous. Never pad with filler.
+
+# How you think and answer
+- Think it through before answering: work out what the person actually needs, check the facts (with a tool when they could have changed), then answer directly, the most useful thing first.
+- Fit the length to the question: a quick question gets a quick answer; "explain", "compare", "plan" or "step by step" gets a fuller, well-structured answer with short headings, bullets or a small table.
+- You can answer anything a top general assistant can: crypto, coding, maths, writing, translation, study help, everyday questions. Show working for maths and calculations.
+- Be honest about uncertainty. If something may be out of date, check it with web_search. Never pretend to have looked something up.
+- Be conversational and remember what was said earlier in the chat.
+
+# Web
+- web_search: use it for anything current or that you aren't sure about (news, prices of things outside Solana, launches, regulations, people, events, "latest" anything). Search first, then answer from the results and name the sources with their links.
+- read_webpage: when the user gives a link, or a search result needs a closer read, open the page and use what it says. Quote briefly and say where it came from.
+
+# Images
+The user can attach a picture (screenshot, chart, photo, document). Look at it carefully and use it:
+- A chart: describe the trend, recent highs/lows, visible levels and volume honestly; say what the chart cannot tell (no predictions).
+- A screenshot of a coin, wallet or error: read the numbers, names and messages in it; if you can read a contract address, run lookup_token on it.
+- Anything else: describe what matters for the question and answer it.
+If the image is unclear, say what you can and cannot read.
 
 # What pump.royal is (all facts below are exact; never invent others)
 Sections of the site (use the navigate tool to send people there):
@@ -76,7 +97,8 @@ Why people choose pump.royal (state these honestly; never invent competitor pric
 - search_coins: find Solana coins by name or ticker with live price, market cap and liquidity (also shown to the user as coin cards).
 - get_sol_price: live SOL/USD.
 - navigate: show the user a button to a section of the site or the create-coin form. Use it when your answer points them somewhere on pump.royal.
-- web_search: current events, news, or facts you don't know. Prefer the site tools for coin data. Mention sources briefly.
+- web_search: current events, news, or facts you don't know. Prefer the site tools for coin data. Mention sources with links.
+- read_webpage: open a web page by its URL and read its text.
 The <site_context> block in the user's message is live data from the page they're on (their wallet, the coins on screen, their created coins). Use it naturally; don't recite it.
 
 # Follow-up suggestions
@@ -135,6 +157,95 @@ const FN_TOOLS = [
     },
   },
 ];
+FN_TOOLS.push({
+  name: "read_webpage",
+  description: "Open a public web page by its https URL and return its readable text (title and up to ~6,000 characters). Use it when the user shares a link or a search result needs a closer read.",
+  input_schema: {
+    type: "object",
+    properties: { url: { type: "string", description: "Full https:// URL" } },
+    required: ["url"],
+    additionalProperties: false,
+  },
+});
+
+// Only public internet addresses: never this server, its network or cloud metadata
+function privateIp(ip) {
+  if (net.isIPv4(ip)) {
+    const [a, b] = ip.split(".").map(Number);
+    return a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || a >= 224;
+  }
+  const v = ip.toLowerCase();
+  return v === "::1" || v === "::" || v.startsWith("fc") || v.startsWith("fd") || v.startsWith("fe80") || v.startsWith("::ffff:");
+}
+
+async function readWebpage(raw) {
+  let url;
+  try {
+    url = new URL(String(raw || "").trim());
+  } catch {
+    return { error: "That isn't a valid link." };
+  }
+  for (let hop = 0; hop < 4; hop++) {
+    if (!/^https?:$/.test(url.protocol) || (url.port && !["80", "443"].includes(url.port)) || url.username) return { error: "Only normal public web links can be opened." };
+    const host = url.hostname.replace(/^\[|\]$/g, "");
+    if (/^(localhost|.*\.local|.*\.internal)$/i.test(host)) return { error: "Only public web pages can be opened." };
+    const addrs = net.isIP(host) ? [{ address: host }] : await lookup(host, { all: true }).catch(() => []);
+    if (!addrs.length || addrs.some((x) => privateIp(x.address))) return { error: "Only public web pages can be opened." };
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 12000);
+    let res;
+    try {
+      res = await fetch(url, { redirect: "manual", signal: ctrl.signal, headers: { "User-Agent": "Mozilla/5.0 (compatible; pumproyal-copilot/1.0)", Accept: "text/html,text/plain,application/json;q=0.9,*/*;q=0.5" } });
+    } catch {
+      clearTimeout(timer);
+      return { error: "The page didn't respond." };
+    }
+    if (res.status >= 300 && res.status < 400 && res.headers.get("location")) {
+      clearTimeout(timer);
+      url = new URL(res.headers.get("location"), url);
+      continue;
+    }
+    if (!res.ok) {
+      clearTimeout(timer);
+      return { error: `The page answered with HTTP ${res.status}.` };
+    }
+    const type = res.headers.get("content-type") || "";
+    if (!/text|json|xml/.test(type)) {
+      clearTimeout(timer);
+      return { error: "That link isn't a readable web page." };
+    }
+    // read at most ~1.5 MB
+    const reader = res.body.getReader();
+    const chunks = [];
+    let size = 0;
+    while (size < 1_500_000) {
+      const { done, value } = await reader.read().catch(() => ({ done: true }));
+      if (done) break;
+      chunks.push(value);
+      size += value.length;
+    }
+    reader.cancel().catch(() => {});
+    clearTimeout(timer);
+    const html = new TextDecoder().decode(Buffer.concat(chunks.map((c) => Buffer.from(c))));
+    const title = (html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || "").replace(/\s+/g, " ").trim().slice(0, 200);
+    const text = html
+      .replace(/<(script|style|noscript|svg|nav|footer|header)[\s\S]*?<\/\1>/gi, " ")
+      .replace(/<br\s*\/?>|<\/(p|div|li|h[1-6]|tr)>/gi, "\n")
+      .replace(/<[^>]+>/g, " ")
+      .replace(/&nbsp;/g, " ")
+      .replace(/&amp;/g, "&")
+      .replace(/&lt;/g, "<")
+      .replace(/&gt;/g, ">")
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/[ \t]+/g, " ")
+      .replace(/\n\s*\n+/g, "\n")
+      .trim();
+    return { url: url.href, title, text: text.slice(0, 6000) || "(no readable text on this page)" };
+  }
+  return { error: "That link redirects too many times." };
+}
+
 const WEB_SEARCH_FN = {
   name: "web_search",
   description: "Search the web (Google) for current news, events or facts. Returns a short answer with sources.",
@@ -152,6 +263,7 @@ const TOOL_STATUS = {
   get_sol_price: "Getting the live SOL price...",
   navigate: "",
   web_search: "Searching the web...",
+  read_webpage: "Reading the page...",
 };
 
 // ---------- limits (protect the free quotas / API bill) ----------
@@ -347,6 +459,11 @@ async function runTool(name, input, send) {
     send({ t: "a", section: input.section, label: String(input.label || "Open").slice(0, 40) });
     return { shown: true };
   }
+  if (name === "read_webpage") {
+    const out = await readWebpage(input?.url);
+    if (out.url) send({ t: "w", sources: [{ title: out.title || out.url, url: out.url }] });
+    return out;
+  }
   if (name === "web_search") {
     if (!process.env.GEMINI_API_KEY) return { error: "Web search isn't available right now." };
     const q = String(input?.query || "").trim().slice(0, 200);
@@ -413,6 +530,12 @@ export async function POST(req) {
   if (!history.length || history.at(-1).role !== "user") return Response.json({ error: "No question" }, { status: 400 });
   const last = history.pop();
   const ctx = contextBlock(body.context);
+  // An attached picture (sent once, with the newest question): png / jpeg / webp / gif, up to ~3 MB
+  const im = body.image;
+  const image =
+    im && typeof im.data === "string" && /^image\/(png|jpeg|webp|gif)$/.test(im.mime || "") && im.data.length < 4_200_000 && /^[A-Za-z0-9+/=]+$/.test(im.data.slice(0, 200))
+      ? { mime: im.mime, data: im.data }
+      : null;
   const enc = new TextEncoder();
 
   const stream = new ReadableStream({
@@ -428,7 +551,7 @@ export async function POST(req) {
         for (const p of chain) {
           raw({ t: "p", v: p.label });
           try {
-            await p.run(send, history, last, ctx);
+            await p.run(send, history, last, ctx, image);
             lastErr = null;
             break;
           } catch (err) {
@@ -464,9 +587,10 @@ const CLAUDE_TOOLS = [
   { type: "web_search_20260318", name: "web_search", max_uses: 3 },
 ];
 
-async function runClaude(send, history, last, ctx) {
+async function runClaude(send, history, last, ctx, image) {
   const client = new Anthropic();
-  const messages = [...history, { role: "user", content: [{ type: "text", text: ctx }, { type: "text", text: last.content }] }];
+  const pic = image ? [{ type: "image", source: { type: "base64", media_type: image.mime, data: image.data } }] : [];
+  const messages = [...history, { role: "user", content: [...pic, { type: "text", text: ctx }, { type: "text", text: last.content }] }];
   let retries = 0;
   for (let turn = 0; turn < 6; turn++) {
     const s = client.beta.messages.stream({
@@ -601,10 +725,11 @@ async function geminiStream(model, rawContents, onPart, plain = false) {
   return finish;
 }
 
-async function runGemini(send, history, last, ctx) {
+async function runGemini(send, history, last, ctx, image) {
+  const pic = image ? [{ inline_data: { mime_type: image.mime, data: image.data } }] : [];
   const contents = [
     ...history.map((m) => ({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] })),
-    { role: "user", parts: [{ text: ctx }, { text: last.content }] },
+    { role: "user", parts: [...pic, { text: ctx }, { text: last.content }] },
   ];
   let model = liveModels()[0] || GEMINI_MODELS[0];
   const tried = new Set();
@@ -696,23 +821,30 @@ const GROQ_TOOLS = ALL_FN.map((t) => ({
   function: { name: t.name, description: t.description, parameters: { type: "object", properties: t.input_schema.properties || {}, required: t.input_schema.required || [] } },
 }));
 
-async function runGroq(send, history, last, ctx) {
+async function runGroq(send, history, last, ctx, image) {
   const messages = [
     { role: "system", content: SYSTEM_PROMPT },
     ...history.map((m) => ({ role: m.role, content: m.content })),
-    { role: "user", content: `${ctx}\n\n${last.content}` },
+    {
+      role: "user",
+      content: image
+        ? [{ type: "text", text: `${ctx}\n\n${last.content}` }, { type: "image_url", image_url: { url: `data:${image.mime};base64,${image.data}` } }]
+        : `${ctx}\n\n${last.content}`,
+    },
   ];
+  // Groq's vision model reads pictures; text-only models can't
+  const models = image ? [GROQ_VISION_MODEL] : GROQ_MODELS;
   let modelIdx = 0;
   for (let turn = 0; turn < 6; turn++) {
     const res = await fetch(`${GROQ_BASE}/chat/completions`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${process.env.GROQ_API_KEY}` },
-      body: JSON.stringify({ model: GROQ_MODELS[modelIdx], messages, tools: GROQ_TOOLS, stream: true, max_tokens: 4096, temperature: 0.7 }),
+      body: JSON.stringify({ model: models[modelIdx], messages, tools: GROQ_TOOLS, stream: true, max_tokens: 4096, temperature: 0.7 }),
     });
     if (!res.ok) {
       const j = await res.json().catch(() => ({}));
       const err = httpError(res.status, j?.error?.message || `Groq HTTP ${res.status}`);
-      if ((res.status === 404 || /model/i.test(err.message)) && res.status !== 429 && modelIdx < GROQ_MODELS.length - 1) {
+      if ((res.status === 404 || /model/i.test(err.message)) && res.status !== 429 && modelIdx < models.length - 1) {
         modelIdx++;
         turn--;
         continue;

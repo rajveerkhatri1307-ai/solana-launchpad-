@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
-import { Bot, X, Send, Copy, Check, RotateCcw, Square, Sparkles, ArrowRight, Loader2, Maximize2, Minimize2, Mic, MicOff, Volume2, VolumeX, LineChart, Globe, ShieldCheck } from "lucide-react";
+import { Bot, X, Send, Copy, Check, RotateCcw, Square, Sparkles, ArrowRight, Loader2, Maximize2, Minimize2, Mic, MicOff, Volume2, VolumeX, LineChart, Globe, ShieldCheck, ImagePlus } from "lucide-react";
 import { QUICK_PROMPTS, getCopilotReply } from "./aiKnowledge";
 
 const STORE_KEY = "pumproyal_copilot_chat_v2";
@@ -242,6 +242,40 @@ export default function LaunchCopilot({ onOpenCreate, onNavigate, onOpenChart, s
   };
   const endRef = useRef(null);
   const abortRef = useRef(null);
+  const fileRef = useRef(null);
+  const [pic, setPic] = useState(null); // { mime, data, url } attached to the next question
+  const [picErr, setPicErr] = useState("");
+
+  // Shrink a picture in the browser (longest side 1280px, JPEG) so it uploads fast
+  const attach = async (file) => {
+    setPicErr("");
+    if (!file) return;
+    if (!/^image\//.test(file.type)) return setPicErr("Please choose a picture (PNG, JPG, WEBP or GIF).");
+    if (file.size > 15 * 1024 * 1024) return setPicErr("That picture is too big (max 15 MB).");
+    try {
+      const url = URL.createObjectURL(file);
+      const img = await new Promise((ok, bad) => {
+        const i = new Image();
+        i.onload = () => ok(i);
+        i.onerror = bad;
+        i.src = url;
+      });
+      const k = Math.min(1, 1280 / Math.max(img.naturalWidth, img.naturalHeight));
+      const cv = document.createElement("canvas");
+      cv.width = Math.max(1, Math.round(img.naturalWidth * k));
+      cv.height = Math.max(1, Math.round(img.naturalHeight * k));
+      const g2 = cv.getContext("2d");
+      g2.fillStyle = "#fff";
+      g2.fillRect(0, 0, cv.width, cv.height);
+      g2.drawImage(img, 0, 0, cv.width, cv.height);
+      URL.revokeObjectURL(url);
+      const dataUrl = cv.toDataURL("image/jpeg", 0.85);
+      setPic({ mime: "image/jpeg", data: dataUrl.split(",")[1], url: dataUrl });
+      inputRef.current?.focus();
+    } catch {
+      setPicErr("Couldn't read that picture.");
+    }
+  };
   const inputRef = useRef(null);
 
   // Restore the last conversation
@@ -299,10 +333,13 @@ export default function LaunchCopilot({ onOpenCreate, onNavigate, onOpenChart, s
   };
 
   const send = async (text) => {
-    const q = String(text ?? input).trim();
+    const image = pic;
+    const q = String(text ?? input).trim() || (image ? "What's in this picture? Explain what matters." : "");
     if (!q || busy) return;
     setInput("");
-    const history = [...messages, { role: "user", text: q }];
+    setPic(null);
+    setPicErr("");
+    const history = [...messages, { role: "user", text: q, img: image?.url }];
     setMessages([...history, { role: "assistant", text: "", actions: [], streaming: true }]);
     setBusy(true);
     setStatus("");
@@ -323,8 +360,9 @@ export default function LaunchCopilot({ onOpenCreate, onNavigate, onOpenChart, s
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          messages: history.filter((m) => !m.offline || m.role === "user").map((m) => ({ role: m.role, text: m.role === "assistant" ? splitFollowups(m.text).body : m.text })),
+          messages: history.filter((m) => !m.offline || m.role === "user").map((m) => ({ role: m.role, text: m.role === "assistant" ? splitFollowups(m.text).body : m.img ? `[shared a picture] ${m.text}` : m.text })),
           context: buildContext(),
+          image: image ? { mime: image.mime, data: image.data } : undefined,
         }),
         signal: ctrl.signal,
       });
@@ -454,7 +492,10 @@ export default function LaunchCopilot({ onOpenCreate, onNavigate, onOpenChart, s
         {messages.map((m, i) =>
           m.role === "user" ? (
             <div key={i} className="flex justify-end">
-              <div className="max-w-[85%] bg-emerald-500 text-black font-semibold rounded-2xl rounded-br-md px-3 py-2 text-[12px] whitespace-pre-wrap break-words">{m.text}</div>
+              <div className="max-w-[85%] bg-emerald-500 text-black font-semibold rounded-2xl rounded-br-md px-3 py-2 text-[12px] whitespace-pre-wrap break-words">
+                {m.img && <img src={m.img} alt="Your picture" className="mb-1.5 max-h-40 rounded-lg border border-black/20" />}
+                {m.text}
+              </div>
             </div>
           ) : (
             <div key={i} className="flex gap-2">
@@ -574,8 +615,46 @@ export default function LaunchCopilot({ onOpenCreate, onNavigate, onOpenChart, s
           e.preventDefault();
           send();
         }}
-        className="p-2.5 bg-[#040a07] border-t border-emerald-900/70 flex items-end gap-1.5 shrink-0"
+        className="p-2.5 bg-[#040a07] border-t border-emerald-900/70 flex flex-wrap items-end gap-1.5 shrink-0"
+        onPaste={(e) => {
+          const f = [...(e.clipboardData?.files || [])].find((x) => /^image\//.test(x.type));
+          if (f) {
+            e.preventDefault();
+            attach(f);
+          }
+        }}
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={(e) => {
+          const f = [...(e.dataTransfer?.files || [])].find((x) => /^image\//.test(x.type));
+          if (f) {
+            e.preventDefault();
+            attach(f);
+          }
+        }}
       >
+        {(pic || picErr) && (
+          <div className="w-full flex items-center gap-2 pb-1">
+            {pic && (
+              <span className="relative">
+                <img src={pic.url} alt="Attached picture" className="h-12 w-12 object-cover rounded-lg border border-emerald-700" />
+                <button type="button" onClick={() => setPic(null)} title="Remove picture" className="absolute -top-1.5 -right-1.5 bg-black border border-emerald-700 text-white rounded-full p-0.5">
+                  <X className="w-2.5 h-2.5" />
+                </button>
+              </span>
+            )}
+            <span className={`text-[10px] ${picErr ? "text-red-300" : "text-emerald-200/50"}`}>{picErr || "Picture attached: ask about it, or just press send."}</span>
+          </div>
+        )}
+        <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="hidden" onChange={(e) => { attach(e.target.files?.[0]); e.target.value = ""; }} />
+        <button
+          type="button"
+          onClick={() => fileRef.current?.click()}
+          disabled={busy}
+          title="Attach a picture (or paste / drop one)"
+          className="p-2.5 rounded-xl shrink-0 bg-[#08130e] border border-emerald-800/70 text-emerald-300 hover:text-white disabled:opacity-40"
+        >
+          <ImagePlus className="w-3.5 h-3.5" />
+        </button>
         <textarea
           ref={inputRef}
           value={input}
@@ -587,8 +666,8 @@ export default function LaunchCopilot({ onOpenCreate, onNavigate, onOpenChart, s
               send();
             }
           }}
-          placeholder={listening ? "Listening..." : "Ask anything, or paste a token address..."}
-          className="flex-1 resize-none max-h-28 bg-[#08130e] border border-emerald-900/70 focus:border-emerald-400 rounded-xl px-3 py-2 text-[12px] text-white outline-none"
+          placeholder={listening ? "Listening..." : pic ? "Ask about the picture..." : "Ask anything, search the web, or add a picture..."}
+          className="flex-1 min-w-0 resize-none max-h-28 bg-[#08130e] border border-emerald-900/70 focus:border-emerald-400 rounded-xl px-3 py-2 text-[12px] text-white outline-none"
         />
         {canVoice && !busy && (
           <button
@@ -605,7 +684,7 @@ export default function LaunchCopilot({ onOpenCreate, onNavigate, onOpenChart, s
             <Square className="w-3.5 h-3.5" />
           </button>
         ) : (
-          <button type="submit" disabled={!input.trim()} title="Send" className="bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-black p-2.5 rounded-xl shrink-0 transition">
+          <button type="submit" disabled={!input.trim() && !pic} title="Send" className="bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-black p-2.5 rounded-xl shrink-0 transition">
             <Send className="w-3.5 h-3.5" />
           </button>
         )}

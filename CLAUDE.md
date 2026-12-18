@@ -143,7 +143,9 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   (token safety check, coin search, SOL price, page navigation, web search). Needs
   `GEMINI_API_KEY` (free, Google AI Studio), `GROQ_API_KEY` (free, console.groq.com) and/or
   `ANTHROPIC_API_KEY` (paid Claude) on Hostinger. Providers are tried in order Claude → Gemini → Groq;
-  web search uses Gemini's Google Search grounding (free) or Claude's web search tool. Optional
+  web search uses Gemini's Google Search grounding (free) or Claude's web search tool; `read_webpage` opens a public
+  link (public addresses only, never private/internal ones). Visitors can attach a picture (shrunk to 1280px JPEG in the
+  browser): Claude and Gemini read it directly, Groq switches to its vision model (`GROQ_VISION_MODEL`). Optional
   `GEMINI_MODEL`, `GROQ_MODEL`, `COPILOT_MODEL`, `COPILOT_DAILY_LIMIT`.
   Without a key it falls back to the offline answers in `aiKnowledge.js`.
 - The site facts in the route's system prompt and in `aiKnowledge.js` must match the real
