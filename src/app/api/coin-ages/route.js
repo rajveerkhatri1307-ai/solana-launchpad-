@@ -1,8 +1,8 @@
 // Launch dates of exchange-listed coins (CoinGecko ids), for the coin table's Age column.
-// 1. CoinGecko's genesis_date (e.g. Bitcoin 2009-01-03)
-// 2. else CoinPaprika's started_at (matched by symbol and name)
-// Dates never change, so every answer is kept (memory + a file in the temp folder) and each coin is
-// looked up once, one at a time, to stay inside both free APIs' limits. Unknown stays unknown: no guesses.
+// 1. CoinPaprika's started_at, matched by ticker and name (fast: a few coins a second)
+// 2. else CoinGecko's genesis_date (slow: CoinGecko's free plan allows only a few calls a minute)
+// 3. else the first day CoinPaprika has trading data for the coin ("First traded")
+// Dates never change, so every answer is kept (memory + a file in the temp folder). Unknown stays unknown.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -11,10 +11,11 @@ export const dynamic = "force-dynamic";
 
 const FILE = path.join(os.tmpdir(), "pumproyal-coin-ages-v2.json");
 const RETRY_UNKNOWN_MS = 24 * 3600 * 1000;
-const STEP_MS = 4500; // one coin every 4.5 s (CoinGecko's free plan allows ~10-30 calls a minute)
+const CG_STEP_MS = 4500; // CoinGecko: one coin every 4.5 s
+const PAPRIKA_STEP_MS = 250; // CoinPaprika: up to 4 coins a second
 const UA = { "User-Agent": "Mozilla/5.0 (compatible; pumproyal/1.0)", Accept: "application/json" };
 
-const S = (globalThis.__coinAges ||= { ages: {}, loaded: false, queue: [], running: false, paprika: null, paprikaTs: 0, cgPauseUntil: 0 });
+const S = (globalThis.__coinAges ||= { ages: {}, loaded: false, queue: [], running: false, cgQueue: [], cgRunning: false, meta: {}, paprika: null, paprikaTs: 0, cgPauseUntil: 0 });
 
 function load() {
   if (S.loaded) return;
@@ -58,6 +59,7 @@ async function paprikaList() {
   return S.paprika || [];
 }
 
+// returns { t, src } with src "coinpaprika" (launch date) or "first-trade", or null when no match
 async function paprikaDate(symbol, name) {
   const list = await paprikaList();
   const sym = String(symbol || "").toUpperCase();
@@ -79,62 +81,110 @@ async function paprikaDate(symbol, name) {
   return first ? { t: first, src: "first-trade" } : null;
 }
 
-async function lookup(id) {
+async function cgGenesis(id) {
   const cg = await getJson(
     `https://api.coingecko.com/api/v3/coins/${encodeURIComponent(id)}?localization=false&tickers=false&market_data=false&community_data=false&developer_data=false&sparkline=false`
   );
-  const g = ts(cg?.genesis_date);
-  if (g) return { t: g, src: "coingecko" };
-  const p = await paprikaDate(cg?.symbol, cg?.name).catch(() => null);
-  if (p) return p;
-  return { t: null };
+  return { t: ts(cg?.genesis_date), symbol: cg?.symbol, name: cg?.name };
 }
 
+const setAge = (id, t, src) => {
+  S.ages[id] = { t: t || null, src: t ? src : null, at: Date.now() };
+  save();
+};
+
+// Fast pass: CoinPaprika for every coin we know the ticker and name of
 async function work() {
   if (S.running) return;
   S.running = true;
   try {
     while (S.queue.length) {
-      if (Date.now() < S.cgPauseUntil) await new Promise((r) => setTimeout(r, S.cgPauseUntil - Date.now()));
       const id = S.queue.shift();
+      const m = S.meta[id] || {};
+      let p = null;
       try {
-        const r = await lookup(id);
-        S.ages[id] = { t: r.t, src: r.src || null, at: Date.now() };
-        save();
-      } catch (e) {
-        if (e?.status === 429) {
-          S.cgPauseUntil = Date.now() + 60000; // CoinGecko says slow down: wait a minute, then retry this coin
-          S.queue.unshift(id);
-        } else S.ages[id] = { t: null, at: Date.now() };
+        if (m.symbol) p = await paprikaDate(m.symbol, m.name);
+      } catch {}
+      if (p?.src === "coinpaprika") setAge(id, p.t, p.src);
+      else {
+        // no published launch date on CoinPaprika: ask CoinGecko (slow queue); keep its first trade day meanwhile
+        if (p?.t) S.firstTradeFallback = { ...(S.firstTradeFallback || {}), [id]: p.t };
+        if (!S.cgQueue.includes(id)) S.cgQueue.push(id);
+        cgWork();
       }
-      await new Promise((r) => setTimeout(r, STEP_MS));
+      await new Promise((r) => setTimeout(r, PAPRIKA_STEP_MS));
     }
   } finally {
     S.running = false;
   }
 }
 
-export async function GET(req) {
+// Slow pass: CoinGecko's genesis date, one coin every few seconds
+async function cgWork() {
+  if (S.cgRunning) return;
+  S.cgRunning = true;
+  try {
+    while (S.cgQueue.length) {
+      if (Date.now() < S.cgPauseUntil) await new Promise((r) => setTimeout(r, S.cgPauseUntil - Date.now()));
+      const id = S.cgQueue.shift();
+      try {
+        const g = await cgGenesis(id);
+        const fallback = S.firstTradeFallback?.[id];
+        if (g.t) setAge(id, g.t, "coingecko");
+        else if (fallback) setAge(id, fallback, "first-trade");
+        else {
+          // we didn't know its ticker before: try CoinPaprika with CoinGecko's ticker and name
+          const p = g.symbol ? await paprikaDate(g.symbol, g.name).catch(() => null) : null;
+          setAge(id, p?.t, p?.src);
+        }
+      } catch (e) {
+        if (e?.status === 429) {
+          S.cgPauseUntil = Date.now() + 60000; // CoinGecko says slow down: wait a minute, then retry this coin
+          S.cgQueue.unshift(id);
+        } else setAge(id, S.firstTradeFallback?.[id], "first-trade");
+      }
+      await new Promise((r) => setTimeout(r, CG_STEP_MS));
+    }
+  } finally {
+    S.cgRunning = false;
+  }
+}
+
+function answer(list) {
   load();
-  const ids = [...new Set(String(new URL(req.url).searchParams.get("ids") || "").split(","))]
-    .map((s) => s.trim())
-    .filter((s) => /^[a-z0-9-_.]{1,80}$/.test(s))
-    .slice(0, 120);
   const ages = {};
   const firstTrade = [];
   let pending = 0;
-  for (const id of ids) {
+  for (const { id, symbol, name } of list) {
+    if (symbol) S.meta[id] = { symbol, name };
     const a = S.ages[id];
     const stale = a && a.t == null && Date.now() - (a.at || 0) > RETRY_UNKNOWN_MS;
     if (a && !stale) {
       ages[id] = a.t;
       if (a.src === "first-trade") firstTrade.push(id);
+      continue;
     }
-    else {
-      pending++;
-      if (!S.queue.includes(id)) S.queue.push(id);
-    }
+    pending++;
+    if (!S.queue.includes(id) && !S.cgQueue.includes(id)) S.queue.push(id);
   }
   if (S.queue.length) work();
   return Response.json({ ages, firstTrade, pending }, { headers: { "Cache-Control": "no-store" } });
+}
+
+const okId = (s) => /^[a-z0-9-_.]{1,80}$/.test(s);
+
+export async function GET(req) {
+  const ids = [...new Set(String(new URL(req.url).searchParams.get("ids") || "").split(","))].map((s) => s.trim()).filter(okId).slice(0, 150);
+  return answer(ids.map((id) => ({ id })));
+}
+
+// POST { coins: [{ id, symbol, name }] }: the ticker and name let CoinPaprika answer without asking CoinGecko first
+export async function POST(req) {
+  const body = await req.json().catch(() => ({}));
+  const seen = new Set();
+  const list = (Array.isArray(body?.coins) ? body.coins : [])
+    .map((c) => ({ id: String(c?.id || "").trim(), symbol: String(c?.symbol || "").trim().slice(0, 20), name: String(c?.name || "").trim().slice(0, 60) }))
+    .filter((c) => okId(c.id) && !seen.has(c.id) && seen.add(c.id))
+    .slice(0, 150);
+  return answer(list);
 }

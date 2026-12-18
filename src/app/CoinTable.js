@@ -703,9 +703,12 @@ export default function CoinTable({
   const cexIdsKey = useMemo(
     () =>
       (list || [])
-        .slice(0, 100)
-        .map((c) => c?.baseToken?.address || "")
-        .filter((a) => a && a.length < 32 && /^[a-z0-9-_.]+$/.test(a))
+        .slice(0, 150)
+        .filter((c) => {
+          const a = c?.baseToken?.address || "";
+          return a && a.length < 32 && /^[a-z0-9-_.]+$/.test(a);
+        })
+        .map((c) => [c.baseToken.address, c.baseToken.symbol || "", (c.baseToken.name || "").replace(/[,|]/g, " ")].join("|"))
         .join(","),
     [list]
   );
@@ -714,9 +717,15 @@ export default function CoinTable({
     let stop = false;
     let timer = null;
     const ask = () => {
-      const ids = cexIdsKey.split(",").filter((id) => !RESOLVED_AGES_CACHE.has(id));
-      if (!ids.length) return;
-      fetch(`/api/coin-ages?ids=${ids.join(",")}`, { cache: "no-store" })
+      const coins = cexIdsKey
+        .split(",")
+        .map((x) => {
+          const [id, symbol, name] = x.split("|");
+          return { id, symbol, name };
+        })
+        .filter((c) => !RESOLVED_AGES_CACHE.has(c.id));
+      if (!coins.length) return;
+      fetch("/api/coin-ages", { method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store", body: JSON.stringify({ coins }) })
         .then((r) => (r.ok ? r.json() : null))
         .then((d) => {
           if (stop || !d) return;
@@ -728,7 +737,7 @@ export default function CoinTable({
             got[id] = v;
           }
           if (Object.keys(got).length) setResolvedAges((prev) => ({ ...prev, ...got }));
-          if (d.pending > 0) timer = setTimeout(ask, 15000);
+          if (d.pending > 0) timer = setTimeout(ask, 6000);
         })
         .catch(() => {
           if (!stop) timer = setTimeout(ask, 30000);
