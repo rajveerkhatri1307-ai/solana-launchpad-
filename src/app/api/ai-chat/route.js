@@ -564,17 +564,17 @@ function contextBlock(ctx) {
   return `<site_context>\n${lines.join("\n")}\n</site_context>`;
 }
 
-function providers() {
-  const list = [];
-  if (process.env.ANTHROPIC_API_KEY) list.push({ id: "claude", label: "Claude", run: runClaude });
-  if (process.env.GEMINI_API_KEY) list.push({ id: "gemini", label: "Gemini", run: runGemini });
-  if (process.env.GROQ_API_KEY) list.push({ id: "groq", label: "Groq", run: runGroq });
-  return list;
+// Order: paid Claude first when set. Then, for text questions, Groq (answers in ~1-2 s, big free
+// quota) before Gemini; for pictures, Gemini (reads images better) before Groq.
+function providers(withImage) {
+  const claude = process.env.ANTHROPIC_API_KEY ? { id: "claude", label: "Claude", run: runClaude } : null;
+  const gemini = process.env.GEMINI_API_KEY ? { id: "gemini", label: "Gemini", run: runGemini } : null;
+  const groq = process.env.GROQ_API_KEY ? { id: "groq", label: "Groq", run: runGroq } : null;
+  return (withImage ? [claude, gemini, groq] : [claude, groq, gemini]).filter(Boolean);
 }
 
 export async function POST(req) {
-  const chain = providers();
-  if (!chain.length) return Response.json({ nokey: true });
+  if (!providers(false).length) return Response.json({ nokey: true });
 
   const ip = (req.headers.get("x-forwarded-for") || "").split(",")[0].trim() || req.headers.get("x-real-ip") || "anon";
   const limited = allow(ip);
@@ -591,6 +591,7 @@ export async function POST(req) {
     im && typeof im.data === "string" && /^image\/(png|jpeg|webp|gif)$/.test(im.mime || "") && im.data.length < 4_200_000 && /^[A-Za-z0-9+/=]+$/.test(im.data.slice(0, 200))
       ? { mime: im.mime, data: im.data }
       : null;
+  const chain = providers(!!image);
   const enc = new TextEncoder();
 
   const stream = new ReadableStream({
