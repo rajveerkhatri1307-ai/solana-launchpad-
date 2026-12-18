@@ -60,15 +60,17 @@ function subscribeClock(cb) {
 }
 const getNow = () => CLOCK.now || Date.now();
 const getServerNow = () => 0;
-function AgeText({ createdAt, cex }) {
+function AgeText({ createdAt, cex, id }) {
   const now = useSyncExternalStore(subscribeClock, getNow, getServerNow);
   // 0 while the page hydrates: render nothing then, so server and browser HTML match
   if (!now) return "";
   const t = typeof createdAt === "number" ? createdAt : Date.parse(createdAt || "");
-  const title = t > 0 ? `Launched ${new Date(t).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}` : cex && createdAt === 0 ? "Launch date not published" : undefined;
+  const title = t > 0 ? `${FIRST_TRADE_ONLY.has(id) ? "First traded" : "Launched"} ${new Date(t).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}` : cex && createdAt === 0 ? "Launch date not published" : undefined;
   return <span title={title}>{formatAge(createdAt, now, cex)}</span>;
 }
 const RESOLVED_AGES_CACHE = new Map();
+// exchange coins whose age counts from their first trade (no published launch date)
+const FIRST_TRADE_ONLY = new Set();
 
 function copyTextUniversal(text) {
   const value = String(text || "").trim();
@@ -569,7 +571,7 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, show24 = true, cexCols =
       </td>
 
       <td className="py-2.5 px-3 text-left text-white hidden sm:table-cell">
-        <AgeText createdAt={createdAt} cex={addr.length < 32} />
+        <AgeText createdAt={createdAt} cex={addr.length < 32} id={addr} />
       </td>
 
       <td className="py-2.5 px-3 text-left font-medium text-white hidden lg:table-cell">
@@ -720,6 +722,7 @@ export default function CoinTable({
           for (const [id, t] of Object.entries(d.ages || {})) {
             const v = Number(t) > 0 ? Number(t) : 0; // 0 = no source publishes a launch date
             RESOLVED_AGES_CACHE.set(id, v);
+            if (v && (d.firstTrade || []).includes(id)) FIRST_TRADE_ONLY.add(id);
             got[id] = v;
           }
           if (Object.keys(got).length) setResolvedAges((prev) => ({ ...prev, ...got }));

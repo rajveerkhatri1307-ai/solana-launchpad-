@@ -9,7 +9,7 @@ import path from "node:path";
 
 export const dynamic = "force-dynamic";
 
-const FILE = path.join(os.tmpdir(), "pumproyal-coin-ages-v1.json");
+const FILE = path.join(os.tmpdir(), "pumproyal-coin-ages-v2.json");
 const RETRY_UNKNOWN_MS = 24 * 3600 * 1000;
 const STEP_MS = 4500; // one coin every 4.5 s (CoinGecko's free plan allows ~10-30 calls a minute)
 const UA = { "User-Agent": "Mozilla/5.0 (compatible; pumproyal/1.0)", Accept: "application/json" };
@@ -64,12 +64,19 @@ async function paprikaDate(symbol, name) {
   const nm = norm(name);
   const same = list.filter((c) => String(c.symbol || "").toUpperCase() === sym);
   // the same ticker AND the same name; else the best-ranked coin with that ticker whose name matches loosely
+  const ranked = same.filter((c) => c.rank > 0).sort((a, b) => a.rank - b.rank);
   const pick =
     same.find((c) => norm(c.name) === nm) ||
-    same.filter((c) => c.rank > 0 && (norm(c.name).includes(nm) || nm.includes(norm(c.name)))).sort((a, b) => a.rank - b.rank)[0];
+    ranked.find((c) => norm(c.name).includes(nm) || nm.includes(norm(c.name))) ||
+    // a top-300 coin with this ticker (e.g. CoinGecko "USDC" = CoinPaprika "USD Coin"): our list holds only big coins
+    ranked.find((c) => c.rank <= 300);
   if (!pick) return null;
   const d = await getJson(`https://api.coinpaprika.com/v1/coins/${encodeURIComponent(pick.id)}`);
-  return ts(d?.started_at) || null;
+  const started = ts(d?.started_at);
+  if (started) return { t: started, src: "coinpaprika" };
+  // no published launch date: the first day CoinPaprika has trading data for it
+  const first = ts(d?.first_data_at);
+  return first ? { t: first, src: "first-trade" } : null;
 }
 
 async function lookup(id) {
@@ -79,7 +86,7 @@ async function lookup(id) {
   const g = ts(cg?.genesis_date);
   if (g) return { t: g, src: "coingecko" };
   const p = await paprikaDate(cg?.symbol, cg?.name).catch(() => null);
-  if (p) return { t: p, src: "coinpaprika" };
+  if (p) return p;
   return { t: null };
 }
 
@@ -114,16 +121,20 @@ export async function GET(req) {
     .filter((s) => /^[a-z0-9-_.]{1,80}$/.test(s))
     .slice(0, 120);
   const ages = {};
+  const firstTrade = [];
   let pending = 0;
   for (const id of ids) {
     const a = S.ages[id];
     const stale = a && a.t == null && Date.now() - (a.at || 0) > RETRY_UNKNOWN_MS;
-    if (a && !stale) ages[id] = a.t;
+    if (a && !stale) {
+      ages[id] = a.t;
+      if (a.src === "first-trade") firstTrade.push(id);
+    }
     else {
       pending++;
       if (!S.queue.includes(id)) S.queue.push(id);
     }
   }
   if (S.queue.length) work();
-  return Response.json({ ages, pending }, { headers: { "Cache-Control": "no-store" } });
+  return Response.json({ ages, firstTrade, pending }, { headers: { "Cache-Control": "no-store" } });
 }
