@@ -8,8 +8,8 @@ import os from "node:os";
 import path from "node:path";
 
 
-const FILE = path.join(os.tmpdir(), "pumproyal-coin-ages-v3.json");
-const RETRY_UNKNOWN_MS = 24 * 3600 * 1000;
+const FILE = path.join(os.tmpdir(), "pumproyal-coin-ages-v4.json");
+const RETRY_UNKNOWN_MS = 6 * 3600 * 1000;
 const CG_STEP_MS = 2500; // CoinGecko: one coin every 2.5 s (pauses a minute when it says slow down)
 const PAPRIKA_STEP_MS = 250; // CoinPaprika: up to 4 coins a second
 const UA = { "User-Agent": "Mozilla/5.0 (compatible; pumproyal/1.0)", Accept: "application/json" };
@@ -52,7 +52,15 @@ async function getJson(url, ms = 15000) {
 // CoinPaprika's coin list (id, name, symbol, rank), refreshed daily
 async function paprikaList() {
   if (S.paprika && Date.now() - S.paprikaTs < 24 * 3600 * 1000) return S.paprika;
-  const list = await getJson("https://api.coinpaprika.com/v1/coins", 30000);
+  // the full list is a paid endpoint for some addresses (402): then match by the id pattern only
+  if (Date.now() < (S.paprikaListOffUntil || 0)) return [];
+  const list = await getJson("https://api.coinpaprika.com/v1/coins", 30000).catch((e) => {
+    if (e?.message === "402") {
+      S.paprikaListOffUntil = Date.now() + 6 * 3600000;
+      return [];
+    }
+    throw e;
+  });
   if (Array.isArray(list) && list.length) {
     S.paprika = list.filter((c) => c?.id && c.is_active !== false);
     S.paprikaTs = Date.now();
@@ -74,7 +82,7 @@ async function paprikaDate(symbol, name) {
   try {
     return await paprikaLookup(symbol, name);
   } catch (e) {
-    if (e?.message === "402" || e?.status === 429) S.paprikaOffUntil = Date.now() + 3600000; // refused: rest for an hour
+    if (e?.message === "402" || e?.status === 429) S.paprikaOffUntil = Date.now() + 10 * 60000; // refused: rest 10 minutes
     throw e;
   }
 }
@@ -219,7 +227,7 @@ function answer(list) {
     else if (qi < 0 && ci < 0) S.queue.unshift(id);
   }
   if (S.queue.length) work();
-  const diag = { paprikaOff: Date.now() < (S.paprikaOffUntil || 0), paprikaCoins: S.paprika?.length || 0, paprikaOk: S.paprikaOk || 0, paprikaErr: S.paprikaErr || null, fast: S.queue.length, slow: S.cgQueue.length };
+  const diag = { paprikaOff: Date.now() < (S.paprikaOffUntil || 0), paprikaListOff: Date.now() < (S.paprikaListOffUntil || 0), paprikaCoins: S.paprika?.length || 0, paprikaOk: S.paprikaOk || 0, paprikaErr: S.paprikaErr || null, fast: S.queue.length, slow: S.cgQueue.length };
   return Response.json({ ages, firstTrade, pending, diag }, { headers: { "Cache-Control": "no-store" } });
 }
 

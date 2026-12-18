@@ -1,5 +1,6 @@
 "use client";
 
+import { savedCoinAges, lookupCoinAgesInBrowser } from "./browserCoinAges";
 import React, { memo, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Star, BarChart2, BadgeCheck, Copy, Check } from "lucide-react";
 import TokenLogo from "./TokenLogo";
@@ -716,6 +717,25 @@ export default function CoinTable({
     if (!cexIdsKey) return;
     let stop = false;
     let timer = null;
+    const found = (id, t, first) => {
+      RESOLVED_AGES_CACHE.set(id, t);
+      if (first) FIRST_TRADE_ONLY.add(id);
+      setResolvedAges((prev) => ({ ...prev, [id]: t }));
+    };
+    // dates this browser found before show at once
+    const saved = savedCoinAges();
+    const fromSaved = {};
+    for (const x of cexIdsKey.split(",")) {
+      const id = x.split("|")[0];
+      const v = saved[id];
+      if (v?.t && !RESOLVED_AGES_CACHE.get(id)) {
+        RESOLVED_AGES_CACHE.set(id, v.t);
+        if (v.first) FIRST_TRADE_ONLY.add(id);
+        fromSaved[id] = v.t;
+      }
+    }
+    if (Object.keys(fromSaved).length) setResolvedAges((prev) => ({ ...prev, ...fromSaved }));
+    let browserAsked = false;
     const ask = () => {
       const coins = cexIdsKey
         .split(",")
@@ -737,6 +757,12 @@ export default function CoinTable({
             got[id] = v;
           }
           if (Object.keys(got).length) setResolvedAges((prev) => ({ ...prev, ...got }));
+          // what the server couldn't find (yet), this browser looks up itself, with its own free allowance
+          if (!browserAsked) {
+            browserAsked = true;
+            const missing = coins.filter((c) => !(Number(d.ages?.[c.id]) > 0));
+            if (missing.length) lookupCoinAgesInBrowser(missing, found);
+          }
           if (d.pending > 0) timer = setTimeout(ask, 6000);
         })
         .catch(() => {
