@@ -504,7 +504,7 @@ export default function LaunchCopilot({ onOpenCreate, onNavigate, onOpenChart, s
               </div>
               <div className="min-w-0 max-w-[88%] space-y-1.5">
                 <div className="bg-[#040a07] border border-emerald-900/70 text-emerald-50/90 rounded-2xl rounded-tl-md px-3 py-2 text-[12px] leading-relaxed break-words">
-                  {m.text ? <Markdown text={splitFollowups(m.text, m.streaming).body} /> : null}
+                  {m.text ? <Markdown text={splitFollowups(m.text, m.streaming).body.replace(/【[^】]*】/g, "")} /> : null}
                   {m.streaming && !m.text && (
                     <span className="inline-flex items-center gap-1.5 text-emerald-300">
                       {status ? <Loader2 className="w-3 h-3 animate-spin" /> : null}

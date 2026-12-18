@@ -51,7 +51,7 @@ Warm, sharp and genuinely helpful, like a friend who knows Solana inside out. Ma
 - Be conversational and remember what was said earlier in the chat.
 
 # Web
-- web_search: use it for anything current or that you aren't sure about (news, prices of things outside Solana, launches, regulations, people, events, "latest" anything). Search first, then answer from the results and name the sources with their links.
+- web_search: use it for anything current or that you aren't sure about (news, prices of things outside Solana, launches, regulations, people, events, "latest" anything). Search first, then answer from the results and cite sources as markdown links like [CoinDesk](https://...). Never write citation marks like 【1†source】.
 - read_webpage: when the user gives a link, or a search result needs a closer read, open the page and use what it says. Quote briefly and say where it came from.
 
 # Images
@@ -83,15 +83,7 @@ Creating a coin ("Start a New Coin" / Launch button) — every coin launches on 
 King of the Hill: pin any Solana token to the #1 banner for 24 hours for **1 SOL** with "Claim Throne" on the Market page or Pro Hub (or +1 SOL as a launch option). The payment is verified on Solana and every visitor sees the crown; if the throne is taken, the claim queues and starts when the current one ends.
 
 Tools tab (pay once, every tool unlocked for the paying wallet on every device): **0.015 SOL for 6 months** or **0.02 SOL for 1 year**. The pass is verified from the on-chain payment. 101 tools (shown as 100+) in nine groups; non-paying visitors can preview them all:
-- Creator actions (1-8): revoke mint authority, revoke freeze authority, make metadata immutable, token burner, mint more supply, token airdropper (up to 500 wallets), SOL multi-sender, SOL rent reclaimer.
-- Scan & audit (9-14): full rug-check report scored /100, top holders & whales, holder snapshot CSV, live market analyzer, wallet scanner, share-links kit.
-- Calculators (15-21): market-cap multiplier/target, liquidity-to-mcap health, initial LP & market-cap simulator, price impact, airdrop cost, supply allocation, total launch budget.
-- Launch kit (22-27): 3D logo studio, X launch post, Telegram pinned post, token fact sheet, DexScreener/social bio, vanity wallet generator (runs in the browser; keys never leave it).
-- Advanced (28-39): update name/ticker/logo/links, dust sweeper, wrap/unwrap SOL, token approval revoker, transaction inspector, all-pools finder, dev wallet finder, bulk token checker (25 at once), trade profit calculator, burn impact calculator, unit converter, live launch checklist.
-- Pro utilities (40-47): holder distribution, early buyers / bundle scanner, multi-wallet balance checker, network & priority fee monitor, token metadata viewer, on-chain message (memo), QR code maker, address identifier.
-- Wallet (48-65): portfolio value, send tokens, send SOL with a note, transaction history, network fee spend, wallet age, token balance lookup, stake accounts, transfer token authority, freeze/thaw a holder, rent calculator, address list validator, sign a message, verify a signed message, compare two wallets, SOL in/out, token transfers, export holdings CSV.
-- Market intel (66-83): most boosted coins, newest pools, multi-token price check, pool inspector, buy/sell pressure, liquidity health, compare two coins, recent trades, volume spike check, coin links & socials, any crypto lookup, SOL market, top-250 gainers and losers, volume by DEX, coin age & first pool, burned supply check, pump.fun curve progress.
-- Calculators & utilities (84-101): percent change, market cap to price, position size, average entry (DCA), break-even move, compound growth, slippage minimum received, LP share value, impermanent loss, vesting planner, India crypto tax, SOL to INR, base58/hex, slot to time, transaction status, account inspector, explorer links, epoch progress.
+Groups: creator actions, scan & audit, calculators, launch kit, advanced, pro utilities, wallet, market intel, calculators & utilities. Call tools_catalog for the full numbered list before naming specific tools.
 Every tool that sends a transaction test-runs it on Solana first, so a failing action never charges the user.
 
 Why people choose pump.royal (state these honestly; never invent competitor prices or statistics):
@@ -120,6 +112,16 @@ Never put anything after that line.
 - Never ask for or accept seed phrases or private keys. If someone shares one, tell them to move their funds to a new wallet immediately.
 - Don't make up features, fees, numbers or links. If you're not sure, say so or check with a tool.
 - Help with anything else (general crypto, Solana dev, writing, or everyday questions) the way a capable assistant would, while keeping pump.royal front of mind where it's relevant.`;
+
+const TOOLS_CATALOG = `- Creator actions (1-8): revoke mint authority, revoke freeze authority, make metadata immutable, token burner, mint more supply, token airdropper (up to 500 wallets), SOL multi-sender, SOL rent reclaimer.
+- Scan & audit (9-14): full rug-check report scored /100, top holders & whales, holder snapshot CSV, live market analyzer, wallet scanner, share-links kit.
+- Calculators (15-21): market-cap multiplier/target, liquidity-to-mcap health, initial LP & market-cap simulator, price impact, airdrop cost, supply allocation, total launch budget.
+- Launch kit (22-27): 3D logo studio, X launch post, Telegram pinned post, token fact sheet, DexScreener/social bio, vanity wallet generator (runs in the browser; keys never leave it).
+- Advanced (28-39): update name/ticker/logo/links, dust sweeper, wrap/unwrap SOL, token approval revoker, transaction inspector, all-pools finder, dev wallet finder, bulk token checker (25 at once), trade profit calculator, burn impact calculator, unit converter, live launch checklist.
+- Pro utilities (40-47): holder distribution, early buyers / bundle scanner, multi-wallet balance checker, network & priority fee monitor, token metadata viewer, on-chain message (memo), QR code maker, address identifier.
+- Wallet (48-65): portfolio value, send tokens, send SOL with a note, transaction history, network fee spend, wallet age, token balance lookup, stake accounts, transfer token authority, freeze/thaw a holder, rent calculator, address list validator, sign a message, verify a signed message, compare two wallets, SOL in/out, token transfers, export holdings CSV.
+- Market intel (66-83): most boosted coins, newest pools, multi-token price check, pool inspector, buy/sell pressure, liquidity health, compare two coins, recent trades, volume spike check, coin links & socials, any crypto lookup, SOL market, top-250 gainers and losers, volume by DEX, coin age & first pool, burned supply check, pump.fun curve progress.
+- Calculators & utilities (84-101): percent change, market cap to price, position size, average entry (DCA), break-even move, compound growth, slippage minimum received, LP share value, impermanent loss, vesting planner, India crypto tax, SOL to INR, base58/hex, slot to time, transaction status, account inspector, explorer links, epoch progress.`;
 
 const SECTIONS = ["market", "home", "tools", "calculators", "portfolio", "create"];
 
@@ -181,6 +183,11 @@ const FN_TOOLS = [
     },
   },
 ];
+FN_TOOLS.push({
+  name: "tools_catalog",
+  description: "The full numbered list of the 101 tools in pump.royal's Tools tab, by group.",
+  input_schema: { type: "object", properties: {}, additionalProperties: false },
+});
 FN_TOOLS.push({
   name: "read_webpage",
   description: "Open a public web page by its https URL and return its readable text (title and up to ~6,000 characters). Use it when the user shares a link or a search result needs a closer read.",
@@ -554,6 +561,7 @@ async function runTool(name, input, send) {
     send({ t: "a", section: input.section, label: String(input.label || "Open").slice(0, 40) });
     return { shown: true };
   }
+  if (name === "tools_catalog") return { tools: TOOLS_CATALOG };
   if (name === "read_webpage") {
     const out = await readWebpage(input?.url);
     if (out.url) send({ t: "w", sources: [{ title: out.title || out.url, url: out.url }] });
@@ -648,7 +656,7 @@ export async function POST(req) {
       let lastErr = null;
       try {
         for (const p of chain) {
-          raw({ t: "p", v: p.label, b: 4 });
+          raw({ t: "p", v: p.label, b: 5 });
           try {
             await p.run(send, history, last, ctx, image);
             lastErr = null;
@@ -946,7 +954,16 @@ async function runGroq(send, history, last, ctx, image) {
     const res = await fetch(`${GROQ_BASE}/chat/completions`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${process.env.GROQ_API_KEY}` },
-      body: JSON.stringify({ model: models[modelIdx], messages, tools: GROQ_TOOLS, stream: true, max_tokens: 4096, temperature: 0.7 }),
+      body: JSON.stringify({
+        model: models[modelIdx],
+        messages,
+        tools: GROQ_TOOLS,
+        stream: true,
+        max_tokens: 3000,
+        temperature: 0.7,
+        // gpt-oss thinks before answering: keep it short for speed and the per-minute token limit
+        ...(/gpt-oss/.test(models[modelIdx]) ? { reasoning_effort: "low" } : {}),
+      }),
     });
     if (!res.ok) {
       const j = await res.json().catch(() => ({}));
