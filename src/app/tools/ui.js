@@ -1,5 +1,6 @@
 "use client";
 
+import CopyText from "../CopyText";
 import React, { createContext, useContext, useEffect, useState } from "react";
 import { ExternalLink, Loader2 } from "lucide-react";
 
@@ -61,9 +62,9 @@ export function Result({ state }) {
       <div className="text-[11px] text-emerald-200 bg-emerald-500/10 border border-emerald-500/30 rounded-lg p-2 space-y-1">
         <p className="font-bold">{state.text}</p>
         {state.sig && (
-          <a href={`https://solscan.io/tx/${state.sig}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-emerald-400 hover:text-white">
-            View on Solscan <ExternalLink className="w-3 h-3" />
-          </a>
+          <CopyText value={state.sig} title="Copy transaction ID" className="inline-flex items-center gap-1 text-emerald-400 hover:text-white">
+            Copy transaction ID
+          </CopyText>
         )}
       </div>
     );

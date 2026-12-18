@@ -522,9 +522,9 @@ export default function CreatedCoinsPage({ onOpenCreate, onChart }) {
                           </button>
                         )}
                         {cv.graduated && (
-                          <a href="https://lock.jup.ag" target="_blank" rel="noreferrer" className="text-[11px] font-bold text-emerald-300 underline">
-                            Claim your {CREATOR_SHARE_PCT}% →
-                          </a>
+                          <span className="text-[11px] font-bold text-emerald-300">
+                            Your {CREATOR_SHARE_PCT}% is released: claim it in Jupiter Lock
+                          </span>
                         )}
                         {claimMsg[c.mint] && <span className="text-[10px] text-emerald-200/70">{claimMsg[c.mint]}</span>}
                       </div>

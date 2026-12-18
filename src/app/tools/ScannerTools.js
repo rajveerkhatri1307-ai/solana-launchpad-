@@ -1,5 +1,6 @@
 "use client";
 
+import CopyText from "../CopyText";
 import React, { useState } from "react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { ShieldCheck, Users, Download, LineChart, Wallet, Link2, Copy, Check, CheckCircle2, XCircle, MinusCircle } from "lucide-react";
@@ -81,9 +82,9 @@ export default function ScannerTools() {
             <div className="bg-[#040a07] rounded-lg p-2 max-h-56 overflow-y-auto space-y-0.5 font-mono text-[10.5px]">
               {holders.map((h, i) => (
                 <div key={h.account} className="flex justify-between gap-2">
-                  <a href={`https://solscan.io/account/${h.owner || h.account}`} target="_blank" rel="noreferrer" className="text-emerald-200/80 hover:text-white">
+                  <CopyText value={h.owner || h.account} className="text-emerald-200/80 hover:text-white">
                     #{i + 1} {short(h.owner || h.account)}
-                  </a>
+                  </CopyText>
                   <b className={h.pct > 10 ? "text-yellow-300" : "text-white"}>{h.pct.toFixed(2)}%</b>
                 </div>
               ))}
@@ -142,7 +143,7 @@ export default function ScannerTools() {
               <div className="max-h-36 overflow-y-auto font-mono text-[10.5px] space-y-0.5">
                 {holdings.tokens.slice(0, 50).map((t) => (
                   <div key={t.mint} className="flex justify-between gap-2">
-                    <a href={`https://solscan.io/token/${t.mint}`} target="_blank" rel="noreferrer" className="text-emerald-200/80 hover:text-white">{short(t.mint)}</a>
+                    <CopyText value={t.mint} className="text-emerald-200/80 hover:text-white">{short(t.mint)}</CopyText>
                     <span className="text-white">{Number(t.amount).toLocaleString("en-US", { maximumFractionDigits: 4 })}</span>
                   </div>
                 ))}
@@ -153,6 +154,7 @@ export default function ScannerTools() {
 
         <ToolCard n={14} icon={Link2} title="Share Links Kit" desc="Ready-to-post links for the token on Solscan, DexScreener, Birdeye and Jupiter.">
           {[
+            ["pump.royal chart", `${typeof window !== "undefined" ? window.location.origin : ""}/?coin=${cleanCa}`],
             ["Solscan", `https://solscan.io/token/${cleanCa}`],
             ["DexScreener", `https://dexscreener.com/solana/${cleanCa}`],
             ["Birdeye", `https://birdeye.so/token/${cleanCa}?chain=solana`],

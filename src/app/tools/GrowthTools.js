@@ -58,7 +58,7 @@ export default function GrowthTools() {
     ...safety.map((s) => `✅ ${s}`),
     "",
     `CA: ${cleanCa}`,
-    `Chart: https://dexscreener.com/solana/${cleanCa}`,
+    `Chart: ${typeof window !== "undefined" ? window.location.origin : ""}/?coin=${cleanCa}`,
     "",
     `#Solana #Memecoin $${cleanSym}`,
   ].join("\n");
@@ -69,8 +69,7 @@ export default function GrowthTools() {
     cleanCa,
     ...(safety.length || supplyTxt ? ["", "🛡️ Verified on-chain:", ...safety.map((s) => `• ${s}`), ...(supplyTxt ? [`• Supply: ${supplyTxt}`] : [])] : []),
     "",
-    `📊 Chart: https://dexscreener.com/solana/${cleanCa}`,
-    `💱 Buy: https://jup.ag/swap/SOL-${cleanCa}`,
+    `📊 Chart: ${typeof window !== "undefined" ? window.location.origin : ""}/?coin=${cleanCa}`,
   ].join("\n");
   const litepaper = [
     `PROJECT: ${coin} ($${cleanSym})`,

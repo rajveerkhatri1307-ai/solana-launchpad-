@@ -1,5 +1,6 @@
 "use client";
 
+import CopyText from "../CopyText";
 import React, { useEffect, useState } from "react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { PieChart, Radar, Wallet, Activity, FileSearch, MessageSquare, QrCode, Fingerprint, ExternalLink, Download } from "lucide-react";
@@ -22,9 +23,9 @@ const Bar = ({ pct, cls = "bg-emerald-500" }) => (
   </div>
 );
 const acct = (a) => (
-  <a href={`https://solscan.io/account/${a}`} target="_blank" rel="noreferrer" className="text-emerald-400 hover:text-white">
+  <CopyText value={a} className="text-emerald-400 hover:text-white">
     {short(a)}
-  </a>
+  </CopyText>
 );
 
 export default function ProUtilityTools() {
@@ -220,9 +221,9 @@ export default function ProUtilityTools() {
                 </>
               )}
               {[mv.json?.external_url || mv.json?.extensions?.website, mv.json?.extensions?.twitter, mv.json?.extensions?.telegram, mv.meta?.uri].filter(Boolean).map((u) => (
-                <a key={u} href={u} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-emerald-400 hover:text-white truncate">
-                  <ExternalLink className="w-3 h-3 shrink-0" /> <span className="truncate">{u}</span>
-                </a>
+                <CopyText key={u} value={u} className="flex items-center gap-1 text-emerald-400 hover:text-white truncate">
+                  <span className="truncate">{u}</span>
+                </CopyText>
               ))}
             </Box>
           )}
@@ -293,9 +294,6 @@ export default function ProUtilityTools() {
               {idOut.lines.map(([k, v]) => (
                 <Row key={k} k={k} v={/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(v) ? acct(v) : v} />
               ))}
-              <a href={`https://solscan.io/account/${idAddr.trim()}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-emerald-400 hover:text-white pt-1">
-                Open on Solscan <ExternalLink className="w-3 h-3" />
-              </a>
             </Box>
           )}
         </ToolCard>

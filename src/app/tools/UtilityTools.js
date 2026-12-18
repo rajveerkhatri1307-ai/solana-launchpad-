@@ -1,5 +1,6 @@
 "use client";
 
+import CopyText from "../CopyText";
 import React, { useState } from "react";
 import { useConnection } from "@solana/wallet-adapter-react";
 import { Percent, ArrowRightLeft, ShieldAlert, Layers3, Target, Sprout, SlidersHorizontal, PieChart, Waves, CalendarRange, Landmark, IndianRupee, Binary, Timer, FileCheck2, Boxes, ExternalLink, Hourglass } from "lucide-react";
@@ -258,7 +259,7 @@ export default function UtilityTools() {
           )}
         </ToolCard>
 
-        <ToolCard n={100} icon={ExternalLink} title="Explorer Links" desc="Open any address, token or transaction on every major Solana explorer.">
+        <ToolCard n={100} icon={ExternalLink} title="Explorer Links" desc="Ready-to-copy links for any address, token or transaction on every major Solana explorer.">
           {F("ex", "Address, token CA or transaction signature")}
           {(isTx || isAddr) && (
             <Box>
@@ -277,7 +278,7 @@ export default function UtilityTools() {
                     ["Birdeye", `https://birdeye.so/token/${explorer}?chain=solana`],
                   ]
               ).map(([label, url]) => (
-                <Row key={label} k={label} v={<a href={url} target="_blank" rel="noreferrer" className="text-emerald-400 hover:text-white">Open ↗</a>} />
+                <Row key={label} k={label} v={<CopyText value={url} className="text-emerald-400 hover:text-white">Copy link</CopyText>} />
               ))}
             </Box>
           )}

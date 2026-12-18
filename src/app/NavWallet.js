@@ -91,7 +91,6 @@ export default function NavWallet({ onMyCoins }) {
               keep: true,
             },
             { icon: Coins, label: "My Coins", run: () => onMyCoins && onMyCoins() },
-            { icon: ExternalLink, label: "View on Solscan", run: () => window.open(`https://solscan.io/account/${addr}`, "_blank", "noopener") },
             { icon: RefreshCw, label: "Change wallet", run: () => setVisible(true) },
             { icon: LogOut, label: "Disconnect", run: () => disconnect().catch(() => {}), danger: true },
           ].map((it) => (

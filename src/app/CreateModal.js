@@ -1,5 +1,6 @@
 "use client";
 
+import CopyText from "./CopyText";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import LiveCoinPreview from "./LiveCoinPreview";
 import { getTreasuryPubkey as getSiteTreasury } from "./treasury";
@@ -390,15 +391,12 @@ export default function CreateModal({ onClose, onOpenMyCoins }) {
               </button>
             )}
             <div className="flex items-center justify-center gap-2 pt-2">
-              <a
-                href={`https://solscan.io/tx/${txSig}`}
-                target="_blank"
-                rel="noreferrer"
+              <CopyText
+                value={txSig}
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#040a07] border border-emerald-700 text-emerald-300 text-xs font-bold"
               >
-                <span>View on Solscan</span>
-                <ExternalLink className="w-3.5 h-3.5" />
-              </a>
+                Copy transaction ID
+              </CopyText>
               <button
                 type="button"
                 onClick={onClose}

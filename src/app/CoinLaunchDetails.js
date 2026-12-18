@@ -1,5 +1,6 @@
 "use client";
 
+import CopyText from "./CopyText";
 import React, { useCallback, useEffect, useState } from "react";
 import { CheckCircle2, XCircle, HelpCircle, ExternalLink, Users, BarChart2, RefreshCw, Wallet } from "lucide-react";
 import AnalyzerChart from "./AnalyzerChart";
@@ -255,9 +256,9 @@ export default function CoinLaunchDetails({ mint, name, symbol, logoUrl, onOpenA
               const tag = h.owner && (h.owner === poolAddr || h.owner === pool?.pairAddress) ? "Liquidity pool" : h.owner && (h.owner === curvePool || h.owner === DBC_POOL_AUTHORITY) ? "Bonding curve" : "";
               return (
                 <div key={h.account || i} className="py-1.5 flex items-center justify-between gap-2 text-[11px] border-b border-emerald-950/60">
-                  <a href={`https://solscan.io/account/${h.owner}`} target="_blank" rel="noreferrer" className="min-w-0 font-mono text-emerald-200/80 hover:text-white truncate">
+                  <CopyText value={h.owner} title="Copy wallet address" className="min-w-0 font-mono text-emerald-200/80 hover:text-white truncate">
                     #{i + 1} {short(h.owner)} {tag && <span className="ml-1 font-sans text-[9px] text-emerald-400">{tag}</span>}
-                  </a>
+                  </CopyText>
                   <b className="text-white shrink-0">{Number(h.pct).toFixed(2)}%</b>
                 </div>
               );
@@ -268,10 +269,6 @@ export default function CoinLaunchDetails({ mint, name, symbol, logoUrl, onOpenA
 
       {!hideLinks && <div className="flex flex-wrap gap-1.5">
         {dammPool && <LinkBtn href={`https://app.meteora.ag/dammv2/${dammPool}`}>View on Meteora</LinkBtn>}
-        {!dammPool && curvePool && <LinkBtn href={`https://solscan.io/account/${curvePool}`}>Meteora curve pool</LinkBtn>}
-        <LinkBtn href={`https://solscan.io/token/${mint}`}>Solscan</LinkBtn>
-        <LinkBtn href={`https://dexscreener.com/solana/${mint}`}>DexScreener</LinkBtn>
-        {jup?.ok && <LinkBtn href={`https://jup.ag/swap/SOL-${mint}`}>Trade on Jupiter</LinkBtn>}
       </div>}
     </div>
   );

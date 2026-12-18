@@ -397,16 +397,20 @@ export default function HubCallouts({ coins = [], onChart }) {
                 >
                   {copied === a ? <Check className="w-2.5 h-2.5" /> : <Copy className="w-2.5 h-2.5" />} CA
                 </button>
-                <a
-                  href={`https://x.com/intent/tweet?text=${encodeURIComponent(`$${c.baseToken.symbol}: ${item.sig[0]?.text || "called"}\n${typeof window !== "undefined" ? window.location.origin : ""}/?coin=${a}`)}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={(e) => e.stopPropagation()}
-                  title="Share on X"
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    const url = `${window.location.origin}/?coin=${a}`;
+                    const text = `$${c.baseToken.symbol}: ${item.sig[0]?.text || "called"}`;
+                    if (navigator.share) navigator.share({ title: `$${c.baseToken.symbol}`, text, url }).catch(() => {});
+                    else navigator.clipboard?.writeText(`${text}\n${url}`);
+                  }}
+                  title="Share"
                   className="p-0.5 rounded bg-[#08130e] border border-emerald-900/70 text-emerald-300 shrink-0"
                 >
                   <Share2 className="w-2.5 h-2.5" />
-                </a>
+                </button>
               </div>
             </div>
           );

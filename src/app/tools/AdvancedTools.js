@@ -1,5 +1,6 @@
 "use client";
 
+import CopyText from "../CopyText";
 import React, { useState } from "react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import {
@@ -302,9 +303,9 @@ export default function AdvancedTools() {
                 <Row key={t.owner + t.mint} k={`${t.symbol} ${short(t.owner)}`} v={`${t.delta > 0 ? "+" : ""}${fmt(t.delta, 4)}`} cls={t.delta > 0 ? "text-emerald-400" : "text-red-300"} />
               ))}
               <p className="text-emerald-200/50">Programs: {txInfo.programs.map((p) => (p.length > 20 ? short(p) : p)).join(", ")}</p>
-              <a href={solscan("tx", txInfo.sig)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-emerald-400 hover:text-white">
-                Open on Solscan <ExternalLink className="w-3 h-3" />
-              </a>
+              <CopyText value={txInfo.sig} className="inline-flex items-center gap-1 text-emerald-400 hover:text-white">
+                Copy transaction ID
+              </CopyText>
             </Box>
           )}
         </ToolCard>
@@ -319,7 +320,7 @@ export default function AdvancedTools() {
           {pools?.length > 0 && (
             <div className="bg-[#040a07] rounded-lg p-2 space-y-1.5 max-h-52 overflow-y-auto text-[11px]">
               {pools.map((p) => (
-                <a key={p.pair} href={p.url} target="_blank" rel="noreferrer" className="block hover:bg-emerald-950/50 rounded p-1">
+                <CopyText key={p.pair} value={p.pair} title="Copy pool address" className="block hover:bg-emerald-950/50 rounded p-1">
                   <div className="flex justify-between">
                     <span className="text-white font-bold capitalize">{p.dex} <span className="text-emerald-200/50">/{p.quote}</span></span>
                     <span className="text-emerald-300 font-bold">{usd(p.liquidityUsd, 0)}</span>
@@ -328,7 +329,7 @@ export default function AdvancedTools() {
                     <span>{short(p.pair)}</span>
                     <span>Vol 24h {usd(p.volume24, 0)}</span>
                   </div>
-                </a>
+                </CopyText>
               ))}
             </div>
           )}
@@ -343,7 +344,7 @@ export default function AdvancedTools() {
           {(results.dev?.error || results.dev?.status) && <Result state={results.dev} />}
           {dev && (
             <Box>
-              <Row k="Creator" v={<a className="text-emerald-400 hover:text-white" href={solscan("account", dev.creator)} target="_blank" rel="noreferrer">{short(dev.creator)}</a>} />
+              <Row k="Creator" v={<CopyText value={dev.creator} className="text-emerald-400 hover:text-white">{short(dev.creator)}</CopyText>} />
               <Row k="Created" v={dev.createdAt ? dev.createdAt.toLocaleString() : "—"} />
               <Row k="Dev still holds" v={`${dev.held} (${dev.heldPct.toFixed(2)}%)`} cls={dev.heldPct > 10 ? "text-yellow-300" : "text-emerald-400"} />
               <Row k="Dev SOL balance" v={`${fmt(dev.sol, 3)} SOL`} />

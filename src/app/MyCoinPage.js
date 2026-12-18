@@ -22,7 +22,6 @@ const solFmt = (n, d = 3) => (Number(n) > 0 ? `${Number(n).toLocaleString("en-US
 
 export function meteoraLink(cv) {
   if (cv?.graduated && cv.dammPool) return { href: `https://app.meteora.ag/dammv2/${cv.dammPool}`, label: "View on Meteora" };
-  if (cv?.pool) return { href: `https://solscan.io/account/${cv.pool}`, label: "Meteora curve pool" };
   return null;
 }
 
@@ -106,7 +105,6 @@ export default function MyCoinPage({ coin, cv, solUsd, held, isCreator, onBack, 
         </div>
         <div className="flex flex-wrap gap-2 lg:justify-end">
           {mtr && <LinkBtn href={mtr.href} primary>{mtr.label}</LinkBtn>}
-          <LinkBtn href={`https://jup.ag/swap/SOL-${mint}`}>Trade on Jupiter</LinkBtn>
           <button type="button" onClick={() => onChart?.({ pairAddress: cv?.dammPool || cv?.pool || mint, baseToken: { address: mint, name: coin.name || "Solana Token", symbol: coin.symbol || "SPL" }, info: { imageUrl: coin.logoUrl || "" } })} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#040a07] border border-emerald-800 text-emerald-300 hover:text-white text-[11px] font-black">
             <BarChart2 className="w-3.5 h-3.5" /> Analyzer
           </button>
@@ -182,9 +180,7 @@ export default function MyCoinPage({ coin, cv, solUsd, held, isCreator, onBack, 
               <span className="text-[10px] text-emerald-200/55 block">Your free {CREATOR_SHARE_PCT}% of supply</span>
               <b className="text-sm text-white">{cv.graduated ? "Released: claim on Jupiter Lock" : "Unlocks at graduation"}</b>
               {cv.graduated ? (
-                <a href="https://lock.jup.ag" target="_blank" rel="noreferrer" className="block text-center w-full px-3 py-1.5 rounded-lg bg-yellow-500 hover:bg-yellow-400 text-black font-black text-[11px]">
-                  Claim {CREATOR_SHARE_PCT}% on lock.jup.ag
-                </a>
+                <div className="text-[10px] text-emerald-200/60">Claim it in Jupiter Lock with this wallet.</div>
               ) : (
                 <div className="text-[10px] text-emerald-200/45">{(cv.supply * CREATOR_SHARE_PCT / 100).toLocaleString("en-US")} tokens reserved for you</div>
               )}
@@ -202,25 +198,16 @@ export default function MyCoinPage({ coin, cv, solUsd, held, isCreator, onBack, 
         <button type="button" onClick={() => copy(pageUrl, "link")} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#040a07] border border-emerald-800 text-emerald-300 font-bold text-[11px]">
           {copied === "link" ? <Check className="w-3 h-3" /> : <Link2 className="w-3 h-3" />} {copied === "link" ? "Copied" : "Copy chart link"}
         </button>
-        <a
-          href={`https://x.com/intent/post?text=${encodeURIComponent(shareText)}&url=${encodeURIComponent(pageUrl)}`}
-          target="_blank"
-          rel="noreferrer"
+        <button
+          type="button"
+          onClick={() => (navigator.share ? navigator.share({ title: coin.name || "My coin", text: shareText, url: pageUrl }).catch(() => {}) : copy(`${shareText} ${pageUrl}`, "post"))}
           className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#040a07] border border-emerald-800 text-emerald-300 font-bold text-[11px]"
         >
-          Post on X
-        </a>
-        <a
-          href={`https://t.me/share/url?url=${encodeURIComponent(pageUrl)}&text=${encodeURIComponent(shareText)}`}
-          target="_blank"
-          rel="noreferrer"
-          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#040a07] border border-emerald-800 text-emerald-300 font-bold text-[11px]"
-        >
-          Share on Telegram
-        </a>
-        <span className="flex-1" />
-        <LinkBtn href={`https://dexscreener.com/solana/${mint}`}>DexScreener</LinkBtn>
-        <LinkBtn href={`https://solscan.io/token/${mint}`}>Solscan</LinkBtn>
+          {copied === "post" ? <Check className="w-3 h-3" /> : <Share2 className="w-3 h-3" />} {copied === "post" ? "Copied" : "Share (X, Telegram, WhatsApp…)"}
+        </button>
+        <button type="button" onClick={() => copy(mint, "ca")} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#040a07] border border-emerald-800 text-emerald-300 font-bold text-[11px]">
+          {copied === "ca" ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />} {copied === "ca" ? "Copied" : "Copy contract address"}
+        </button>
       </div>
 
       {/* Chart, wallet checklist, holders */}

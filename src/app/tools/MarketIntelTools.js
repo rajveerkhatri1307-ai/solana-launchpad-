@@ -1,5 +1,6 @@
 "use client";
 
+import CopyText from "../CopyText";
 import React, { useState } from "react";
 import { useConnection } from "@solana/wallet-adapter-react";
 import { Flame, Sparkle, Tags, Microscope, Scale, Droplet, Columns2, ScrollText, Zap, Link2, Globe, Sun, TrendingUp, TrendingDown, Building2, Clock, Trash2, Gauge } from "lucide-react";
@@ -24,9 +25,9 @@ const Row = ({ k, v, cls = "text-white" }) => (
   </div>
 );
 const Acct = ({ a, label }) => (
-  <a href={`https://solscan.io/account/${a}`} target="_blank" rel="noreferrer" className="text-emerald-400 hover:text-white">
+  <CopyText value={a} className="text-emerald-400 hover:text-white">
     {label || short(a)}
-  </a>
+  </CopyText>
 );
 
 export default function MarketIntelTools() {
@@ -164,7 +165,7 @@ export default function MarketIntelTools() {
                   <span className={t.side === "BUY" ? "text-emerald-300 font-bold" : "text-red-300 font-bold"}>{t.side}</span>
                   <span className="text-white">{usd(t.usd)}</span>
                   <span className="text-emerald-200/70">{price(t.price)}</span>
-                  {t.wallet ? <Acct a={t.wallet} /> : <a href={`https://solscan.io/tx/${t.tx}`} target="_blank" rel="noreferrer" className="text-emerald-400 hover:text-white">tx</a>}
+                  {t.wallet ? <Acct a={t.wallet} /> : <CopyText value={t.tx} title="Copy transaction ID" className="text-emerald-400 hover:text-white">tx</CopyText>}
                   <span className="text-emerald-200/50">{ago(t.time)}</span>
                 </div>
               ))}
@@ -193,7 +194,7 @@ export default function MarketIntelTools() {
           {main && (
             <Box>
               {[...(main.info?.websites || []).map((w) => ({ label: w.label || "Website", url: w.url })), ...(main.info?.socials || []).map((s) => ({ label: s.type, url: s.url }))].map((l, i) => (
-                <Row key={i} k={l.label} v={<a href={l.url} target="_blank" rel="noreferrer" className="text-emerald-400 hover:text-white">{l.url}</a>} />
+                <Row key={i} k={l.label} v={<CopyText value={l.url} className="text-emerald-400 hover:text-white break-all">{l.url}</CopyText>} />
               ))}
               {!main.info?.websites?.length && !main.info?.socials?.length && <p className="text-emerald-200/60">No links listed for this coin.</p>}
             </Box>

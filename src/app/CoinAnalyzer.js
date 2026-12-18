@@ -1,5 +1,6 @@
 "use client";
 
+import CopyText from "./CopyText";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft, Star, Copy, Check, ExternalLink, ShieldCheck, ShieldAlert, Activity, Users, Layers,
@@ -334,16 +335,6 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
             <button type="button" onClick={share} title="Share" className="p-2 rounded-lg bg-[#06100b] border border-emerald-900/70 text-emerald-200 hover:text-white">
               {copied === "share" ? <Check className="w-4 h-4" /> : <Share2 className="w-4 h-4" />}
             </button>
-            {explorerUrl(chain, "token", addr) && (
-              <a href={explorerUrl(chain, "token", addr)} target="_blank" rel="noopener noreferrer" className="px-2.5 py-1.5 rounded-lg bg-[#06100b] border border-emerald-900/70 text-[11px] font-bold text-emerald-200 hover:text-white">
-                {isSolana ? "Solscan" : "Explorer"}
-              </a>
-            )}
-            {(main?.url || (otherChain && activePool)) && (
-              <a href={main?.url || `https://dexscreener.com/${chain}/${activePool}`} target="_blank" rel="noopener noreferrer" className="hidden sm:inline px-2.5 py-1.5 rounded-lg bg-[#06100b] border border-emerald-900/70 text-[11px] font-bold text-emerald-200 hover:text-white">
-                DexScreener
-              </a>
-            )}
           </div>
         </div>
       </header>
@@ -583,10 +574,10 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
                       return (
                         <div key={h.account} className="text-[10px] font-mono">
                           <div className="flex justify-between">
-                            <a href={`https://solscan.io/account/${h.owner || h.account}`} target="_blank" rel="noopener noreferrer" className="text-emerald-200/80 hover:text-white">
+                            <CopyText value={h.owner || h.account} title="Copy wallet address" className="text-emerald-200/80 hover:text-white">
                               {i + 1}. {short(h.owner || h.account)}
                               {isPool && <span className="ml-1 px-1 rounded bg-sky-500/20 text-sky-300">pool/program</span>}
-                            </a>
+                            </CopyText>
                             <span className="text-white">{h.pct.toFixed(2)}%</span>
                           </div>
                           <div className="h-1 rounded-full bg-[#030806] overflow-hidden">
@@ -686,9 +677,9 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
                   {[...(main.info.websites || []).map((w) => ({ label: w.label || "Website", url: w.url })), ...(main.info.socials || []).map((s) => ({ label: s.type, url: s.url }))]
                     .filter((l) => /^https?:\/\//.test(l.url || ""))
                     .map((l) => (
-                      <a key={l.url} href={l.url} target="_blank" rel="noopener noreferrer" className="px-2 py-1 rounded-lg bg-[#030806] border border-emerald-900/60 text-[10px] font-bold text-emerald-200 hover:text-white capitalize">
+                      <CopyText key={l.url} value={l.url} title={`Copy ${l.url}`} className="px-2 py-1 rounded-lg bg-[#030806] border border-emerald-900/60 text-[10px] font-bold text-emerald-200 hover:text-white capitalize">
                         {l.label}
-                      </a>
+                      </CopyText>
                     ))}
                 </div>
               </Card>

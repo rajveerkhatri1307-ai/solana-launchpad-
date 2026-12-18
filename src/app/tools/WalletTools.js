@@ -1,5 +1,6 @@
 "use client";
 
+import CopyText from "../CopyText";
 import React, { useState } from "react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { Briefcase, Send, Coins, History, Receipt, CalendarClock, Search, Layers, KeyRound, Snowflake, Database, ListChecks, PenLine, BadgeCheck, GitCompare, ArrowLeftRight, Repeat, FileDown } from "lucide-react";
@@ -20,14 +21,14 @@ const Row = ({ k, v, cls = "text-white" }) => (
   </div>
 );
 const Tx = ({ sig }) => (
-  <a href={`https://solscan.io/tx/${sig}`} target="_blank" rel="noreferrer" className="text-emerald-400 hover:text-white font-mono">
+  <CopyText value={sig} title="Copy transaction ID" className="text-emerald-400 hover:text-white font-mono">
     {short(sig)}
-  </a>
+  </CopyText>
 );
 const Acct = ({ a }) => (
-  <a href={`https://solscan.io/account/${a}`} target="_blank" rel="noreferrer" className="text-emerald-400 hover:text-white font-mono">
+  <CopyText value={a} title="Copy address" className="text-emerald-400 hover:text-white font-mono">
     {short(a)}
-  </a>
+  </CopyText>
 );
 
 export default function WalletTools() {

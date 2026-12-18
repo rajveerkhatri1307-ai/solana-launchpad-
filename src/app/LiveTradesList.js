@@ -1,8 +1,9 @@
 "use client";
+import CopyText from "./CopyText";
 import { gtJson as gtQueue, GT_PRIORITY } from "./gtBrowser";
 
 import React, { useEffect, useState } from "react";
-import { ExternalLink } from "lucide-react";
+import { Copy } from "lucide-react";
 import { formatExactPrice } from "./chartHelpers";
 import { gtTradePrice, sameAddr } from "./sparkMath";
 import { explorerUrl, chainLabel } from "./chains";
@@ -120,9 +121,9 @@ export default function LiveTradesList({ mint, pair, symbol = "TOKEN", isSolana 
                     <td className="py-1 text-right text-emerald-300">{formatExactPrice(t.price)}</td>
                     <td className="py-1 text-right">
                       {t.sig && solscanUrl ? (
-                        <a href={solscanUrl} target="_blank" rel="noreferrer" className="inline-flex text-emerald-300/70 hover:text-white">
-                          <ExternalLink className="w-3 h-3" />
-                        </a>
+                        <CopyText value={t.sig} title="Copy transaction ID" className="inline-flex text-emerald-300/70 hover:text-white">
+                          <Copy className="w-3 h-3" />
+                        </CopyText>
                       ) : (
                         "—"
                       )}
