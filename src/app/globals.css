@@ -178,3 +178,39 @@ html.light .hero-glint { mix-blend-mode: normal; background: linear-gradient(90d
 @media (prefers-reduced-motion: reduce) {
   .hero-rim, .hero-aurora-a, .hero-aurora-b, .hero-aurora-c, .hero-sweep, .hero-spark, .hero-glint, .hero-cta-shine { animation: none; }
 }
+
+/* Phones: the coin table scrolls sideways (pump.fun style) and shows every column;
+   star + coin stay pinned on the left. Wider screens keep their own layout. */
+@media (max-width: 767px) {
+  .ctm-wrap { -webkit-overflow-scrolling: touch; scroll-snap-type: x proximity; }
+  .ctm { width: max-content !important; min-width: 100%; table-layout: fixed; }
+  .ctm th.hidden, .ctm td.hidden { display: table-cell !important; }
+  .ctm th .sm\:hidden { display: none; }
+  .ctm th .hidden.sm\:inline { display: inline !important; }
+  .ctm th { white-space: nowrap; }
+  .ctm th[data-col="star"] { width: 30px !important; }
+  .ctm th[data-col="coin"] { width: 182px !important; }
+  .ctm th[data-col="spark"] { width: 112px !important; }
+  .ctm th[data-col="mcap"] { width: 92px !important; }
+  .ctm th[data-col="pct"] { width: 96px !important; }
+  .ctm th[data-col="ath"] { width: 112px !important; }
+  .ctm th[data-col="age"] { width: 84px !important; }
+  .ctm th[data-col="vol"] { width: 96px !important; }
+  .ctm th[data-col="liq"] { width: 96px !important; }
+  .ctm th[data-col="tx"] { width: 92px !important; }
+  .ctm th[data-col="btn"] { width: 92px !important; }
+  .ctm .ctm-c1, .ctm .ctm-c2 { position: sticky; z-index: 2; background: #08130e; }
+  .ctm thead .ctm-c1, .ctm thead .ctm-c2 { background: #050d0a; z-index: 3; }
+  .ctm .ctm-c1 { left: 0; padding-left: 8px !important; }
+  .ctm .ctm-c2 { left: 30px; overflow: hidden; box-shadow: 6px 0 8px -6px rgba(0, 0, 0, 0.7); }
+  .ctm .ctm-c2 .truncate { max-width: 86px; }
+  .ctm .ctm-c2 > div { gap: 8px; }
+  .ctm-hint { display: inline-block; animation: ctmHint 1.6s ease-in-out infinite; }
+}
+@keyframes ctmHint { 0%, 100% { transform: translateX(0); opacity: 0.6; } 50% { transform: translateX(4px); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .ctm-hint { animation: none; } }
+@media (max-width: 767px) {
+  html.light .ctm .ctm-c1, html.light .ctm .ctm-c2 { background: rgb(244, 249, 250); }
+  html.light .ctm thead .ctm-c1, html.light .ctm thead .ctm-c2 { background: rgb(247, 251, 252); }
+  html.light .ctm .ctm-c2 { box-shadow: 6px 0 8px -6px rgba(0, 80, 100, 0.25); }
+}

@@ -552,7 +552,7 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, show24 = true, cexCols =
       }`}
     >
       <td
-        className="py-2.5 pl-4 pr-1"
+        className="ctm-c1 py-2.5 pl-4 pr-1"
         onClick={(e) => {
           e.stopPropagation();
           if (onToggleWatch) onToggleWatch(addr);
@@ -565,7 +565,7 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, show24 = true, cexCols =
         />
       </td>
 
-      <td className="py-2.5 px-2 sm:px-3">
+      <td className="ctm-c2 py-2.5 px-2 sm:px-3">
         <div className="flex items-center gap-3 min-w-0">
           <TokenLogo src={c.info?.imageUrl} mint={addr} symbol={sym} sizeClass="w-9 h-9 sm:w-10 sm:h-10 2xl:w-12 2xl:h-12 rounded-lg text-xs shrink-0" />
           <div className="min-w-0">
@@ -1087,26 +1087,27 @@ export default function CoinTable({
         </div>
       )}
 
-      <div className="bg-[#08130e] border border-emerald-900/60 rounded-xl overflow-x-auto shadow-xl">
-        <table className="w-full table-fixed text-left border-collapse text-[13px] sm:text-[15px] 2xl:text-[17px]">
+      <p className="md:hidden flex items-center justify-end gap-1 text-[11px] font-bold text-emerald-300/70 mb-1 pr-1">Swipe the table <span className="ctm-hint">→</span> for every column</p>
+      <div className="ctm-wrap bg-[#08130e] border border-emerald-900/60 rounded-xl overflow-x-auto shadow-xl overscroll-x-contain">
+        <table className="ctm w-full table-fixed text-left border-collapse text-[13px] sm:text-[15px] 2xl:text-[17px]">
           <thead>
             <tr className="border-b border-emerald-900/60 text-[12px] sm:text-[14px] 2xl:text-[15px] font-medium text-emerald-200/55 bg-[#050d0a] whitespace-nowrap">
-              <th className="py-3 pl-2 sm:pl-4 pr-1 w-[30px] sm:w-[4%]"></th>
-              <th className={`py-2.5 px-3 font-medium w-[48%] ${show1h && show24 ? "sm:w-[22%] md:w-[15%]" : "sm:w-[22%]"}`}>Coin</th>
-              <th className="py-2.5 px-3 font-medium hidden sm:table-cell w-[11%]">Last 24h</th>
-              <th className="py-2.5 px-3 font-medium w-[24%] sm:w-[8.5%]">Market cap</th>
+              <th data-col="star" className="ctm-c1 py-3 pl-2 sm:pl-4 pr-1 w-[30px] sm:w-[4%]"></th>
+              <th data-col="coin" className={`ctm-c2 py-2.5 px-3 font-medium w-[48%] ${show1h && show24 ? "sm:w-[22%] md:w-[15%]" : "sm:w-[22%]"}`}>Coin</th>
+              <th data-col="spark" className="py-2.5 px-3 font-medium hidden sm:table-cell w-[11%]">Last 24h</th>
+              <th data-col="mcap" className="py-2.5 px-3 font-medium w-[24%] sm:w-[8.5%]">Market cap</th>
               {show1h && (
-                <th className={`py-2.5 px-3 font-medium w-[22%] sm:w-[8.5%] ${show24 ? "hidden md:table-cell" : ""}`}><span className="sm:hidden">1h</span><span className="hidden sm:inline">Change 1h</span></th>
+                <th data-col="pct" className={`py-2.5 px-3 font-medium w-[22%] sm:w-[8.5%] ${show24 ? "hidden md:table-cell" : ""}`}><span className="sm:hidden">1h</span><span className="hidden sm:inline">Change 1h</span></th>
               )}
               {show24 && (
-                <th className="py-2.5 px-3 font-medium w-[22%] sm:w-[8.5%]"><span className="sm:hidden">24h</span><span className="hidden sm:inline">Change 24h</span></th>
+                <th data-col="pct" className="py-2.5 px-3 font-medium w-[22%] sm:w-[8.5%]"><span className="sm:hidden">24h</span><span className="hidden sm:inline">Change 24h</span></th>
               )}
-              <th className="py-2.5 px-3 font-medium hidden md:table-cell w-[9%]" title="All-time high market cap, and how close the coin is to it now">ATH</th>
-              <th className="py-2.5 px-2 lg:px-3 font-medium hidden sm:table-cell w-[7.5%]">Age</th>
-              <th className="py-2.5 px-3 font-medium hidden lg:table-cell w-[8%]">Volume 24h</th>
-              <th className="py-2.5 px-3 font-medium hidden xl:table-cell w-[8.5%]">{cexCols ? <span title="Coins in circulation (CoinGecko)">Supply</span> : "Liquidity"}</th>
-              <th className="py-2.5 px-3 font-medium hidden lg:table-cell w-[7.5%]">{cexCols ? <span title="How far the price is below its all-time high (CoinGecko)">From ATH</span> : "Trades 24h"}</th>
-              <th className="py-3 pl-2 pr-4 font-medium text-right hidden sm:table-cell w-[92px]">Chart</th>
+              <th data-col="ath" className="py-2.5 px-3 font-medium hidden md:table-cell w-[9%]" title="All-time high market cap, and how close the coin is to it now">ATH</th>
+              <th data-col="age" className="py-2.5 px-2 lg:px-3 font-medium hidden sm:table-cell w-[7.5%]">Age</th>
+              <th data-col="vol" className="py-2.5 px-3 font-medium hidden lg:table-cell w-[8%]">Volume 24h</th>
+              <th data-col="liq" className="py-2.5 px-3 font-medium hidden xl:table-cell w-[8.5%]">{cexCols ? <span title="Coins in circulation (CoinGecko)">Supply</span> : "Liquidity"}</th>
+              <th data-col="tx" className="py-2.5 px-3 font-medium hidden lg:table-cell w-[7.5%]">{cexCols ? <span title="How far the price is below its all-time high (CoinGecko)">From ATH</span> : "Trades 24h"}</th>
+              <th data-col="btn" className="py-3 pl-2 pr-4 font-medium text-right hidden sm:table-cell w-[92px]">Chart</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-emerald-950/70">
