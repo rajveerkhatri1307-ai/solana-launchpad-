@@ -1,5 +1,7 @@
 "use client";
 
+import { chartFocused } from "./gtPriority";
+
 // One queue for every GeckoTerminal request this browser makes. GeckoTerminal allows each
 // visitor about 30 requests a minute; before this, charts, table sparklines and coin discovery
 // all asked at once, went over the limit and charts came back empty. Now:
@@ -24,6 +26,8 @@ const inflight = new Map(); // url -> Promise
 let tokens = BURST;
 let lastRefill = Date.now();
 let pausedUntil = 0;
+let lastProbe = 0;
+let probes = 0; // chart requests sent in the current 4s probe slot
 let timer = null;
 
 function refill() {
@@ -42,10 +46,25 @@ function schedule(delay) {
 
 function pump() {
   for (;;) {
-    const qi = queues.findIndex((x) => x.length);
-    if (qi < 0) return;
+    // While a coin's chart is open only its requests go out; the rest wait in their queues
+    const qi = chartFocused() ? (queues[0].length ? 0 : -1) : queues.findIndex((x) => x.length);
+    if (qi < 0) {
+      if (chartFocused() && (queues[1].length || queues[2].length)) schedule(1000);
+      return;
+    }
     const now = Date.now();
-    if (now < pausedUntil) return schedule(pausedUntil - now);
+    if (now < pausedUntil) {
+      // A refusal pauses everyone, but a chart may try once every 4s: refusals caused by
+      // background requests often clear long before the pause ends
+      if (qi === 0 && (now - lastProbe > 4000 || probes < 2)) {
+        if (now - lastProbe > 4000) { lastProbe = now; probes = 0; }
+        probes += 1;
+        sent.push(now);
+        send(queues[0].shift(), true);
+        continue;
+      }
+      return schedule(Math.min(pausedUntil - now, qi === 0 ? 4000 - (now - lastProbe) + 20 : Infinity));
+    }
     while (sent.length && now - sent[0] > 60000) sent.shift();
     const limit = WINDOW_LIMIT[qi];
     if (sent.length >= limit) return schedule(60000 - (now - sent[sent.length - limit]) + 50);
@@ -58,11 +77,16 @@ function pump() {
   }
 }
 
-async function send({ url, resolve }) {
+async function send({ url, resolve }, probe = false) {
   let res;
   try {
     const r = await fetch(url, { headers: HEADERS, signal: AbortSignal.timeout(12000) });
     if (r.status === 429) pausedUntil = Date.now() + 30000;
+    else if (probe && r.ok && pausedUntil) {
+      pausedUntil = 0; // the refusal has cleared: send what's waiting now
+      if (timer) { clearTimeout(timer); timer = null; }
+      setTimeout(pump, 0);
+    }
     res = { status: r.status, json: r.ok ? await r.json().catch(() => null) : null };
   } catch {
     // GeckoTerminal's 429 carries no CORS header, so the browser reports a network error
