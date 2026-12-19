@@ -75,6 +75,9 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 
 - `CoinTable.js` rows are memoized `CoinRow`s; ages use one shared clock (`AgeText`), price flashes are per row, and
   `MarketTerminal.js` reuses a row's object while its live figures are unchanged. Keep it that way.
+- Table rows are keyed by coin address, and `MarketTerminal.js` keeps the row order between re-sorts (Trending re-ranks on
+  its 6s block shuffle, Big Market Cap every 15s): re-sorting on every live tick moved and rebuilt rows constantly. No
+  `backdrop-blur` on the sticky header/phone bar (animated children made the blur re-render every frame).
 - Continuous animations must move only `transform`/`opacity` (no animated SVG attributes, box-shadow, filters or
   background-position on many elements): the old per-row sparkline ping kept the page repainting. `AmbientGlow.js`
   (site illumination) follows this rule; its CSS lives in `globals.css`.

@@ -1111,14 +1111,17 @@ export default function CoinTable({
             </tr>
           </thead>
           <tbody className="divide-y divide-emerald-950/70">
-            {list.map((c, idx) => {
+            {(() => { const seenKeys = new Set(); return list.map((c, idx) => {
               const addr = c.baseToken?.address || String(idx);
+              // Stable key per coin: re-sorting moves rows instead of rebuilding them
+              const rowKey = seenKeys.has(addr) ? `${addr}_${idx}` : addr;
+              seenKeys.add(addr);
               const isSolMint = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(addr);
               return (
                 <CoinRow
-                  key={`${addr}_${idx}`}
+                  key={rowKey}
                   c={c}
-                  idx={idx}
+                  idx={c.baseToken?.address ? 0 : idx}
                   show1h={show1h}
                   show24={show24}
                   cexCols={cexCols}
@@ -1138,7 +1141,7 @@ export default function CoinTable({
                   sparkH={sparkH}
                 />
               );
-            })}
+            }); })()}
           </tbody>
         </table>
       </div>

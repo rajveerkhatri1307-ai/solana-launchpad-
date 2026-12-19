@@ -17,7 +17,7 @@ export default function Navbar({ section, setSection, onOpenCreate }) {
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
   return (
-    <header className="sticky top-0 z-40 bg-[#050d0a]/95 backdrop-blur-md border-b border-emerald-900/60">
+    <header className="sticky top-0 z-40 bg-[#050d0a] border-b border-emerald-900/60">
       <div className="max-w-[1880px] mx-auto px-3 sm:px-4 py-2.5 flex items-center justify-between gap-2">
         <button
           type="button"
@@ -45,7 +45,7 @@ export default function Navbar({ section, setSection, onOpenCreate }) {
               <React.Fragment key={item.id}>
               {i === 2 && onOpenCreate && (
                 <span className="px-1.5 flex items-center">
-                  <CreateCoinButton onClick={onOpenCreate} size={36} />
+                  <CreateCoinButton onClick={onOpenCreate} size={29} />
                 </span>
               )}
               <button

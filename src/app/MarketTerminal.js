@@ -68,6 +68,9 @@ export default function MarketTerminal({
     return () => clearInterval(id);
   }, [filter]);
   const [secondPriceMap, setSecondPriceMap] = useState({});
+  // Row order is kept between re-sorts: every live tick used to move rows around the table,
+  // which rebuilt their DOM (and restarted their chart animations) many times a second
+  const orderRef = useRef({ key: "", pos: new Map() });
   const [localListedPools, setLocalListedPools] = useState([]);
   const [remoteHits, setRemoteHits] = useState([]);
   const [searchingRemote, setSearchingRemote] = useState(false);
@@ -372,17 +375,33 @@ export default function MarketTerminal({
     if (query.trim()) return updated;
     const shown = updated.filter((c) => c.isRoyalVerified || c.isLocalPool || !(Number(c.priceUsd) > 0) || isGenuine(c));
 
+    const keyOf = (c) => c.baseToken?.address || "";
+    const order = (fresh, key) => {
+      const o = orderRef.current;
+      if (o.key === key) {
+        // Same ordering window: keep each row where it was, new rows go after it
+        const known = shown.filter((c) => o.pos.has(keyOf(c))).sort((a, b) => o.pos.get(keyOf(a)) - o.pos.get(keyOf(b)));
+        const fresh2 = shown.filter((c) => !o.pos.has(keyOf(c)));
+        return known.length ? known.concat(fresh2) : fresh();
+      }
+      const out = fresh();
+      orderRef.current = { key, pos: new Map(out.map((c, i) => [keyOf(c), i])) };
+      return out;
+    };
+    const window15 = Math.floor(Date.now() / 15000);
     if (filter === "mcap") {
-      shown.sort((a, b) => Number(b.marketCap || b.fdv || 0) - Number(a.marketCap || a.fdv || 0));
+      return order(() => [...shown].sort((a, b) => Number(b.marketCap || b.fdv || 0) - Number(a.marketCap || a.fdv || 0)), `mcap|${window15}|${pageSlice.length}`);
     } else if (filter === "trending") {
-      // Keep the page ordered by the live 24h figures (they can differ from the list's)
-      shown.sort((a, b) => {
-        if (a.isRoyalVerified !== b.isRoyalVerified) return a.isRoyalVerified ? -1 : 1;
-        return Number(b.priceChange?.h24 ?? -Infinity) - Number(a.priceChange?.h24 ?? -Infinity);
-      });
-      // Rotate places inside each block of 4 (1-4, 5-8, 9-12, ...) every few seconds, so the
+      // Ordered by the live 24h figures (they can differ from the list's), re-ranked each shuffle.
+      // Places rotate inside each block of 4 (1-4, 5-8, 9-12, ...) every few seconds, so the
       // board feels live while every coin stays in its own band of the ranking
-      return shuffleInBlocks(shown, 4, shuffleTick);
+      return order(() => {
+        const sorted = [...shown].sort((a, b) => {
+          if (a.isRoyalVerified !== b.isRoyalVerified) return a.isRoyalVerified ? -1 : 1;
+          return Number(b.priceChange?.h24 ?? -Infinity) - Number(a.priceChange?.h24 ?? -Infinity);
+        });
+        return shuffleInBlocks(sorted, 4, shuffleTick);
+      }, `trending|${shuffleTick}|${pageSlice.length}`);
     }
     return shown;
   }, [pageSlice, secondPriceMap, liveMap, filter, query, shuffleTick]);

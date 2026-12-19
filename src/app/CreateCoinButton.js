@@ -13,11 +13,11 @@ export default function CreateCoinButton({ onClick, size = 40, label = "Launch a
       onClick={onClick}
       title={label}
       aria-label={label}
-      className={`group relative shrink-0 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 ${raised ? "-mt-7" : ""}`}
+      className={`group relative shrink-0 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 ${raised ? "-mt-5" : ""}`}
       style={s}
     >
       {/* breathing glow */}
-      <span className="absolute -inset-1.5 rounded-full bg-emerald-400/35 blur-md motion-safe:animate-[lcGlow_2.6s_ease-in-out_infinite]" />
+      <span className="absolute -inset-2 rounded-full bg-[radial-gradient(circle,rgba(52,211,153,0.45)_0%,rgba(52,211,153,0.18)_45%,transparent_70%)] motion-safe:animate-[lcGlow_2.6s_ease-in-out_infinite]" />
       {/* turning ring */}
       <span className="absolute inset-0 rounded-full bg-[conic-gradient(from_0deg,#34d399,#facc15,#22d3ee,#a78bfa,#34d399)] motion-safe:animate-[lcSpin_5s_linear_infinite]" />
       {/* coin face */}

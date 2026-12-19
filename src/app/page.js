@@ -239,7 +239,7 @@ export default function HomePage() {
       </div>
 
       <main className="max-w-[1880px] w-full mx-auto px-3 sm:px-4 py-3 flex-1">
-        {(section === "home" || section === "market") && (
+        {section === "market" && (
           <HeroBanner onOpenCreate={() => setShowCreate(true)} />
         )}
 
