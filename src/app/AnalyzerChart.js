@@ -491,8 +491,9 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
         <button type="button" title="Save chart as picture" onClick={snapshot} className={btn(!!snapMsg)}>
           <Camera className="w-3 h-3 inline" />{snapMsg ? ` ${snapMsg}` : ""}
         </button>
-        <button type="button" title={full ? "Exit fullscreen (Esc)" : "Fullscreen"} onClick={() => setFull((v) => !v)} className={btn(full)}>
-          {full ? <Minimize2 className="w-3 h-3 inline" /> : <Maximize2 className="w-3 h-3 inline" />}
+        <button type="button" title={full ? "Exit full screen (Esc)" : "Full screen"} onClick={() => setFull((v) => !v)} className={btn(full)}>
+          {full ? <Minimize2 className="w-3 h-3 inline mr-0.5" /> : <Maximize2 className="w-3 h-3 inline mr-0.5" />}
+          {full ? "Exit" : "Full screen"}
         </button>
       </div>
 
@@ -531,6 +532,15 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
         />
       )}
       <div ref={boxRef} className="relative flex-1 min-w-0 bg-[#030806] rounded-xl border border-emerald-950/80 overflow-hidden">
+        <button
+          type="button"
+          onClick={() => setFull((v) => !v)}
+          title={full ? "Exit full screen (Esc)" : "Full screen"}
+          aria-label={full ? "Exit full screen" : "Full screen"}
+          className="absolute top-2 right-2 z-20 w-8 h-8 flex items-center justify-center rounded-lg border border-emerald-500/40 bg-[#06110c]/85 text-emerald-300 hover:text-white hover:border-emerald-400 active:scale-95 transition"
+        >
+          {full ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+        </button>
         {loading && candles.length === 0 && (
           <div className="absolute inset-0 z-10 flex items-center justify-center gap-2 text-xs text-emerald-300/75 bg-[#030806]/85">
             <RefreshCw className="w-4 h-4 animate-spin" />

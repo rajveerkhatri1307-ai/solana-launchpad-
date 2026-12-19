@@ -101,6 +101,36 @@ export async function GET(request) {
   return NextResponse.json(await refresh(cacheKey, args));
 }
 
+// pump.fun's real trade pages for a coin (newest 500), shared by every timeframe for 20s
+const PUMP_TRADES = new Map();
+function pumpTrades(mint) {
+  const hit = PUMP_TRADES.get(mint);
+  if (hit && Date.now() - hit.t < 20000) return hit.p;
+  const pfV3 = "https://" + new Array("frontend-api-v3", "pump", "fun").join(".");
+  const p = (async () => {
+    const trades = new Array();
+    let cursor = "";
+    for (let page = 0; page < 5; page++) {
+      const url = `${pfV3}/trades/solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/${encodeURIComponent(mint)}?limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
+      const r = await fetch(url, { headers: { Accept: "application/json", Origin: "https://pump.fun" }, cache: "no-store", signal: AbortSignal.timeout(6000) }).catch(() => null);
+      if (!r || !r.ok) break;
+      const j = await r.json().catch(() => null);
+      const rows = Array.isArray(j?.trades) ? j.trades : new Array();
+      for (const t of rows) {
+        const price = Number(t?.priceUsd);
+        const time = Math.floor(Number(t?.blockTimeMs || 0) / 1000);
+        if (price > 0 && time > 0) trades.push({ time, price, usd: Number(t?.valueUsd || 0) });
+      }
+      cursor = j?.cursor || j?.nextCursor || "";
+      if (!cursor || rows.length < 100) break;
+    }
+    return trades;
+  })();
+  PUMP_TRADES.set(mint, { t: Date.now(), p });
+  if (PUMP_TRADES.size > 300) PUMP_TRADES.delete(PUMP_TRADES.keys().next().value);
+  return p;
+}
+
 async function compute({ mint, pair, symbol, tf }) {
   const cfg = TF_CONFIG[tf];
   const isSolana = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint);
@@ -144,60 +174,60 @@ async function compute({ mint, pair, symbol, tf }) {
     } catch {}
   }
 
-  // GeckoTerminal has no candles under 1 minute: 15s/30s come only from real trades
-  if (poolAddr && poolAddr !== mint && cfg.sec >= 60) {
+  // GeckoTerminal and pump.fun's real trades are asked at the same time: GeckoTerminal is often
+  // refused on a shared server address and doesn't index every pump.fun curve, so waiting for it
+  // first made charts slow. GeckoTerminal wins when it has enough bars; otherwise the longer real series.
+  const gtP = (async () => {
+    if (!poolAddr || poolAddr === mint || cfg.sec < 60) return new Array();
     try {
       const oRes = await fetch(
         `${gtOrigin}/pools/${encodeURIComponent(poolAddr)}/ohlcv/${cfg.gtType}?aggregate=${cfg.gtAgg}&limit=1000&token=${encodeURIComponent(mint)}`,
-        { headers: { Accept: "application/json" }, cache: "no-store" }
+        { headers: { Accept: "application/json" }, cache: "no-store", signal: AbortSignal.timeout(7000) }
       );
-      if (oRes.ok) {
-        const oJson = await oRes.json();
-        const rawList = oJson?.data?.attributes?.ohlcv_list || new Array();
-        if (rawList.length >= 2) {
-          const candles = sanitizeCandles(
-            rawList.map((r) => ({
-              time: Number(r.at(0)),
-              open: Number(r.at(1)),
-              high: Number(r.at(2)),
-              low: Number(r.at(3)),
-              close: Number(r.at(4)),
-              volume: Number(r.at(5) || 0),
-            }))
-          );
-          if (candles.length >= 2) {
-            return { candles, source: "geckoterminal" };
-          }
-        }
-      }
-    } catch {}
-  }
+      if (!oRes.ok) return new Array();
+      const oJson = await oRes.json();
+      const rawList = oJson?.data?.attributes?.ohlcv_list || new Array();
+      return sanitizeCandles(
+        rawList.map((r) => ({
+          time: Number(r.at(0)),
+          open: Number(r.at(1)),
+          high: Number(r.at(2)),
+          low: Number(r.at(3)),
+          close: Number(r.at(4)),
+          volume: Number(r.at(5) || 0),
+        }))
+      );
+    } catch {
+      return new Array();
+    }
+  })();
 
-  // Last resort: candles built only from pump.fun's real swaps (its own USD price per trade).
-  // pump.fun's old candle endpoint is gone (404); nothing here is estimated or filled in.
-  try {
-    const trades = new Array();
-    let cursor = "";
-    for (let page = 0; page < 5; page++) {
-      const url = `${pfV3}/trades/solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/${encodeURIComponent(mint)}?limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
-      const r = await fetch(url, { headers: { Accept: "application/json" }, cache: "no-store", signal: AbortSignal.timeout(8000) }).catch(() => null);
-      if (!r) break;
-      if (!r.ok) break;
-      const j = await r.json();
-      const rows = Array.isArray(j?.trades) ? j.trades : new Array();
-      for (const t of rows) {
-        const price = Number(t?.priceUsd);
-        const time = Math.floor(Number(t?.blockTimeMs || 0) / 1000);
-        if (price > 0 && time > 0) trades.push({ time, price, usd: Number(t?.valueUsd || 0) });
-      }
-      cursor = j?.cursor || j?.nextCursor || "";
-      if (!cursor || rows.length < 100) break;
+  // Candles built only from pump.fun's real swaps (its own USD price per trade); the trade pages
+  // are shared by every timeframe of the coin for 20s. Nothing here is estimated or filled in.
+  const pumpP = (async () => {
+    try {
+      const trades = await pumpTrades(mint);
+      return sanitizeCandles(buildCandlesFromRealTrades(trades, cfg.sec));
+    } catch {
+      return new Array();
     }
-    const candles = sanitizeCandles(buildCandlesFromRealTrades(trades, cfg.sec));
-    if (candles.length > 0) {
-      return { candles, source: "pumpfun_trades" };
-    }
-  } catch {}
+  })();
+
+  // Whichever answers first with enough bars is used; GeckoTerminal still gets 1.5s more to win,
+  // since its candles reach further back than pump.fun's newest 500 trades
+  const sleep = (ms) => new Promise((r) => setTimeout(() => r(null), ms));
+  const first = await Promise.race([gtP.then((c) => ({ c, k: "gt" })), pumpP.then((c) => ({ c, k: "pf" }))]);
+  let gt = first.k === "gt" ? first.c : null;
+  if (gt && gt.length >= 8) return { candles: gt, source: "geckoterminal" };
+  if (!gt) {
+    const early = first.c;
+    gt = early.length >= 8 ? (await Promise.race([gtP, sleep(1500)])) || new Array() : await gtP;
+    if (gt.length >= 8) return { candles: gt, source: "geckoterminal" };
+  }
+  const pf = await pumpP;
+  if (gt.length >= 2 && gt.length >= pf.length) return { candles: gt, source: "geckoterminal" };
+  if (pf.length > 0) return { candles: pf, source: "pumpfun_trades" };
+  if (gt.length >= 2) return { candles: gt, source: "geckoterminal" };
 
   return { candles: new Array(), source: "none" };
 }

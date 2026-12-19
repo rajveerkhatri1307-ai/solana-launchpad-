@@ -98,6 +98,43 @@ function writeCandleCache(key, tf, candles, rank) {
   } catch {}
 }
 
+// Starts a coin's chart before its page opens (row hover or touch): the server's real candles are
+// fetched once and kept in the browser cache the chart reads first, so the chart draws at once.
+// Only real candles from /api/chart-candles are stored; nothing is estimated.
+const PREFETCHED = new Map();
+export function prefetchChart(c, tf = "1d") {
+  try {
+    const addr = c?.baseToken?.address || "";
+    if (!addr || BINANCE_SOLANA_MINTS[addr] || c?.cex) return;
+    const chain = c?.chainId ? String(c.chainId) : "solana";
+    if (chain !== "solana") return;
+    const pool = c?.pairAddress && c.pairAddress !== addr ? c.pairAddress : "";
+    const key = `${addr}:${pool}:${tf}`;
+    const last = PREFETCHED.get(key) || 0;
+    if (Date.now() - last < 60e3) return;
+    PREFETCHED.set(key, Date.now());
+    if (PREFETCHED.size > 200) PREFETCHED.delete(PREFETCHED.keys().next().value);
+    const hit = readCandleCache(key);
+    if (hit && Date.now() - hit.t < 60e3) return;
+    const get = (t) => {
+      const q = new URLSearchParams({ mint: addr, pair: pool, symbol: c?.baseToken?.symbol || "", tf: t });
+      return fetch(`/api/chart-candles?${q}`, { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((j) => normalizeRealCandles(Array.isArray(j?.candles) ? j.candles : []))
+        .catch(() => []);
+    };
+    get(tf).then(async (rows) => {
+      let useTf = tf, out = rows;
+      if (rows.length < 8 && tf !== "5m") {
+        const five = await get("5m");
+        if (five.length > rows.length) { useTf = "5m"; out = five; }
+      }
+      // rank 1: the chart still replaces it with any fresher real series
+      if (out.length >= 2) writeCandleCache(key, useTf, out, 1);
+    });
+  } catch {}
+}
+
 export function useChartHistory({
   coin,
   addr,
@@ -365,9 +402,9 @@ export function useChartHistory({
               offer(rows, tf);
             });
           const gtFive = needFiner ? browserCandles("5m").catch(() => new Array()).then((rows) => offer(rows, "5m")) : Promise.resolve();
-          // The server (slower, shared GeckoTerminal allowance, pump.fun trades) joins after 1.5s
-          // unless the browser already has a good answer
-          const server = wait(1500).then(async () => {
+          // The server answers from its cache (or pump.fun's real trades when GeckoTerminal has no
+          // candles), so it is asked at once too
+          const server = wait(0).then(async () => {
             if (cancelled || loadRank() >= 3) return;
             await Promise.all([
               fetchServerCandles(tf, poolToUse).then((rows) => offer(rows, tf)).catch(() => {}),
@@ -376,7 +413,7 @@ export function useChartHistory({
           });
           // Brand-new coin: 1m candles straight from individual on-chain swaps
           const trades = isSolana
-            ? wait(2500).then(async () => {
+            ? wait(1000).then(async () => {
                 if (cancelled || loadRank() >= 2) return;
                 offer(await fetchTradeCandles(60), "1m");
               })

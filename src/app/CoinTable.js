@@ -9,6 +9,7 @@ import { formatExactPrice } from "./chartHelpers";
 import { queueBrowserSparks, watchRow, isOnScreen } from "./browserSparklines";
 import { fillHoles, longestHole } from "./sparkMath";
 import { coinChain, gtNetworkOf, chainLabel } from "./chains";
+import { prefetchChart } from "./useChartHistory";
 import { storedSparks, rememberSparks } from "./sparkStore";
 
 const SPARKLINE_CACHE = new Map();
@@ -545,6 +546,8 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, show24 = true, cexCols =
     <tr
       key={`${addr}_${idx}`}
       onClick={() => onChart && onChart(c)}
+      onPointerEnter={(e) => { if (e.pointerType === "mouse") prefetchChart(c); }}
+      onPointerDown={() => prefetchChart(c)}
       className={`cursor-pointer transition-colors duration-200 group ${
         flashDir === "up"
           ? "bg-emerald-500/12"
