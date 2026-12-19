@@ -65,11 +65,14 @@ function Card({ icon: Icon, title, right, children, className = "" }) {
   );
 }
 
-function Stat({ label, value, sub, cls = "text-white" }) {
+function Stat({ label, short, value, shortValue, sub, cls = "text-white", phoneHide }) {
   return (
-    <div className="bg-[#06100b] border border-emerald-900/50 rounded-xl px-2 sm:px-3 py-1.5 sm:py-2 min-w-0">
-      <div className="text-[8px] sm:text-[9px] uppercase tracking-wider text-emerald-200/45 font-bold truncate">{label}</div>
-      <div className={`text-xs sm:text-sm font-black font-mono truncate ${cls}`}>{value}</div>
+    <div className={`${phoneHide ? "hidden sm:block " : ""}bg-[#06100b] border border-emerald-900/50 rounded-lg sm:rounded-xl px-1 sm:px-3 py-1.5 sm:py-2 min-w-0 text-center sm:text-left`}>
+      <div className="text-[8px] sm:text-[9px] uppercase sm:tracking-wider text-emerald-200/45 font-bold truncate">
+        <span className="sm:hidden">{short || label}</span>
+        <span className="hidden sm:inline">{label}</span>
+      </div>
+      <div className={`text-[11px] sm:text-sm font-black font-mono tracking-tight sm:tracking-normal truncate ${cls}`}>{shortValue ? <><span className="sm:hidden">{shortValue}</span><span className="hidden sm:inline">{value}</span></> : value}</div>
       {sub && <div className="hidden sm:block text-[10px] font-mono text-emerald-200/40 truncate">{sub}</div>}
     </div>
   );
@@ -340,18 +343,18 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
           </div>
         )}
 
-        <div className="grid grid-cols-3 sm:grid-cols-[repeat(auto-fit,minmax(130px,1fr))] gap-2">
+        <div className="grid grid-flow-col auto-cols-fr sm:grid-flow-row sm:grid-cols-[repeat(auto-fit,minmax(130px,1fr))] gap-1 sm:gap-2">
           {[
-            mcap && { label: "Market cap", value: money(mcap) },
-            liq ? { label: "Liquidity", value: money(liq), sub: pools.length > 1 && totalLiq ? `${money(totalLiq)} all pools` : null } : onCurve ? { label: "Market", value: "Bonding curve", sub: "pump.fun curve, not yet graduated", cls: "text-lime-300" } : null,
-            vol24 && { label: "Volume 24h", value: money(vol24), sub: pools.length > 1 && totalVol && totalVol > vol24 ? `${money(totalVol)} all pools` : null },
-            (day.buys || 0) + (day.sells || 0) > 0 && { label: "Txns 24h", value: (day.buys + day.sells).toLocaleString(), sub: `${day.buys.toLocaleString()} buys` },
-            safety?.top10Pct != null && { label: "Top-10 holders", value: safety.top10Pct.toFixed(1) + "%", cls: safety.top10Pct > 30 ? "text-amber-300" : "text-white" },
+            mcap && { label: "Market cap", short: "MCap", value: money(mcap) },
+            liq ? { label: "Liquidity", short: "Liq", value: money(liq), sub: pools.length > 1 && totalLiq ? `${money(totalLiq)} all pools` : null } : onCurve ? { label: "Market", short: "Market", value: "Bonding curve", shortValue: "Curve", sub: "pump.fun curve, not yet graduated", cls: "text-lime-300" } : null,
+            vol24 && { label: "Volume 24h", short: "Vol 24h", value: money(vol24), sub: pools.length > 1 && totalVol && totalVol > vol24 ? `${money(totalVol)} all pools` : null },
+            (day.buys || 0) + (day.sells || 0) > 0 && { label: "Txns 24h", short: "Txns", value: (day.buys + day.sells).toLocaleString(), sub: `${day.buys.toLocaleString()} buys` },
+            safety?.top10Pct != null && { label: "Top-10 holders", phoneHide: true, value: safety.top10Pct.toFixed(1) + "%", cls: safety.top10Pct > 30 ? "text-amber-300" : "text-white" },
             createdMs && { label: "Age", value: ageText(createdMs) },
           ]
             .filter(Boolean)
             .map((st) => (
-              <Stat key={st.label} label={st.label} value={st.value} sub={st.sub} cls={st.cls} />
+              <Stat key={st.label} label={st.label} short={st.short} shortValue={st.shortValue} phoneHide={st.phoneHide} value={st.value} sub={st.sub} cls={st.cls} />
             ))}
         </div>
 
