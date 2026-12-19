@@ -2,10 +2,12 @@
 // 1. CoinPaprika's started_at, matched by ticker and name (fast: a few coins a second)
 // 2. else CoinGecko's genesis_date (slow: CoinGecko's free plan allows only a few calls a minute)
 // 3. else the first day CoinPaprika has trading data for the coin ("First traded")
+// 0. coinAgesSeed.json: dates collected ahead of time for the top coins (refresh with a script when the list changes)
 // Dates never change, so every answer is kept (memory + a file in the temp folder). Unknown stays unknown.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import SEED from "./coinAgesSeed.json";
 
 
 const FILE = path.join(os.tmpdir(), "pumproyal-coin-ages-v4.json");
@@ -21,10 +23,21 @@ const okId = (s) => /^[a-z0-9-_.]{1,80}$/.test(s);
 function load() {
   if (S.loaded) return;
   S.loaded = true;
-  try {
-    const j = JSON.parse(fs.readFileSync(FILE, "utf8"));
-    if (j && typeof j.ages === "object") S.ages = j.ages;
-  } catch {}
+  // 1. dates collected from CoinGecko ahead of time (genesis_date, else first trading day for coins under a year old)
+  for (const [id, v] of Object.entries(SEED)) {
+    const t = Date.parse(v[0] + "T00:00:00Z");
+    if (Number.isFinite(t)) S.ages[id] = { t, src: v[1] === "f" ? "first-trade" : "genesis", at: Date.now() };
+  }
+  // 2. dates this server found earlier (older files too; only real dates are taken from those)
+  for (const f of ["pumproyal-coin-ages-v2.json", "pumproyal-coin-ages-v3.json", path.basename(FILE)]) {
+    try {
+      const j = JSON.parse(fs.readFileSync(path.join(os.tmpdir(), f), "utf8"));
+      for (const [id, a] of Object.entries(j?.ages || {})) {
+        if (a && a.t) S.ages[id] = a;
+        else if (a && f === path.basename(FILE) && !S.ages[id]) S.ages[id] = a;
+      }
+    } catch {}
+  }
 }
 let saveTimer = null;
 function save() {
