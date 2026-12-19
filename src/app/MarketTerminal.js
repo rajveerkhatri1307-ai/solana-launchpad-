@@ -6,6 +6,7 @@ import { isGenuine, fakeReason } from "./coinQuality";
 import { fromDexPair, rankSearch } from "./searchMappers";
 import { useLiveExchangeStream } from "./useLiveExchangeStream";
 import { useEverySecondPrices, computeLiveGrowthRates } from "./useEverySecondPrices";
+import { putQuotes, withLiveQuote, useLiveQuotesVersion } from "./liveQuotes";
 import { useSolanaLiveTape } from "./useSolanaLiveTape";
 import MarketPulseBar from "./MarketPulseBar";
 import KingSpotlight from "./KingSpotlight";
@@ -85,6 +86,7 @@ export default function MarketTerminal({
   const handleSecondTicks = useCallback((updates) => {
     setSecondPriceMap((prev) => {
       const next = { ...prev };
+      const published = {};
       for (const [mint, data] of Object.entries(updates)) {
         const existing = next[mint] || {};
         const growth = computeLiveGrowthRates(
@@ -99,7 +101,9 @@ export default function MarketTerminal({
           h24: growth.h24,
           h1: growth.h1,
         };
+        published[mint] = next[mint];
       }
+      putQuotes(published);
       return next;
     });
   }, []);
@@ -189,9 +193,11 @@ export default function MarketTerminal({
     return Array.from(map.values());
   }, [localListedPools, allCoins]);
 
+  const quotesVersion = useLiveQuotesVersion();
   const pricedCoinsOnly = useMemo(
-    () => baseCoins.filter((c) => Number(c.priceUsd || 0) > 0 && (isGenuine(c) || c.isRoyalVerified || c.isLocalPool)),
-    [baseCoins]
+    () => baseCoins.map(withLiveQuote).filter((c) => Number(c.priceUsd || 0) > 0 && (isGenuine(c) || c.isRoyalVerified || c.isLocalPool)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [baseCoins, quotesVersion]
   );
 
   const liveSolUsd = useMemo(() => {
@@ -517,7 +523,7 @@ export default function MarketTerminal({
               watchlist={watchlist}
               onToggleWatch={onToggleWatch}
               show1h={filter === "movers" || filter === "new" || filter === "mcap"}
-              show24={filter !== "movers" && filter !== "new"}
+              show24
               cexCols={filter === "mcap"}
             />
           )}

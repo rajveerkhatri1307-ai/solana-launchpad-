@@ -1,4 +1,5 @@
 "use client";
+import { withLiveQuote, useLiveQuotesVersion } from "./liveQuotes";
 import { gtJson as gtQueue, GT_PRIORITY } from "./gtBrowser";
 
 import React, { useEffect, useMemo, useState } from "react";
@@ -143,14 +144,16 @@ export default function HomeHubPage({ allCoins = [], onChart, onGoToTable }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const quotesVersion = useLiveQuotesVersion();
   const mergedCoins = useMemo(() => {
     const map = new Map();
     [...allCoins, ...hubCoins].forEach((c) => {
       const addr = c?.baseToken?.address;
-      if (addr && !map.has(addr)) map.set(addr, c);
+      if (addr && !map.has(addr)) map.set(addr, withLiveQuote(c));
     });
     return Array.from(map.values());
-  }, [allCoins, hubCoins]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [allCoins, hubCoins, quotesVersion]);
 
   const moonshots = useMemo(
     () =>

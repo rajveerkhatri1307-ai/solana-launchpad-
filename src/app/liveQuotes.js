@@ -1,0 +1,54 @@
+"use client";
+
+import { useSyncExternalStore } from "react";
+
+// One place for the live per-coin figures the coin table receives every second (DexScreener's
+// most-traded pool, or the bonding curve on-chain). The ticker, the King of the Hill banner and
+// the chart read the same numbers as the table, instead of the coin list's older snapshot.
+const QUOTES = new Map(); // mint -> { priceUsd, h1, h24, mcap, liq, vol, t }
+const MAX_AGE = 3 * 60 * 1000;
+let version = 0;
+let timer = null;
+const listeners = new Set();
+
+export function putQuotes(updates) {
+  const now = Date.now();
+  for (const [mint, u] of Object.entries(updates || {})) {
+    if (!mint || !(Number(u?.priceUsd) > 0)) continue;
+    QUOTES.set(mint, { ...(QUOTES.get(mint) || {}), ...u, t: now });
+  }
+  if (QUOTES.size > 3000) QUOTES.delete(QUOTES.keys().next().value);
+  // listeners hear about it at most every 2s (the ticker and banner don't need every tick)
+  if (!timer) {
+    timer = setTimeout(() => {
+      timer = null;
+      version += 1;
+      listeners.forEach((l) => l());
+    }, 2000);
+  }
+}
+
+export function liveQuote(mint) {
+  const q = QUOTES.get(mint);
+  return q && Date.now() - q.t < MAX_AGE ? q : null;
+}
+
+// The coin with the table's live figures, or the coin itself when none arrived recently
+export function withLiveQuote(c) {
+  const q = liveQuote(c?.baseToken?.address);
+  if (!q) return c;
+  return {
+    ...c,
+    priceUsd: q.priceUsd,
+    priceChange: { ...c.priceChange, h1: q.h1 ?? c.priceChange?.h1 ?? null, h24: q.h24 ?? c.priceChange?.h24 ?? null },
+    marketCap: q.mcap > 0 ? q.mcap : c.marketCap,
+    liquidity: q.liq ? { usd: q.liq } : c.liquidity,
+    volume: q.vol != null ? { h24: Number(q.vol) } : c.volume,
+  };
+}
+
+const subscribe = (l) => {
+  listeners.add(l);
+  return () => listeners.delete(l);
+};
+export const useLiveQuotesVersion = () => useSyncExternalStore(subscribe, () => version, () => 0);

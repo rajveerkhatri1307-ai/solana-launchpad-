@@ -6,6 +6,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { fetchSolanaCoins } from "./fetchSolanaCoins";
 import Navbar from "./Navbar";
 import LiveTicker from "./LiveTicker";
+import { withLiveQuote, useLiveQuotesVersion } from "./liveQuotes";
 import HeroBanner from "./HeroBanner";
 import HomeHubPage from "./HomeHubPage";
 import MarketTerminal from "./MarketTerminal";
@@ -252,14 +253,17 @@ export default function HomePage() {
     return () => clearInterval(id);
   }, [loadCoins, applyCoinBatch, showCreate, chartCoin]);
 
+  const quotesVersion = useLiveQuotesVersion();
   const hotCoins = useMemo(
     () =>
-      [...allCoins]
+      // the table's live figures (same pool, same second) when it has them
+      allCoins.map(withLiveQuote)
         // same coins as the Trending tab: real priced coins that pass the quality check
         .filter((c) => Number(c.priceUsd || 0) > 0 && c.priceChange?.h24 != null && (c.isRoyalVerified || isGenuine(c)))
         .sort((a, b) => Number(b.priceChange.h24) - Number(a.priceChange.h24))
         .slice(0, 20),
-    [allCoins]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [allCoins, quotesVersion]
   );
 
   return (

@@ -12,6 +12,7 @@ import BinanceTVChart from "./BinanceTVChart";
 import ChartAlertsCard from "./ChartAlertsCard";
 import LiveTradesList from "./LiveTradesList";
 import { useLiveCandleStream, applyLiveTickToCandles, TF_SECONDS } from "./useLiveCandleStream";
+import { liveQuote } from "./liveQuotes";
 import { useChartHistory, TIMEFRAMES, BINANCE_SOLANA_MINTS } from "./useChartHistory";
 import { formatExactPrice } from "./chartHelpers";
 import { cleanCandles } from "./analyzerMath";
@@ -111,6 +112,9 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
 
   useEffect(() => {
     if (!coin) return;
+    // start from the table's live figure for this coin, when it has one
+    const q = liveQuote(addr);
+    lastTickRef.current = q ? { price: Number(q.priceUsd), t: q.t } : null;
     setLivePrice(Number(coin.priceUsd || 0));
     setLiveMcap(Number(coin.marketCap || coin.fdv || 0));
     setLiveH24(num(coin.priceChange?.h24));
@@ -147,11 +151,27 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
     setEffectiveTf(tf);
   }, [tf]);
 
-  useChartHistory({ coin, addr, sym, tf, activePool, isSolana, network: gtNet, useBinanceSource, setResolvedPool, setCandles, setLoadingChart, setEffectiveTf, setSource: setChartSource });
+  // History (GeckoTerminal/pump.fun candles, a few seconds to a minute behind) is drawn up to the
+  // live price the table and the header show, so the chart's last price is the same number
+  const lastTickRef = useRef(null);
+  const setHistoryCandles = useCallback((update) => {
+    setCandles((prev) => {
+      const next = typeof update === "function" ? update(prev) : update;
+      const tk = lastTickRef.current;
+      if (!tk || Date.now() - tk.t > 90000 || !Array.isArray(next) || next.length < 2) return next;
+      const n = next.length;
+      let step = Infinity;
+      for (let i = Math.max(1, n - 6); i < n; i++) step = Math.min(step, next[i].time - next[i - 1].time);
+      const tfKey = Object.keys(TF_SECONDS).find((k) => TF_SECONDS[k] === step);
+      return tfKey ? applyLiveTickToCandles(next, tk.price, tfKey) : next;
+    });
+  }, []);
+  useChartHistory({ coin, addr, sym, tf, activePool, isSolana, network: gtNet, useBinanceSource, setResolvedPool, setCandles: setHistoryCandles, setLoadingChart, setEffectiveTf, setSource: setChartSource });
 
   const onTick = useCallback(
     (tick) => {
       if (!tick || !tick.price) return;
+      lastTickRef.current = { price: tick.price, t: Date.now() };
       setLivePrice(tick.price);
       if (tick.poolAddress && !resolvedPool) setResolvedPool(tick.poolAddress);
       if (tick.mcap > 0) setLiveMcap(tick.mcap);
