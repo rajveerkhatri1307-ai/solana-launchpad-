@@ -567,10 +567,10 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, show24 = true, cexCols =
 
       <td className="ctm-c2 py-2.5 px-2 sm:px-3">
         <div className="flex items-center gap-3 min-w-0">
-          <TokenLogo src={c.info?.imageUrl} mint={addr} symbol={sym} sizeClass="w-9 h-9 sm:w-10 sm:h-10 2xl:w-12 2xl:h-12 rounded-lg text-xs shrink-0" />
+          <TokenLogo src={c.info?.imageUrl} mint={addr} symbol={sym} sizeClass="ctm-logo w-9 h-9 sm:w-10 sm:h-10 2xl:w-12 2xl:h-12 rounded-lg text-xs shrink-0" />
           <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
-              <span className="font-medium text-white text-[14px] sm:text-[15px] 2xl:text-[17px] group-hover:text-emerald-300 truncate max-w-[150px] sm:max-w-[230px]">
+            <div className="ctm-l1 flex items-center gap-1.5">
+              <span className="font-medium text-white text-[14px] sm:text-[15px] 2xl:text-[17px] group-hover:text-emerald-300 truncate ctm-name max-w-[150px] sm:max-w-[230px]">
                 {name}
               </span>
               {addr.length >= 32 && (
@@ -578,7 +578,7 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, show24 = true, cexCols =
                   type="button"
                   onClick={(e) => handleCopyCa(e, addr, sym)}
                   title={isCopied ? "Copied" : "Copy contract address"}
-                  className="text-emerald-200/50 hover:text-white shrink-0"
+                  className="ctm-copy text-emerald-200/50 hover:text-white shrink-0"
                 >
                   {isCopied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
                 </button>
@@ -598,8 +598,8 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, show24 = true, cexCols =
                 </span>
               )}
             </div>
-            <div className="flex items-center gap-1.5 mt-0.5 text-[11px] sm:text-[13px] 2xl:text-[15px] text-emerald-200/60">
-              <span className="uppercase truncate max-w-[110px]">{sym}</span>
+            <div className="ctm-l2 flex items-center gap-1.5 mt-0.5 text-[11px] sm:text-[13px] 2xl:text-[15px] text-emerald-200/60">
+              <span className="ctm-sym uppercase truncate max-w-[110px]">{sym}</span>
               <span className="text-emerald-200/25">|</span>
               <span
                 className={`px-1 rounded transition-colors duration-200 ${
