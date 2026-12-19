@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { useTheme, cyanize } from "./theme";
 
 // Site-wide illumination: emerald-and-gold aurora flames around the screen edges, a slow light
 // sweep and rising embers. Every animation moves only transform/opacity on its own layer, so
@@ -35,6 +36,8 @@ const FLAMES = [
 ];
 
 export default function AmbientGlow() {
+  const light = useTheme() === "light";
+  const paint = (css) => (light ? cyanize(css) : css);
   return (
     <div aria-hidden="true" className="amb-root pointer-events-none fixed inset-0 z-[1] overflow-hidden">
 
@@ -42,21 +45,20 @@ export default function AmbientGlow() {
       <div
         className="absolute -top-40 left-[-10%] w-[120%] h-[420px]"
         style={{
-          background:
-            "radial-gradient(40% 60% at 25% 30%, rgba(16,185,129,0.28), transparent 70%), radial-gradient(35% 55% at 70% 25%, rgba(251,191,36,0.18), transparent 70%), radial-gradient(30% 50% at 50% 10%, rgba(45,212,191,0.22), transparent 70%)",
+          background: paint("radial-gradient(40% 60% at 25% 30%, rgba(16,185,129,0.28), transparent 70%), radial-gradient(35% 55% at 70% 25%, rgba(251,191,36,0.18), transparent 70%), radial-gradient(30% 50% at 50% 10%, rgba(45,212,191,0.22), transparent 70%)"),
           animation: "ambDrift 14s ease-in-out infinite",
         }}
       />
 
       {FLAMES.map(([pos, size, bg, anim], i) => (
-        <div key={i} className={`absolute ${pos} ${size} rounded-full`} style={{ background: bg, animation: anim }} />
+        <div key={i} className={`absolute ${pos} ${size} rounded-full`} style={{ background: paint(bg), animation: anim }} />
       ))}
 
       {/* Light sweep crossing the screen every few seconds */}
       <div
         className="absolute top-0 left-0 h-full w-[22vw]"
         style={{
-          background: "linear-gradient(90deg, transparent, rgba(253,230,138,0.05) 40%, rgba(110,231,183,0.07) 55%, transparent)",
+          background: paint("linear-gradient(90deg, transparent, rgba(253,230,138,0.05) 40%, rgba(110,231,183,0.07) 55%, transparent)"),
           animation: "ambSweep 9s ease-in-out infinite 2s",
         }}
       />
@@ -70,8 +72,8 @@ export default function AmbientGlow() {
             left: e.l,
             width: e.s,
             height: e.s,
-            background: i % 3 === 0 ? "#fde68a" : "#6ee7b7",
-            boxShadow: `0 0 ${e.s * 3}px ${e.s}px ${i % 3 === 0 ? "rgba(253,230,138,0.7)" : "rgba(110,231,183,0.7)"}`,
+            background: i % 3 === 0 ? "#fde68a" : light ? "#67e8f9" : "#6ee7b7",
+            boxShadow: paint(`0 0 ${e.s * 3}px ${e.s}px ${i % 3 === 0 ? "rgba(253,230,138,0.7)" : "rgba(110,231,183,0.7)"}`),
             animation: `ambEmber ${e.t}s linear infinite ${e.d}s`,
             opacity: 0,
           }}
@@ -82,7 +84,7 @@ export default function AmbientGlow() {
       <div
         className="absolute inset-0"
         style={{
-          boxShadow: "inset 0 0 110px rgba(16,185,129,0.38), inset 0 0 36px rgba(251,191,36,0.2)",
+          boxShadow: paint("inset 0 0 110px rgba(16,185,129,0.38), inset 0 0 36px rgba(251,191,36,0.2)"),
           animation: "ambRim 2.3s ease-in-out infinite",
         }}
       />

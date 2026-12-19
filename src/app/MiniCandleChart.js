@@ -4,6 +4,7 @@ import React, { useEffect, useRef } from "react";
 import { createChart, ColorType, CrosshairMode, LineStyle } from "lightweight-charts";
 import { formatExactPrice } from "./chartHelpers";
 import { cleanCandles, ema } from "./analyzerMath";
+import { useTheme, chartTheme } from "./theme";
 
 // Compact real-candle chart (candles or line, volume, EMA 9/21) for the Pro Hub grid.
 // Draws only the candles it is given; nothing is interpolated.
@@ -14,6 +15,7 @@ export default function MiniCandleChart({ candles, height = 220, mode = "candles
   const el = useRef(null);
   const chart = useRef(null);
   const s = useRef({});
+  const theme = useTheme();
 
   useEffect(() => {
     if (!el.current) return;
@@ -36,6 +38,7 @@ export default function MiniCandleChart({ candles, height = 220, mode = "candles
     s.current.e9 = c.addLineSeries({ color: "#38bdf8", lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
     s.current.e21 = c.addLineSeries({ color: "#f59e0b", lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
     chart.current = c;
+    c.applyOptions(chartTheme(document.documentElement.classList.contains("light")));
     const ro = new ResizeObserver(() => el.current && c.applyOptions({ width: el.current.clientWidth }));
     ro.observe(el.current);
     return () => {
@@ -44,6 +47,10 @@ export default function MiniCandleChart({ candles, height = 220, mode = "candles
       chart.current = null;
     };
   }, [height]);
+
+  useEffect(() => {
+    chart.current?.applyOptions(chartTheme(theme === "light"));
+  }, [theme]);
 
   useEffect(() => {
     const c = chart.current;

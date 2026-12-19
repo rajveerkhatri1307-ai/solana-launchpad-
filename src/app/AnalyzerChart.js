@@ -5,6 +5,7 @@ import { createChart, ColorType, CrosshairMode, LineStyle } from "lightweight-ch
 import { RefreshCw, RotateCcw, Maximize2, Minimize2 } from "lucide-react";
 import { formatExactPrice } from "./chartHelpers";
 import { cleanCandles, ema, bollinger, vwap, rsi, macd, keyLevels } from "./analyzerMath";
+import { useTheme, chartTheme } from "./theme";
 
 // Pro chart for the Coin Analyzer: real candles with volume, EMA 9/21/50, Bollinger Bands,
 // VWAP, support/resistance from real swing points, and synced RSI and MACD panes.
@@ -86,6 +87,7 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
 
   const mainEl = useRef(null), rsiEl = useRef(null), macdEl = useRef(null);
   const charts = useRef({});
+  const theme = useTheme();
   const s = useRef({});
   const levelLines = useRef([]);
   const fitted = useRef(0); // bar count when the view was last fitted (0 = never)
@@ -99,6 +101,10 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
     const r = createChart(rsiEl.current, baseOptions(rsiEl.current, 110));
     const m = createChart(macdEl.current, baseOptions(macdEl.current, 120));
     charts.current = { main, rsi: r, macd: m };
+    {
+      const t = chartTheme(document.documentElement.classList.contains("light"));
+      [main, r, m].forEach((c) => c.applyOptions({ ...t, rightPriceScale: { ...t.rightPriceScale }, timeScale: { ...t.timeScale } }));
+    }
 
     s.current.candle = main.addCandlestickSeries({ upColor: UP, downColor: DOWN, borderUpColor: UP, borderDownColor: DOWN, wickUpColor: UP, wickDownColor: DOWN, priceLineStyle: LineStyle.Dotted });
     s.current.area = main.addAreaSeries({ lineColor: UP, topColor: "rgba(14,203,129,0.28)", bottomColor: "rgba(14,203,129,0.01)", lineWidth: 2, visible: false });
@@ -156,6 +162,11 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    const t = chartTheme(theme === "light");
+    Object.values(charts.current).forEach((c) => c?.applyOptions?.(t));
+  }, [theme]);
 
   useEffect(() => {
     charts.current.main?.applyOptions({ height: mainH });

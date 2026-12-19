@@ -1,4 +1,5 @@
 import "./globals.css";
+import "./lightTheme.css";
 import AmbientGlow from "./AmbientGlow";
 import WalletContextProvider from "./WalletContextProvider";
 
@@ -52,8 +53,14 @@ const SCHEMA_JSON = JSON.stringify({
 
 export default function RootLayout({ children }) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
       <head>
+        {/* Light or dark mode before the first paint, so the page never flashes the other one */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `try{if(localStorage.getItem("pr_theme")==="light"){var d=document.documentElement;d.classList.add("light");d.style.colorScheme="light"}}catch(e){}`,
+          }}
+        />
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: SCHEMA_JSON }}

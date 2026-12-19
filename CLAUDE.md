@@ -154,3 +154,12 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   Without a key it falls back to the offline answers in `aiKnowledge.js`.
 - The site facts in the route's system prompt and in `aiKnowledge.js` must match the real
   fees and limits in the code; update them when prices change.
+
+## Light / dark mode
+
+- Dark is the default design. Light mode puts class `light` on `<html>` (sun/moon `ThemeToggle.js` in the navbar; saved
+  as `pr_theme` in localStorage, applied before paint by the script in `layout.js`). Black becomes white, light text
+  dark, and every green (emerald/green/teal/lime) cyan.
+- `scripts/gen-light-theme.js` writes `src/app/lightTheme.css` (light versions of every colour class in `src/`) and runs
+  as `prebuild`, so new classes are covered. Hand-written CSS gets `html.light` rules in `globals.css`; inline colours
+  use `cyanize()` / `chartTheme()` from `theme.js`. Candles and up/down lines stay green/red.

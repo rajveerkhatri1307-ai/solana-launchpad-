@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { Home, BarChart2, Wrench, Calculator, Coins, Crown } from "lucide-react";
 import NavWallet from "./NavWallet";
 import CreateCoinButton from "./CreateCoinButton";
+import ThemeToggle from "./ThemeToggle";
 
 const NAV_ITEMS = [
   { id: "market", label: "Home", icon: Home },
@@ -65,7 +66,8 @@ export default function Navbar({ section, setSection, onOpenCreate }) {
           })}
         </nav>
 
-        <div className="shrink-0">
+        <div className="shrink-0 flex items-center gap-2">
+          <ThemeToggle />
           {/* The wallet button depends on the saved wallet in this browser, so it renders after
               load (rendering it on the server made the whole page re-render for returning users) */}
           {mounted ? (
