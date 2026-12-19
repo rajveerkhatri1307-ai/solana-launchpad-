@@ -187,7 +187,9 @@ export function useEverySecondPrices(visibleCoins = [], onPriceUpdates) {
     };
 
     pollEverySecond();
-    const timer = setInterval(pollEverySecond, 1000);
+    // Phones poll every 2 s: each answer repaints the visible rows, and small screens lagged at 1 s
+    const phone = typeof window !== "undefined" && window.matchMedia && window.matchMedia("(max-width: 767px)").matches;
+    const timer = setInterval(pollEverySecond, phone ? 2000 : 1000);
     return () => clearInterval(timer);
   }, []);
 }

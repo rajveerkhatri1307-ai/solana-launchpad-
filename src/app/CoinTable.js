@@ -475,7 +475,9 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, show24 = true, cexCols =
 
   // Rows on screen tick once a second, so their line runs up to this second (off-screen rows
   // don't re-render)
-  const liveSec = useSyncExternalStore(subscribeClock, () => (isOnScreen(addr) ? Math.floor(getNow() / 1000) : 0), getServerNow);
+  // The line's live end moves on every 5 s (one second is invisible on a 24h line, and redrawing
+  // every on-screen chart each second made phones lag); the pulse dot shows it's live
+  const liveSec = useSyncExternalStore(subscribeClock, () => (isOnScreen(addr) ? Math.floor(getNow() / 5000) * 5 : 0), getServerNow);
 
   // The line ends exactly at the live price shown in the row; recomputed when the line or the
   // price changes, and each second for rows on screen

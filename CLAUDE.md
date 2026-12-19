@@ -82,8 +82,9 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   background-position on many elements): the old per-row sparkline ping kept the page repainting. `AmbientGlow.js`
   (site illumination) follows this rule; its CSS lives in `globals.css`.
 - Mini charts on screen are live: rows subscribe to the shared clock only while on screen (`isOnScreen`), their line
-  runs to the current second at the live price, and `.spark-live` (an HTML dot, transform/opacity only) pulses at the
-  end. `useEverySecondPrices` fetches on-screen rows two seconds out of three, the rest in rotation.
+  runs to the current time (moved every 5 s) at the live price, and `.spark-live` (an HTML dot, transform/opacity only) pulses at the
+  end. `useEverySecondPrices` fetches on-screen rows two polls out of three, the rest in rotation (every 1 s; 2 s on phones).
+  Phones turn off decorative motion (edge glow, hero/king rims, create-button glow) in `globals.css`.
 - On phones (<768px) the coin table scrolls sideways and shows every column; star + coin stay pinned (`.ctm` rules in
   `globals.css`, column widths by `data-col` on the header cells). Wider screens keep their breakpoint layout.
 - Anything that depends on the browser's saved wallet (e.g. `WalletMultiButton`) renders after mount, or the page

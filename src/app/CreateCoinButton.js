@@ -17,7 +17,7 @@ export default function CreateCoinButton({ onClick, size = 40, label = "Launch a
       style={s}
     >
       {/* breathing glow */}
-      <span className="absolute -inset-2 rounded-full bg-[radial-gradient(circle,rgba(52,211,153,0.45)_0%,rgba(52,211,153,0.18)_45%,transparent_70%)] motion-safe:animate-[lcGlow_2.6s_ease-in-out_infinite]" />
+      <span className="lcb-glow absolute -inset-2 rounded-full bg-[radial-gradient(circle,rgba(52,211,153,0.45)_0%,rgba(52,211,153,0.18)_45%,transparent_70%)] motion-safe:animate-[lcGlow_2.6s_ease-in-out_infinite]" />
       {/* turning ring */}
       <span className="absolute inset-0 rounded-full bg-[conic-gradient(from_0deg,#34d399,#facc15,#22d3ee,#a78bfa,#34d399)] motion-safe:animate-[lcSpin_5s_linear_infinite]" />
       {/* coin face */}
@@ -29,7 +29,7 @@ export default function CreateCoinButton({ onClick, size = 40, label = "Launch a
           strokeWidth={3.2}
         />
         {/* light sweep */}
-        <span className="absolute inset-y-0 -left-1/2 w-1/2 bg-gradient-to-r from-transparent via-white/70 to-transparent motion-safe:animate-[lcShine_3.2s_ease-in-out_infinite]" />
+        <span className="lcb-shine absolute inset-y-0 -left-1/2 w-1/2 bg-gradient-to-r from-transparent via-white/70 to-transparent motion-safe:animate-[lcShine_3.2s_ease-in-out_infinite]" />
       </span>
     </button>
   );

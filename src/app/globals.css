@@ -224,3 +224,11 @@ html.light .hero-glint { mix-blend-mode: normal; background: linear-gradient(90d
   html.light .ctm .ctm-c2 { box-shadow: inset -1px 0 0 rgba(8, 145, 178, 0.18); }
   html.light .ctm tbody tr:hover .ctm-c1, html.light .ctm tbody tr:hover .ctm-c2 { background: rgb(240, 250, 252); }
 }
+
+/* Phones: decorative motion off (big rotating/drifting layers cost phones the most); the live
+   chart pulse, the ticker and the create button's ring keep moving */
+@media (max-width: 767px) {
+  .amb-root > * { animation: none !important; }
+  .hero-rim, .king-aura::before, .king-shine, .king-crown { animation: none !important; }
+  .lc-glow, .lc-shine, .lcb-glow, .lcb-shine { animation: none !important; }
+}
