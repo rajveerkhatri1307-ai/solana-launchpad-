@@ -156,3 +156,25 @@ html.light .king-inner {
     radial-gradient(120% 140% at 100% 100%, rgba(6, 182, 212, 0.14), transparent 55%), linear-gradient(90deg, #ffffff, #f0fbfd 50%, #ffffff);
 }
 html.light .king-title { background-image: linear-gradient(90deg, #b45309, #d97706, #92400e, #b45309); }
+
+/* ---------- Hero block illumination (transform/opacity only) ---------- */
+@keyframes heroSpin { to { transform: translate(-50%, -50%) rotate(360deg); } }
+@keyframes heroDriftA { 0%, 100% { transform: translate(0, 0) scale(1); opacity: 0.85; } 50% { transform: translate(60px, 18px) scale(1.12); opacity: 1; } }
+@keyframes heroDriftB { 0%, 100% { transform: translate(0, 0) scale(1.05); opacity: 0.9; } 50% { transform: translate(-70px, -14px) scale(0.95); opacity: 0.65; } }
+@keyframes heroDriftC { 0%, 100% { transform: translate(0, 0); opacity: 0.4; } 50% { transform: translate(-30px, 20px); opacity: 0.9; } }
+@keyframes heroSweep { 0%, 55% { transform: translateX(-120%) skewX(-14deg); } 100% { transform: translateX(680%) skewX(-14deg); } }
+@keyframes heroSpark { 0% { transform: translateY(0) scale(0.6); opacity: 0; } 15% { opacity: 1; } 100% { transform: translateY(-46px) scale(1.1); opacity: 0; } }
+@keyframes heroGlint { 0%, 70% { transform: translateX(0) skewX(-18deg); opacity: 0; } 75% { opacity: 1; } 100% { transform: translateX(560%) skewX(-18deg); opacity: 0; } }
+.hero-rim { animation: heroSpin 7s linear infinite; will-change: transform; }
+.hero-aurora-a { animation: heroDriftA 11s ease-in-out infinite; will-change: transform, opacity; }
+.hero-aurora-b { animation: heroDriftB 13s ease-in-out infinite; will-change: transform, opacity; }
+.hero-aurora-c { animation: heroDriftC 9s ease-in-out infinite; will-change: transform, opacity; }
+.hero-sweep { animation: heroSweep 8s ease-in-out infinite 1.5s; will-change: transform; }
+.hero-spark { animation: heroSpark 7s ease-out infinite; opacity: 0; will-change: transform, opacity; }
+.hero-glint { background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent); mix-blend-mode: overlay; animation: heroGlint 6s ease-in-out infinite 2s; }
+.hero-cta-shine { background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.6), transparent); transform: translateX(0) skewX(-18deg); animation: heroGlint 4.5s ease-in-out infinite 1s; }
+html.light .hero-sweep { opacity: 0.5; }
+html.light .hero-glint { mix-blend-mode: normal; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.7), transparent); }
+@media (prefers-reduced-motion: reduce) {
+  .hero-rim, .hero-aurora-a, .hero-aurora-b, .hero-aurora-c, .hero-sweep, .hero-spark, .hero-glint, .hero-cta-shine { animation: none; }
+}
