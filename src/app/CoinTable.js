@@ -527,8 +527,17 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, show24 = true, cexCols =
   const observedMaxPrice = Array.isArray(realSeries) && realSeries.length > 0
     ? Math.max(...realSeries, price)
     : price;
-  const realAthMcap = mcap > 0 && price > 0 ? mcap * (observedMaxPrice / price) : 0;
-  const athRatioPct = realAthMcap > 0 ? Math.min(100, Math.max(12, Math.round((mcap / realAthMcap) * 100))) : 0;
+  // ATH market cap: the source's own all-time high (pump.fun's ath_market_cap; CoinGecko's ATH
+  // for exchange coins), raised if the real line has gone higher since. Without one, the highest
+  // point of the real 24h line, which is the all-time high only for a coin under a day old.
+  const lineHighMcap = mcap > 0 && price > 0 ? mcap * (observedMaxPrice / price) : 0;
+  const cexAth = c.cex?.athPct != null && c.cex.athPct > -100 && mcap > 0 ? mcap / (1 + c.cex.athPct / 100) : 0;
+  const sourceAth = Number(c.athMcap) > 0 ? Number(c.athMcap) : cexAth;
+  const createdMs = typeof createdAt === "number" ? createdAt : createdAt ? Date.parse(createdAt) : 0;
+  const underADay = createdMs > 0 && Date.now() - createdMs < 86400000;
+  const realAthMcap = Math.max(sourceAth, lineHighMcap, mcap);
+  const athIsDayHigh = !(sourceAth > 0) && !underADay; // only the 24h high is known
+  const athRatioPct = realAthMcap > 0 ? Math.min(100, Math.max(3, Math.round((mcap / realAthMcap) * 100))) : 0;
 
   return (
     <tr
@@ -661,14 +670,24 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, show24 = true, cexCols =
 
       <td className="py-2.5 px-3 text-left whitespace-nowrap overflow-hidden hidden md:table-cell">
         {hasLiveStats && realAthMcap > 0 ? (
-          <div className="inline-flex items-center gap-2.5">
-            <div className="hidden min-[1800px]:block w-12 h-1 bg-emerald-950 rounded-full overflow-hidden shrink-0">
-              <div
-                className={`h-full rounded-full ${athRatioPct >= 85 ? "bg-emerald-400" : "bg-sky-400"}`}
+          <div
+            className="flex flex-col gap-1 w-full max-w-[120px]"
+            title={`${athIsDayHigh ? "Highest market cap in the last 24h" : "All-time high market cap"}: ${formatMoney(realAthMcap)} · now ${athRatioPct}% of it`}
+          >
+            <span className="flex items-baseline gap-1 min-w-0">
+              <span className="font-medium text-white truncate">{formatMoney(realAthMcap)}</span>
+              {athIsDayHigh && <span className="text-[9px] font-bold text-emerald-200/40 shrink-0">24h</span>}
+              {athRatioPct >= 97 && <span className="text-[9px] font-black text-amber-300 shrink-0">ATH</span>}
+            </span>
+            {/* pump.fun-style bar: how close the market cap is to its high right now */}
+            <span className="relative block h-1.5 w-full rounded-full bg-emerald-950/80 overflow-hidden">
+              <span
+                className={`absolute inset-y-0 left-0 rounded-full transition-[width] duration-700 ${
+                  athRatioPct >= 97 ? "bg-gradient-to-r from-amber-400 to-yellow-300" : athRatioPct >= 60 ? "bg-gradient-to-r from-emerald-500 to-emerald-300" : athRatioPct >= 25 ? "bg-gradient-to-r from-sky-500 to-sky-300" : "bg-gradient-to-r from-red-500 to-red-400"
+                }`}
                 style={{ width: `${athRatioPct}%` }}
               />
-            </div>
-            <span className="font-medium text-white">{formatMoney(realAthMcap)}</span>
+            </span>
           </div>
         ) : (
           <span className="text-emerald-200/30">—</span>
@@ -1082,7 +1101,7 @@ export default function CoinTable({
               {show24 && (
                 <th className="py-2.5 px-3 font-medium w-[22%] sm:w-[8.5%]"><span className="sm:hidden">24h</span><span className="hidden sm:inline">Change 24h</span></th>
               )}
-              <th className="py-2.5 px-3 font-medium hidden md:table-cell w-[9%]">24h high</th>
+              <th className="py-2.5 px-3 font-medium hidden md:table-cell w-[9%]" title="All-time high market cap, and how close the coin is to it now">ATH</th>
               <th className="py-2.5 px-2 lg:px-3 font-medium hidden sm:table-cell w-[7.5%]">Age</th>
               <th className="py-2.5 px-3 font-medium hidden lg:table-cell w-[8%]">Volume 24h</th>
               <th className="py-2.5 px-3 font-medium hidden xl:table-cell w-[8.5%]">{cexCols ? <span title="Coins in circulation (CoinGecko)">Supply</span> : "Liquidity"}</th>

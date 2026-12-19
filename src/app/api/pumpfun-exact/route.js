@@ -98,6 +98,8 @@ export async function GET() {
         volume: { h24: num(item?.volume_24h_usd) },
         liquidity: { usd: liqUsd != null && liqUsd >= 1 ? Math.round(liqUsd) : null },
         marketCap: Math.round(mcapUsd),
+        // pump.fun's own all-time-high market cap (USD), for the table's ATH bar
+        athMcap: num(item?.ath_market_cap) != null && num(item?.ath_market_cap) > 0 ? Math.round(Number(item.ath_market_cap)) : null,
       });
     });
   });

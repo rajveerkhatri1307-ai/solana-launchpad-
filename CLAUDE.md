@@ -43,6 +43,8 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   Charts and live prices use the coin's most-traded pool right now (`pickPool.js`: most trades in the last hour, then 24h volume; pools under $500 liquidity are skipped). When GeckoTerminal has no candles, the chart is built only from pump.fun's real trades; nothing is estimated. Binance charts only for the genuine mints in `BINANCE_SOLANA_MINTS`
   (`useChartHistory.js`), with `data-api.binance.vision` / `data-stream.binance.vision` as fallback everywhere (`binance.js`: `binanceJson`, `BINANCE_WS_HOSTS`), then the coin's DEX pools.
 - Live ticks only extend real history: no candle from an empty chart, and no flat candle when the price didn't move.
+- The table's ATH column (pump.fun-style bar) uses pump.fun `ath_market_cap` (`/api/pumpfun-exact`), CoinGecko's ATH for exchange coins, else the
+  highest real price on the coin's 24h line (tagged "24h" for coins older than a day). The bar is current market cap / ATH.
 - Coin table figures are the sources' own (pump.fun `price_change_24h_bps`, `volume_24h_usd`,
   `canonical_pool_liquidity_usd`; DexScreener/GeckoTerminal pools). A missing figure stays `null`
   and shows "—"; never derive 1h/6h from 24h, estimate volume/liquidity from market cap, or
