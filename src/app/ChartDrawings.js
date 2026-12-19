@@ -1,0 +1,644 @@
+"use client";
+
+// Drawing tools for the Coin Analyzer chart (trend line, ray, horizontal and vertical lines,
+// rectangle, Fibonacci retracement, price-range measure, brush, text), drawn on an SVG layer
+// over lightweight-charts. Points are stored as real (time, price) pairs, so drawings stay on
+// the same candles when the chart is scrolled, zoomed, switched to market-cap view or to
+// another timeframe. Saved per coin in this browser. Drawings are the visitor's own notes:
+// they never change the chart's real data.
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  MousePointer2, Slash, MoveUpRight, Minus, SeparatorVertical, Square, Ruler, Pencil, Type,
+  Magnet, Eraser, Undo2, Trash2, Eye, EyeOff, ListOrdered,
+} from "lucide-react";
+
+export const DRAW_TOOLS = [
+  { id: "cursor", label: "Cursor", icon: MousePointer2 },
+  { id: "trend", label: "Trend line", icon: Slash },
+  { id: "ray", label: "Ray", icon: MoveUpRight },
+  { id: "hline", label: "Horizontal line", icon: Minus },
+  { id: "vline", label: "Vertical line", icon: SeparatorVertical },
+  { id: "rect", label: "Rectangle", icon: Square },
+  { id: "fib", label: "Fib retracement", icon: ListOrdered },
+  { id: "measure", label: "Price range (measure)", icon: Ruler },
+  { id: "brush", label: "Brush", icon: Pencil },
+  { id: "text", label: "Text", icon: Type },
+];
+
+const TWO_POINT = new Set(["trend", "ray", "rect", "fib", "measure"]);
+const NAMES = Object.fromEntries(DRAW_TOOLS.map((t) => [t.id, t.label]));
+const COLORS = ["#38bdf8", "#f59e0b", "#0ecb81", "#f6465d", "#c084fc", "#f472b6", "#e5e7eb"];
+const DEFAULT_COLOR = { trend: "#38bdf8", ray: "#38bdf8", hline: "#f59e0b", vline: "#c084fc", rect: "#38bdf8", fib: "#f59e0b", measure: "#0ecb81", brush: "#f472b6", text: "#e5e7eb" };
+const FIB = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
+const STORE = "pr_draw_v1:";
+const MAX_DRAWINGS = 200;
+
+const uid = () => Math.random().toString(36).slice(2, 10);
+
+function span(sec) {
+  const s = Math.abs(Math.round(sec));
+  const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
+  if (d) return `${d}d${h ? ` ${h}h` : ""}`;
+  if (h) return `${h}h${m ? ` ${m}m` : ""}`;
+  if (m) return `${m}m`;
+  return `${s}s`;
+}
+
+function distToSeg(px, py, ax, ay, bx, by) {
+  const dx = bx - ax, dy = by - ay;
+  const len = dx * dx + dy * dy;
+  let t = len ? ((px - ax) * dx + (py - ay) * dy) / len : 0;
+  t = Math.max(0, Math.min(1, t));
+  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+}
+
+function load(key) {
+  if (!key || typeof window === "undefined") return [];
+  try {
+    const v = JSON.parse(localStorage.getItem(STORE + key) || "[]");
+    return Array.isArray(v) ? v.filter((d) => d && d.type && Array.isArray(d.pts)) : [];
+  } catch {
+    return [];
+  }
+}
+
+// The vertical tool strip shown beside the chart.
+export function DrawToolbar({ tool, setTool, magnet, setMagnet, hidden, setHidden, onUndo, canUndo, onClear, count }) {
+  const b = (active) =>
+    `w-8 h-8 flex items-center justify-center rounded-lg transition ${active ? "bg-emerald-500/20 text-emerald-200 ring-1 ring-emerald-400/60" : "text-gray-400 hover:text-white hover:bg-emerald-950/70"}`;
+  return (
+    <div className="flex flex-col items-center gap-0.5 p-0.5 bg-[#08130e] border border-emerald-900/60 rounded-xl select-none shrink-0 max-h-[420px] overflow-y-auto">
+      {DRAW_TOOLS.map((t) => {
+        const Icon = t.icon;
+        return (
+          <button key={t.id} type="button" title={t.label} aria-label={t.label} aria-pressed={tool === t.id} onClick={() => setTool(t.id)} className={b(tool === t.id)}>
+            <Icon className="w-4 h-4" />
+          </button>
+        );
+      })}
+      <div className="w-6 h-px bg-emerald-900/70 my-0.5" />
+      <button type="button" title="Magnet: snap to open, high, low or close" aria-pressed={magnet} onClick={() => setMagnet(!magnet)} className={b(magnet)}>
+        <Magnet className="w-4 h-4" />
+      </button>
+      <button type="button" title="Eraser: tap a drawing to delete it" aria-pressed={tool === "eraser"} onClick={() => setTool(tool === "eraser" ? "cursor" : "eraser")} className={b(tool === "eraser")}>
+        <Eraser className="w-4 h-4" />
+      </button>
+      <button type="button" title="Undo" disabled={!canUndo} onClick={onUndo} className={`${b(false)} disabled:opacity-30`}>
+        <Undo2 className="w-4 h-4" />
+      </button>
+      <button type="button" title={hidden ? "Show drawings" : "Hide drawings"} onClick={() => setHidden(!hidden)} className={b(hidden)}>
+        {hidden ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+      </button>
+      <button
+        type="button"
+        title="Delete all drawings"
+        disabled={!count}
+        onClick={() => {
+          if (window.confirm("Delete all drawings on this coin?")) onClear();
+        }}
+        className={`${b(false)} disabled:opacity-30 hover:!text-red-400`}
+      >
+        <Trash2 className="w-4 h-4" />
+      </button>
+    </div>
+  );
+}
+
+// Drawings state for one coin: the list, undo history and saving.
+export function useDrawings(storageKey) {
+  const [drawings, setDrawingsRaw] = useState([]);
+  const history = useRef([]);
+  const [, bump] = useState(0);
+
+  useEffect(() => {
+    setDrawingsRaw(load(storageKey));
+    history.current = [];
+    bump((n) => n + 1);
+  }, [storageKey]);
+
+  const save = useCallback(
+    (list) => {
+      if (!storageKey) return;
+      try {
+        if (list.length) localStorage.setItem(STORE + storageKey, JSON.stringify(list.slice(-MAX_DRAWINGS)));
+        else localStorage.removeItem(STORE + storageKey);
+      } catch {}
+    },
+    [storageKey]
+  );
+
+  // record: push the current list on the undo stack first (false while dragging)
+  const setDrawings = useCallback(
+    (next, record = true) => {
+      setDrawingsRaw((prev) => {
+        const list = typeof next === "function" ? next(prev) : next;
+        if (record && list !== prev) {
+          history.current.push(prev);
+          if (history.current.length > 60) history.current.shift();
+        }
+        save(list);
+        return list;
+      });
+      if (record) bump((n) => n + 1);
+    },
+    [save]
+  );
+
+  const undo = useCallback(() => {
+    const prev = history.current.pop();
+    if (!prev) return;
+    setDrawingsRaw(prev);
+    save(prev);
+    bump((n) => n + 1);
+  }, [save]);
+
+  const pushHistory = useCallback((list) => {
+    history.current.push(list);
+    if (history.current.length > 60) history.current.shift();
+    bump((n) => n + 1);
+  }, []);
+
+  return { drawings, setDrawings, undo, canUndo: history.current.length > 0, pushHistory };
+}
+
+// The SVG layer over the main chart. chartRef/seriesRef point at the lightweight-charts objects.
+export function DrawingLayer({ chartRef, getSeries, ready, candles, intervalSec, mult = 1, fmt, tool, setTool, magnet, hidden, state, height }) {
+  const { drawings, setDrawings, pushHistory } = state;
+  const wrap = useRef(null);
+  const [tick, setTick] = useState(0);
+  const [draft, setDraft] = useState(null);
+  const [sel, setSel] = useState(null);
+  const draftRef = useRef(null);
+  draftRef.current = draft;
+  const candlesRef = useRef(candles);
+  candlesRef.current = candles;
+  const ivRef = useRef(intervalSec);
+  ivRef.current = intervalSec || 60;
+  const multRef = useRef(mult);
+  multRef.current = mult || 1;
+  const magnetRef = useRef(magnet);
+  magnetRef.current = magnet;
+  const drawingsRef = useRef(drawings);
+  drawingsRef.current = drawings;
+  const downAt = useRef(null);
+  const drag = useRef(null);
+
+  // Redraw when the chart scrolls, zooms, resizes or its price scale moves
+  useEffect(() => {
+    const chart = chartRef.current?.main;
+    if (!ready || !chart) return;
+    let raf = 0;
+    const schedule = () => {
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        setTick((t) => t + 1);
+      });
+    };
+    let lastKey = "";
+    const checkScale = () => {
+      const ser = getSeries();
+      const c = candlesRef.current;
+      if (!ser || !c.length) return;
+      const key = `${ser.priceToCoordinate(c[c.length - 1].close)}|${ser.priceToCoordinate(c[0].close)}`;
+      if (key !== lastKey) {
+        lastKey = key;
+        schedule();
+      }
+    };
+    chart.timeScale().subscribeVisibleLogicalRangeChange(schedule);
+    chart.subscribeCrosshairMove(checkScale);
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(schedule) : null;
+    if (wrap.current) ro?.observe(wrap.current);
+    const iv = setInterval(checkScale, 1000);
+    return () => {
+      chart.timeScale().unsubscribeVisibleLogicalRangeChange(schedule);
+      chart.unsubscribeCrosshairMove(checkScale);
+      ro?.disconnect();
+      clearInterval(iv);
+      if (raf) cancelAnimationFrame(raf);
+    };
+  }, [ready, chartRef, getSeries]);
+
+  // time <-> x through the chart's logical (bar index) scale, so points past the last candle work
+  const timeToX = useCallback(
+    (t) => {
+      const chart = chartRef.current?.main;
+      const c = candlesRef.current;
+      const n = c.length;
+      if (!chart || !n || !Number.isFinite(t)) return null;
+      const iv = ivRef.current;
+      let logical;
+      if (t <= c[0].time) logical = (t - c[0].time) / iv;
+      else if (t >= c[n - 1].time) logical = n - 1 + (t - c[n - 1].time) / iv;
+      else {
+        let lo = 0, hi = n - 1;
+        while (hi - lo > 1) {
+          const mid = (lo + hi) >> 1;
+          if (c[mid].time <= t) lo = mid;
+          else hi = mid;
+        }
+        logical = lo + (t - c[lo].time) / (c[hi].time - c[lo].time || 1);
+      }
+      return chart.timeScale().logicalToCoordinate(logical);
+    },
+    [chartRef]
+  );
+
+  const toPoint = useCallback(
+    (x, y) => {
+      const chart = chartRef.current?.main;
+      const ser = getSeries();
+      const c = candlesRef.current;
+      const n = c.length;
+      if (!chart || !ser || !n) return null;
+      const logical = chart.timeScale().coordinateToLogical(x);
+      const price = ser.coordinateToPrice(y);
+      if (logical == null || price == null) return null;
+      const iv = ivRef.current;
+      const m = multRef.current;
+      if (magnetRef.current) {
+        const i = Math.max(0, Math.min(n - 1, Math.round(logical)));
+        const bar = c[i];
+        const best = [bar.open, bar.high, bar.low, bar.close].reduce((a, v) => (Math.abs(v - price) < Math.abs(a - price) ? v : a), bar.close);
+        const t = Math.round(logical) > n - 1 ? c[n - 1].time + (Math.round(logical) - (n - 1)) * iv : bar.time;
+        return { t, p: best / m };
+      }
+      let t;
+      if (logical <= 0) t = c[0].time + logical * iv;
+      else if (logical >= n - 1) t = c[n - 1].time + (logical - (n - 1)) * iv;
+      else {
+        const lo = Math.floor(logical);
+        t = c[lo].time + (logical - lo) * (c[lo + 1].time - c[lo].time);
+      }
+      return { t, p: price / m };
+    },
+    [chartRef, getSeries]
+  );
+
+  const xy = useCallback(
+    (pt) => {
+      const ser = getSeries();
+      if (!ser || !pt) return null;
+      const x = timeToX(pt.t);
+      const y = ser.priceToCoordinate(pt.p * multRef.current);
+      return x == null || y == null ? null : { x, y };
+    },
+    [getSeries, timeToX]
+  );
+
+  const plotW = (ready && chartRef.current?.main?.timeScale().width()) || 0;
+
+  const hitTest = useCallback(
+    (x, y) => {
+      const list = drawingsRef.current;
+      for (let k = list.length - 1; k >= 0; k--) {
+        const d = list[k];
+        const ps = d.pts.map(xy);
+        if (ps.some((p) => !p)) continue;
+        const [a, b] = ps;
+        let dist = Infinity;
+        if (d.type === "hline") dist = Math.abs(y - a.y);
+        else if (d.type === "vline") dist = Math.abs(x - a.x);
+        else if (d.type === "trend") dist = distToSeg(x, y, a.x, a.y, b.x, b.y);
+        else if (d.type === "ray") {
+          const k2 = 4000 / (Math.hypot(b.x - a.x, b.y - a.y) || 1);
+          dist = distToSeg(x, y, a.x, a.y, a.x + (b.x - a.x) * k2, a.y + (b.y - a.y) * k2);
+        } else if (d.type === "rect" || d.type === "measure") {
+          const x1 = Math.min(a.x, b.x), x2 = Math.max(a.x, b.x), y1 = Math.min(a.y, b.y), y2 = Math.max(a.y, b.y);
+          const inside = x >= x1 - 6 && x <= x2 + 6 && y >= y1 - 6 && y <= y2 + 6;
+          const edge = Math.min(Math.abs(x - x1), Math.abs(x - x2), Math.abs(y - y1), Math.abs(y - y2));
+          dist = inside ? (d.type === "measure" ? 0 : edge) : Infinity;
+        } else if (d.type === "fib") {
+          const x1 = Math.min(a.x, b.x) - 6, x2 = Math.max(a.x, b.x, plotW) + 6;
+          if (x >= x1 && x <= x2) for (const L of FIB) dist = Math.min(dist, Math.abs(y - (b.y + (a.y - b.y) * L)));
+        } else if (d.type === "brush") {
+          for (let i = 1; i < ps.length; i++) dist = Math.min(dist, distToSeg(x, y, ps[i - 1].x, ps[i - 1].y, ps[i].x, ps[i].y));
+        } else if (d.type === "text") {
+          const w = Math.max(30, (d.text || "").length * 7.5);
+          dist = x >= a.x - 4 && x <= a.x + w + 8 && y >= a.y - 18 && y <= a.y + 6 ? 0 : Infinity;
+        }
+        if (dist <= 8) return d.id;
+      }
+      return null;
+    },
+    [xy, plotW]
+  );
+
+  const commit = useCallback(
+    (d) => {
+      const id = uid();
+      setDrawings((prev) => [...prev, { id, color: DEFAULT_COLOR[d.type] || COLORS[0], ...d }].slice(-MAX_DRAWINGS));
+      setDraft(null);
+      setSel(id);
+      setTool("cursor");
+    },
+    [setDrawings, setTool]
+  );
+
+  const local = (e) => {
+    const r = wrap.current.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  };
+
+  // Drawing mode: the layer takes the pointer
+  const onDown = (e) => {
+    if (tool === "cursor") return;
+    e.preventDefault();
+    const { x, y } = local(e);
+    if (tool === "eraser") {
+      const id = hitTest(x, y);
+      if (id) setDrawings((prev) => prev.filter((d) => d.id !== id));
+      return;
+    }
+    const pt = toPoint(x, y);
+    if (!pt) return;
+    if (tool === "hline" || tool === "vline") return commit({ type: tool, pts: [pt] });
+    if (tool === "text") {
+      const text = (window.prompt("Text for the chart") || "").trim().slice(0, 80);
+      if (text) commit({ type: "text", pts: [pt], text });
+      else setTool("cursor");
+      return;
+    }
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    if (tool === "brush") {
+      setDraft({ type: "brush", pts: [pt], lx: x, ly: y });
+      return;
+    }
+    if (TWO_POINT.has(tool)) {
+      const cur = draftRef.current;
+      if (cur && cur.type === tool && cur.placing) return commit({ type: tool, pts: [cur.pts[0], pt] });
+      downAt.current = { x, y };
+      setDraft({ type: tool, pts: [pt, pt] });
+    }
+  };
+
+  const onMove = (e) => {
+    const cur = draftRef.current;
+    if (!cur) return;
+    const { x, y } = local(e);
+    const pt = toPoint(x, y);
+    if (!pt) return;
+    if (cur.type === "brush") {
+      if (Math.hypot(x - cur.lx, y - cur.ly) < 3) return;
+      setDraft({ ...cur, pts: [...cur.pts, pt], lx: x, ly: y });
+    } else setDraft({ ...cur, pts: [cur.pts[0], pt] });
+  };
+
+  const onUp = (e) => {
+    const cur = draftRef.current;
+    if (!cur) return;
+    const { x, y } = local(e);
+    if (cur.type === "brush") {
+      if (cur.pts.length > 1) commit({ type: "brush", pts: cur.pts });
+      else setDraft(null);
+      return;
+    }
+    if (cur.placing) return;
+    const d0 = downAt.current;
+    if (d0 && Math.hypot(x - d0.x, y - d0.y) > 6) {
+      const pt = toPoint(x, y) || cur.pts[1];
+      commit({ type: cur.type, pts: [cur.pts[0], pt] });
+    } else setDraft({ ...cur, placing: true }); // tap-tap: wait for the second point
+  };
+
+  // Cursor mode: grab a drawing (or one of its handles) to move it; otherwise the chart gets the pointer
+  const onDownCapture = (e) => {
+    if (tool !== "cursor" || hidden || e.button > 0) return;
+    if (!wrap.current) return;
+    const { x, y } = local(e);
+    if (x > plotW) return;
+    let handle = -1;
+    let id = null;
+    const selD = drawingsRef.current.find((d) => d.id === sel);
+    if (selD && selD.type !== "brush") {
+      selD.pts.forEach((p, i) => {
+        const q = xy(p);
+        if (q && Math.hypot(q.x - x, q.y - y) <= 11) handle = i;
+      });
+      if (handle >= 0) id = sel;
+    }
+    if (!id) id = hitTest(x, y);
+    if (!id) {
+      if (sel) setSel(null);
+      return;
+    }
+    setSel(id);
+    const chart = chartRef.current?.main;
+    chart?.applyOptions({ handleScroll: false, handleScale: false });
+    const start = toPoint(x, y);
+    const orig = drawingsRef.current.find((d) => d.id === id);
+    if (!start || !orig) return;
+    drag.current = { id, handle, start, orig, before: drawingsRef.current, moved: false };
+    const move = (ev) => {
+      const g = drag.current;
+      if (!g || !wrap.current) return;
+      ev.preventDefault?.();
+      const l = local(ev);
+      const now = toPoint(l.x, l.y);
+      if (!now) return;
+      g.moved = true;
+      const dt = now.t - g.start.t, dp = now.p - g.start.p;
+      const pts = g.handle >= 0 ? g.orig.pts.map((p, i) => (i === g.handle ? now : p)) : g.orig.pts.map((p) => ({ t: p.t + dt, p: p.p + dp }));
+      setDrawings((prev) => prev.map((d) => (d.id === g.id ? { ...d, pts } : d)), false);
+    };
+    const up = () => {
+      const g = drag.current;
+      if (g?.moved) pushHistory(g.before);
+      drag.current = null;
+      chart?.applyOptions({ handleScroll: true, handleScale: true });
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+    };
+    window.addEventListener("pointermove", move, { passive: false });
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+  };
+
+  // The chart's own canvas sits beside this layer, so listen on the shared parent in the capture
+  // phase: a press on a drawing is taken before the chart starts panning.
+  const downCaptureRef = useRef(onDownCapture);
+  downCaptureRef.current = onDownCapture;
+  useEffect(() => {
+    const host = wrap.current?.parentElement;
+    if (!host) return;
+    const fn = (e) => downCaptureRef.current(e);
+    host.addEventListener("pointerdown", fn, true);
+    return () => host.removeEventListener("pointerdown", fn, true);
+  }, []);
+
+  // Keyboard: Delete removes the selected drawing, Escape cancels
+  useEffect(() => {
+    const onKey = (e) => {
+      const tag = (e.target?.tagName || "").toLowerCase();
+      if (tag === "input" || tag === "textarea") return;
+      if ((e.key === "Delete" || e.key === "Backspace") && sel) {
+        setDrawings((prev) => prev.filter((d) => d.id !== sel));
+        setSel(null);
+      } else if (e.key === "Escape") {
+        setDraft(null);
+        setSel(null);
+        setTool("cursor");
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [sel, setDrawings, setTool]);
+
+  useEffect(() => {
+    if (tool !== "cursor") setSel(null);
+    if (!TWO_POINT.has(tool) && tool !== "brush") setDraft(null);
+  }, [tool]);
+
+  const f = (p) => fmt(p * multRef.current);
+
+  const shapes = useMemo(() => {
+    if (!ready || hidden) return null;
+    const list = draft ? [...drawings, { id: "__draft", color: DEFAULT_COLOR[draft.type], ...draft }] : drawings;
+    const H = height;
+    return list.map((d) => {
+      const ps = d.pts.map(xy);
+      if (ps.some((p) => !p)) return null;
+      const [a, b] = ps;
+      const c = d.color || "#38bdf8";
+      const isSel = d.id === sel;
+      const sw = isSel ? 2.2 : 1.6;
+      const handles = isSel && d.type !== "brush" ? ps.map((p, i) => <circle key={"h" + i} cx={p.x} cy={p.y} r={5} fill="#030806" stroke={c} strokeWidth={2} />) : null;
+      let body = null;
+      if (d.type === "trend") body = <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={c} strokeWidth={sw} />;
+      else if (d.type === "ray") {
+        const k = 4000 / (Math.hypot(b.x - a.x, b.y - a.y) || 1);
+        body = <line x1={a.x} y1={a.y} x2={a.x + (b.x - a.x) * k} y2={a.y + (b.y - a.y) * k} stroke={c} strokeWidth={sw} />;
+      } else if (d.type === "hline") {
+        const label = f(d.pts[0].p);
+        const w = label.length * 6.6 + 10;
+        body = (
+          <>
+            <line x1={0} y1={a.y} x2={plotW} y2={a.y} stroke={c} strokeWidth={sw} strokeDasharray="6 4" />
+            <rect x={plotW - w - 2} y={a.y - 9} width={w} height={18} rx={4} fill={c} />
+            <text x={plotW - 7} y={a.y + 4} textAnchor="end" fontSize="10.5" fontFamily="ui-monospace, monospace" fontWeight="700" fill="#030806">{label}</text>
+          </>
+        );
+      } else if (d.type === "vline") body = <line x1={a.x} y1={0} x2={a.x} y2={H} stroke={c} strokeWidth={sw} strokeDasharray="6 4" />;
+      else if (d.type === "rect") {
+        body = <rect x={Math.min(a.x, b.x)} y={Math.min(a.y, b.y)} width={Math.abs(b.x - a.x)} height={Math.abs(b.y - a.y)} fill={c} fillOpacity={0.12} stroke={c} strokeWidth={sw} />;
+      } else if (d.type === "fib") {
+        const x1 = Math.min(a.x, b.x);
+        const fibCols = ["#9ca3af", "#f6465d", "#f59e0b", "#0ecb81", "#38bdf8", "#c084fc", "#9ca3af"];
+        body = (
+          <>
+            {FIB.slice(0, -1).map((L, i) => {
+              const y1 = b.y + (a.y - b.y) * L, y2 = b.y + (a.y - b.y) * FIB[i + 1];
+              return <rect key={"f" + L} x={x1} y={Math.min(y1, y2)} width={Math.max(0, plotW - x1)} height={Math.abs(y2 - y1)} fill={fibCols[i + 1]} fillOpacity={0.06} />;
+            })}
+            {FIB.map((L, i) => {
+              const yy = b.y + (a.y - b.y) * L;
+              const price = d.pts[1].p + (d.pts[0].p - d.pts[1].p) * L;
+              return (
+                <g key={"l" + L}>
+                  <line x1={x1} y1={yy} x2={plotW} y2={yy} stroke={fibCols[i]} strokeWidth={isSel ? 1.6 : 1.1} />
+                  <text x={x1 + 4} y={yy - 3} fontSize="10" fontFamily="ui-monospace, monospace" fill={fibCols[i]}>{`${L} (${f(price)})`}</text>
+                </g>
+              );
+            })}
+            <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={c} strokeWidth={1} strokeDasharray="3 3" opacity={0.6} />
+          </>
+        );
+      } else if (d.type === "measure") {
+        const [p1, p2] = d.pts;
+        const up = p2.p >= p1.p;
+        const col = up ? "#0ecb81" : "#f6465d";
+        const pct = p1.p ? ((p2.p - p1.p) / p1.p) * 100 : 0;
+        const chart = chartRef.current?.main;
+        const l1 = chart?.timeScale().coordinateToLogical(a.x), l2 = chart?.timeScale().coordinateToLogical(b.x);
+        const bars = l1 != null && l2 != null ? Math.round(l2 - l1) : 0;
+        const lines = [`${up ? "+" : ""}${f(p2.p - p1.p).replace("$-", "-$")} (${up ? "+" : ""}${pct.toFixed(2)}%)`, `${bars} bars, ${span(p2.t - p1.t)}`];
+        const bw = Math.max(...lines.map((s) => s.length)) * 6.4 + 14;
+        const bx = (a.x + b.x) / 2 - bw / 2;
+        const by = up ? Math.min(a.y, b.y) - 40 : Math.max(a.y, b.y) + 6;
+        const midX = (a.x + b.x) / 2;
+        body = (
+          <>
+            <rect x={Math.min(a.x, b.x)} y={Math.min(a.y, b.y)} width={Math.abs(b.x - a.x)} height={Math.abs(b.y - a.y)} fill={col} fillOpacity={0.14} />
+            <line x1={midX} y1={a.y} x2={midX} y2={b.y} stroke={col} strokeWidth={1.4} />
+            <line x1={a.x} y1={(a.y + b.y) / 2} x2={b.x} y2={(a.y + b.y) / 2} stroke={col} strokeWidth={1} strokeDasharray="3 3" />
+            <rect x={bx} y={by} width={bw} height={34} rx={6} fill={col} />
+            {lines.map((s, i) => (
+              <text key={i} x={midX} y={by + 14 + i * 13} textAnchor="middle" fontSize="10.5" fontWeight={i ? 500 : 800} fontFamily="ui-monospace, monospace" fill="#030806">{s}</text>
+            ))}
+          </>
+        );
+      } else if (d.type === "brush") {
+        body = <polyline points={ps.map((p) => `${p.x},${p.y}`).join(" ")} fill="none" stroke={c} strokeWidth={isSel ? 3 : 2.2} strokeLinecap="round" strokeLinejoin="round" />;
+      } else if (d.type === "text") {
+        const w = Math.max(30, (d.text || "").length * 7.5) + 8;
+        body = (
+          <>
+            <rect x={a.x - 4} y={a.y - 16} width={w} height={21} rx={5} fill="#030806" fillOpacity={0.75} stroke={isSel ? c : "none"} />
+            <text x={a.x} y={a.y} fontSize="12.5" fontWeight="700" fill={c}>{d.text}</text>
+          </>
+        );
+      }
+      return (
+        <g key={d.id} opacity={d.id === "__draft" ? 0.85 : 1}>
+          {body}
+          {handles}
+        </g>
+      );
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [drawings, draft, sel, tick, ready, hidden, plotW, height, mult, fmt, xy]);
+
+  const selD = drawings.find((d) => d.id === sel);
+  const drawing = tool !== "cursor";
+
+  return (
+    <div ref={wrap} className="absolute inset-0 z-[5]" style={{ pointerEvents: "none" }}>
+      <svg
+        width={plotW || "100%"}
+        height={height}
+        className="absolute left-0 top-0 overflow-hidden"
+        style={{ pointerEvents: drawing ? "auto" : "none", cursor: tool === "eraser" ? "not-allowed" : drawing ? "crosshair" : "default", touchAction: drawing ? "none" : "auto" }}
+        onPointerDown={onDown}
+        onPointerMove={onMove}
+        onPointerUp={onUp}
+      >
+        {shapes}
+      </svg>
+      {selD && !drawing && (
+        <div className="absolute left-2 top-2 z-10 flex items-center gap-1 px-1.5 py-1 rounded-lg bg-[#06100b]/95 border border-emerald-900/70 shadow-lg" style={{ pointerEvents: "auto" }}>
+          <span className="text-[10px] font-bold text-emerald-200/80 px-1">{NAMES[selD.type]}</span>
+          {selD.type !== "measure" &&
+            COLORS.map((col) => (
+              <button
+                key={col}
+                type="button"
+                title="Colour"
+                onClick={() => setDrawings((prev) => prev.map((d) => (d.id === sel ? { ...d, color: col } : d)))}
+                className={`w-4 h-4 rounded-full border ${selD.color === col ? "border-white" : "border-transparent"}`}
+                style={{ background: col }}
+              />
+            ))}
+          <button
+            type="button"
+            title="Delete drawing"
+            onClick={() => {
+              setDrawings((prev) => prev.filter((d) => d.id !== sel));
+              setSel(null);
+            }}
+            className="ml-0.5 p-1 rounded text-gray-300 hover:text-red-400"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+      {draft?.placing && (
+        <div className="absolute left-1/2 -translate-x-1/2 top-2 z-10 px-2 py-1 rounded-md bg-[#06100b]/95 border border-emerald-900/70 text-[10px] font-bold text-emerald-200">
+          Tap the second point
+        </div>
+      )}
+    </div>
+  );
+}

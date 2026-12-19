@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createChart, ColorType, CrosshairMode, LineStyle } from "lightweight-charts";
-import { RefreshCw, RotateCcw } from "lucide-react";
+import { RefreshCw, RotateCcw, PencilRuler } from "lucide-react";
+import { DrawToolbar, DrawingLayer, useDrawings } from "./ChartDrawings";
 import { formatExactPrice } from "./chartHelpers";
 import { cleanCandles, ema, bollinger, vwap, rsi, macd, keyLevels } from "./analyzerMath";
 import { useTheme, chartTheme } from "./theme";
@@ -64,14 +65,25 @@ const OVERLAYS = [
   { id: "vol", label: "Volume", color: "#34d399" },
 ];
 
-export default function AnalyzerChart({ candles: rawCandles, loading, supplyMultiplier = 0, intervalSec = 60, showPanes = false, emptyText = "" }) {
+export default function AnalyzerChart({ candles: rawCandles, loading, supplyMultiplier = 0, intervalSec = 60, showPanes = false, emptyText = "", storageKey = "" }) {
   const [style, setStyle] = useState("candles");
   const [mcapMode, setMcapMode] = useState(false);
   const [on, setOn] = useState({ ema9: false, ema21: false, ema50: false, bb: false, vwap: false, levels: false, vol: true });
   const [indOpen, setIndOpen] = useState(false);
+  const [ready, setReady] = useState(false);
+  const [tool, setTool] = useState("cursor");
+  const [magnet, setMagnet] = useState(false);
+  const [hideDrawings, setHideDrawings] = useState(false);
+  const [drawOpen, setDrawOpen] = useState(false);
+  useEffect(() => {
+    if (window.innerWidth >= 768) setDrawOpen(true);
+  }, []);
+  const drawState = useDrawings(storageKey);
+  const styleRef = useRef("candles");
   const [panes, setPanes] = useState({ rsi: showPanes, macd: showPanes });
   const [readout, setReadout] = useState(null);
 
+  styleRef.current = style;
   const mult = mcapMode && supplyMultiplier > 0 ? supplyMultiplier : 1;
   const fmtVal = (v) => (mult !== 1 ? compact(v) : formatExactPrice(v));
   const fmtRef = useRef(fmtVal);
@@ -145,6 +157,7 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
       if (bar) setReadout(bar);
     };
     all.forEach((c) => c.subscribeCrosshairMove(onMove));
+    setReady(true);
 
     const resize = () => {
       const w = mainEl.current?.clientWidth;
@@ -159,6 +172,7 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
       all.forEach((c) => c.remove());
       charts.current = {};
       s.current = {};
+      setReady(false);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -256,6 +270,8 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
   const prev = r ? candles[candles.findIndex((c) => c.time === r.time) - 1] : null;
   const chg = r && prev ? ((r.close - prev.close) / prev.close) * 100 : null;
 
+  const getSeries = useCallback(() => (styleRef.current === "line" ? s.current.area : s.current.candle), []);
+
   const btn = (active) => `px-2 py-1 rounded-lg text-[10px] font-bold border transition ${active ? "bg-emerald-500/15 border-emerald-400/60 text-emerald-200" : "bg-[#08130e] border-emerald-900/60 text-gray-400 hover:text-white"}`;
 
   return (
@@ -293,6 +309,9 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
             {mcapMode ? "View: MCap" : "View: Price"}
           </button>
         )}
+        <button type="button" title="Drawing tools" onClick={() => { setDrawOpen((v) => !v); setTool("cursor"); }} className={btn(drawOpen)}>
+          <PencilRuler className="w-3 h-3 inline mr-0.5" /> Draw{drawState.drawings.length ? ` · ${drawState.drawings.length}` : ""}
+        </button>
         <button type="button" title="Fit chart" onClick={() => Object.values(charts.current).forEach((c) => c.timeScale().fitContent())} className={btn(false)}>
           <RotateCcw className="w-3 h-3 inline mr-0.5" /> Fit
         </button>
@@ -314,7 +333,22 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
         )}
       </div>
 
-      <div className="relative w-full bg-[#030806] rounded-xl border border-emerald-950/80 overflow-hidden">
+      <div className="flex gap-1.5 items-start">
+      {drawOpen && (
+        <DrawToolbar
+          tool={tool}
+          setTool={setTool}
+          magnet={magnet}
+          setMagnet={setMagnet}
+          hidden={hideDrawings}
+          setHidden={setHideDrawings}
+          onUndo={drawState.undo}
+          canUndo={drawState.canUndo}
+          onClear={() => drawState.setDrawings([])}
+          count={drawState.drawings.length}
+        />
+      )}
+      <div className="relative flex-1 min-w-0 bg-[#030806] rounded-xl border border-emerald-950/80 overflow-hidden">
         {loading && candles.length === 0 && (
           <div className="absolute inset-0 z-10 flex items-center justify-center gap-2 text-xs text-emerald-300/75 bg-[#030806]/85">
             <RefreshCw className="w-4 h-4 animate-spin" />
@@ -326,7 +360,26 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
             {emptyText || "No real trade history yet. Candles appear as soon as this coin trades."}
           </div>
         )}
-        <div ref={mainEl} className="w-full" style={{ height: mainH }} />
+        <div className="relative">
+          <div ref={mainEl} className="w-full" style={{ height: mainH }} />
+          {candles.length > 0 && (
+            <DrawingLayer
+              chartRef={charts}
+              getSeries={getSeries}
+              ready={ready}
+              candles={candles}
+              intervalSec={intervalSec}
+              mult={mult}
+              fmt={fmtVal}
+              tool={tool}
+              setTool={setTool}
+              magnet={magnet}
+              hidden={hideDrawings}
+              state={drawState}
+              height={mainH}
+            />
+          )}
+        </div>
         <div className={panes.rsi ? "border-t border-emerald-950/80" : "hidden"}>
           <div className="px-2 pt-1 text-[9px] font-mono text-violet-300/80">RSI 14 · 70 / 30</div>
           <div ref={rsiEl} className="w-full" style={{ height: 110 }} />
@@ -335,6 +388,7 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
           <div className="px-2 pt-1 text-[9px] font-mono text-sky-300/80">MACD 12, 26, 9</div>
           <div ref={macdEl} className="w-full" style={{ height: 120 }} />
         </div>
+      </div>
       </div>
     </div>
   );
