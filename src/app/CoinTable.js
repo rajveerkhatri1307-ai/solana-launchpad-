@@ -906,7 +906,8 @@ export default function CoinTable({
               .slice(0, 120),
           }),
         });
-        if (res.ok && !cancelled) {
+        // applied even if the list changed meanwhile: the lines are real and already here
+        if (res.ok) {
           const json = await res.json();
           const map = json?.sparks || {};
           Object.entries(json?.pools || {}).forEach(([k, v]) => SERVER_POOL.set(k, v));
