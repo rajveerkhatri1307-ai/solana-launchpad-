@@ -111,8 +111,8 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 ## Coin Analyzer
 
 - Clicking any coin opens `CoinAnalyzer.js`, a full page with its own link (`/?coin=<mint>`; Back closes it).
-  Chart: `AnalyzerChart.js` (lightweight-charts v4: candles, volume, EMA 9/21/50, Bollinger, VWAP,
-  swing-point S/R levels, synced RSI and MACD panes). Indicators and the technical read are in
+  Chart: `AnalyzerChart.js` (lightweight-charts v4: candles or line and volume by default; EMA 9/21/50, Bollinger, VWAP,
+  swing-point S/R levels and synced RSI/MACD panes sit in one Indicators menu, off by default). The page is kept simple: key stats, chart, live trades, buy/sell pressure, safety, holders, alerts and links (no technical-read, levels, volume-profile, pools or market-health cards). Indicators are in
   `analyzerMath.js`, computed only from the real candles shown. `/api/analyzer?mint=` returns on-chain
   safety, top holders and every DexScreener pool (cached 2 min).
 

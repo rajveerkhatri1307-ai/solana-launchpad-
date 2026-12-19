@@ -3,8 +3,8 @@
 import CopyText from "./CopyText";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowLeft, Star, Copy, Check, ExternalLink, ShieldCheck, ShieldAlert, Activity, Users, Layers,
-  BarChart3, Target, Gauge, Droplets, Clock, TrendingUp, TrendingDown, Minus, Share2, RefreshCw, ChevronDown,
+  ArrowLeft, Star, Copy, Check, ExternalLink, ShieldCheck, ShieldAlert, Activity, Users,
+  Share2, RefreshCw, ChevronDown,
 } from "lucide-react";
 import TokenLogo from "./TokenLogo";
 import AnalyzerChart from "./AnalyzerChart";
@@ -14,7 +14,7 @@ import LiveTradesList from "./LiveTradesList";
 import { useLiveCandleStream, applyLiveTickToCandles, TF_SECONDS } from "./useLiveCandleStream";
 import { useChartHistory, TIMEFRAMES, BINANCE_SOLANA_MINTS } from "./useChartHistory";
 import { formatExactPrice } from "./chartHelpers";
-import { cleanCandles, technicalRead, keyLevels, volumeProfile } from "./analyzerMath";
+import { cleanCandles } from "./analyzerMath";
 import { fakeReason } from "./coinQuality";
 import { setChartFocus } from "./gtPriority";
 import { coinChain, gtNetworkOf, chainLabel, explorerUrl } from "./chains";
@@ -67,10 +67,10 @@ function Card({ icon: Icon, title, right, children, className = "" }) {
 
 function Stat({ label, value, sub, cls = "text-white" }) {
   return (
-    <div className="bg-[#06100b] border border-emerald-900/50 rounded-xl px-3 py-2 min-w-0">
-      <div className="text-[9px] uppercase tracking-wider text-emerald-200/45 font-bold">{label}</div>
-      <div className={`text-sm font-black font-mono truncate ${cls}`}>{value}</div>
-      {sub && <div className="text-[10px] font-mono text-emerald-200/40 truncate">{sub}</div>}
+    <div className="bg-[#06100b] border border-emerald-900/50 rounded-xl px-2 sm:px-3 py-1.5 sm:py-2 min-w-0">
+      <div className="text-[8px] sm:text-[9px] uppercase tracking-wider text-emerald-200/45 font-bold truncate">{label}</div>
+      <div className={`text-xs sm:text-sm font-black font-mono truncate ${cls}`}>{value}</div>
+      {sub && <div className="hidden sm:block text-[10px] font-mono text-emerald-200/40 truncate">{sub}</div>}
     </div>
   );
 }
@@ -203,10 +203,6 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
   }, [activePool, binanceLive]);
 
   const clean = useMemo(() => cleanCandles(candles), [candles]);
-  const read = useMemo(() => technicalRead(clean), [clean]);
-  const levels = useMemo(() => keyLevels(clean), [clean]);
-  const profile = useMemo(() => volumeProfile(clean), [clean]);
-  const hasLevels = clean.length >= 10 && (levels.resistance.length > 0 || levels.support.length > 0);
 
   if (!coin) return null;
 
@@ -283,14 +279,12 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
     else copy(`${text} ${url}`, "share");
   };
 
-  const verdictCls = !read.enough ? "text-gray-300" : read.score >= 1 ? "text-emerald-400" : read.score <= -1 ? "text-red-400" : "text-amber-300";
-  const VerdictIcon = !read.enough ? Minus : read.score >= 1 ? TrendingUp : read.score <= -1 ? TrendingDown : Minus;
 
   return (
     <div className="fixed inset-0 z-50 bg-[#020604] overflow-y-auto" role="dialog" aria-label={`${name} analyzer`}>
       {/* Header */}
-      <header className="lg:sticky top-0 z-20 bg-[#020604] border-b border-emerald-900/60">
-        <div className="max-w-[1600px] mx-auto px-3 sm:px-5 py-2.5 flex flex-wrap items-center gap-x-4 gap-y-2">
+      <header className="relative lg:sticky top-0 z-20 bg-[#020604] border-b border-emerald-900/60">
+        <div className="max-w-[1600px] mx-auto px-2 sm:px-5 py-2 sm:py-2.5 flex flex-wrap items-center gap-x-3 sm:gap-x-4 gap-y-1.5 sm:gap-y-2">
           <button type="button" onClick={onClose} className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#06100b] border border-emerald-900/70 text-emerald-200 hover:text-white text-xs font-bold">
             <ArrowLeft className="w-4 h-4" /> Back
           </button>
@@ -309,17 +303,16 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
                 {(main?.dex || (otherChain && coin.dexId)) && <span className="uppercase">{main?.dex || coin.dexId}</span>}
                 {chartSource === "binance" && <span className="text-amber-300">Binance feed</span>}
                 {chartSource === "coingecko" && <span className="text-amber-300">CoinGecko feed</span>}
-                <span>Age {ageText(createdMs)}</span>
               </div>
             </div>
           </div>
           <div className="flex items-baseline gap-2 font-mono">
-            <span className="text-xl sm:text-2xl font-black text-white">{price > 0 ? formatExactPrice(price) : "—"}</span>
+            <span className="text-lg sm:text-2xl font-black text-white">{price > 0 ? formatExactPrice(price) : "—"}</span>
             {changes[3].v != null && <span className={`text-sm font-black ${pctColor(changes[3].v)}`}>{pct(changes[3].v)}</span>}
           </div>
           <div className="flex gap-1.5">
             {shownChanges.map((c) => (
-              <div key={c.k} className="px-2 py-1 rounded-lg bg-[#06100b] border border-emerald-900/50 text-center">
+              <div key={c.k} className="px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-lg bg-[#06100b] border border-emerald-900/50 text-center">
                 <div className="text-[9px] text-emerald-200/45 font-bold">{c.k}</div>
                 <div className={`text-[11px] font-black font-mono ${pctColor(c.v)}`}>{pct(c.v)}</div>
               </div>
@@ -327,9 +320,9 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
           </div>
           <div className="ml-auto flex items-center gap-1.5">
             {(isSolana || otherChain) && (
-              <button type="button" onClick={() => copy(addr, "ca")} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#06100b] border border-emerald-800/80 text-emerald-300 text-[11px] font-bold font-mono">
+              <button type="button" onClick={() => copy(addr, "ca")} title="Copy contract address" className="inline-flex items-center gap-1 p-2 sm:px-2.5 sm:py-1.5 rounded-lg bg-[#06100b] border border-emerald-800/80 text-emerald-300 text-[11px] font-bold font-mono">
                 {copied === "ca" ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                {copied === "ca" ? "Copied" : short(addr)}
+                <span className="hidden sm:inline">{copied === "ca" ? "Copied" : short(addr)}</span>
               </button>
             )}
             <button type="button" onClick={share} title="Share" className="p-2 rounded-lg bg-[#06100b] border border-emerald-900/70 text-emerald-200 hover:text-white">
@@ -339,7 +332,7 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
         </div>
       </header>
 
-      <main className="max-w-[1600px] mx-auto px-3 sm:px-5 py-4 space-y-4">
+      <main className="max-w-[1600px] mx-auto px-2 sm:px-5 py-3 sm:py-4 space-y-3 sm:space-y-4">
         {warn && (
           <div className="flex items-start gap-2 px-3 py-2 rounded-xl bg-red-500/10 border border-red-500/40 text-red-200 text-xs">
             <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
@@ -347,16 +340,13 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
           </div>
         )}
 
-        <div className="grid grid-cols-2 sm:grid-cols-[repeat(auto-fit,minmax(140px,1fr))] gap-2">
+        <div className="grid grid-cols-3 sm:grid-cols-[repeat(auto-fit,minmax(130px,1fr))] gap-2">
           {[
             mcap && { label: "Market cap", value: money(mcap) },
-            fdv && Math.abs(fdv - (mcap || 0)) / fdv > 0.005 && { label: "FDV", value: money(fdv) },
             liq ? { label: "Liquidity", value: money(liq), sub: pools.length > 1 && totalLiq ? `${money(totalLiq)} all pools` : null } : onCurve ? { label: "Market", value: "Bonding curve", sub: "pump.fun curve, not yet graduated", cls: "text-lime-300" } : null,
             vol24 && { label: "Volume 24h", value: money(vol24), sub: pools.length > 1 && totalVol && totalVol > vol24 ? `${money(totalVol)} all pools` : null },
             (day.buys || 0) + (day.sells || 0) > 0 && { label: "Txns 24h", value: (day.buys + day.sells).toLocaleString(), sub: `${day.buys.toLocaleString()} buys` },
-            liq && mcap && { label: "Liq / MCap", value: ((liq / mcap) * 100).toFixed(2) + "%" },
             safety?.top10Pct != null && { label: "Top-10 holders", value: safety.top10Pct.toFixed(1) + "%", cls: safety.top10Pct > 30 ? "text-amber-300" : "text-white" },
-            safetyText && { label: "Safety checks", value: safetyText, cls: safetyCls },
             createdMs && { label: "Age", value: ageText(createdMs) },
           ]
             .filter(Boolean)
@@ -368,17 +358,16 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
         <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_380px] gap-4">
           {/* Left: chart + trades */}
           <div className="space-y-4 min-w-0">
-            <section className="bg-[#06100b] border border-emerald-900/60 rounded-2xl p-3 space-y-2.5">
+            <section className="bg-[#06100b] border border-emerald-900/60 rounded-2xl p-2 sm:p-3 space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="relative">
                   <button
                     type="button"
                     onClick={() => setTfOpen((o) => !o)}
                     aria-expanded={tfOpen}
-                    className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-emerald-500 text-black text-xs font-black shadow hover:bg-emerald-400"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/50 text-emerald-200 text-xs font-black hover:bg-emerald-500/25"
                   >
-                    <Clock className="w-3.5 h-3.5" />
-                    Timeframe: {tfLabel(tf)}
+                    {tfLabel(tf)}
                     <ChevronDown className={`w-3.5 h-3.5 transition-transform ${tfOpen ? "rotate-180" : ""}`} />
                   </button>
                   {tfOpen && (
@@ -403,8 +392,22 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
                     </>
                   )}
                 </div>
+                {chartSource === "binance" && (
+                <div className="flex items-center gap-1 text-[11px] font-bold mr-auto">
+                  {[["pro", "Chart"], ["binance", "TradingView"]].map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => setChartView(id)}
+                      className={`px-2 py-1 rounded-md border transition ${chartView === id ? "bg-amber-400/15 border-amber-400/60 text-amber-200" : "border-emerald-900/50 text-emerald-200/70 hover:text-white"}`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
                 <span className="text-[10px] font-mono text-emerald-400/80 flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" /> Live · real trades only
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" /> Live
                 </span>
               </div>
               {effectiveTf !== tf && candles.length > 0 && (
@@ -414,101 +417,12 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
                     : `Not enough ${tfLabel(tf)} history yet. Showing real ${tfLabel(effectiveTf)} candles.`}
                 </div>
               )}
-              {chartSource === "binance" && (
-                <div className="flex items-center gap-1 text-[11px] font-bold">
-                  {[["pro", "Binance candles · pump.royal analyzer"], ["binance", "TradingView chart"]].map(([id, label]) => (
-                    <button
-                      key={id}
-                      type="button"
-                      onClick={() => setChartView(id)}
-                      className={`px-2.5 py-1 rounded-md border transition ${chartView === id ? "bg-amber-400/15 border-amber-400/60 text-amber-200" : "border-emerald-900/50 text-emerald-200/70 hover:text-white"}`}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              )}
               {chartSource === "binance" && chartView === "binance" ? (
                 <BinanceTVChart pair={`${BINANCE_SOLANA_MINTS[addr] || sym}USDT`} tf={tf} />
               ) : (
               <AnalyzerChart candles={candles} loading={loadingChart} supplyMultiplier={supplyMultiplier} intervalSec={TF_SECONDS[effectiveTf] || 60} emptyText={isSolana ? "" : otherChain ? (gtNet ? "No real candles for this pool yet. They load on the next refresh (20s)." : "Charts for this chain are not available yet.") : "Waiting for real candles from Binance or CoinGecko. They load on the next refresh (20s)."} />
               )}
             </section>
-
-            {/* Technical read under the chart */}
-            {(read.enough || hasLevels) && (
-            <div className={`grid grid-cols-1 gap-4 ${read.enough && hasLevels ? "md:grid-cols-2" : ""}`}>
-              {read.enough && (
-              <Card icon={Gauge} title={`Technical read · ${tfLabel(effectiveTf)}`} right={<span className="text-[9px] text-emerald-200/40 font-mono">not financial advice</span>}>
-                {(
-                  <div className="space-y-2.5">
-                    <div className="flex items-center justify-between">
-                      <div className={`flex items-center gap-2 text-lg font-black ${verdictCls}`}>
-                        <VerdictIcon className="w-5 h-5" /> {read.verdict}
-                      </div>
-                      <div className="text-right text-[10px] font-mono text-emerald-200/50">
-                        <div>Score {read.score > 0 ? "+" : ""}{read.score}</div>
-                        <div>{read.bars} candles</div>
-                      </div>
-                    </div>
-                    <div className="h-1.5 rounded-full bg-[#030806] overflow-hidden flex">
-                      <div className="bg-red-500/80" style={{ width: `${(read.factors.filter((f) => f.s < 0).length / read.factors.length) * 100}%` }} />
-                      <div className="bg-gray-500/50" style={{ width: `${(read.factors.filter((f) => f.s === 0).length / read.factors.length) * 100}%` }} />
-                      <div className="bg-emerald-500/80" style={{ width: `${(read.factors.filter((f) => f.s > 0).length / read.factors.length) * 100}%` }} />
-                    </div>
-                    <ul className="space-y-1">
-                      {read.factors.map((f) => (
-                        <li key={f.label} className="flex items-center justify-between text-[11px] font-mono">
-                          <span className="text-emerald-200/60">{f.label}</span>
-                          <span className={f.s > 0 ? "text-emerald-400" : f.s < 0 ? "text-red-400" : "text-gray-300"}>{f.value}</span>
-                        </li>
-                      ))}
-                      {read.atrPct != null && (
-                        <li className="flex items-center justify-between text-[11px] font-mono">
-                          <span className="text-emerald-200/60">Volatility (ATR 14)</span>
-                          <span className="text-gray-300">{read.atrPct.toFixed(2)}% per candle</span>
-                        </li>
-                      )}
-                    </ul>
-                  </div>
-                )}
-              </Card>
-              )}
-
-              {hasLevels && (
-              <Card icon={Target} title="Key levels" right={<span className="text-[9px] text-emerald-200/40 font-mono">from real swing points</span>}>
-                {(
-                  <div className="space-y-1.5 text-[11px] font-mono">
-                    {[...levels.resistance].reverse().map((l, i) => (
-                      <div key={"r" + i} className="flex justify-between">
-                        <span className="text-red-400">Resistance {l.touches > 1 ? `(${l.touches} touches)` : ""}</span>
-                        <span className="text-white">{formatExactPrice(l.price)} <span className="text-red-300/60">{pct(((l.price - price) / price) * 100, 1)}</span></span>
-                      </div>
-                    ))}
-
-                    <div className="flex justify-between py-1 border-y border-emerald-900/50">
-                      <span className="text-emerald-200">Price now</span>
-                      <b className="text-white">{formatExactPrice(price)}</b>
-                    </div>
-                    {levels.support.map((l, i) => (
-                      <div key={"s" + i} className="flex justify-between">
-                        <span className="text-emerald-400">Support {l.touches > 1 ? `(${l.touches} touches)` : ""}</span>
-                        <span className="text-white">{formatExactPrice(l.price)} <span className="text-emerald-300/60">{pct(((l.price - price) / price) * 100, 1)}</span></span>
-                      </div>
-                    ))}
-
-                    {read.enough && (
-                      <div className="flex justify-between pt-1 text-emerald-200/50">
-                        <span>Range on chart</span>
-                        <span>{formatExactPrice(read.rangeLow)} – {formatExactPrice(read.rangeHigh)}</span>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </Card>
-              )}
-            </div>
-            )}
 
             <LiveTradesList mint={addr} pair={activePool} symbol={sym} isSolana={isSolana} network={otherChain ? gtNet : ""} chain={chain} />
           </div>
@@ -590,84 +504,6 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
                 )}
               </Card>
             )}
-
-            {profile && (
-            <Card icon={BarChart3} title="Volume profile" right={<span className="text-[9px] text-emerald-200/40 font-mono">POC {formatExactPrice(profile.poc)}</span>}>
-              {(
-                <div className="space-y-[3px]">
-                  {profile.rows.map((r, i) => {
-                    const max = Math.max(...profile.rows.map((x) => x.vol));
-                    const inRow = price >= r.from && price <= r.to;
-                    return (
-                      <div key={i} className="flex items-center gap-2 text-[9px] font-mono">
-                        <span className={`w-[86px] text-right truncate ${inRow ? "text-white font-black" : "text-emerald-200/45"}`}>{formatExactPrice((r.from + r.to) / 2)}</span>
-                        <div className="flex-1 h-2.5 flex">
-                          <div className="h-full bg-emerald-500/70" style={{ width: `${(r.buy / max) * 100}%` }} />
-                          <div className="h-full bg-red-500/60" style={{ width: `${((r.vol - r.buy) / max) * 100}%` }} />
-                        </div>
-                      </div>
-                    );
-                  })}
-                  <div className="text-[9px] text-emerald-200/40 pt-1">Volume traded at each price on this chart. Green: up candles, red: down candles.</div>
-                </div>
-              )}
-            </Card>
-            )}
-
-            {isSolana && (!intel || pools.length > 0) && (
-              <Card icon={Layers} title={`Pools (${pools.length || "…"})`}>
-                {!pools.length ? (
-                  <p className="text-xs text-emerald-200/60">Loading pools…</p>
-                ) : (
-                  <div className="space-y-1.5 max-h-64 overflow-y-auto pr-1">
-                    {pools.map((p) => (
-                      <button
-                        key={p.pair}
-                        type="button"
-                        onClick={() => {
-                          pickedPool.current = true;
-                          setResolvedPool(p.pair);
-                        }}
-                        className={`w-full text-left px-2 py-1.5 rounded-lg border text-[10px] font-mono transition ${p.pair === activePool ? "border-emerald-500/60 bg-emerald-500/10" : "border-emerald-900/50 bg-[#030806] hover:border-emerald-700"}`}
-                      >
-                        <div className="flex justify-between">
-                          <span className="text-white font-bold uppercase">{p.dex} {p.label && <span className="text-emerald-300/60 normal-case">{p.label}</span>} <span className="text-emerald-200/50">/{p.quote}</span></span>
-                          <span className="text-white">{money(p.liquidityUsd)}</span>
-                        </div>
-                        <div className="flex justify-between text-emerald-200/50">
-                          <span>{short(p.pair)} · {ageText(toMs(p.createdAt))}</span>
-                          <span>vol {money(num(p.volume?.h24))} · <span className={pctColor(num(p.priceChange?.h24))}>{pct(num(p.priceChange?.h24), 1)}</span></span>
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </Card>
-            )}
-
-            {(() => {
-              const rows = [
-                liq && mcap && ["Liquidity / market cap", ((liq / mcap) * 100).toFixed(2) + "%"],
-                liq && vol24 && ["24h volume / liquidity", (vol24 / liq).toFixed(2) + "×"],
-                mcap && vol24 && ["24h volume / market cap", ((vol24 / mcap) * 100).toFixed(1) + "%"],
-                onCurve && ["Market", "pump.fun bonding curve"],
-                pools.length > 0 && ["Pools", String(pools.length)],
-                createdMs && ["First pool", new Date(createdMs).toLocaleDateString()],
-                isSolana && (liq || onCurve) && ["Listing check", warn ? "Flagged" : "Passed", warn ? "text-red-400" : "text-emerald-400"],
-              ].filter(Boolean);
-              return rows.length ? (
-                <Card icon={Droplets} title="Market health">
-                  <ul className="space-y-1.5 text-[11px] font-mono">
-                    {rows.map(([k, v, cls]) => (
-                      <li key={k} className="flex justify-between">
-                        <span className="text-emerald-200/60">{k}</span>
-                        <span className={cls || "text-white"}>{v}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </Card>
-              ) : null;
-            })()}
 
             <ChartAlertsCard addr={addr} sym={sym} price={price} alerts={alerts} onAddAlert={onAddAlert} onDeleteAlert={onDeleteAlert} />
 

@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createChart, ColorType, CrosshairMode, LineStyle } from "lightweight-charts";
-import { RefreshCw, RotateCcw, Maximize2, Minimize2 } from "lucide-react";
+import { RefreshCw, RotateCcw } from "lucide-react";
 import { formatExactPrice } from "./chartHelpers";
 import { cleanCandles, ema, bollinger, vwap, rsi, macd, keyLevels } from "./analyzerMath";
 import { useTheme, chartTheme } from "./theme";
@@ -64,12 +64,12 @@ const OVERLAYS = [
   { id: "vol", label: "Volume", color: "#34d399" },
 ];
 
-export default function AnalyzerChart({ candles: rawCandles, loading, supplyMultiplier = 0, intervalSec = 60, showPanes = true, emptyText = "" }) {
+export default function AnalyzerChart({ candles: rawCandles, loading, supplyMultiplier = 0, intervalSec = 60, showPanes = false, emptyText = "" }) {
   const [style, setStyle] = useState("candles");
   const [mcapMode, setMcapMode] = useState(false);
-  const [on, setOn] = useState({ ema9: true, ema21: true, ema50: false, bb: false, vwap: false, levels: true, vol: true });
+  const [on, setOn] = useState({ ema9: false, ema21: false, ema50: false, bb: false, vwap: false, levels: false, vol: true });
+  const [indOpen, setIndOpen] = useState(false);
   const [panes, setPanes] = useState({ rsi: showPanes, macd: showPanes });
-  const [tall, setTall] = useState(false);
   const [readout, setReadout] = useState(null);
 
   const mult = mcapMode && supplyMultiplier > 0 ? supplyMultiplier : 1;
@@ -92,7 +92,7 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
   const levelLines = useRef([]);
   const fitted = useRef(0); // bar count when the view was last fitted (0 = never)
 
-  const mainH = tall ? 560 : 400;
+  const mainH = 420;
 
   // Create charts once
   useEffect(() => {
@@ -268,14 +268,26 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
             </button>
           ))}
         </div>
-        {OVERLAYS.map((o) => (
-          <button key={o.id} type="button" onClick={() => setOn((v) => ({ ...v, [o.id]: !v[o.id] }))} className={btn(on[o.id])}>
-            <span className="inline-block w-2 h-2 rounded-full mr-1 align-middle" style={{ background: o.color, opacity: on[o.id] ? 1 : 0.35 }} />
-            {o.label}
+        <div className="relative">
+          <button type="button" onClick={() => setIndOpen((v) => !v)} aria-expanded={indOpen} className={btn(indOpen || OVERLAYS.some((o) => o.id !== "vol" && on[o.id]) || panes.rsi || panes.macd)}>
+            Indicators{(() => { const n = OVERLAYS.filter((o) => o.id !== "vol" && on[o.id]).length + (panes.rsi ? 1 : 0) + (panes.macd ? 1 : 0); return n ? ` · ${n}` : ""; })()}
           </button>
-        ))}
-        <button type="button" onClick={() => setPanes((p) => ({ ...p, rsi: !p.rsi }))} className={btn(panes.rsi)}>RSI</button>
-        <button type="button" onClick={() => setPanes((p) => ({ ...p, macd: !p.macd }))} className={btn(panes.macd)}>MACD</button>
+          {indOpen && (
+            <>
+              <div className="fixed inset-0 z-20" onClick={() => setIndOpen(false)} />
+              <div className="absolute left-0 mt-1 w-44 z-30 bg-[#06100b] border border-emerald-500/40 rounded-xl shadow-2xl py-1">
+                {[...OVERLAYS.map((o) => ({ id: o.id, label: o.label, color: o.color, active: on[o.id], toggle: () => setOn((v) => ({ ...v, [o.id]: !v[o.id] })) })),
+                  { id: "rsi", label: "RSI 14", color: "#a78bfa", active: panes.rsi, toggle: () => setPanes((p) => ({ ...p, rsi: !p.rsi })) },
+                  { id: "macd", label: "MACD", color: "#38bdf8", active: panes.macd, toggle: () => setPanes((p) => ({ ...p, macd: !p.macd })) }].map((o) => (
+                  <button key={o.id} type="button" onClick={o.toggle} className={`w-full flex items-center justify-between px-3 py-1.5 text-[11px] font-bold ${o.active ? "text-white" : "text-gray-400 hover:text-white"}`}>
+                    <span className="flex items-center gap-2"><span className="w-2 h-2 rounded-full" style={{ background: o.color, opacity: o.active ? 1 : 0.35 }} />{o.label}</span>
+                    <span className={`w-3.5 h-3.5 rounded border ${o.active ? "bg-emerald-500 border-emerald-400" : "border-emerald-900"}`} />
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
         {supplyMultiplier > 0 && (
           <button type="button" onClick={() => setMcapMode((v) => !v)} className={btn(mcapMode)}>
             {mcapMode ? "View: MCap" : "View: Price"}
@@ -283,9 +295,6 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
         )}
         <button type="button" title="Fit chart" onClick={() => Object.values(charts.current).forEach((c) => c.timeScale().fitContent())} className={btn(false)}>
           <RotateCcw className="w-3 h-3 inline mr-0.5" /> Fit
-        </button>
-        <button type="button" title="Taller chart" onClick={() => setTall((t) => !t)} className={btn(tall)}>
-          {tall ? <Minimize2 className="w-3 h-3 inline" /> : <Maximize2 className="w-3 h-3 inline" />}
         </button>
       </div>
 
