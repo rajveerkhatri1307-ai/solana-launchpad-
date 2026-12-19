@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { isOnScreen } from "./browserSparklines";
 
 const BASELINE_24H_CACHE = new Map();
 const BASELINE_1H_CACHE = new Map();
@@ -56,8 +57,15 @@ export function useEverySecondPrices(visibleCoins = [], onPriceUpdates) {
       if (allMints.length === 0) return;
       const batches = [];
       for (let i = 0; i < allMints.length; i += 30) batches.push(allMints.slice(i, i + 30));
-      const batch = batches[cursorRef.current % batches.length];
-      cursorRef.current = (cursorRef.current + 1) % batches.length;
+      // Rows on screen first: two seconds out of three their prices are fetched (so their mini
+      // charts move every second or two); the third second goes to the next batch of the rest
+      const onScreen = allMints.filter((a) => isOnScreen(a)).slice(0, 30);
+      let batch;
+      if (onScreen.length && cycleRef.current % 3 !== 2) batch = onScreen;
+      else {
+        batch = batches[cursorRef.current % batches.length];
+        cursorRef.current = (cursorRef.current + 1) % batches.length;
+      }
       const solanaMints = batch;
 
       inFlightRef.current = true;

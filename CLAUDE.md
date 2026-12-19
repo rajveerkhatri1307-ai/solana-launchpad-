@@ -76,6 +76,9 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 - Continuous animations must move only `transform`/`opacity` (no animated SVG attributes, box-shadow, filters or
   background-position on many elements): the old per-row sparkline ping kept the page repainting. `AmbientGlow.js`
   (site illumination) follows this rule; its CSS lives in `globals.css`.
+- Mini charts on screen are live: rows subscribe to the shared clock only while on screen (`isOnScreen`), their line
+  runs to the current second at the live price, and `.spark-live` (an HTML dot, transform/opacity only) pulses at the
+  end. `useEverySecondPrices` fetches on-screen rows two seconds out of three, the rest in rotation.
 - Anything that depends on the browser's saved wallet (e.g. `WalletMultiButton`) renders after mount, or the page
   fails hydration.
 

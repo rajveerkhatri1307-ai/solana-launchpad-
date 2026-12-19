@@ -218,7 +218,7 @@ function formatAge(createdAt, nowTs, isGlobalSpot = false) {
 }
 
 // Pump.fun-style "Last 24h" line: dense real 5m closes, thin jagged stroke, soft fade fill
-export const InteractiveMiniSparkline = memo(function InteractiveMiniSparkline({ points, times, up, w = 160, h = 52, trades = null }) {
+export const InteractiveMiniSparkline = memo(function InteractiveMiniSparkline({ points, times, up, w = 160, h = 52, trades = null, live = false }) {
   const [hoverIdx, setHoverIdx] = useState(null);
   const uid = "spk" + useId().replace(/[^a-zA-Z0-9]/g, "");
 
@@ -390,6 +390,15 @@ export const InteractiveMiniSparkline = memo(function InteractiveMiniSparkline({
           </>
         )}
       </svg>
+      {/* Live: a pulse at the line's end (an HTML layer that only scales and fades, so the
+          browser moves it without repainting the chart) */}
+      {live && !activePt && (
+        <span
+          aria-hidden="true"
+          className="spark-live absolute w-3 h-3 -ml-1.5 -mt-1.5 rounded-full pointer-events-none"
+          style={{ left: last.x, top: last.y, background: color }}
+        />
+      )}
       {activePt && (
         <div
           className="absolute -top-8 bg-[#040a07]/95 border border-emerald-500/50 text-white font-mono text-[9px] leading-tight px-1.5 py-1 rounded-md shadow-xl pointer-events-none whitespace-nowrap z-20"
@@ -464,8 +473,12 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, show24 = true, cexCols =
     return () => clearTimeout(t);
   }, [price]);
 
-  // The line ends exactly at the live price shown in the row; recomputed only when the
-  // line or the price changes
+  // Rows on screen tick once a second, so their line runs up to this second (off-screen rows
+  // don't re-render)
+  const liveSec = useSyncExternalStore(subscribeClock, () => (isOnScreen(addr) ? Math.floor(getNow() / 1000) : 0), getServerNow);
+
+  // The line ends exactly at the live price shown in the row; recomputed when the line or the
+  // price changes, and each second for rows on screen
   const { realSeries, seriesTimes } = useMemo(() => {
     const liveTicks = LIVE_TICK_HISTORY.get(addr) || [];
     const base = sparkBase || (liveTicks.length >= 3 ? liveTicks : null);
@@ -487,8 +500,14 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, show24 = true, cexCols =
       vals = [...vals, price];
       if (times) times = [...times, Math.max(times.at(-1) + 1, Math.floor(Date.now() / 1000))];
     }
+    // Still the same live price this second: the line carries it on to now (the price is
+    // fetched every second or two, so this is the coin's real current price)
+    if (liveSec && times && vals.length >= 2 && price > 0 && vals.at(-1) === price && liveSec > times.at(-1)) {
+      vals = [...vals, price];
+      times = [...times, liveSec];
+    }
     return { realSeries: vals.length >= 2 ? vals : null, seriesTimes: vals.length >= 2 ? times : null };
-  }, [sparkBase, price, addr]);
+  }, [sparkBase, price, addr, liveSec]);
 
   const sym = c.baseToken?.symbol || "SPL";
   const name = c.baseToken?.name || sym;
@@ -592,7 +611,7 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, show24 = true, cexCols =
       </td>
 
       <td className="py-1.5 px-3 hidden sm:table-cell" data-addr={addr} ref={watchRow}>
-        <InteractiveMiniSparkline points={realSeries} times={realSeries ? seriesTimes : null} up={seriesUp} w={sparkW} h={sparkH} trades={tx24} />
+        <InteractiveMiniSparkline points={realSeries} times={realSeries ? seriesTimes : null} up={seriesUp} w={sparkW} h={sparkH} trades={tx24} live={liveSec > 0} />
       </td>
 
       <td className="py-2.5 px-3 text-left font-medium text-white">
