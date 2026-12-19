@@ -223,5 +223,6 @@ html.light .hero-glint { mix-blend-mode: normal; background: linear-gradient(90d
 @media (max-width: 767px) {
   html.light .ctm .ctm-c1, html.light .ctm .ctm-c2 { background: rgb(244, 249, 250); }
   html.light .ctm thead .ctm-c1, html.light .ctm thead .ctm-c2 { background: rgb(247, 251, 252); }
-  html.light .ctm .ctm-c2 { box-shadow: 6px 0 8px -6px rgba(0, 80, 100, 0.25); }
+  html.light .ctm .ctm-c2 { box-shadow: inset -1px 0 0 rgba(8, 145, 178, 0.18); }
+  html.light .ctm tbody tr:hover .ctm-c1, html.light .ctm tbody tr:hover .ctm-c2 { background: rgb(240, 250, 252); }
 }
