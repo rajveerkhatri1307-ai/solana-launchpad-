@@ -209,3 +209,39 @@ export function technicalRead(c) {
     rangeLow: Math.min(...c.map((b) => b.low)),
   };
 }
+
+// Stochastic oscillator (%K smoothed by `smooth`, %D = SMA of %K), from real highs, lows and closes
+export function stochastic(c, period = 14, smooth = 3, dPeriod = 3) {
+  const raw = c.map((b, i) => {
+    if (i < period - 1) return null;
+    let hi = -Infinity, lo = Infinity;
+    for (let j = i - period + 1; j <= i; j++) {
+      hi = Math.max(hi, c[j].high);
+      lo = Math.min(lo, c[j].low);
+    }
+    return hi > lo ? ((b.close - lo) / (hi - lo)) * 100 : 50;
+  });
+  const avg = (vals, p) =>
+    vals.map((_, i) => {
+      if (i < p - 1) return null;
+      let sum = 0;
+      for (let j = i - p + 1; j <= i; j++) {
+        if (vals[j] == null) return null;
+        sum += vals[j];
+      }
+      return sum / p;
+    });
+  const k = avg(raw, smooth);
+  return { k, d: avg(k, dPeriod) };
+}
+
+// Heikin Ashi candles computed from the real candles (a standard way of drawing the same trades)
+export function heikinAshi(c) {
+  const out = [];
+  c.forEach((b, i) => {
+    const close = (b.open + b.high + b.low + b.close) / 4;
+    const open = i === 0 ? (b.open + b.close) / 2 : (out[i - 1].open + out[i - 1].close) / 2;
+    out.push({ time: b.time, open, close, high: Math.max(b.high, open, close), low: Math.min(b.low, open, close) });
+  });
+  return out;
+}

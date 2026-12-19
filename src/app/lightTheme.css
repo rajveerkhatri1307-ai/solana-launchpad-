@@ -129,6 +129,7 @@ html.light .shadow-emerald-900\/30 { --tw-shadow-color: rgba(236, 254, 255, 0.3)
 html.light .stroke-white { stroke: rgb(15, 23, 42); }
 html.light .text-amber-200 { color: rgb(146, 64, 14); }
 html.light .text-amber-300 { color: rgb(180, 83, 9); }
+html.light .text-amber-300\/70 { color: rgba(180, 83, 9, 0.7); }
 html.light .text-amber-300\/80 { color: rgba(180, 83, 9, 0.8); }
 html.light .text-amber-300\/90 { color: rgba(180, 83, 9, 0.9); }
 html.light .text-amber-400 { color: rgb(180, 83, 9); }
@@ -182,11 +183,9 @@ html.light .text-red-300 { color: rgb(185, 28, 28); }
 html.light .text-red-400 { color: rgb(185, 28, 28); }
 html.light .text-red-400\/70 { color: rgba(185, 28, 28, 0.7); }
 html.light .text-sky-300 { color: rgb(3, 105, 161); }
-html.light .text-sky-300\/80 { color: rgba(3, 105, 161, 0.8); }
 html.light .text-sky-400 { color: rgb(3, 105, 161); }
 html.light .text-teal-300 { color: rgb(14, 116, 144); }
 html.light .text-violet-300 { color: rgb(109, 40, 217); }
-html.light .text-violet-300\/80 { color: rgba(109, 40, 217, 0.8); }
 html.light .text-white { color: rgb(15, 23, 42); }
 html.light .text-white\/70 { color: rgba(15, 23, 42, 0.7); }
 html.light .text-white\/80 { color: rgba(15, 23, 42, 0.8); }

@@ -10,7 +10,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   MousePointer2, Slash, MoveUpRight, Minus, SeparatorVertical, Square, Ruler, Pencil, Type,
-  Magnet, Eraser, Undo2, Trash2, Eye, EyeOff, ListOrdered,
+  Magnet, Eraser, Undo2, Trash2, Eye, EyeOff, ListOrdered, TrendingUp, TrendingDown, Rows2, Bell,
 } from "lucide-react";
 
 export const DRAW_TOOLS = [
@@ -20,16 +20,19 @@ export const DRAW_TOOLS = [
   { id: "hline", label: "Horizontal line", icon: Minus },
   { id: "vline", label: "Vertical line", icon: SeparatorVertical },
   { id: "rect", label: "Rectangle", icon: Square },
+  { id: "channel", label: "Parallel channel", icon: Rows2 },
   { id: "fib", label: "Fib retracement", icon: ListOrdered },
+  { id: "long", label: "Long position (risk/reward)", icon: TrendingUp },
+  { id: "short", label: "Short position (risk/reward)", icon: TrendingDown },
   { id: "measure", label: "Price range (measure)", icon: Ruler },
   { id: "brush", label: "Brush", icon: Pencil },
   { id: "text", label: "Text", icon: Type },
 ];
 
-const TWO_POINT = new Set(["trend", "ray", "rect", "fib", "measure"]);
+const TWO_POINT = new Set(["trend", "ray", "rect", "fib", "measure", "channel", "long", "short"]);
 const NAMES = Object.fromEntries(DRAW_TOOLS.map((t) => [t.id, t.label]));
 const COLORS = ["#38bdf8", "#f59e0b", "#0ecb81", "#f6465d", "#c084fc", "#f472b6", "#e5e7eb"];
-const DEFAULT_COLOR = { trend: "#38bdf8", ray: "#38bdf8", hline: "#f59e0b", vline: "#c084fc", rect: "#38bdf8", fib: "#f59e0b", measure: "#0ecb81", brush: "#f472b6", text: "#e5e7eb" };
+const DEFAULT_COLOR = { trend: "#38bdf8", ray: "#38bdf8", hline: "#f59e0b", vline: "#c084fc", rect: "#38bdf8", fib: "#f59e0b", measure: "#0ecb81", brush: "#f472b6", text: "#e5e7eb", channel: "#38bdf8", long: "#0ecb81", short: "#f6465d" };
 const FIB = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
 const STORE = "pr_draw_v1:";
 const MAX_DRAWINGS = 200;
@@ -53,6 +56,23 @@ function distToSeg(px, py, ax, ay, bx, by) {
   return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
 }
 
+// Long/short: [entry, target, stop] (target and stop share the right edge). Channel: [a, b, c], where
+// c sits at a's time and its price offset from a is the channel width.
+function shape(d) {
+  if (d.pts.length !== 2) return d;
+  const [a, b] = d.pts;
+  if (d.type === "long" || d.type === "short") {
+    const dist = Math.abs(b.p - a.p) || Math.abs(a.p) * 0.03;
+    const up = d.type === "long" ? 1 : -1;
+    return { ...d, pts: [a, { t: b.t, p: a.p + up * dist }, { t: b.t, p: a.p - up * dist }] };
+  }
+  if (d.type === "channel") {
+    const off = b.p !== a.p ? -(b.p - a.p) * 0.5 : Math.abs(a.p) * 0.03;
+    return { ...d, pts: [a, b, { t: a.t, p: a.p + off }] };
+  }
+  return d;
+}
+
 function load(key) {
   if (!key || typeof window === "undefined") return [];
   try {
@@ -64,11 +84,11 @@ function load(key) {
 }
 
 // The vertical tool strip shown beside the chart.
-export function DrawToolbar({ tool, setTool, magnet, setMagnet, hidden, setHidden, onUndo, canUndo, onClear, count }) {
+export function DrawToolbar({ tool, setTool, magnet, setMagnet, hidden, setHidden, onUndo, canUndo, onClear, count, maxH = 420 }) {
   const b = (active) =>
     `w-8 h-8 flex items-center justify-center rounded-lg transition ${active ? "bg-emerald-500/20 text-emerald-200 ring-1 ring-emerald-400/60" : "text-gray-400 hover:text-white hover:bg-emerald-950/70"}`;
   return (
-    <div className="flex flex-col items-center gap-0.5 p-0.5 bg-[#08130e] border border-emerald-900/60 rounded-xl select-none shrink-0 max-h-[420px] overflow-y-auto">
+    <div className="flex flex-col items-center gap-0.5 p-0.5 bg-[#08130e] border border-emerald-900/60 rounded-xl select-none shrink-0 overflow-y-auto" style={{ maxHeight: maxH }}>
       {DRAW_TOOLS.map((t) => {
         const Icon = t.icon;
         return (
@@ -163,7 +183,7 @@ export function useDrawings(storageKey) {
 }
 
 // The SVG layer over the main chart. chartRef/seriesRef point at the lightweight-charts objects.
-export function DrawingLayer({ chartRef, getSeries, ready, candles, intervalSec, mult = 1, fmt, tool, setTool, magnet, hidden, state, height }) {
+export function DrawingLayer({ chartRef, getSeries, ready, candles, intervalSec, mult = 1, fmt, tool, setTool, magnet, hidden, state, height, styleKey = "", onAlertAt }) {
   const { drawings, setDrawings, pushHistory } = state;
   const wrap = useRef(null);
   const [tick, setTick] = useState(0);
@@ -183,6 +203,13 @@ export function DrawingLayer({ chartRef, getSeries, ready, candles, intervalSec,
   drawingsRef.current = drawings;
   const downAt = useRef(null);
   const drag = useRef(null);
+  const [alertMsg, setAlertMsg] = useState("");
+
+  // Chart type or price scale changed: positions move, so redraw on the next frame
+  useEffect(() => {
+    const id = requestAnimationFrame(() => setTick((t) => t + 1));
+    return () => cancelAnimationFrame(id);
+  }, [styleKey]);
 
   // Redraw when the chart scrolls, zooms, resizes or its price scale moves
   useEffect(() => {
@@ -288,7 +315,18 @@ export function DrawingLayer({ chartRef, getSeries, ready, candles, intervalSec,
     [getSeries, timeToX]
   );
 
-  const plotW = (ready && chartRef.current?.main?.timeScale().width()) || 0;
+  // Width of the plot area (without the price axis). timeScale().width() reads 0 while the
+  // main pane's time axis is hidden (an indicator panel is open below), so use paneSize first.
+  const plotW = (() => {
+    const ch = ready && chartRef.current?.main;
+    if (!ch) return 0;
+    try {
+      const w = ch.paneSize?.().width || ch.timeScale().width();
+      if (w) return w;
+    } catch {}
+    const box = wrap.current?.clientWidth || 0;
+    return Math.max(0, box - (ch.priceScale("right").width() || 0));
+  })();
 
   const hitTest = useCallback(
     (x, y) => {
@@ -313,6 +351,15 @@ export function DrawingLayer({ chartRef, getSeries, ready, candles, intervalSec,
         } else if (d.type === "fib") {
           const x1 = Math.min(a.x, b.x) - 6, x2 = Math.max(a.x, b.x, plotW) + 6;
           if (x >= x1 && x <= x2) for (const L of FIB) dist = Math.min(dist, Math.abs(y - (b.y + (a.y - b.y) * L)));
+        } else if (d.type === "long" || d.type === "short") {
+          const c = ps[2];
+          const x1 = Math.min(a.x, b.x), x2 = Math.max(a.x, b.x), y1 = Math.min(b.y, c.y), y2 = Math.max(b.y, c.y);
+          dist = x >= x1 - 6 && x <= x2 + 6 && y >= y1 - 6 && y <= y2 + 6 ? 0 : Infinity;
+        } else if (d.type === "channel") {
+          const off = d.pts[2].p - d.pts[0].p;
+          const a2 = xy({ t: d.pts[0].t, p: d.pts[0].p + off }), b2 = xy({ t: d.pts[1].t, p: d.pts[1].p + off });
+          dist = distToSeg(x, y, a.x, a.y, b.x, b.y);
+          if (a2 && b2) dist = Math.min(dist, distToSeg(x, y, a2.x, a2.y, b2.x, b2.y));
         } else if (d.type === "brush") {
           for (let i = 1; i < ps.length; i++) dist = Math.min(dist, distToSeg(x, y, ps[i - 1].x, ps[i - 1].y, ps[i].x, ps[i].y));
         } else if (d.type === "text") {
@@ -329,7 +376,7 @@ export function DrawingLayer({ chartRef, getSeries, ready, candles, intervalSec,
   const commit = useCallback(
     (d) => {
       const id = uid();
-      setDrawings((prev) => [...prev, { id, color: DEFAULT_COLOR[d.type] || COLORS[0], ...d }].slice(-MAX_DRAWINGS));
+      setDrawings((prev) => [...prev, shape({ id, color: DEFAULT_COLOR[d.type] || COLORS[0], ...d })].slice(-MAX_DRAWINGS));
       setDraft(null);
       setSel(id);
       setTool("cursor");
@@ -440,7 +487,13 @@ export function DrawingLayer({ chartRef, getSeries, ready, candles, intervalSec,
       if (!now) return;
       g.moved = true;
       const dt = now.t - g.start.t, dp = now.p - g.start.p;
-      const pts = g.handle >= 0 ? g.orig.pts.map((p, i) => (i === g.handle ? now : p)) : g.orig.pts.map((p) => ({ t: p.t + dt, p: p.p + dp }));
+      let pts;
+      const o = g.orig.pts;
+      if (g.handle < 0) pts = o.map((p) => ({ t: p.t + dt, p: p.p + dp }));
+      else if ((g.orig.type === "long" || g.orig.type === "short") && g.handle > 0) pts = [o[0], { t: now.t, p: g.handle === 1 ? now.p : o[1].p }, { t: now.t, p: g.handle === 2 ? now.p : o[2].p }];
+      else if (g.orig.type === "channel" && g.handle === 2) pts = [o[0], o[1], { t: o[0].t, p: now.p }];
+      else if (g.orig.type === "channel" && g.handle === 0) pts = [now, o[1], { t: now.t, p: now.p + (o[2].p - o[0].p) }];
+      else pts = o.map((p, i) => (i === g.handle ? now : p));
       setDrawings((prev) => prev.map((d) => (d.id === g.id ? { ...d, pts } : d)), false);
     };
     const up = () => {
@@ -496,7 +549,7 @@ export function DrawingLayer({ chartRef, getSeries, ready, candles, intervalSec,
 
   const shapes = useMemo(() => {
     if (!ready || hidden) return null;
-    const list = draft ? [...drawings, { id: "__draft", color: DEFAULT_COLOR[draft.type], ...draft }] : drawings;
+    const list = draft ? [...drawings, shape({ id: "__draft", color: DEFAULT_COLOR[draft.type], ...draft })] : drawings;
     const H = height;
     return list.map((d) => {
       const ps = d.pts.map(xy);
@@ -570,6 +623,44 @@ export function DrawingLayer({ chartRef, getSeries, ready, candles, intervalSec,
             ))}
           </>
         );
+      } else if (d.type === "long" || d.type === "short") {
+        const [e, tg, sp] = d.pts;
+        const c2 = ps[2];
+        const x1 = Math.min(a.x, b.x), w = Math.max(2, Math.abs(b.x - a.x));
+        const gain = e.p ? ((tg.p - e.p) / e.p) * 100 : 0, loss = e.p ? ((sp.p - e.p) / e.p) * 100 : 0;
+        const rr = Math.abs(e.p - sp.p) ? Math.abs(tg.p - e.p) / Math.abs(e.p - sp.p) : 0;
+        const lbl = (txt, y, col) => {
+          const lw = txt.length * 6.3 + 12;
+          return (
+            <g>
+              <rect x={x1 + w / 2 - lw / 2} y={y - 9} width={lw} height={18} rx={4} fill={col} />
+              <text x={x1 + w / 2} y={y + 4} textAnchor="middle" fontSize="10.5" fontWeight="700" fontFamily="ui-monospace, monospace" fill="#030806">{txt}</text>
+            </g>
+          );
+        };
+        const tUp = b.y < a.y;
+        body = (
+          <>
+            <rect x={x1} y={Math.min(a.y, b.y)} width={w} height={Math.abs(b.y - a.y)} fill="#0ecb81" fillOpacity={0.16} />
+            <rect x={x1} y={Math.min(a.y, c2.y)} width={w} height={Math.abs(c2.y - a.y)} fill="#f6465d" fillOpacity={0.16} />
+            <line x1={x1} y1={a.y} x2={x1 + w} y2={a.y} stroke="#e5e7eb" strokeWidth={1.2} />
+            {lbl(`Target ${f(tg.p)} (${gain >= 0 ? "+" : ""}${gain.toFixed(2)}%)`, tUp ? b.y - 12 : b.y + 12, "#0ecb81")}
+            {lbl(`Stop ${f(sp.p)} (${loss >= 0 ? "+" : ""}${loss.toFixed(2)}%)`, tUp ? c2.y + 12 : c2.y - 12, "#f6465d")}
+            {lbl(`${d.type === "long" ? "Long" : "Short"} ${f(e.p)} · R:R ${rr.toFixed(2)}`, a.y + (tUp ? 12 : -12), "#e5e7eb")}
+          </>
+        );
+      } else if (d.type === "channel") {
+        const off = d.pts[2].p - d.pts[0].p;
+        const a2 = xy({ t: d.pts[0].t, p: d.pts[0].p + off }), b2 = xy({ t: d.pts[1].t, p: d.pts[1].p + off });
+        const am = xy({ t: d.pts[0].t, p: d.pts[0].p + off / 2 }), bm = xy({ t: d.pts[1].t, p: d.pts[1].p + off / 2 });
+        body = a2 && b2 ? (
+          <>
+            <polygon points={`${a.x},${a.y} ${b.x},${b.y} ${b2.x},${b2.y} ${a2.x},${a2.y}`} fill={c} fillOpacity={0.1} />
+            <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={c} strokeWidth={sw} />
+            <line x1={a2.x} y1={a2.y} x2={b2.x} y2={b2.y} stroke={c} strokeWidth={sw} />
+            {am && bm && <line x1={am.x} y1={am.y} x2={bm.x} y2={bm.y} stroke={c} strokeWidth={1} strokeDasharray="4 4" opacity={0.6} />}
+          </>
+        ) : null;
       } else if (d.type === "brush") {
         body = <polyline points={ps.map((p) => `${p.x},${p.y}`).join(" ")} fill="none" stroke={c} strokeWidth={isSel ? 3 : 2.2} strokeLinecap="round" strokeLinejoin="round" />;
       } else if (d.type === "text") {
@@ -589,7 +680,7 @@ export function DrawingLayer({ chartRef, getSeries, ready, candles, intervalSec,
       );
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [drawings, draft, sel, tick, ready, hidden, plotW, height, mult, fmt, xy]);
+  }, [drawings, draft, sel, tick, ready, hidden, plotW, height, mult, fmt, xy, styleKey]);
 
   const selD = drawings.find((d) => d.id === sel);
   const drawing = tool !== "cursor";
@@ -597,6 +688,8 @@ export function DrawingLayer({ chartRef, getSeries, ready, candles, intervalSec,
   return (
     <div ref={wrap} className="absolute inset-0 z-[5]" style={{ pointerEvents: "none" }}>
       <svg
+        xmlns="http://www.w3.org/2000/svg"
+        data-drawings="1"
         width={plotW || "100%"}
         height={height}
         className="absolute left-0 top-0 overflow-hidden"
@@ -610,7 +703,21 @@ export function DrawingLayer({ chartRef, getSeries, ready, candles, intervalSec,
       {selD && !drawing && (
         <div className="absolute left-2 top-2 z-10 flex items-center gap-1 px-1.5 py-1 rounded-lg bg-[#06100b]/95 border border-emerald-900/70 shadow-lg" style={{ pointerEvents: "auto" }}>
           <span className="text-[10px] font-bold text-emerald-200/80 px-1">{NAMES[selD.type]}</span>
-          {selD.type !== "measure" &&
+          {selD.type === "hline" && onAlertAt && (
+            <button
+              type="button"
+              title="Alert me when the price reaches this line"
+              onClick={() => {
+                onAlertAt(selD.pts[0].p);
+                setAlertMsg("Alert set");
+                setTimeout(() => setAlertMsg(""), 1800);
+              }}
+              className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-400/15 border border-amber-400/50 text-amber-200 text-[10px] font-bold"
+            >
+              <Bell className="w-3 h-3" /> {alertMsg || "Alert"}
+            </button>
+          )}
+          {!["measure", "long", "short"].includes(selD.type) &&
             COLORS.map((col) => (
               <button
                 key={col}

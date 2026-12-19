@@ -2,14 +2,16 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createChart, ColorType, CrosshairMode, LineStyle } from "lightweight-charts";
-import { RefreshCw, RotateCcw, PencilRuler } from "lucide-react";
+import { RefreshCw, RotateCcw, PencilRuler, ChevronDown, Camera, Maximize2, Minimize2, ChevronsRight, Check } from "lucide-react";
 import { DrawToolbar, DrawingLayer, useDrawings } from "./ChartDrawings";
 import { formatExactPrice } from "./chartHelpers";
-import { cleanCandles, ema, bollinger, vwap, rsi, macd, keyLevels } from "./analyzerMath";
+import { cleanCandles, ema, sma, bollinger, vwap, rsi, macd, keyLevels, stochastic, heikinAshi } from "./analyzerMath";
 import { useTheme, chartTheme } from "./theme";
 
-// Pro chart for the Coin Analyzer: real candles with volume, EMA 9/21/50, Bollinger Bands,
-// VWAP, support/resistance from real swing points, and synced RSI and MACD panes.
+// Pro chart for the Coin Analyzer: real candles drawn as candles, hollow candles, Heikin Ashi, bars,
+// line, area or baseline; auto, log or percent price scale; EMA/SMA, Bollinger, VWAP, volume MA,
+// support/resistance from real swing points; synced RSI, MACD and Stochastic panes; drawing tools,
+// fullscreen, PNG snapshot and a countdown to the next candle.
 
 const UP = "#0ecb81";
 const DOWN = "#f6465d";
@@ -59,33 +61,78 @@ const OVERLAYS = [
   { id: "ema9", label: "EMA 9", color: "#38bdf8" },
   { id: "ema21", label: "EMA 21", color: "#f59e0b" },
   { id: "ema50", label: "EMA 50", color: "#c084fc" },
+  { id: "sma20", label: "SMA 20", color: "#22d3ee" },
+  { id: "sma50", label: "SMA 50", color: "#a3e635" },
+  { id: "sma200", label: "SMA 200", color: "#fb7185" },
   { id: "bb", label: "Bollinger", color: "#94a3b8" },
   { id: "vwap", label: "VWAP", color: "#f472b6" },
   { id: "levels", label: "S/R levels", color: "#facc15" },
   { id: "vol", label: "Volume", color: "#34d399" },
+  { id: "volma", label: "Volume MA 20", color: "#fbbf24" },
 ];
+const PANES = [
+  { id: "rsi", label: "RSI 14", color: "#a78bfa" },
+  { id: "macd", label: "MACD", color: "#38bdf8" },
+  { id: "stoch", label: "Stochastic", color: "#22d3ee" },
+];
+const TYPES = [
+  { id: "candles", label: "Candles" },
+  { id: "hollow", label: "Hollow candles" },
+  { id: "heikin", label: "Heikin Ashi" },
+  { id: "bars", label: "Bars (OHLC)" },
+  { id: "line", label: "Line" },
+  { id: "area", label: "Area" },
+  { id: "baseline", label: "Baseline" },
+];
+const SCALES = [
+  { id: 0, label: "Auto" },
+  { id: 1, label: "Log" },
+  { id: 2, label: "%" },
+];
+const PANE_H = { rsi: 110, macd: 120, stoch: 110 };
 
-export default function AnalyzerChart({ candles: rawCandles, loading, supplyMultiplier = 0, intervalSec = 60, showPanes = false, emptyText = "", storageKey = "" }) {
+// Time left until the current candle closes (own component so the page doesn't re-render each second)
+function Countdown({ lastTime, intervalSec }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, []);
+  if (!lastTime || !intervalSec) return null;
+  const left = Math.round(lastTime + intervalSec - now / 1000);
+  if (left <= 0 || left > intervalSec) return null;
+  const h = Math.floor(left / 3600), m = Math.floor((left % 3600) / 60), sec = left % 60;
+  const txt = h ? `${h}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}` : `${m}:${String(sec).padStart(2, "0")}`;
+  return <span title="Time until this candle closes" className="text-emerald-200/50">Next candle in <b className="text-emerald-200">{txt}</b></span>;
+}
+
+export default function AnalyzerChart({ candles: rawCandles, loading, supplyMultiplier = 0, intervalSec = 60, showPanes = false, emptyText = "", storageKey = "", title = "", onAlertAt }) {
   const [style, setStyle] = useState("candles");
+  const [typeOpen, setTypeOpen] = useState(false);
+  const [scaleMode, setScaleMode] = useState(0);
   const [mcapMode, setMcapMode] = useState(false);
-  const [on, setOn] = useState({ ema9: false, ema21: false, ema50: false, bb: false, vwap: false, levels: false, vol: true });
+  const [on, setOn] = useState({ ema9: false, ema21: false, ema50: false, sma20: false, sma50: false, sma200: false, bb: false, vwap: false, levels: false, vol: true, volma: false });
   const [indOpen, setIndOpen] = useState(false);
   const [ready, setReady] = useState(false);
   const [tool, setTool] = useState("cursor");
   const [magnet, setMagnet] = useState(false);
   const [hideDrawings, setHideDrawings] = useState(false);
   const [drawOpen, setDrawOpen] = useState(false);
+  const [full, setFull] = useState(false);
+  const [vh, setVh] = useState(800);
+  const [awayFromNow, setAwayFromNow] = useState(false);
+  const [snapMsg, setSnapMsg] = useState("");
   useEffect(() => {
     if (window.innerWidth >= 768) setDrawOpen(true);
   }, []);
   const drawState = useDrawings(storageKey);
   const styleRef = useRef("candles");
-  const [panes, setPanes] = useState({ rsi: showPanes, macd: showPanes });
+  const [panes, setPanes] = useState({ rsi: showPanes, macd: showPanes, stoch: false });
   const [readout, setReadout] = useState(null);
 
   styleRef.current = style;
   const mult = mcapMode && supplyMultiplier > 0 ? supplyMultiplier : 1;
-  const fmtVal = (v) => (mult !== 1 ? compact(v) : formatExactPrice(v));
+  const fmtVal = useCallback((v) => (mult !== 1 ? compact(v) : formatExactPrice(v)), [mult]);
   const fmtRef = useRef(fmtVal);
   fmtRef.current = fmtVal;
 
@@ -96,36 +143,59 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
   const byTime = useMemo(() => new Map(candles.map((c) => [c.time, c])), [candles]);
   const byTimeRef = useRef(byTime);
   byTimeRef.current = byTime;
+  const countRef = useRef(0);
+  countRef.current = candles.length;
 
-  const mainEl = useRef(null), rsiEl = useRef(null), macdEl = useRef(null);
+  const mainEl = useRef(null), rsiEl = useRef(null), macdEl = useRef(null), stochEl = useRef(null);
+  const boxRef = useRef(null);
   const charts = useRef({});
   const theme = useTheme();
   const s = useRef({});
   const levelLines = useRef([]);
   const fitted = useRef(0); // bar count when the view was last fitted (0 = never)
 
-  const mainH = 420;
+  // Fullscreen fills the window (works on phones too, where the browser can't fullscreen a page part)
+  useEffect(() => {
+    if (!full) return;
+    const onResize = () => setVh(window.innerHeight);
+    onResize();
+    const onKey = (e) => e.key === "Escape" && setFull(false);
+    window.addEventListener("resize", onResize);
+    window.addEventListener("keydown", onKey);
+    document.body.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("resize", onResize);
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = "";
+    };
+  }, [full]);
+  const paneTotal = PANES.reduce((sum, p) => sum + (panes[p.id] ? PANE_H[p.id] + 18 : 0), 0);
+  const mainH = full ? Math.max(260, vh - 150 - paneTotal) : 420;
 
   // Create charts once
   useEffect(() => {
     const fmt = (p) => (p < 0 ? "" : fmtRef.current(p)); // space kept for volume bars sits below $0
     const main = createChart(mainEl.current, { ...baseOptions(mainEl.current, mainH, fmt), rightPriceScale: { borderColor: "rgba(16,185,129,0.22)", minimumWidth: SCALE_W, scaleMargins: { top: 0.08, bottom: 0.2 } } });
-    const r = createChart(rsiEl.current, baseOptions(rsiEl.current, 110));
-    const m = createChart(macdEl.current, baseOptions(macdEl.current, 120));
-    charts.current = { main, rsi: r, macd: m };
+    const r = createChart(rsiEl.current, baseOptions(rsiEl.current, PANE_H.rsi));
+    const m = createChart(macdEl.current, baseOptions(macdEl.current, PANE_H.macd));
+    const st = createChart(stochEl.current, baseOptions(stochEl.current, PANE_H.stoch));
+    charts.current = { main, rsi: r, macd: m, stoch: st };
     {
       const t = chartTheme(document.documentElement.classList.contains("light"));
-      [main, r, m].forEach((c) => c.applyOptions({ ...t, rightPriceScale: { ...t.rightPriceScale }, timeScale: { ...t.timeScale } }));
+      [main, r, m, st].forEach((c) => c.applyOptions({ ...t, rightPriceScale: { ...t.rightPriceScale }, timeScale: { ...t.timeScale } }));
     }
 
+    const hidden = { visible: false, priceLineStyle: LineStyle.Dotted };
     s.current.candle = main.addCandlestickSeries({ upColor: UP, downColor: DOWN, borderUpColor: UP, borderDownColor: DOWN, wickUpColor: UP, wickDownColor: DOWN, priceLineStyle: LineStyle.Dotted });
-    s.current.area = main.addAreaSeries({ lineColor: UP, topColor: "rgba(14,203,129,0.28)", bottomColor: "rgba(14,203,129,0.01)", lineWidth: 2, visible: false });
+    s.current.bars = main.addBarSeries({ upColor: UP, downColor: DOWN, thinBars: false, ...hidden });
+    s.current.line = main.addLineSeries({ color: UP, lineWidth: 2, ...hidden });
+    s.current.area = main.addAreaSeries({ lineColor: UP, topColor: "rgba(14,203,129,0.28)", bottomColor: "rgba(14,203,129,0.01)", lineWidth: 2, ...hidden });
+    s.current.baseline = main.addBaselineSeries({ topLineColor: UP, topFillColor1: "rgba(14,203,129,0.25)", topFillColor2: "rgba(14,203,129,0.03)", bottomLineColor: DOWN, bottomFillColor1: "rgba(246,70,93,0.03)", bottomFillColor2: "rgba(246,70,93,0.25)", lineWidth: 2, ...hidden });
     s.current.vol = main.addHistogramSeries({ priceFormat: { type: "volume" }, priceScaleId: "vol", lastValueVisible: false, priceLineVisible: false });
+    s.current.volma = main.addLineSeries({ priceScaleId: "vol", color: "#fbbf24", lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, visible: false });
     main.priceScale("vol").applyOptions({ scaleMargins: { top: 0.83, bottom: 0 } });
     const line = (color, extra = {}) => main.addLineSeries({ color, lineWidth: 1.5, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, ...extra });
-    s.current.ema9 = line("#38bdf8");
-    s.current.ema21 = line("#f59e0b");
-    s.current.ema50 = line("#c084fc");
+    OVERLAYS.filter((o) => /^(ema|sma)/.test(o.id)).forEach((o) => (s.current[o.id] = line(o.color)));
     s.current.bbU = line("rgba(148,163,184,0.7)", { lineWidth: 1 });
     s.current.bbM = line("rgba(148,163,184,0.45)", { lineWidth: 1, lineStyle: LineStyle.Dashed });
     s.current.bbL = line("rgba(148,163,184,0.7)", { lineWidth: 1 });
@@ -140,8 +210,15 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
     s.current.macd = m.addLineSeries({ color: "#38bdf8", lineWidth: 1.5, priceLineVisible: false, lastValueVisible: false });
     s.current.sig = m.addLineSeries({ color: "#f59e0b", lineWidth: 1.5, priceLineVisible: false, lastValueVisible: false });
 
-    // Keep the three panes scrolled and zoomed together
-    const all = [main, r, m];
+    const pct = { type: "price", precision: 1, minMove: 0.1 };
+    s.current.stK = st.addLineSeries({ color: "#22d3ee", lineWidth: 1.5, priceLineVisible: false, lastValueVisible: true, priceFormat: pct });
+    s.current.stD = st.addLineSeries({ color: "#f59e0b", lineWidth: 1.2, priceLineVisible: false, lastValueVisible: false, priceFormat: pct });
+    s.current.stK.createPriceLine({ price: 80, color: "rgba(246,70,93,0.5)", lineStyle: LineStyle.Dashed, lineWidth: 1, axisLabelVisible: false });
+    s.current.stK.createPriceLine({ price: 20, color: "rgba(14,203,129,0.5)", lineStyle: LineStyle.Dashed, lineWidth: 1, axisLabelVisible: false });
+    st.priceScale("right").applyOptions({ scaleMargins: { top: 0.1, bottom: 0.1 } });
+
+    // Keep the panes scrolled and zoomed together
+    const all = [main, r, m, st];
     let syncing = false;
     all.forEach((c) =>
       c.timeScale().subscribeVisibleLogicalRangeChange((range) => {
@@ -151,6 +228,9 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
         syncing = false;
       })
     );
+    main.timeScale().subscribeVisibleLogicalRangeChange((range) => {
+      if (range) setAwayFromNow(range.to < countRef.current - 3);
+    });
     const onMove = (param) => {
       if (!param?.time) return setReadout(null);
       const bar = byTimeRef.current.get(param.time);
@@ -190,25 +270,31 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
     charts.current.main?.applyOptions({ localization: { priceFormatter: (p) => (p < 0 ? "" : fmtRef.current(p)) } });
   }, [mult]);
 
+  useEffect(() => {
+    charts.current.main?.priceScale("right").applyOptions({ mode: scaleMode });
+  }, [scaleMode]);
+
   // Only the bottom pane shows the time axis
   useEffect(() => {
-    const { main, rsi: r, macd: m } = charts.current;
+    const { main } = charts.current;
     if (!main) return;
     const tv = { timeVisible: intervalSec < 86400, secondsVisible: intervalSec < 60 };
-    main.applyOptions({ timeScale: { ...tv, visible: !panes.rsi && !panes.macd } });
-    r.applyOptions({ timeScale: { ...tv, visible: panes.rsi && !panes.macd } });
-    m.applyOptions({ timeScale: { ...tv, visible: panes.macd } });
+    const bottom = [...PANES].reverse().find((p) => panes[p.id])?.id || "main";
+    ["main", ...PANES.map((p) => p.id)].forEach((id) => charts.current[id]?.applyOptions({ timeScale: { ...tv, visible: id === bottom } }));
   }, [panes, intervalSec]);
 
   useEffect(() => {
     const x = s.current;
     if (!x.candle) return;
-    x.candle.applyOptions({ visible: style === "candles" });
-    x.area.applyOptions({ visible: style === "line" });
+    const candleLike = style === "candles" || style === "hollow" || style === "heikin";
+    x.candle.applyOptions({ visible: candleLike, upColor: style === "hollow" ? "rgba(0,0,0,0)" : UP });
+    x.bars.applyOptions({ visible: style === "bars" });
+    x.line.applyOptions({ visible: style === "line" });
+    x.area.applyOptions({ visible: style === "area" });
+    x.baseline.applyOptions({ visible: style === "baseline" });
     x.vol.applyOptions({ visible: on.vol });
-    x.ema9.applyOptions({ visible: on.ema9 });
-    x.ema21.applyOptions({ visible: on.ema21 });
-    x.ema50.applyOptions({ visible: on.ema50 });
+    x.volma.applyOptions({ visible: on.volma });
+    OVERLAYS.filter((o) => /^(ema|sma)/.test(o.id)).forEach((o) => x[o.id].applyOptions({ visible: on[o.id] }));
     [x.bbU, x.bbM, x.bbL].forEach((l) => l.applyOptions({ visible: on.bb }));
     x.vwap.applyOptions({ visible: on.vwap });
   }, [style, on]);
@@ -227,15 +313,24 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
     const times = candles.map((c) => c.time);
     const closes = candles.map((c) => c.close);
     const fmt = priceFormatFor(closes.at(-1), mult !== 1);
-    [x.candle, x.area, x.ema9, x.ema21, x.ema50, x.bbU, x.bbM, x.bbL, x.vwap].forEach((ser) => ser.applyOptions({ priceFormat: fmt }));
+    [x.candle, x.bars, x.line, x.area, x.baseline, x.bbU, x.bbM, x.bbL, x.vwap, ...OVERLAYS.filter((o) => /^(ema|sma)/.test(o.id)).map((o) => x[o.id])].forEach((ser) => ser.applyOptions({ priceFormat: fmt }));
 
-    x.candle.setData(candles);
-    x.area.setData(candles.map((c) => ({ time: c.time, value: c.close })));
+    x.candle.setData(style === "heikin" ? heikinAshi(candles) : candles);
+    x.bars.setData(candles);
+    const closeLine = candles.map((c) => ({ time: c.time, value: c.close }));
+    x.line.setData(closeLine);
+    x.area.setData(closeLine);
+    x.baseline.applyOptions({ baseValue: { type: "price", price: candles[0].close } });
+    x.baseline.setData(closeLine);
     const hasVol = candles.some((c) => c.volume > 0);
     x.vol.setData(!hasVol ? times.map((t) => ({ time: t })) : candles.map((c) => ({ time: c.time, value: c.volume, color: c.close >= c.open ? "rgba(14,203,129,0.35)" : "rgba(246,70,93,0.35)" })));
+    x.volma.setData(hasVol ? toLine(times, sma(candles.map((c) => c.volume || 0), 20)) : times.map((t) => ({ time: t })));
     x.ema9.setData(toLine(times, ema(closes, 9)));
     x.ema21.setData(toLine(times, ema(closes, 21)));
     x.ema50.setData(toLine(times, ema(closes, 50)));
+    x.sma20.setData(toLine(times, sma(closes, 20)));
+    x.sma50.setData(toLine(times, sma(closes, 50)));
+    x.sma200.setData(toLine(times, sma(closes, 200)));
     const bb = bollinger(closes);
     x.bbU.setData(toLine(times, bb.upper));
     x.bbM.setData(toLine(times, bb.mid));
@@ -249,6 +344,9 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
     x.hist.setData(times.map((t, i) => (md.hist[i] == null ? { time: t } : { time: t, value: md.hist[i], color: md.hist[i] >= 0 ? "rgba(14,203,129,0.55)" : "rgba(246,70,93,0.55)" })));
     x.macd.setData(toLine(times, md.line));
     x.sig.setData(toLine(times, md.signal));
+    const sto = stochastic(candles);
+    x.stK.setData(toLine(times, sto.k));
+    x.stD.setData(toLine(times, sto.d));
 
     if (on.levels) {
       const lv = keyLevels(candles);
@@ -263,42 +361,110 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
       Object.values(charts.current).forEach((c) => (range ? c.timeScale().setVisibleLogicalRange(range) : c.timeScale().fitContent()));
       fitted.current = n;
     }
-  }, [candles, mult, on.levels]);
+  }, [candles, mult, on.levels, style]);
 
   const last = candles.at(-1);
   const r = readout || last;
   const prev = r ? candles[candles.findIndex((c) => c.time === r.time) - 1] : null;
   const chg = r && prev ? ((r.close - prev.close) / prev.close) * 100 : null;
 
-  const getSeries = useCallback(() => (styleRef.current === "line" ? s.current.area : s.current.candle), []);
+  const getSeries = useCallback(() => {
+    const st = styleRef.current;
+    const x = s.current;
+    return st === "bars" ? x.bars : st === "line" ? x.line : st === "area" ? x.area : st === "baseline" ? x.baseline : x.candle;
+  }, []);
+
+  // PNG of the chart with the drawings on it
+  const snapshot = async () => {
+    const main = charts.current.main;
+    if (!main || !candles.length) return;
+    try {
+      const base = main.takeScreenshot();
+      const head = 34;
+      const out = document.createElement("canvas");
+      out.width = base.width;
+      out.height = base.height + head;
+      const ctx = out.getContext("2d");
+      const light = document.documentElement.classList.contains("light");
+      ctx.fillStyle = light ? "#ffffff" : "#030806";
+      ctx.fillRect(0, 0, out.width, out.height);
+      ctx.drawImage(base, 0, head);
+      const svg = boxRef.current?.querySelector("svg[data-drawings]");
+      if (svg && !hideDrawings && svg.childElementCount) {
+        const scale = base.width / (mainEl.current?.clientWidth || base.width);
+        const w = Math.round(svg.getBoundingClientRect().width), h = Math.round(svg.getBoundingClientRect().height);
+        const clone = svg.cloneNode(true);
+        clone.setAttribute("width", String(w));
+        clone.setAttribute("height", String(h));
+        clone.setAttribute("viewBox", `0 0 ${w} ${h}`);
+        clone.removeAttribute("class");
+        clone.removeAttribute("style");
+        const xml = new XMLSerializer().serializeToString(clone);
+        const img = new Image(w, h);
+        await new Promise((res) => {
+          img.onload = res;
+          img.onerror = res;
+          img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(xml);
+        });
+        if (img.complete && img.naturalWidth) ctx.drawImage(img, 0, head, w * scale, h * scale);
+      }
+      ctx.fillStyle = light ? "#155e75" : "#a7f3d0";
+      ctx.font = `bold ${Math.round(14 * (base.width / (mainEl.current?.clientWidth || base.width)))}px ui-monospace, monospace`;
+      const tfTxt = TF_LABEL[intervalSec] || `${intervalSec}s`;
+      ctx.fillText(`${title || "Chart"} · ${tfTxt} · ${fmtVal(last.close)} · ${new Date().toLocaleString()} · pump.royal`, 12, Math.round(head * 0.68));
+      const a = document.createElement("a");
+      a.download = `${(title || "chart").replace(/[^\w$-]+/g, "_")}-${tfTxt}.png`;
+      a.href = out.toDataURL("image/png");
+      a.click();
+      setSnapMsg("Saved");
+    } catch {
+      setSnapMsg("Couldn't save");
+    }
+    setTimeout(() => setSnapMsg(""), 1800);
+  };
 
   const btn = (active) => `px-2 py-1 rounded-lg text-[10px] font-bold border transition ${active ? "bg-emerald-500/15 border-emerald-400/60 text-emerald-200" : "bg-[#08130e] border-emerald-900/60 text-gray-400 hover:text-white"}`;
+  const indCount = OVERLAYS.filter((o) => o.id !== "vol" && on[o.id]).length + PANES.filter((p) => panes[p.id]).length;
+  const menuItem = (active) => `w-full flex items-center justify-between px-3 py-1.5 text-[11px] font-bold ${active ? "text-white" : "text-gray-400 hover:text-white"}`;
 
   return (
-    <div className="space-y-2">
+    <div className={full ? "fixed inset-0 z-[80] bg-[#020604] p-2 sm:p-3 space-y-2 overflow-y-auto" : "space-y-2"}>
       <div className="flex flex-wrap items-center gap-1.5">
-        <div className="flex bg-[#08130e] border border-emerald-900/60 rounded-lg p-0.5 text-[10px] font-bold">
-          {["candles", "line"].map((k) => (
-            <button key={k} type="button" onClick={() => setStyle(k)} className={`px-2 py-0.5 rounded capitalize ${style === k ? "bg-emerald-500 text-black" : "text-gray-400"}`}>
-              {k}
-            </button>
-          ))}
+        <div className="relative">
+          <button type="button" onClick={() => setTypeOpen((v) => !v)} aria-expanded={typeOpen} className={btn(true)}>
+            {TYPES.find((t) => t.id === style)?.label} <ChevronDown className="w-3 h-3 inline" />
+          </button>
+          {typeOpen && (
+            <>
+              <div className="fixed inset-0 z-20" onClick={() => setTypeOpen(false)} />
+              <div className="absolute left-0 mt-1 w-40 z-30 bg-[#06100b] border border-emerald-500/40 rounded-xl shadow-2xl py-1">
+                {TYPES.map((t) => (
+                  <button key={t.id} type="button" onClick={() => { setStyle(t.id); setTypeOpen(false); }} className={menuItem(style === t.id)}>
+                    {t.label}
+                    {style === t.id && <Check className="w-3.5 h-3.5 text-emerald-400" />}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
         </div>
         <div className="relative">
-          <button type="button" onClick={() => setIndOpen((v) => !v)} aria-expanded={indOpen} className={btn(indOpen || OVERLAYS.some((o) => o.id !== "vol" && on[o.id]) || panes.rsi || panes.macd)}>
-            Indicators{(() => { const n = OVERLAYS.filter((o) => o.id !== "vol" && on[o.id]).length + (panes.rsi ? 1 : 0) + (panes.macd ? 1 : 0); return n ? ` · ${n}` : ""; })()}
+          <button type="button" onClick={() => setIndOpen((v) => !v)} aria-expanded={indOpen} className={btn(indOpen || indCount > 0)}>
+            Indicators{indCount ? ` · ${indCount}` : ""}
           </button>
           {indOpen && (
             <>
               <div className="fixed inset-0 z-20" onClick={() => setIndOpen(false)} />
-              <div className="absolute left-0 mt-1 w-44 z-30 bg-[#06100b] border border-emerald-500/40 rounded-xl shadow-2xl py-1">
-                {[...OVERLAYS.map((o) => ({ id: o.id, label: o.label, color: o.color, active: on[o.id], toggle: () => setOn((v) => ({ ...v, [o.id]: !v[o.id] })) })),
-                  { id: "rsi", label: "RSI 14", color: "#a78bfa", active: panes.rsi, toggle: () => setPanes((p) => ({ ...p, rsi: !p.rsi })) },
-                  { id: "macd", label: "MACD", color: "#38bdf8", active: panes.macd, toggle: () => setPanes((p) => ({ ...p, macd: !p.macd })) }].map((o) => (
-                  <button key={o.id} type="button" onClick={o.toggle} className={`w-full flex items-center justify-between px-3 py-1.5 text-[11px] font-bold ${o.active ? "text-white" : "text-gray-400 hover:text-white"}`}>
-                    <span className="flex items-center gap-2"><span className="w-2 h-2 rounded-full" style={{ background: o.color, opacity: o.active ? 1 : 0.35 }} />{o.label}</span>
-                    <span className={`w-3.5 h-3.5 rounded border ${o.active ? "bg-emerald-500 border-emerald-400" : "border-emerald-900"}`} />
-                  </button>
+              <div className="absolute left-0 mt-1 w-48 z-30 bg-[#06100b] border border-emerald-500/40 rounded-xl shadow-2xl py-1 max-h-[60vh] overflow-y-auto">
+                {[...OVERLAYS.map((o) => ({ ...o, active: on[o.id], toggle: () => setOn((v) => ({ ...v, [o.id]: !v[o.id] })) })),
+                  ...PANES.map((p) => ({ ...p, active: panes[p.id], toggle: () => setPanes((v) => ({ ...v, [p.id]: !v[p.id] })) }))].map((o, i) => (
+                  <React.Fragment key={o.id}>
+                    {i === OVERLAYS.length && <div className="px-3 pt-1.5 pb-0.5 text-[9px] uppercase tracking-wider text-emerald-200/40 font-bold border-t border-emerald-900/60 mt-1">Panels below the chart</div>}
+                    <button type="button" onClick={o.toggle} className={menuItem(o.active)}>
+                      <span className="flex items-center gap-2"><span className="w-2 h-2 rounded-full" style={{ background: o.color, opacity: o.active ? 1 : 0.35 }} />{o.label}</span>
+                      <span className={`w-3.5 h-3.5 rounded border ${o.active ? "bg-emerald-500 border-emerald-400" : "border-emerald-900"}`} />
+                    </button>
+                  </React.Fragment>
                 ))}
               </div>
             </>
@@ -309,11 +475,24 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
             {mcapMode ? "View: MCap" : "View: Price"}
           </button>
         )}
+        <div className="flex bg-[#08130e] border border-emerald-900/60 rounded-lg p-0.5 text-[10px] font-bold" title="Price scale">
+          {SCALES.map((sc) => (
+            <button key={sc.id} type="button" onClick={() => setScaleMode(sc.id)} className={`px-1.5 py-0.5 rounded ${scaleMode === sc.id ? "bg-emerald-500 text-black" : "text-gray-400 hover:text-white"}`}>
+              {sc.label}
+            </button>
+          ))}
+        </div>
         <button type="button" title="Drawing tools" onClick={() => { setDrawOpen((v) => !v); setTool("cursor"); }} className={btn(drawOpen)}>
           <PencilRuler className="w-3 h-3 inline mr-0.5" /> Draw{drawState.drawings.length ? ` · ${drawState.drawings.length}` : ""}
         </button>
         <button type="button" title="Fit chart" onClick={() => Object.values(charts.current).forEach((c) => c.timeScale().fitContent())} className={btn(false)}>
-          <RotateCcw className="w-3 h-3 inline mr-0.5" /> Fit
+          <RotateCcw className="w-3 h-3 inline" />
+        </button>
+        <button type="button" title="Save chart as picture" onClick={snapshot} className={btn(!!snapMsg)}>
+          <Camera className="w-3 h-3 inline" />{snapMsg ? ` ${snapMsg}` : ""}
+        </button>
+        <button type="button" title={full ? "Exit fullscreen (Esc)" : "Fullscreen"} onClick={() => setFull((v) => !v)} className={btn(full)}>
+          {full ? <Minimize2 className="w-3 h-3 inline" /> : <Maximize2 className="w-3 h-3 inline" />}
         </button>
       </div>
 
@@ -327,6 +506,8 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
             <span>C <b className="text-white">{fmtVal(r.close)}</b></span>
             {chg != null && <b className={chg >= 0 ? "text-emerald-400" : "text-red-400"}>{chg >= 0 ? "+" : ""}{chg.toFixed(2)}%</b>}
             {r.volume > 0 && <span>Vol <b className="text-white">{compact(r.volume)}</b></span>}
+            {!readout && <Countdown lastTime={last?.time} intervalSec={intervalSec} />}
+            {style === "heikin" && <span className="text-amber-300/70" title="Heikin Ashi candles are averaged; these are the real candle's values">real OHLC shown</span>}
           </>
         ) : (
           <span className="text-emerald-200/50">Real candles only · hover the chart for exact values</span>
@@ -346,9 +527,10 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
           canUndo={drawState.canUndo}
           onClear={() => drawState.setDrawings([])}
           count={drawState.drawings.length}
+          maxH={mainH}
         />
       )}
-      <div className="relative flex-1 min-w-0 bg-[#030806] rounded-xl border border-emerald-950/80 overflow-hidden">
+      <div ref={boxRef} className="relative flex-1 min-w-0 bg-[#030806] rounded-xl border border-emerald-950/80 overflow-hidden">
         {loading && candles.length === 0 && (
           <div className="absolute inset-0 z-10 flex items-center justify-center gap-2 text-xs text-emerald-300/75 bg-[#030806]/85">
             <RefreshCw className="w-4 h-4 animate-spin" />
@@ -377,19 +559,34 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
               hidden={hideDrawings}
               state={drawState}
               height={mainH}
+              styleKey={`${style}|${scaleMode}`}
+              onAlertAt={onAlertAt ? (p) => onAlertAt(p) : null}
             />
           )}
+          {awayFromNow && candles.length > 0 && (
+            <button
+              type="button"
+              title="Go to the latest candle"
+              onClick={() => charts.current.main?.timeScale().scrollToRealTime()}
+              className="absolute bottom-9 z-[6] w-7 h-7 flex items-center justify-center rounded-full bg-emerald-500 text-black shadow-lg hover:bg-emerald-400"
+              style={{ right: SCALE_W + 8 }}
+            >
+              <ChevronsRight className="w-4 h-4" />
+            </button>
+          )}
         </div>
-        <div className={panes.rsi ? "border-t border-emerald-950/80" : "hidden"}>
-          <div className="px-2 pt-1 text-[9px] font-mono text-violet-300/80">RSI 14 · 70 / 30</div>
-          <div ref={rsiEl} className="w-full" style={{ height: 110 }} />
-        </div>
-        <div className={panes.macd ? "border-t border-emerald-950/80" : "hidden"}>
-          <div className="px-2 pt-1 text-[9px] font-mono text-sky-300/80">MACD 12, 26, 9</div>
-          <div ref={macdEl} className="w-full" style={{ height: 120 }} />
-        </div>
+        {PANES.map((p) => (
+          <div key={p.id} className={panes[p.id] ? "border-t border-emerald-950/80" : "hidden"}>
+            <div className="px-2 pt-1 text-[9px] font-mono" style={{ color: p.color }}>
+              {p.id === "rsi" ? "RSI 14 · 70 / 30" : p.id === "macd" ? "MACD 12, 26, 9" : "Stochastic 14, 3, 3 · 80 / 20"}
+            </div>
+            <div ref={p.id === "rsi" ? rsiEl : p.id === "macd" ? macdEl : stochEl} className="w-full" style={{ height: PANE_H[p.id] }} />
+          </div>
+        ))}
       </div>
       </div>
     </div>
   );
 }
+
+const TF_LABEL = { 15: "15s", 30: "30s", 60: "1m", 300: "5m", 900: "15m", 3600: "1h", 14400: "4h", 86400: "1d", 604800: "1w" };
