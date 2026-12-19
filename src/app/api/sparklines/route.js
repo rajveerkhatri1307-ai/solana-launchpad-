@@ -534,8 +534,43 @@ export async function POST(request) {
   }
 }
 
+// ?recent=1: the lines of the coins visitors looked at in the last 20 minutes, thinned to
+// their own key points, so a new visitor's browser has them before its coin list arrives
+let RECENT = { at: 0, body: null };
+function thinLine(pts, max = 90) {
+  if (pts.length <= max) return pts;
+  let iMin = 0, iMax = 0;
+  pts.forEach((p, i) => {
+    if (p[1] < pts[iMin][1]) iMin = i;
+    if (p[1] > pts[iMax][1]) iMax = i;
+  });
+  const keep = new Set([0, pts.length - 1, iMin, iMax]);
+  const step = (pts.length - 1) / (max - 4);
+  for (let k = 0; keep.size < max && k * step < pts.length; k++) keep.add(Math.round(k * step));
+  return [...keep].sort((a, b) => a - b).map((i) => pts[i]);
+}
+
 export async function GET(request) {
   const { searchParams } = new URL(request.url);
+  if (searchParams.get("recent")) {
+    if (!RECENT.body || Date.now() - RECENT.at > 30000) {
+      const now = Date.now();
+      const recent = [...ASKED.entries()]
+        .filter(([a, v]) => isSolana(a) && now - v.at < ASKED_WINDOW)
+        .sort((x, y) => y[1].at - x[1].at)
+        .slice(0, 300);
+      const sparks = {};
+      const pools = {};
+      for (const [a] of recent) {
+        const l = solanaLine(a);
+        if (!l) continue;
+        sparks[a] = thinLine(l);
+        if (POOLS.get(a) && POOLS.get(a) !== "*") pools[a] = POOLS.get(a);
+      }
+      RECENT = { at: now, body: { sparks, pools } };
+    }
+    return NextResponse.json(RECENT.body, { headers: { "Cache-Control": "no-store" } });
+  }
   if (!searchParams.get("status")) return NextResponse.json({ ok: true });
   // ?status=1&jumpy=1: coins whose line swings back and forth by over 40% (a sign of mixed sources)
   if (searchParams.get("jumpy")) {

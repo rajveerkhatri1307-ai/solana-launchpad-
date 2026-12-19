@@ -19,6 +19,28 @@ function hydrateSparks() {
   SPARKS_HYDRATED = true;
   for (const [addr, pts] of Object.entries(storedSparks())) if (!SPARKLINE_CACHE.has(addr)) SPARKLINE_CACHE.set(addr, { pts, ts: 0 });
 }
+// As the page starts (before the coin list arrives), fetch the lines of the coins visitors are
+// looking at right now, so rows draw their chart the moment they appear
+let PRELOADED = false;
+export function preloadSparks() {
+  if (PRELOADED || typeof window === "undefined") return;
+  PRELOADED = true;
+  hydrateSparks();
+  fetch("/api/sparklines?recent=1")
+    .then((r) => (r.ok ? r.json() : null))
+    .then((j) => {
+      const map = {};
+      for (const [k, pts] of Object.entries(j?.sparks || {})) {
+        const cur = SPARKLINE_CACHE.get(k);
+        if (cur?.ts) continue; // a full line already arrived
+        SPARKLINE_CACHE.set(k, { pts, ts: 0 }); // ts 0: the full line is still asked for
+        map[k] = pts;
+      }
+      Object.entries(j?.pools || {}).forEach(([k, v]) => SERVER_POOL.has(k) || SERVER_POOL.set(k, v));
+      if (Object.keys(map).length) notifySparks(map);
+    })
+    .catch(() => {});
+}
 // Tables on screen re-draw when lines arrive for coins in other tabs (loaded ahead of time)
 const SPARK_LISTENERS = new Set();
 const notifySparks = (map) => SPARK_LISTENERS.forEach((fn) => fn(map));

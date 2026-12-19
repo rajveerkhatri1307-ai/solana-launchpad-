@@ -1,4 +1,5 @@
 "use client";
+import { preloadSparks } from "./CoinTable";
 import { isGenuine } from "./coinQuality";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -190,6 +191,7 @@ export default function HomePage() {
     isFetchingRef.current = true;
     if (manual) setRefreshing(true);
 
+    preloadSparks(); // mini chart lines load alongside the coin list (once per visit)
     try {
       const list = await fetchSolanaCoins(applyCoinBatch);
       applyCoinBatch(list);
