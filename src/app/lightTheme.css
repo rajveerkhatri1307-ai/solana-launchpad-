@@ -33,7 +33,6 @@ html.light .bg-emerald-500\/12 { background-color: rgba(6, 182, 212, 0.12); }
 html.light .bg-emerald-500\/15 { background-color: rgba(6, 182, 212, 0.15); }
 html.light .bg-emerald-500\/20 { background-color: rgba(6, 182, 212, 0.2); }
 html.light .bg-emerald-500\/25 { background-color: rgba(6, 182, 212, 0.25); }
-html.light .bg-emerald-500\/70 { background-color: rgba(6, 182, 212, 0.7); }
 html.light .bg-emerald-500\/80 { background-color: rgba(6, 182, 212, 0.8); }
 html.light .bg-emerald-900 { background-color: rgb(236, 254, 255); }
 html.light .bg-emerald-900\/60 { background-color: rgba(236, 254, 255, 0.6); }
@@ -43,7 +42,6 @@ html.light .bg-emerald-950\/40 { background-color: rgba(236, 254, 255, 0.4); }
 html.light .bg-emerald-950\/60 { background-color: rgba(236, 254, 255, 0.6); }
 html.light .bg-emerald-950\/80 { background-color: rgba(236, 254, 255, 0.8); }
 html.light .bg-gray-500\/20 { background-color: rgba(100, 116, 139, 0.2); }
-html.light .bg-gray-500\/50 { background-color: rgba(100, 116, 139, 0.5); }
 html.light .bg-lime-500\/15 { background-color: rgba(6, 182, 212, 0.15); }
 html.light .bg-teal-300 { background-color: rgb(103, 232, 249); }
 html.light .bg-teal-500\/15 { background-color: rgba(6, 182, 212, 0.15); }
@@ -177,7 +175,6 @@ html.light .text-orange-300 { color: rgb(194, 65, 12); }
 html.light .text-orange-400 { color: rgb(194, 65, 12); }
 html.light .text-red-200 { color: rgb(153, 27, 27); }
 html.light .text-red-300 { color: rgb(185, 28, 28); }
-html.light .text-red-300\/60 { color: rgba(185, 28, 28, 0.6); }
 html.light .text-red-400 { color: rgb(185, 28, 28); }
 html.light .text-red-400\/70 { color: rgba(185, 28, 28, 0.7); }
 html.light .text-sky-300 { color: rgb(3, 105, 161); }
