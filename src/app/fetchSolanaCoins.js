@@ -2,7 +2,7 @@ import { binanceJson } from "./binance";
 let CACHED_FULL_LIST = null;
 let LAST_FETCH_TS = 0;
 
-export async function fetchSolanaCoins(onBackgroundReady) {
+export async function fetchSolanaCoins(onBackgroundReady, onEarly) {
   if (CACHED_FULL_LIST && Date.now() - LAST_FETCH_TS < 15000 && CACHED_FULL_LIST.length >= 50000) {
     return CACHED_FULL_LIST;
   }
@@ -16,13 +16,16 @@ export async function fetchSolanaCoins(onBackgroundReady) {
 
   // Fetch Exact Pump.fun Live Feed + PumpSwap/DEX Gainers + CoinGecko + Binance + Unlimited Registry
   const [pumpExactRes, pumpLiveRes, cgRes, bnRes, srvRes] = await Promise.allSettled([
+    // The two Solana lists are shown as soon as each arrives (onEarly), before the big-coin sources
     fetch("/api/pumpfun-exact", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : { coins: [] }))
       .then((d) => (Array.isArray(d?.coins) ? d.coins : []))
+      .then((list) => { try { if (list.length && onEarly) onEarly(list); } catch {} return list; })
       .catch(() => []),
     fetch("/api/pumpfun-live", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : { coins: [] }))
       .then((d) => (Array.isArray(d?.coins) ? d.coins : []))
+      .then((list) => { try { if (list.length && onEarly) onEarly(list); } catch {} return list; })
       .catch(() => []),
     fetch(cgUrl).then((r) => (r.ok ? r.json() : [])).catch(() => []),
     binanceJson("/api/v3/ticker/24hr").then((d) => (Array.isArray(d) ? d : [])),

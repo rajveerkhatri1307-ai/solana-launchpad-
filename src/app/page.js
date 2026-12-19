@@ -18,6 +18,23 @@ import CoinAnalyzer from "./CoinAnalyzer";
 import { startBrowserDiscovery } from "./browserDiscovery";
 import LaunchCopilot from "./LaunchCopilot";
 
+const COIN_SNAP_KEY = "pr_coins_snap_v1";
+function saveCoinSnapshot(list) {
+  try {
+    if (!Array.isArray(list) || !list.length) return;
+    localStorage.setItem(COIN_SNAP_KEY, JSON.stringify({ t: Date.now(), coins: list.slice(0, 260) }));
+  } catch {}
+}
+function loadCoinSnapshot() {
+  try {
+    const o = JSON.parse(localStorage.getItem(COIN_SNAP_KEY) || "null");
+    if (!o || !Array.isArray(o.coins) || Date.now() - o.t > 5 * 60 * 1000) return [];
+    return o.coins;
+  } catch {
+    return [];
+  }
+}
+
 export default function HomePage() {
   const [allCoins, setAllCoins] = useState([]);
   const [section, setSection] = useState("market");
@@ -192,12 +209,26 @@ export default function HomePage() {
 
     preloadSparks(); // mini chart lines load alongside the coin list (once per visit)
     try {
-      const list = await fetchSolanaCoins(applyCoinBatch);
+      const list = await fetchSolanaCoins(applyCoinBatch, (early) => {
+        applyCoinBatch(early);
+        setLoading(false);
+      });
       applyCoinBatch(list);
+      saveCoinSnapshot(list);
     } catch {} finally {
       isFetchingRef.current = false;
       setLoading(false);
       setRefreshing(false);
+    }
+  }, [applyCoinBatch]);
+
+  // Returning visitors see the table at once: the last real list this browser loaded (at most 5 min
+  // old) is shown while the fresh one loads; live prices then update every row within a second or two
+  useEffect(() => {
+    const saved = loadCoinSnapshot();
+    if (saved.length) {
+      applyCoinBatch(saved);
+      setLoading(false);
     }
   }, [applyCoinBatch]);
 

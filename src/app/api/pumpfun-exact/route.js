@@ -15,7 +15,7 @@ function cleanLogo(raw) {
   return s.startsWith("http") ? s : "";
 }
 
-export async function GET() {
+async function freshList() {
   if (EXACT_PUMP_CACHE && Date.now() - EXACT_PUMP_TS < 15000 && EXACT_PUMP_CACHE.length >= 40) {
     return NextResponse.json({ coins: EXACT_PUMP_CACHE });
   }
@@ -257,4 +257,36 @@ export async function GET() {
   }
 
   return NextResponse.json({ coins: list.length > 0 ? list : EXACT_PUMP_CACHE || [] });
+}
+
+// Stale-while-revalidate: visitors always get the last list at once; a refresh runs in the
+// background when it is older than 15 s (a refresh can take seconds when sources are slow)
+const SWR = { body: null, ts: 0, inflight: null };
+function refreshList() {
+  if (!SWR.inflight) {
+    SWR.inflight = freshList()
+      .then(async (res) => {
+        try {
+          const j = await res.json();
+          if (Array.isArray(j?.coins) && j.coins.length) {
+            SWR.body = j;
+            SWR.ts = Date.now();
+          }
+        } catch {}
+      })
+      .catch(() => {})
+      .finally(() => {
+        SWR.inflight = null;
+      });
+  }
+  return SWR.inflight;
+}
+
+export async function GET() {
+  if (SWR.body) {
+    if (Date.now() - SWR.ts > 15000) refreshList();
+    return NextResponse.json(SWR.body);
+  }
+  await refreshList();
+  return NextResponse.json(SWR.body || { coins: [] });
 }

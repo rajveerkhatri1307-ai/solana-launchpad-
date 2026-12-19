@@ -19,7 +19,7 @@ function normalizeLogoUrl(raw) {
 // A source's figure, or null when it has none (never a made-up 0)
 const num = (v) => (v == null || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
 
-export async function GET() {
+async function freshList() {
   if (GAINERS_CACHE && Date.now() - GAINERS_CACHE_TS < 25000 && GAINERS_CACHE.length >= 60) {
     return NextResponse.json({ coins: GAINERS_CACHE });
   }
@@ -217,4 +217,36 @@ export async function GET() {
   }
 
   return NextResponse.json({ coins: list.length > 0 ? list : GAINERS_CACHE || [] });
+}
+
+// Stale-while-revalidate: visitors always get the last list at once; a refresh runs in the
+// background when it is older than 15 s (a refresh can take seconds when sources are slow)
+const SWR = { body: null, ts: 0, inflight: null };
+function refreshList() {
+  if (!SWR.inflight) {
+    SWR.inflight = freshList()
+      .then(async (res) => {
+        try {
+          const j = await res.json();
+          if (Array.isArray(j?.coins) && j.coins.length) {
+            SWR.body = j;
+            SWR.ts = Date.now();
+          }
+        } catch {}
+      })
+      .catch(() => {})
+      .finally(() => {
+        SWR.inflight = null;
+      });
+  }
+  return SWR.inflight;
+}
+
+export async function GET() {
+  if (SWR.body) {
+    if (Date.now() - SWR.ts > 15000) refreshList();
+    return NextResponse.json(SWR.body);
+  }
+  await refreshList();
+  return NextResponse.json(SWR.body || { coins: [] });
 }

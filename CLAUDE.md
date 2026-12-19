@@ -87,6 +87,9 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   Phones turn off decorative motion (edge glow, hero/king rims, create-button glow) in `globals.css`.
 - On phones (<768px) the coin table scrolls sideways and shows every column; star + coin stay pinned (`.ctm` rules in
   `globals.css`, column widths by `data-col` on the header cells). Wider screens keep their breakpoint layout.
+- First paint of the table: `/api/pumpfun-exact` and `/api/pumpfun-live` answer from their last list at once and refresh in the
+  background (stale-while-revalidate, 15 s); the browser shows each Solana list as it arrives (`onEarly` in `fetchSolanaCoins`)
+  and a returning visitor first sees their last real list (`pr_coins_snap_v1`, at most 5 min old) until the fresh one lands.
 - Anything that depends on the browser's saved wallet (e.g. `WalletMultiButton`) renders after mount, or the page
   fails hydration.
 
