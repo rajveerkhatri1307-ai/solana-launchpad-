@@ -20,6 +20,7 @@ html.light .bg-\[\#07150f\] { background-color: rgb(243, 249, 250); }
 html.light .bg-\[\#08130e\] { background-color: rgb(244, 249, 250); }
 html.light .bg-\[\#08130e\]\/80 { background-color: rgba(244, 249, 250, 0.8); }
 html.light .bg-black { background-color: rgb(255, 255, 255); }
+html.light .bg-black\/20 { background-color: rgba(15, 23, 42, 0.04); }
 html.light .bg-black\/30 { background-color: rgba(15, 23, 42, 0.06); }
 html.light .bg-black\/40 { background-color: rgba(15, 23, 42, 0.22); }
 html.light .bg-black\/50 { background-color: rgba(15, 23, 42, 0.275); }

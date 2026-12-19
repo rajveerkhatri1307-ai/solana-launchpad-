@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Home, BarChart2, Wrench, Calculator, Coins, Crown } from "lucide-react";
+import { Home, BarChart2, Wrench, Coins, Crown } from "lucide-react";
 import NavWallet from "./NavWallet";
 import CreateCoinButton from "./CreateCoinButton";
 import ThemeToggle from "./ThemeToggle";
@@ -10,7 +10,6 @@ const NAV_ITEMS = [
   { id: "market", label: "Home", icon: Home },
   { id: "home", label: "Pro Hub", icon: BarChart2 },
   { id: "tools", label: "Tools", icon: Wrench },
-  { id: "calculators", label: "Simulators", icon: Calculator },
   { id: "portfolio", label: "My Coins", icon: Coins },
 ];
 
@@ -41,10 +40,10 @@ export default function Navbar({ section, setSection, onOpenCreate }) {
         <nav className="hidden md:flex items-center gap-1 bg-[#08130e] border border-emerald-900/60 rounded-xl p-1">
           {NAV_ITEMS.map((item, i) => {
             const Icon = item.icon;
-            const active = section === item.id;
+            const active = section === item.id || (item.id === "tools" && section === "calculators");
             return (
               <React.Fragment key={item.id}>
-              {i === 3 && onOpenCreate && (
+              {i === 2 && onOpenCreate && (
                 <span className="px-1.5 flex items-center">
                   <CreateCoinButton onClick={onOpenCreate} size={36} />
                 </span>

@@ -10,7 +10,6 @@ import HeroBanner from "./HeroBanner";
 import HomeHubPage from "./HomeHubPage";
 import MarketTerminal from "./MarketTerminal";
 import ToolsTab from "./ToolsTab";
-import CalculatorsTab from "./CalculatorsTab";
 import CreatedCoinsPage from "./CreatedCoinsPage";
 import ComplianceFooter from "./ComplianceFooter";
 import MobileBottomNav from "./MobileBottomNav";
@@ -265,8 +264,7 @@ export default function HomePage() {
           />
         )}
 
-        {section === "tools" && <ToolsTab />}
-        {section === "calculators" && <CalculatorsTab />}
+        {(section === "tools" || section === "calculators") && <ToolsTab initialCat={section === "calculators" ? "sims" : "onchain"} />}
         {(section === "portfolio" || section === "pool") && (
           <CreatedCoinsPage onOpenCreate={() => setShowCreate(true)} onChart={setChartCoin} />
         )}

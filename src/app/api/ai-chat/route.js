@@ -71,7 +71,7 @@ Sections of the site (use the navigate tool to send people there):
 - Pro Hub ("home"): market overview, top gainers/losers, King of the Hill spotlight.
 - My Coins ("portfolio"): the creator's coins with live bonding-curve progress (SOL raised of the SOL needed to graduate), unclaimed trading fees and a "Claim fees" button, plus a Details panel (what wallets see, real chart, holders, Meteora/Solscan/DexScreener/Jupiter links).
 - Tools ("tools"): the paid creator suite.
-- Simulators ("calculators"): free calculators.
+- Simulators ("calculators"): free calculators, now a FREE tab inside the Tools page (no pass needed).
 
 Creating a coin ("Start a New Coin" / Launch button) — every coin launches on a **Meteora Dynamic Bonding Curve** (like pump.fun):
 - Every coin: **1 billion supply**, 6 decimals, mint authority gone forever (nobody can ever mint more). Name, ticker and logo are on IPFS as standard metadata, so Phantom, Solscan and DexScreener show them.
@@ -177,7 +177,7 @@ const FN_TOOLS = [
   {
     name: "navigate",
     description:
-      "Show the user a button that takes them to a part of pump.royal. section: market (Home coin table), home (Pro Hub), tools (Tools tab), calculators (Simulators), portfolio (My Coins), create (opens the create-coin form).",
+      "Show the user a button that takes them to a part of pump.royal. section: market (Home coin table), home (Pro Hub), tools (Tools tab), calculators (Simulators tab inside Tools), portfolio (My Coins), create (opens the create-coin form).",
     input_schema: {
       type: "object",
       properties: {

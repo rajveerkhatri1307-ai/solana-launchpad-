@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { Wrench, Shield, Calculator, Megaphone, Sparkles, Gauge, Wallet, LineChart, Hammer, Search, Star, X } from "lucide-react";
+import { Wrench, Shield, Calculator, FlaskConical, Megaphone, Sparkles, Gauge, Wallet, LineChart, Hammer, Search, Star, X } from "lucide-react";
 import ToolsGate from "./ToolsGate";
+import CalculatorsTab from "./CalculatorsTab";
 import OnChainTools from "./tools/OnChainTools";
 import ScannerTools from "./tools/ScannerTools";
 import PlannerTools from "./tools/PlannerTools";
@@ -29,8 +30,9 @@ const TABS = [
   { id: "utils", label: "Calculators & Utilities (18)", icon: Hammer },
 ];
 
-export default function ToolsTab() {
-  const [cat, setCat] = useState("onchain");
+export default function ToolsTab({ initialCat = "onchain" }) {
+  const [cat, setCat] = useState(initialCat);
+  useEffect(() => setCat(initialCat), [initialCat]);
   const [query, setQuery] = useState("");
   const [favs, setFavs] = useState(() => new Set());
   useEffect(() => {
@@ -56,6 +58,19 @@ export default function ToolsTab() {
   const nav = (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+            <button
+              type="button"
+              onClick={() => { setCat("sims"); setQuery(""); }}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-black whitespace-nowrap transition ${
+                cat === "sims"
+                  ? "bg-yellow-400 text-black shadow-md shadow-yellow-400/20"
+                  : "bg-[#08130e] border border-yellow-400/40 text-yellow-200 hover:text-white"
+              }`}
+            >
+              <FlaskConical className="w-3.5 h-3.5" />
+              <span>Simulators</span>
+              <span className={`text-[9px] px-1 rounded ${cat === "sims" ? "bg-black/20" : "bg-yellow-400/15 text-yellow-300"}`}>FREE</span>
+            </button>
             {TABS.map((t) => {
               const Icon = t.icon;
               const active = cat === t.id;
@@ -105,6 +120,16 @@ export default function ToolsTab() {
           {onlyFavs && favs.size === 0 && <p className="w-full text-[11px] text-emerald-200/55">Tap ☆ on any tool to keep it here.</p>}
         </div>
   );
+
+  // Simulators are free: shown with the tools' tabs but outside the paid pass
+  if (cat === "sims" && !searching) {
+    return (
+      <div className="space-y-3">
+        {nav}
+        <CalculatorsTab />
+      </div>
+    );
+  }
 
   return (
     <ToolsGate nav={nav}>
