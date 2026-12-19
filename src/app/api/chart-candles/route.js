@@ -52,20 +52,57 @@ function sanitizeCandles(rawCandles) {
   return Array.from(dedup.values()).sort((a, b) => a.time - b.time);
 }
 
+// Answers at once from the last real candles it fetched (up to 20 minutes old) and refreshes them in
+// the background; a fresh answer is reused for 20s. GeckoTerminal often refuses Hostinger's shared
+// address, and pump.fun's trade pages take seconds each, so waiting on every request made charts slow.
+const FRESH_MS = 20000;
+const STALE_MS = 20 * 60 * 1000;
+const INFLIGHT = new Map();
+const RANK = { spot_ohlcv: 3, geckoterminal: 3, pumpfun_trades: 1, none: 0 };
+
+function refresh(key, args) {
+  if (INFLIGHT.has(key)) return INFLIGHT.get(key);
+  const p = compute(args)
+    .then((r) => {
+      const old = CANDLE_CACHE.get(key);
+      const keepOld =
+        old && old.data.length && (!r.candles.length || ((RANK[old.source] || 0) > (RANK[r.source] || 0) && Date.now() - old.ts < STALE_MS));
+      if (keepOld) {
+        old.ts = Date.now() - FRESH_MS / 2; // try the better source again soon
+        return { candles: old.data, source: old.source };
+      }
+      if (r.candles.length) {
+        CANDLE_CACHE.set(key, { data: r.candles, source: r.source, ts: Date.now() });
+        if (CANDLE_CACHE.size > 400) CANDLE_CACHE.delete(CANDLE_CACHE.keys().next().value);
+      }
+      return r;
+    })
+    .catch(() => ({ candles: new Array(), source: "none" }))
+    .finally(() => INFLIGHT.delete(key));
+  INFLIGHT.set(key, p);
+  return p;
+}
+
 export async function GET(request) {
   const { searchParams } = new URL(request.url);
   const mint = String(searchParams.get("mint") || "").trim();
   const pair = String(searchParams.get("pair") || "").trim();
   const symbol = String(searchParams.get("symbol") || "").trim().toUpperCase();
   const tf = TF_CONFIG[searchParams.get("tf")] ? searchParams.get("tf") : "1m";
-  const cfg = TF_CONFIG[tf];
-
   const cacheKey = `${mint || symbol}_${pair}_${tf}`;
+  const args = { mint, pair, symbol, tf };
   const cached = CANDLE_CACHE.get(cacheKey);
-  if (cached && Date.now() - cached.ts < 6000) {
-    return NextResponse.json({ candles: cached.data, source: cached.source });
+  const age = cached ? Date.now() - cached.ts : Infinity;
+  if (cached && age < FRESH_MS) return NextResponse.json({ candles: cached.data, source: cached.source });
+  if (cached && age < STALE_MS) {
+    refresh(cacheKey, args);
+    return NextResponse.json({ candles: cached.data, source: cached.source, stale: true });
   }
+  return NextResponse.json(await refresh(cacheKey, args));
+}
 
+async function compute({ mint, pair, symbol, tf }) {
+  const cfg = TF_CONFIG[tf];
   const isSolana = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint);
   const gtOrigin = "https://" + new Array("api", "geckoterminal", "com").join(".") + "/api/v2/networks/solana";
   const dexOrigin = "https://" + new Array("api", "dexscreener", "com").join(".") + "/latest/dex/tokens";
@@ -88,13 +125,12 @@ export async function GET(request) {
             }))
           );
           if (candles.length > 0) {
-            CANDLE_CACHE.set(cacheKey, { data: candles, source: "spot_ohlcv", ts: Date.now() });
-            return NextResponse.json({ candles, source: "spot_ohlcv" });
+            return { candles, source: "spot_ohlcv" };
           }
         }
       }
     } catch {}
-    return NextResponse.json({ candles: new Array(), source: "none" });
+    return { candles: new Array(), source: "none" };
   }
 
   let poolAddr = pair && pair !== mint ? pair : "";
@@ -130,8 +166,7 @@ export async function GET(request) {
             }))
           );
           if (candles.length >= 2) {
-            CANDLE_CACHE.set(cacheKey, { data: candles, source: "geckoterminal", ts: Date.now() });
-            return NextResponse.json({ candles, source: "geckoterminal" });
+            return { candles, source: "geckoterminal" };
           }
         }
       }
@@ -160,10 +195,9 @@ export async function GET(request) {
     }
     const candles = sanitizeCandles(buildCandlesFromRealTrades(trades, cfg.sec));
     if (candles.length > 0) {
-      CANDLE_CACHE.set(cacheKey, { data: candles, source: "pumpfun_trades", ts: Date.now() });
-      return NextResponse.json({ candles, source: "pumpfun_trades" });
+      return { candles, source: "pumpfun_trades" };
     }
   } catch {}
 
-  return NextResponse.json({ candles: new Array(), source: "none" });
+  return { candles: new Array(), source: "none" };
 }

@@ -77,6 +77,27 @@ export async function fetchBinanceSecondKlines(pair, bucketSec) {
   return out;
 }
 
+// Each coin's last real candles, kept in this browser so reopening a chart draws at once while
+// fresh candles load (at most 20 coin/timeframes, dropped after 6 hours).
+const CANDLE_STORE = "pr_cndl_v1:";
+function readCandleCache(key) {
+  try {
+    const v = JSON.parse(localStorage.getItem(CANDLE_STORE + key) || "null");
+    if (v && Date.now() - v.t < 6 * 3600e3 && Array.isArray(v.c) && v.c.length) return v;
+  } catch {}
+  return null;
+}
+function writeCandleCache(key, tf, candles, rank) {
+  try {
+    localStorage.setItem(CANDLE_STORE + key, JSON.stringify({ t: Date.now(), tf, rank, c: candles.slice(-500) }));
+    const idxKey = CANDLE_STORE + "idx";
+    const idx = JSON.parse(localStorage.getItem(idxKey) || "[]").filter((k) => k !== key);
+    idx.push(key);
+    while (idx.length > 20) localStorage.removeItem(CANDLE_STORE + idx.shift());
+    localStorage.setItem(idxKey, JSON.stringify(idx));
+  } catch {}
+}
+
 export function useChartHistory({
   coin,
   addr,
@@ -96,6 +117,7 @@ export function useChartHistory({
   activeAddrRef.current = addr;
   const gtPoolRef = useRef("");
   const fewBarsRef = useRef({}); // remembers which coin/timeframes lacked history
+  const shownRef = useRef({}); // coin:timeframe -> rank*100000 + bars of the series on screen
 
   useEffect(() => {
     if (!coin || !addr) return;
@@ -106,6 +128,21 @@ export function useChartHistory({
       gtPoolRef.current = "";
     }
     setLoadingChart(true);
+    const showKey = `${addr}:${activePool || ""}:${tf}`;
+    if (!useBinanceSource) {
+      const hit = readCandleCache(showKey);
+      if (hit) {
+        const clean = normalizeRealCandles(hit.c);
+        if (clean.length) {
+          // a recent copy keeps its rank; an older one can be replaced by any fresh real series
+          const rank = Date.now() - hit.t < 30 * 60e3 ? hit.rank || 1 : 1;
+          shownRef.current[showKey] = rank * 100000;
+          if (typeof setEffectiveTf === "function") setEffectiveTf(hit.tf || tf);
+          setCandles(clean);
+          setLoadingChart(false);
+        }
+      }
+    }
 
     const tfMeta = TIMEFRAMES.find((x) => x.id === tf) || TIMEFRAMES.at(-1);
 
@@ -273,61 +310,25 @@ export function useChartHistory({
           return gt.length > srv.length ? gt : srv;
         };
 
-        let series = new Array();
-        let seriesTf = tf;
-
-        if (tf === "15s" || tf === "30s") {
-          // Sub-minute timeframes: only real swaps can produce true 15s / 30s candles
-          series = await fetchTradeCandles(tf === "15s" ? 15 : 30);
-          if (series.length < 2) {
-            series = await bothSources("1m");
-            seriesTf = "1m";
-          }
-        } else {
-          // Young coin: a long timeframe may have too few real bars, so the real 5m bars are
-          // fetched at the same time and used instead when needed
-          const macro = tf === "1d" || tf === "4h" || tf === "1h" || tf === "15m";
-          const needFiner = macro && (fewBarsRef.current[`${requestedAddr}:${tf}`] ?? true);
-          // Browser answers first (about a second): if they already settle it, skip the slow server
-          const [gtMain, gtFive] = await Promise.all([
-            browserCandles(tf).catch(() => new Array()),
-            needFiner ? browserCandles("5m").catch(() => new Array()) : Promise.resolve(new Array()),
-          ]);
-          const settled = gtMain.length >= 8 || gtFive.length >= 30;
-          const [main, five] = settled
-            ? [gtMain, gtFive]
-            : await Promise.all([bothSources(tf), needFiner ? bothSources("5m") : Promise.resolve(new Array())]);
-          series = main;
-          if (macro) fewBarsRef.current[`${requestedAddr}:${tf}`] = main.length < 8;
-          if (series.length < 8 && five.length > series.length) {
-            series = five;
-            seriesTf = "5m";
-          }
-          if (series.length < 8 && macro) {
-            const one = await bothSources("1m");
-            if (one.length > series.length) {
-              series = one;
-              seriesTf = "1m";
-            }
-          }
-          // Brand-new coin: build 1m candles straight from individual on-chain swaps
-          if (series.length < 8 && isSolana) {
-            const tradeCandles = await fetchTradeCandles(60);
-            if (tradeCandles.length > series.length) {
-              series = tradeCandles;
-              seriesTf = "1m";
-            }
-          }
-        }
-
-        // Only real candles are ever shown - no synthetic subdivision or placeholder bars
-        const cleanSeries = normalizeRealCandles(series);
-
-        if (!cancelled && activeAddrRef.current === requestedAddr) {
-          if (typeof setEffectiveTf === "function") setEffectiveTf(seriesTf);
-          if (cleanSeries.length > 0 && typeof setSource === "function") setSource("dex");
+        // Every real source is asked at once and the chart draws the best answer so far, instead of
+        // waiting for all of them. Best = the asked timeframe with 8+ bars, then 5m, then 1m, then any.
+        let loadBest = 0;
+        const rankOf = (sTf, n) => (sTf === tf && n >= 8 ? 4 : sTf === "5m" && n >= 8 ? 3 : sTf === "1m" && n >= 8 ? 2 : 1);
+        const loadRank = () => Math.floor(loadBest / 100000);
+        const offer = (series, sTf) => {
+          if (cancelled || activeAddrRef.current !== requestedAddr) return;
+          const cleanSeries = normalizeRealCandles(series || new Array());
+          if (!cleanSeries.length) return;
+          const rank = rankOf(sTf, cleanSeries.length);
+          const score = rank * 100000 + Math.min(cleanSeries.length, 99999);
+          const prevRank = Math.floor((shownRef.current[showKey] || 0) / 100000);
+          if (rank < prevRank || score <= loadBest) return;
+          loadBest = score;
+          shownRef.current[showKey] = score;
+          if (rank >= 2) writeCandleCache(showKey, sTf, cleanSeries, rank);
+          if (typeof setEffectiveTf === "function") setEffectiveTf(sTf);
+          if (typeof setSource === "function") setSource("dex");
           setCandles((prev) => {
-            if (cleanSeries.length === 0) return prev;
             const lastFetched = cleanSeries.at(-1);
             // Keep live-stream candles that are newer than the fetched history
             const liveNewer = prev.filter((c) => c.time > lastFetched.time);
@@ -342,6 +343,48 @@ export function useChartHistory({
             }
             return merged.concat(liveNewer).slice(-1000);
           });
+          setLoadingChart(false);
+        };
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+        if (tf === "15s" || tf === "30s") {
+          // Sub-minute timeframes: only real swaps can produce true 15s / 30s candles
+          const trades = await fetchTradeCandles(tf === "15s" ? 15 : 30);
+          offer(trades, tf);
+          if (normalizeRealCandles(trades).length < 2) offer(await bothSources("1m"), "1m");
+        } else {
+          // Young coin: a long timeframe may have too few real bars, so the real 5m bars are
+          // fetched at the same time and used instead when needed
+          const macro = tf === "1d" || tf === "4h" || tf === "1h" || tf === "15m";
+          const needFiner = macro && (fewBarsRef.current[`${requestedAddr}:${tf}`] ?? true);
+          let mainLen = 0;
+          const gtMain = browserCandles(tf)
+            .catch(() => new Array())
+            .then((rows) => {
+              mainLen = rows.length;
+              offer(rows, tf);
+            });
+          const gtFive = needFiner ? browserCandles("5m").catch(() => new Array()).then((rows) => offer(rows, "5m")) : Promise.resolve();
+          // The server (slower, shared GeckoTerminal allowance, pump.fun trades) joins after 1.5s
+          // unless the browser already has a good answer
+          const server = wait(1500).then(async () => {
+            if (cancelled || loadRank() >= 3) return;
+            await Promise.all([
+              fetchServerCandles(tf, poolToUse).then((rows) => offer(rows, tf)).catch(() => {}),
+              needFiner ? fetchServerCandles("5m", poolToUse).then((rows) => offer(rows, "5m")).catch(() => {}) : null,
+            ]);
+          });
+          // Brand-new coin: 1m candles straight from individual on-chain swaps
+          const trades = isSolana
+            ? wait(2500).then(async () => {
+                if (cancelled || loadRank() >= 2) return;
+                offer(await fetchTradeCandles(60), "1m");
+              })
+            : Promise.resolve();
+          await Promise.all([gtMain, gtFive]);
+          if (macro) fewBarsRef.current[`${requestedAddr}:${tf}`] = mainLen < 8;
+          if (macro && loadRank() < 2 && !cancelled) offer(await browserCandles("1m").catch(() => new Array()), "1m");
+          await Promise.all([server, trades]);
         }
       } catch {} finally {
         if (!cancelled && activeAddrRef.current === requestedAddr) {

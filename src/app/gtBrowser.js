@@ -6,13 +6,17 @@
 //  - at most ~26 requests a minute in total (a small burst, then one every ~2.3s),
 //  - charts first (0), then sparklines and feeds (1), then background discovery (2),
 //  - identical requests share one answer (cached 20s, deduplicated while in flight),
-//  - a refusal (429, which browsers often report as a network error) pauses everyone 30s.
+//  - a refusal (429, which browsers often report as a network error) pauses everyone 30s,
+//  - each kind keeps headroom for the ones above it: in any 60s, background discovery stops at 10
+//    requests and sparklines/feeds at 18, so a chart opened at any moment still has room.
 const GAP_MS = 2300;
 const BURST = 6;
 const CACHE_MS = 20000;
 const HEADERS = { Accept: "application/json;version=20230302" };
 
 export const GT_PRIORITY = { CHART: 0, NORMAL: 1, BACKGROUND: 2 };
+const WINDOW_LIMIT = [26, 18, 10];
+const sent = []; // send times in the last minute
 
 const queues = [[], [], []];
 const cache = new Map(); // url -> { at, res }
@@ -38,14 +42,18 @@ function schedule(delay) {
 
 function pump() {
   for (;;) {
-    const q = queues.find((x) => x.length);
-    if (!q) return;
+    const qi = queues.findIndex((x) => x.length);
+    if (qi < 0) return;
     const now = Date.now();
     if (now < pausedUntil) return schedule(pausedUntil - now);
+    while (sent.length && now - sent[0] > 60000) sent.shift();
+    const limit = WINDOW_LIMIT[qi];
+    if (sent.length >= limit) return schedule(60000 - (now - sent[sent.length - limit]) + 50);
     refill();
     if (tokens < 1) return schedule((1 - tokens) * GAP_MS);
     tokens -= 1;
-    const job = q.shift();
+    sent.push(now);
+    const job = queues[qi].shift();
     send(job);
   }
 }
@@ -73,6 +81,11 @@ export function gtRequest(url, priority = GT_PRIORITY.NORMAL) {
   if (inflight.has(url)) return inflight.get(url);
   const p = new Promise((resolve) => {
     queues[Math.max(0, Math.min(2, priority))].push({ url, resolve });
+    if (timer && priority === GT_PRIORITY.CHART) {
+      // a chart shouldn't wait out a timer set for a lower-priority job
+      clearTimeout(timer);
+      timer = null;
+    }
     pump();
   }).finally(() => inflight.delete(url));
   inflight.set(url, p);
