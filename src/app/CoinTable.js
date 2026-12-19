@@ -394,10 +394,19 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, show24 = true, cexCols =
   // line or the price changes
   const { realSeries, seriesTimes } = useMemo(() => {
     const liveTicks = LIVE_TICK_HISTORY.get(addr) || [];
-    const base = sparkBase || (liveTicks.length >= 12 ? liveTicks : null);
+    const base = sparkBase || (liveTicks.length >= 3 ? liveTicks : null);
     const timed = Array.isArray(base) && Array.isArray(base[0]);
     let vals = Array.isArray(base) ? (timed ? base.map((p) => p[1]) : base) : [];
     let times = timed ? base.map((p) => p[0]) : null;
+    // Live: every real price seen since the line's last point is added on, so the line grows
+    // tick by tick while the page is open (each must continue the line: within 10% of the last)
+    if (times && base !== liveTicks && vals.length >= 2) {
+      for (const [t, v] of liveTicks) {
+        if (t <= times.at(-1) || !(v > 0) || Math.abs(v / vals.at(-1) - 1) >= 0.1) continue;
+        vals = [...vals, v];
+        times = [...times, t];
+      }
+    }
     // The row's live price may come from another of the coin's pools: it ends the line only
     // when it continues it (within 10% of the line's latest real price)
     if (vals.length >= 2 && price > 0 && vals.at(-1) !== price && Math.abs(price / vals.at(-1) - 1) < 0.1) {
@@ -783,9 +792,11 @@ export default function CoinTable({
       const p = Number(c?.priceUsd || 0);
       if (!addr || p <= 0) continue;
       const hist = LIVE_TICK_HISTORY.get(addr) || [];
-      if (hist.length === 0 || hist[hist.length - 1] !== p) {
-        hist.push(p);
-        if (hist.length > 36) hist.shift();
+      if (hist.length === 0 || hist[hist.length - 1][1] !== p) {
+        const t = Math.floor(Date.now() / 1000);
+        if (hist.length && hist[hist.length - 1][0] >= t) hist[hist.length - 1] = [t, p];
+        else hist.push([t, p]);
+        if (hist.length > 900) hist.shift();
         LIVE_TICK_HISTORY.set(addr, hist);
       }
     }
