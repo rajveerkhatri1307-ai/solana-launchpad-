@@ -26,6 +26,38 @@ function compact(v) {
   return "$" + n.toFixed(0);
 }
 
+const SUB = "₀₁₂₃₄₅₆₇₈₉";
+// Exact price with 4 significant digits; 4+ zeros after the point are written as a small count
+// ($0.0₅3926 = $0.000003926), the way DexScreener and pump.fun show tiny prices
+function smartPrice(v) {
+  const n = Number(v);
+  if (!Number.isFinite(n) || n <= 0) return n === 0 ? "$0" : "";
+  if (n >= 1) return formatExactPrice(n);
+  let zeros = Math.floor(-Math.log10(n));
+  let sig = Math.round(n * Math.pow(10, zeros + 4));
+  if (sig >= 10000) { zeros -= 1; sig = Math.round(sig / 10); } // 0.000099999 rounds up to 0.0001
+  const digits = String(sig).slice(0, 4).replace(/0+$/, "") || "0";
+  if (zeros < 4) return "$0." + "0".repeat(zeros) + digits;
+  return "$0.0" + String(zeros).split("").map((d) => SUB[d]).join("") + digits;
+}
+
+// Local time (the visitor's clock, e.g. IST in India) on the time axis and crosshair;
+// lightweight-charts shows UTC unless told otherwise
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const pad2 = (n) => String(n).padStart(2, "0");
+function localTick(time, tickType) {
+  const d = new Date(Number(time) * 1000);
+  if (tickType === 0) return String(d.getFullYear());
+  if (tickType === 1) return MONTHS[d.getMonth()];
+  if (tickType === 2) return `${d.getDate()} ${MONTHS[d.getMonth()]}`;
+  const hm = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  return tickType === 4 ? `${hm}:${pad2(d.getSeconds())}` : hm;
+}
+function localTime(time) {
+  const d = new Date(Number(time) * 1000);
+  return `${d.getDate()} ${MONTHS[d.getMonth()]} '${String(d.getFullYear()).slice(2)}  ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+
 function priceFormatFor(sample, isMcap) {
   if (isMcap) return { type: "price", precision: 0, minMove: 1 };
   const v = Math.abs(Number(sample) || 0);
@@ -44,15 +76,15 @@ const baseOptions = (el, height, fmt) => ({
     fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
     fontSize: 11,
   },
-  grid: { vertLines: { color: "rgba(16,185,129,0.06)" }, horzLines: { color: "rgba(16,185,129,0.06)" } },
+  grid: { vertLines: { color: "rgba(16,185,129,0.035)" }, horzLines: { color: "rgba(16,185,129,0.06)" } },
   crosshair: {
     mode: CrosshairMode.Normal,
-    vertLine: { color: "rgba(167,243,208,0.4)", width: 1, style: LineStyle.Dashed },
-    horzLine: { color: "rgba(167,243,208,0.4)", width: 1, style: LineStyle.Dashed },
+    vertLine: { color: "rgba(167,243,208,0.45)", width: 1, style: LineStyle.Dashed, labelBackgroundColor: "#0b3b2a" },
+    horzLine: { color: "rgba(167,243,208,0.45)", width: 1, style: LineStyle.Dashed, labelBackgroundColor: "#0b3b2a" },
   },
   rightPriceScale: { borderColor: "rgba(16,185,129,0.22)", minimumWidth: SCALE_W },
-  timeScale: { borderColor: "rgba(16,185,129,0.22)", timeVisible: true, secondsVisible: false, rightOffset: 6, barSpacing: 9, minBarSpacing: 2 },
-  localization: fmt ? { priceFormatter: fmt } : undefined,
+  timeScale: { borderColor: "rgba(16,185,129,0.22)", timeVisible: true, secondsVisible: false, rightOffset: 6, barSpacing: 9, minBarSpacing: 2, tickMarkFormatter: localTick },
+  localization: fmt ? { priceFormatter: fmt, timeFormatter: localTime } : { timeFormatter: localTime },
 });
 
 const toLine = (times, vals) => times.map((t, i) => (vals[i] == null || !Number.isFinite(vals[i]) ? { time: t } : { time: t, value: vals[i] }));
@@ -132,7 +164,7 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
 
   styleRef.current = style;
   const mult = mcapMode && supplyMultiplier > 0 ? supplyMultiplier : 1;
-  const fmtVal = useCallback((v) => (mult !== 1 ? compact(v) : formatExactPrice(v)), [mult]);
+  const fmtVal = useCallback((v) => (mult !== 1 ? compact(v) : smartPrice(v)), [mult]);
   const fmtRef = useRef(fmtVal);
   fmtRef.current = fmtVal;
 
@@ -145,6 +177,8 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
   byTimeRef.current = byTime;
   const countRef = useRef(0);
   countRef.current = candles.length;
+  const candlesRef = useRef(candles);
+  candlesRef.current = candles;
 
   const mainEl = useRef(null), rsiEl = useRef(null), macdEl = useRef(null), stochEl = useRef(null);
   const boxRef = useRef(null);
@@ -230,6 +264,7 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
     );
     main.timeScale().subscribeVisibleLogicalRangeChange((range) => {
       if (range) setAwayFromNow(range.to < countRef.current - 3);
+      markHighLow();
     });
     const onMove = (param) => {
       if (!param?.time) return setReadout(null);
@@ -354,6 +389,18 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
       lv.support.forEach((l) => levelLines.current.push(x.candle.createPriceLine({ price: l.price, color: "rgba(14,203,129,0.55)", lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: l.touches > 1 ? `S ×${l.touches}` : "S" })));
     }
 
+    // Colours follow the real move: the last-price line takes the last candle's direction, line/area
+    // charts the direction of the candles shown
+    const lastC = candles.at(-1);
+    const upNow = lastC.close >= lastC.open;
+    x.candle.applyOptions({ priceLineColor: upNow ? UP : DOWN });
+    x.bars.applyOptions({ priceLineColor: upNow ? UP : DOWN });
+    const upAll = lastC.close >= candles[0].close;
+    const lc = upAll ? UP : DOWN;
+    const rgb = upAll ? "14,203,129" : "246,70,93";
+    x.line.applyOptions({ color: lc, priceLineColor: lc });
+    x.area.applyOptions({ lineColor: lc, topColor: `rgba(${rgb},0.32)`, bottomColor: `rgba(${rgb},0.01)`, priceLineColor: lc });
+
     // Fit on first data, and again when history arrives after a few live bars
     const n = candles.length;
     if (!fitted.current || (fitted.current < 60 && n > fitted.current + 20)) {
@@ -361,12 +408,68 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
       Object.values(charts.current).forEach((c) => (range ? c.timeScale().setVisibleLogicalRange(range) : c.timeScale().fitContent()));
       fitted.current = n;
     }
+    markHighLow();
   }, [candles, mult, on.levels, style]);
+
+  // Faint coin and timeframe label behind the candles
+  useEffect(() => {
+    const main = charts.current.main;
+    if (!main) return;
+    const tfText = intervalSec < 60 ? `${intervalSec}s` : intervalSec < 3600 ? `${intervalSec / 60}m` : intervalSec < 86400 ? `${intervalSec / 3600}h` : `${Math.round(intervalSec / 86400)}D`;
+    main.applyOptions({
+      watermark: {
+        visible: Boolean(title),
+        text: title ? `${title} · ${tfText}` : "",
+        fontSize: 40,
+        fontStyle: "bold",
+        color: theme === "light" ? "rgba(8,145,178,0.07)" : "rgba(16,185,129,0.07)",
+        horzAlign: "center",
+        vertAlign: "center",
+      },
+    });
+  }, [title, intervalSec, theme, ready]);
 
   const last = candles.at(-1);
   const r = readout || last;
   const prev = r ? candles[candles.findIndex((c) => c.time === r.time) - 1] : null;
   const chg = r && prev ? ((r.close - prev.close) / prev.close) * 100 : null;
+
+  // The highest high and lowest low of the candles on screen, marked with their exact prices
+  // (like Binance). Read from the real candles shown; redrawn when the view moves.
+  const hlFrame = useRef(0);
+  const lastMarkTarget = useRef(null);
+  function markHighLow() {
+    if (hlFrame.current) return;
+    hlFrame.current = requestAnimationFrame(() => {
+      hlFrame.current = 0;
+      const x = s.current;
+      const main = charts.current.main;
+      const list = candlesRef.current;
+      if (!main || !x.candle) return;
+      const st = styleRef.current;
+      const target = st === "bars" ? x.bars : st === "line" ? x.line : st === "area" ? x.area : st === "baseline" ? x.baseline : x.candle;
+      if (lastMarkTarget.current && lastMarkTarget.current !== target) lastMarkTarget.current.setMarkers([]);
+      lastMarkTarget.current = target;
+      const range = main.timeScale().getVisibleLogicalRange();
+      if (!range || list.length < 3) return target.setMarkers([]);
+      const from = Math.max(0, Math.floor(range.from));
+      const to = Math.min(list.length - 1, Math.ceil(range.to));
+      let hi = -1, lo = -1;
+      for (let i = from; i <= to; i++) {
+        if (hi < 0 || list[i].high > list[hi].high) hi = i;
+        if (lo < 0 || list[i].low < list[lo].low) lo = i;
+      }
+      if (hi < 0 || lo < 0 || list[hi].high === list[lo].low) return target.setMarkers([]);
+      const lineLike = st === "line" || st === "area" || st === "baseline";
+      const f = fmtRef.current;
+      const marks = [
+        { time: list[hi].time, position: "aboveBar", color: "#9ca3af", shape: "arrowDown", size: 0.6, text: `H ${f(lineLike ? list[hi].close : list[hi].high)}` },
+        { time: list[lo].time, position: "belowBar", color: "#9ca3af", shape: "arrowUp", size: 0.6, text: `L ${f(lineLike ? list[lo].close : list[lo].low)}` },
+      ].sort((a, b) => a.time - b.time);
+      target.setMarkers(marks);
+    });
+  }
+  useEffect(() => () => hlFrame.current && cancelAnimationFrame(hlFrame.current), []);
 
   const getSeries = useCallback(() => {
     const st = styleRef.current;
@@ -537,7 +640,7 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
           onClick={() => setFull((v) => !v)}
           title={full ? "Exit full screen (Esc)" : "Full screen"}
           aria-label={full ? "Exit full screen" : "Full screen"}
-          className="absolute top-2 right-2 z-20 w-8 h-8 flex items-center justify-center rounded-lg border border-emerald-500/40 bg-[#06110c]/85 text-emerald-300 hover:text-white hover:border-emerald-400 active:scale-95 transition"
+          className="absolute top-2 left-2 z-20 w-8 h-8 flex items-center justify-center rounded-lg border border-emerald-500/40 bg-[#06110c]/85 text-emerald-300 hover:text-white hover:border-emerald-400 active:scale-95 transition"
         >
           {full ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
         </button>

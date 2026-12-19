@@ -47,15 +47,15 @@ export function cyanize(css) {
 export function chartTheme(light) {
   return light
     ? {
-        layout: { background: { type: "solid", color: "#ffffff" }, textColor: "#155e75" },
-        grid: { vertLines: { color: "rgba(8,145,178,0.07)" }, horzLines: { color: "rgba(8,145,178,0.07)" } },
+        layout: { background: { type: "gradient", topColor: "#ffffff", bottomColor: "#f2fbfd" }, textColor: "#155e75" },
+        grid: { vertLines: { color: "rgba(8,145,178,0.04)" }, horzLines: { color: "rgba(8,145,178,0.08)" } },
         crosshair: { vertLine: { color: "rgba(14,116,144,0.45)" }, horzLine: { color: "rgba(14,116,144,0.45)" } },
         rightPriceScale: { borderColor: "rgba(8,145,178,0.25)" },
         timeScale: { borderColor: "rgba(8,145,178,0.25)" },
       }
     : {
-        layout: { background: { type: "solid", color: "#030806" }, textColor: "#a7f3d0" },
-        grid: { vertLines: { color: "rgba(16,185,129,0.06)" }, horzLines: { color: "rgba(16,185,129,0.06)" } },
+        layout: { background: { type: "gradient", topColor: "#05130d", bottomColor: "#020604" }, textColor: "#a7f3d0" },
+        grid: { vertLines: { color: "rgba(16,185,129,0.035)" }, horzLines: { color: "rgba(16,185,129,0.06)" } },
         crosshair: { vertLine: { color: "rgba(167,243,208,0.4)" }, horzLine: { color: "rgba(167,243,208,0.4)" } },
         rightPriceScale: { borderColor: "rgba(16,185,129,0.22)" },
         timeScale: { borderColor: "rgba(16,185,129,0.22)" },
