@@ -3,23 +3,9 @@
 import React from "react";
 import { useTheme, cyanize } from "./theme";
 
-// Site-wide illumination: emerald-and-gold aurora flames around the screen edges, a slow light
-// sweep and rising embers. Every animation moves only transform/opacity on its own layer, so
-// the browser composites it without repainting the page (no lag).
-const EMBERS = [
-  { l: "4%", d: 0, t: 9, s: 3 },
-  { l: "11%", d: 3.2, t: 11, s: 2 },
-  { l: "19%", d: 6.1, t: 10, s: 4 },
-  { l: "27%", d: 1.4, t: 12, s: 2 },
-  { l: "36%", d: 7.5, t: 9.5, s: 3 },
-  { l: "45%", d: 4.4, t: 13, s: 2 },
-  { l: "55%", d: 0.8, t: 10.5, s: 3 },
-  { l: "64%", d: 5.6, t: 11.5, s: 2 },
-  { l: "72%", d: 2.3, t: 9, s: 4 },
-  { l: "81%", d: 8.2, t: 12.5, s: 2 },
-  { l: "89%", d: 3.9, t: 10, s: 3 },
-  { l: "96%", d: 6.8, t: 11, s: 2 },
-];
+// Site-wide illumination: emerald-and-gold aurora flames around the screen edges and a glowing rim,
+// painted once (static), plus one slow drifting wash. Many big animated layers over the whole page
+// made phones lag, so only the wash moves.
 
 const FLAMES = [
   // [position classes, size, gradient, animation]
@@ -51,41 +37,15 @@ export default function AmbientGlow() {
       />
 
       {FLAMES.map(([pos, size, bg, anim], i) => (
-        <div key={i} className={`absolute ${pos} ${size} rounded-full`} style={{ background: paint(bg), animation: anim }} />
-      ))}
-
-      {/* Light sweep crossing the screen every few seconds */}
-      <div
-        className="absolute top-0 left-0 h-full w-[22vw]"
-        style={{
-          background: paint("linear-gradient(90deg, transparent, rgba(253,230,138,0.05) 40%, rgba(110,231,183,0.07) 55%, transparent)"),
-          animation: "ambSweep 9s ease-in-out infinite 2s",
-        }}
-      />
-
-      {/* Rising embers */}
-      {EMBERS.map((e, i) => (
-        <span
-          key={i}
-          className="absolute bottom-0 rounded-full"
-          style={{
-            left: e.l,
-            width: e.s,
-            height: e.s,
-            background: i % 3 === 0 ? "#fde68a" : light ? "#67e8f9" : "#6ee7b7",
-            boxShadow: paint(`0 0 ${e.s * 3}px ${e.s}px ${i % 3 === 0 ? "rgba(253,230,138,0.7)" : "rgba(110,231,183,0.7)"}`),
-            animation: `ambEmber ${e.t}s linear infinite ${e.d}s`,
-            opacity: 0,
-          }}
-        />
+        <div key={i} className={`amb-static absolute ${pos} ${size} rounded-full`} style={{ background: paint(bg), opacity: 0.85 }} />
       ))}
 
       {/* Glowing rim around the whole screen (opacity-only flicker) */}
       <div
-        className="absolute inset-0"
+        className="amb-static absolute inset-0"
         style={{
           boxShadow: paint("inset 0 0 110px rgba(16,185,129,0.38), inset 0 0 36px rgba(251,191,36,0.2)"),
-          animation: "ambRim 2.3s ease-in-out infinite",
+          opacity: 0.85,
         }}
       />
     </div>

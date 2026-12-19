@@ -31,9 +31,6 @@ export default function CreateCoinButton({ onClick, size = 40, label = "Launch a
         {/* light sweep */}
         <span className="absolute inset-y-0 -left-1/2 w-1/2 bg-gradient-to-r from-transparent via-white/70 to-transparent motion-safe:animate-[lcShine_3.2s_ease-in-out_infinite]" />
       </span>
-      {/* sparkles */}
-      <span className="absolute -top-1 right-0 w-1.5 h-1.5 rounded-full bg-yellow-200 motion-safe:animate-[lcSpark_2.4s_ease-out_infinite]" />
-      <span className="absolute top-1 -left-1 w-1 h-1 rounded-full bg-emerald-200 motion-safe:animate-[lcSpark_2.4s_ease-out_1.2s_infinite]" />
     </button>
   );
 }
