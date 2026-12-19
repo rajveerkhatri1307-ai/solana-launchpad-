@@ -9,8 +9,60 @@ import { formatExactPrice } from "./chartHelpers";
 import { queueBrowserSparks, watchRow, isOnScreen } from "./browserSparklines";
 import { fillHoles, longestHole } from "./sparkMath";
 import { coinChain, gtNetworkOf, chainLabel } from "./chains";
+import { storedSparks, rememberSparks } from "./sparkStore";
 
 const SPARKLINE_CACHE = new Map();
+// Lines saved in this browser from earlier visits: drawn at once, refreshed from the server (ts 0)
+let SPARKS_HYDRATED = false;
+function hydrateSparks() {
+  if (SPARKS_HYDRATED || typeof window === "undefined") return;
+  SPARKS_HYDRATED = true;
+  for (const [addr, pts] of Object.entries(storedSparks())) if (!SPARKLINE_CACHE.has(addr)) SPARKLINE_CACHE.set(addr, { pts, ts: 0 });
+}
+// Tables on screen re-draw when lines arrive for coins in other tabs (loaded ahead of time)
+const SPARK_LISTENERS = new Set();
+const notifySparks = (map) => SPARK_LISTENERS.forEach((fn) => fn(map));
+
+// Loads the real 24h lines of coins that are not on screen yet (the other tabs' first rows),
+// so switching tabs shows every chart at once
+let prefetching = false;
+export async function prefetchSparks(coins) {
+  if (prefetching || typeof window === "undefined") return;
+  hydrateSparks();
+  const items = [];
+  const seen = new Set();
+  for (const c of coins || []) {
+    const addr = c?.baseToken?.address;
+    if (!addr || seen.has(addr) || Number(c?.priceUsd || 0) <= 0) continue;
+    seen.add(addr);
+    const chain = coinChain(c);
+    if (chain !== "solana" && chain !== "") continue;
+    const cached = SPARKLINE_CACHE.get(addr);
+    if (cached && cached.ts && Date.now() - cached.ts < 60000) continue;
+    items.push({ addr, sym: c.baseToken?.symbol || "", pair: SERVER_POOL.get(addr) || c.pairAddress || "" });
+  }
+  if (!items.length) return;
+  prefetching = true;
+  try {
+    for (let i = 0; i < items.length; i += 120) {
+      const res = await fetch("/api/sparklines", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items: items.slice(i, i + 120) }) });
+      if (!res.ok) continue;
+      const json = await res.json();
+      Object.entries(json?.pools || {}).forEach(([k, v]) => SERVER_POOL.set(k, v));
+      (json?.partial || []).forEach((k) => PARTIAL.add(k));
+      const map = {};
+      for (const [k, pts] of Object.entries(json?.sparks || {})) {
+        map[k] = withEarlierHours(k, pts);
+        SPARKLINE_CACHE.set(k, { pts: map[k], ts: Date.now() });
+      }
+      if (Object.keys(map).length) {
+        rememberSparks(map);
+        notifySparks(map);
+      }
+    }
+  } catch {}
+  prefetching = false;
+}
 const PARTIAL = new Set(); // server line holds only recently recorded prices so far
 const toMs = (v) => {
   const n = typeof v === "number" ? v : Date.parse(v || "");
@@ -659,6 +711,12 @@ export default function CoinTable({
   const [copiedAddr, setCopiedAddr] = useState("");
   const [toastText, setToastText] = useState("");
   const [realSparks, setRealSparks] = useState({});
+  hydrateSparks();
+  useEffect(() => {
+    const fn = (map) => setRealSparks((prev) => ({ ...prev, ...map }));
+    SPARK_LISTENERS.add(fn);
+    return () => SPARK_LISTENERS.delete(fn);
+  }, []);
   const [sparkW, sparkH] = useSparkSize();
   const [resolvedAges, setResolvedAges] = useState({});
   const latestListRef = useRef(list);
@@ -861,6 +919,29 @@ export default function CoinTable({
           if (keys.length > 0) {
             keys.forEach((k) => SPARKLINE_CACHE.set(k, { pts: map[k], ts: Date.now() }));
             setRealSparks((prev) => ({ ...prev, ...map }));
+            rememberSparks(map);
+          }
+          // New pump.fun coins on screen with no line yet: ask again at once, and the server
+          // reads their newest real trades while answering (a few seconds at most)
+          const noLine = candidates
+            .filter((x) => x.addr.endsWith("pump") && !map[x.addr] && !SPARKLINE_CACHE.get(x.addr)?.pts?.length && isOnScreen(x.addr))
+            .slice(0, 16);
+          if (noLine.length && !cancelled) {
+            fetch("/api/sparklines", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ fill: true, items: noLine.map(({ addr, sym, pair }) => ({ addr, sym, pair })) }),
+            })
+              .then((r) => (r.ok ? r.json() : null))
+              .then((j) => {
+                const got = j?.sparks || {};
+                Object.entries(j?.pools || {}).forEach(([k, v]) => SERVER_POOL.set(k, v));
+                if (!Object.keys(got).length) return;
+                Object.entries(got).forEach(([k, pts]) => SPARKLINE_CACHE.set(k, { pts, ts: Date.now() }));
+                setRealSparks((prev) => ({ ...prev, ...got }));
+                rememberSparks(got);
+              })
+              .catch(() => {});
           }
         }
       } catch {}
@@ -902,6 +983,7 @@ export default function CoinTable({
           const line = withEarlierHours(addr, SPARKLINE_CACHE.get(addr)?.pts || []);
           SPARKLINE_CACHE.set(addr, { pts: line, ts: SPARKLINE_CACHE.get(addr)?.ts || Date.now() });
           setRealSparks((prev) => ({ ...prev, [addr]: line }));
+          rememberSparks({ [addr]: line });
         });
       }
     })();

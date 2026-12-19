@@ -385,6 +385,33 @@ async function tradeWorker() {
     tradeWorkers--;
   }
 }
+// A pump.fun coin nobody has asked about yet: read its newest trades right away (one page,
+// at most ~2.5 s), so its first answer already carries a line instead of waiting a poll
+async function quickTrades(addrs) {
+  if (!addrs.length) return;
+  const todo = addrs.filter((a) => !POOLS.has(a));
+  if (todo.length) await choosePools(todo).catch(() => {});
+  await Promise.all(
+    addrs.map(async (addr) => {
+      if (!POOLS.has(addr) || TRADES.get(addr)?.pts?.length) return;
+      const rows = await pumpTrades(addr, 1).catch(() => []);
+      if (!rows.length || TRADES.get(addr)?.pts?.length) return;
+      const recent = nowSec() - 3600;
+      const byBucket = new Map();
+      for (const r of last24h(rows)) byBucket.set(r.t >= recent ? `s${Math.floor(r.t / 10)}` : `m${Math.floor(r.t / 60)}`, r);
+      TRADES.set(addr, {
+        pts: [...byBucket.values()].sort((a, b) => a.t - b.t).map((r) => [r.t, r.c]),
+        ts: Date.now(),
+        back: rows.cursor || "",
+        backDone: Boolean(rows.reachedStart),
+      });
+      stats.tradeFills++;
+      // the rest of its day is read by the background readers as before
+      if (!rows.reachedStart && !TRADE_QUEUE.has(addr)) TRADE_QUEUE.set(addr, Date.now());
+    })
+  );
+}
+
 function runTrades() {
   while (tradeWorkers < 3 && TRADE_QUEUE.size > tradeWorkers) tradeWorker();
 }
@@ -472,6 +499,20 @@ export async function POST(request) {
       const tr = TRADES.get(addr);
       if (addr.endsWith("pump") && (!tr || now - tr.ts > TRADES_TTL) && !TRADE_QUEUE.has(addr)) TRADE_QUEUE.set(addr, now + idx);
     });
+
+    // New pump.fun coins with no line yet get their newest trades now (capped in time); only
+    // in the browser's follow-up request (fill: true), so the first answer stays instant
+    const missing = items
+      .map((i) => String(i?.addr || "").trim())
+      .filter((a) => a.endsWith("pump") && isSolana(a) && !sparks[a] && !TRADES.get(a)?.pts?.length)
+      .slice(0, 16);
+    if (missing.length && body?.fill) {
+      await Promise.race([quickTrades(missing), sleep(2500)]);
+      for (const a of missing) {
+        const line = solanaLine(a);
+        if (line) sparks[a] = line;
+      }
+    }
 
     await Promise.all(
       binance.map(async (item) => {

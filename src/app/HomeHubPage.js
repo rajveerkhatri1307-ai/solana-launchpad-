@@ -22,11 +22,13 @@ import HubMomentumMatrix from "./HubMomentumMatrix";
 import HubDexShare from "./HubDexShare";
 import HubScanners from "./HubScanners";
 import { InteractiveMiniSparkline } from "./CoinTable";
+import { storedSparks, rememberSparks } from "./sparkStore";
 import { isGenuine } from "./coinQuality";
 
 // Real 24h lines for the hub's cards, from the server's shared sparkline cache
 function useHubSparks(coins) {
-  const [sparks, setSparks] = useState({});
+  // lines saved in this browser show at once; the server's fresh ones replace them
+  const [sparks, setSparks] = useState(() => storedSparks());
   const key = coins.map((c) => c.baseToken.address).join(",");
   useEffect(() => {
     if (!key) return;
@@ -36,7 +38,10 @@ function useHubSparks(coins) {
         const items = coins.map((c) => ({ addr: c.baseToken.address, sym: c.baseToken.symbol || "", pair: c.pairAddress || "" }));
         const r = await fetch("/api/sparklines", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items }) });
         const j = r.ok ? await r.json() : null;
-        if (!dead && j?.sparks) setSparks((p) => ({ ...p, ...j.sparks }));
+        if (!dead && j?.sparks) {
+          setSparks((p) => ({ ...p, ...j.sparks }));
+          rememberSparks(j.sparks);
+        }
       } catch {}
     };
     load();
