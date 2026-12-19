@@ -179,6 +179,9 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
   countRef.current = candles.length;
   const candlesRef = useRef(candles);
   candlesRef.current = candles;
+  // Price-scale labels far below every real price (the space kept for volume bars) stay blank
+  const lowRef = useRef(0);
+  lowRef.current = candles.length ? Math.min(...candles.slice(-1000).map((c) => c.low)) * 0.01 : 0;
 
   const mainEl = useRef(null), rsiEl = useRef(null), macdEl = useRef(null), stochEl = useRef(null);
   const boxRef = useRef(null);
@@ -208,7 +211,7 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
 
   // Create charts once
   useEffect(() => {
-    const fmt = (p) => (p < 0 ? "" : fmtRef.current(p)); // space kept for volume bars sits below $0
+    const fmt = (p) => (p < 0 || p < lowRef.current ? "" : fmtRef.current(p)); // space kept for volume bars sits below $0
     const main = createChart(mainEl.current, { ...baseOptions(mainEl.current, mainH, fmt), rightPriceScale: { borderColor: "rgba(16,185,129,0.22)", minimumWidth: SCALE_W, scaleMargins: { top: 0.08, bottom: 0.2 } } });
     const r = createChart(rsiEl.current, baseOptions(rsiEl.current, PANE_H.rsi));
     const m = createChart(macdEl.current, baseOptions(macdEl.current, PANE_H.macd));
@@ -302,7 +305,7 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
   }, [mainH]);
 
   useEffect(() => {
-    charts.current.main?.applyOptions({ localization: { priceFormatter: (p) => (p < 0 ? "" : fmtRef.current(p)) } });
+    charts.current.main?.applyOptions({ localization: { priceFormatter: (p) => (p < 0 || p < lowRef.current ? "" : fmtRef.current(p)) } });
   }, [mult]);
 
   useEffect(() => {
@@ -404,8 +407,14 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
     // Fit on first data, and again when history arrives after a few live bars
     const n = candles.length;
     if (!fitted.current || (fitted.current < 60 && n > fitted.current + 20)) {
-      const range = n > 120 ? { from: n - 120, to: n + 4 } : null;
-      Object.values(charts.current).forEach((c) => (range ? c.timeScale().setVisibleLogicalRange(range) : c.timeScale().fitContent()));
+      // Candles keep a professional width (~8px apart, like TradingView): a coin with only a few
+      // real candles shows them at the right edge instead of stretching them across the chart
+      const main = charts.current.main;
+      let w = 0;
+      try { w = main.paneSize?.().width || main.timeScale().width(); } catch {}
+      const span = Math.max(40, Math.min(160, Math.floor((w || 800) / 8)));
+      const range = { from: n + 4 - span, to: n + 4 };
+      Object.values(charts.current).forEach((c) => c.timeScale().setVisibleLogicalRange(range));
       fitted.current = n;
     }
     markHighLow();
@@ -588,7 +597,14 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
         <button type="button" title="Drawing tools" onClick={() => { setDrawOpen((v) => !v); setTool("cursor"); }} className={btn(drawOpen)}>
           <PencilRuler className="w-3 h-3 inline mr-0.5" /> Draw{drawState.drawings.length ? ` · ${drawState.drawings.length}` : ""}
         </button>
-        <button type="button" title="Fit chart" onClick={() => Object.values(charts.current).forEach((c) => c.timeScale().fitContent())} className={btn(false)}>
+        <button type="button" title="Fit chart" onClick={() => {
+            const n = candles.length;
+            const main = charts.current.main;
+            let w = 0;
+            try { w = main?.paneSize?.().width || 0; } catch {}
+            const span = Math.max(n + 6, Math.max(40, Math.min(160, Math.floor((w || 800) / 8))));
+            Object.values(charts.current).forEach((c) => (n > span ? c.timeScale().fitContent() : c.timeScale().setVisibleLogicalRange({ from: n + 4 - span, to: n + 4 })));
+          }} className={btn(false)}>
           <RotateCcw className="w-3 h-3 inline" />
         </button>
         <button type="button" title="Save chart as picture" onClick={snapshot} className={btn(!!snapMsg)}>

@@ -101,34 +101,71 @@ export async function GET(request) {
   return NextResponse.json(await refresh(cacheKey, args));
 }
 
-// pump.fun's real trade pages for a coin (newest 500), shared by every timeframe for 20s
+// pump.fun's real trade pages for a coin. The quick read (newest 500 trades, ~1 hour on a busy
+// coin) answers at once and is shared by every timeframe for 20s; a deeper read (up to 3,000
+// trades) runs in the background and is used by the following requests for 2 minutes, so 5m+
+// charts get hours of real history instead of one. Every trade keeps its own transaction id, so
+// the two reads join without counting a trade twice.
+const PF_V3 = "https://" + new Array("frontend-api-v3", "pump", "fun").join(".");
 const PUMP_TRADES = new Map();
+const PUMP_DEEP = new Map();
+async function readPumpPages(mint, pages) {
+  const trades = new Array();
+  let cursor = "";
+  for (let page = 0; page < pages; page++) {
+    const url = `${PF_V3}/trades/solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/${encodeURIComponent(mint)}?limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
+    const r = await fetch(url, { headers: { Accept: "application/json", Origin: "https://pump.fun" }, cache: "no-store", signal: AbortSignal.timeout(6000) }).catch(() => null);
+    if (!r || !r.ok) break;
+    const j = await r.json().catch(() => null);
+    const rows = Array.isArray(j?.trades) ? j.trades : new Array();
+    for (const t of rows) {
+      const price = Number(t?.priceUsd);
+      const time = Math.floor(Number(t?.blockTimeMs || 0) / 1000);
+      if (price > 0 && time > 0) trades.push({ time, price, usd: Number(t?.valueUsd || 0), id: `${t?.txId || ""}:${t?.legIndex ?? ""}:${t?.eventIndex ?? ""}` });
+    }
+    cursor = j?.cursor || j?.nextCursor || "";
+    if (!cursor || rows.length < 100) break;
+  }
+  return trades;
+}
 function pumpTrades(mint) {
   const hit = PUMP_TRADES.get(mint);
   if (hit && Date.now() - hit.t < 20000) return hit.p;
-  const pfV3 = "https://" + new Array("frontend-api-v3", "pump", "fun").join(".");
-  const p = (async () => {
-    const trades = new Array();
-    let cursor = "";
-    for (let page = 0; page < 5; page++) {
-      const url = `${pfV3}/trades/solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/${encodeURIComponent(mint)}?limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
-      const r = await fetch(url, { headers: { Accept: "application/json", Origin: "https://pump.fun" }, cache: "no-store", signal: AbortSignal.timeout(6000) }).catch(() => null);
-      if (!r || !r.ok) break;
-      const j = await r.json().catch(() => null);
-      const rows = Array.isArray(j?.trades) ? j.trades : new Array();
-      for (const t of rows) {
-        const price = Number(t?.priceUsd);
-        const time = Math.floor(Number(t?.blockTimeMs || 0) / 1000);
-        if (price > 0 && time > 0) trades.push({ time, price, usd: Number(t?.valueUsd || 0) });
-      }
-      cursor = j?.cursor || j?.nextCursor || "";
-      if (!cursor || rows.length < 100) break;
-    }
-    return trades;
-  })();
+  const p = readPumpPages(mint, 5);
   PUMP_TRADES.set(mint, { t: Date.now(), p });
   if (PUMP_TRADES.size > 300) PUMP_TRADES.delete(PUMP_TRADES.keys().next().value);
   return p;
+}
+function deepPumpTrades(mint) {
+  const hit = PUMP_DEEP.get(mint);
+  if (hit && Date.now() - hit.t < 120000) return hit;
+  if (hit?.loading) return hit;
+  const entry = { t: hit?.t || 0, trades: hit?.trades || null, loading: true };
+  PUMP_DEEP.set(mint, entry);
+  readPumpPages(mint, 30)
+    .then((trades) => {
+      if (trades.length) PUMP_DEEP.set(mint, { t: Date.now(), trades, loading: false });
+      else entry.loading = false;
+    })
+    .catch(() => (entry.loading = false));
+  if (PUMP_DEEP.size > 100) PUMP_DEEP.delete(PUMP_DEEP.keys().next().value);
+  return entry;
+}
+// Newest pages plus the deeper read (when it has arrived), each trade once
+async function allPumpTrades(mint, deep) {
+  const quick = await pumpTrades(mint);
+  if (!deep) return quick;
+  const d = deepPumpTrades(mint);
+  if (!d.trades?.length) return quick;
+  const seen = new Set();
+  const out = new Array();
+  for (const t of quick.concat(d.trades)) {
+    const k = t.id || `${t.time}:${t.price}:${t.usd}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(t);
+  }
+  return out.sort((a, b) => a.time - b.time);
 }
 
 async function compute({ mint, pair, symbol, tf }) {
@@ -136,7 +173,6 @@ async function compute({ mint, pair, symbol, tf }) {
   const isSolana = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint);
   const gtOrigin = "https://" + new Array("api", "geckoterminal", "com").join(".") + "/api/v2/networks/solana";
   const dexOrigin = "https://" + new Array("api", "dexscreener", "com").join(".") + "/latest/dex/tokens";
-  const pfV3 = "https://" + new Array("frontend-api-v3", "pump", "fun").join(".");
 
   if (!isSolana) {
     const bnSym = pair.endsWith("USDT") ? pair : `${symbol}USDT`;
@@ -206,7 +242,7 @@ async function compute({ mint, pair, symbol, tf }) {
   // are shared by every timeframe of the coin for 20s. Nothing here is estimated or filled in.
   const pumpP = (async () => {
     try {
-      const trades = await pumpTrades(mint);
+      const trades = await allPumpTrades(mint, cfg.sec >= 300);
       return sanitizeCandles(buildCandlesFromRealTrades(trades, cfg.sec));
     } catch {
       return new Array();
