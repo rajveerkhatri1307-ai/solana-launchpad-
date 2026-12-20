@@ -177,6 +177,13 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   Only when the Swap API has no route does Ultra (`/ultra/v1/order` + `/execute`) trade, with no site fee. Every transaction is
   simulated before the wallet signs; a failed simulation blocks it. Decimals come from the RPC, else Jupiter's `tokens/v2/search`.
   Trades are saved per wallet (`pr_trades_v1:<wallet>`). Keep the Copilot facts in step with the fee.
+- The panel is laid out like an exchange order box (Buy/Sell, Market/Limit, price, amount, % slider, total, open orders).
+  Protection layers: a review screen with the exact price per coin (fees included) vs the page price, risky orders need a
+  tick; a market trade is re-priced for the wallet right before signing and stops for a new review if it got >1.5% worse;
+  every transaction is simulated; the wallet shows its own preview.
+- Limit orders: Jupiter's Trigger API (`lite-api.jup.ag/trigger/v1`: `createOrder`, `execute`, `cancelOrder`,
+  `getTriggerOrders?user=&orderStatus=active`) in `jupiterLimit.js`. Price in SOL per coin, min $5 per order, optional
+  expiry (unix seconds), filled by Jupiter with 0 slippage, Jupiter charges 0.1% on fill, no site fee.
 
 ## AI Copilot
 

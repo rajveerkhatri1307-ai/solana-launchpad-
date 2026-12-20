@@ -462,13 +462,13 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
               )}
             </section>
 
-            {tradable && !wide && <TradePanel mint={addr} symbol={sym} />}
+            {tradable && !wide && <TradePanel mint={addr} symbol={sym} priceUsd={price} />}
             <LiveTradesList mint={addr} pair={activePool} symbol={sym} isSolana={isSolana} network={otherChain ? gtNet : ""} chain={chain} />
           </div>
 
           {/* Right: real-data panels */}
           <div className="space-y-4">
-            {tradable && wide && <TradePanel mint={addr} symbol={sym} />}
+            {tradable && wide && <TradePanel mint={addr} symbol={sym} priceUsd={price} />}
             {windows.length > 0 && (
             <Card icon={Activity} title="Buy / sell pressure" right={<span className="text-[9px] text-emerald-200/40 font-mono">DexScreener · main pool</span>}>
               {(

@@ -173,7 +173,7 @@ export async function jupDecimals(mint) {
 }
 
 // Reads a wallet error in plain words
-function plain(e) {
+export function plain(e) {
   const m = String(e?.message || e || "");
   if (/reject|denied|cancel/i.test(m)) return "You cancelled the trade in your wallet.";
   if (/insufficient|0x1\b|Attempt to debit/i.test(m)) return "Not enough SOL in your wallet for this trade and its network fee.";
@@ -182,14 +182,10 @@ function plain(e) {
   return m.slice(0, 180) || "The trade failed.";
 }
 
-// Simulates, has the wallet sign, then sends: Ultra trades go to Jupiter, which lands them;
-// Swap API trades are sent by the site (resent every 2 s until confirmed, up to 60 s).
-// onStep(text) reports progress. Returns { signature, inAmount, outAmount }.
-export async function executeTrade({ quote, wallet, connection, onStep = () => {} }) {
-  if (!quote?.transaction) throw new Error("No trade to sign");
-  const tx = typeof quote.transaction === "string" ? VersionedTransaction.deserialize(Buffer.from(quote.transaction, "base64")) : quote.transaction;
-
-  onStep("Checking the trade…");
+// Simulates a transaction, then has the wallet sign it. A failed simulation stops it before the
+// wallet is asked; an RPC that can't simulate doesn't. Returns the signed bytes.
+export async function checkAndSign({ tx, wallet, connection, onStep = () => {} }) {
+  onStep("Checking the transaction…");
   try {
     const sim = await connection.simulateTransaction(tx, { sigVerify: false, replaceRecentBlockhash: true, commitment: "processed" });
     if (sim?.value?.err) {
@@ -197,18 +193,24 @@ export async function executeTrade({ quote, wallet, connection, onStep = () => {
       throw new Error(/insufficient|Attempt to debit/i.test(logs) ? "Attempt to debit: insufficient funds" : `Simulation failed: ${JSON.stringify(sim.value.err)} ${logs.slice(-160)}`);
     }
   } catch (e) {
-    // An RPC that can't simulate doesn't block the trade; a failed simulation does
     if (/Simulation failed|insufficient|Attempt to debit/i.test(String(e?.message))) throw new Error(plain(e));
   }
-
-  onStep("Approve the trade in your wallet…");
-  let signed;
+  onStep("Approve in your wallet…");
   try {
-    signed = await wallet.signTransaction(tx);
+    return Buffer.from((await wallet.signTransaction(tx)).serialize());
   } catch (e) {
     throw new Error(plain(e));
   }
-  const raw = Buffer.from(signed.serialize());
+}
+export const toTx = (b64) => VersionedTransaction.deserialize(Buffer.from(b64, "base64"));
+
+// Simulates, has the wallet sign, then sends: Ultra trades go to Jupiter, which lands them;
+// Swap API trades are sent by the site (resent every 2 s until confirmed, up to 60 s).
+// onStep(text) reports progress. Returns { signature, inAmount, outAmount }.
+export async function executeTrade({ quote, wallet, connection, onStep = () => {} }) {
+  if (!quote?.transaction) throw new Error("No trade to sign");
+  const tx = typeof quote.transaction === "string" ? toTx(quote.transaction) : quote.transaction;
+  const raw = await checkAndSign({ tx, wallet, connection, onStep });
 
   if (quote.via === "ultra") {
     onStep("Sending through Jupiter…");
