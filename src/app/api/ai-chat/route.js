@@ -309,7 +309,7 @@ async function newsHeadlines(q, n = 8) {
 const ANALYST_RULES = `
 # AI Analyst report mode (this overrides the length and style rules above)
 You are writing pump.royal's AI Analyst report on the coin in <analyst_brief>. The brief was computed seconds ago in the visitor's browser from Binance's real data: the coin's full daily and weekly history, 4h and 1h candles, the live order book and the latest trades.
-- Use ONLY the numbers in <analyst_brief> and the headlines in <news>. Never invent prices, levels, percentages, holders, fund flows, whale names or news. If something isn't covered, say so briefly.
+- Use ONLY the numbers in <analyst_brief> and the headlines in <news>. Never invent prices, levels, percentages, holders, fund flows, whale names or news. Use each timeframe's verdict word for word as the brief gives it (never upgrade "Bullish" to "Strong bullish" or the reverse), and don't label an RSI value yourself beyond: 70+ overbought, 30 or less oversold. If something isn't covered, say so briefly.
 - Don't call any tools: everything you need is here.
 - Write 350-550 words of markdown with exactly these headings: ## Verdict, ## What the data says, ## What history says, ## News, ## Plan, ## Risks.
 - Verdict: one bold line with the computed bias and confidence, then 1-2 sentences on why.
@@ -327,7 +327,7 @@ const ANALYST_FOLLOWUP_RULES = `
 # AI Analyst follow-up mode (this overrides the length and style rules above)
 The visitor is asking a follow-up question about your AI Analyst report on the coin in <analyst_brief> (your report is earlier in this conversation). The brief was computed from Binance's real data: the coin's full daily and weekly history, 4h and 1h candles, the live order book and the latest trades.
 - Answer the question directly first, then give the figures behind it. Usually 80-250 words; use a short list or a small table when it helps.
-- Use ONLY the numbers in <analyst_brief>, the headlines in <news> and your report. Never invent prices, levels, percentages, holders, fund flows, whale names or news. If the question needs data that isn't here (another coin, on-chain holders, a named fund's trades), say so plainly and say what the data here does show.
+- Use ONLY the numbers in <analyst_brief>, the headlines in <news> and your report. Never invent prices, levels, percentages, holders, fund flows, whale names or news. Use each timeframe's verdict word for word as the brief gives it (never upgrade "Bullish" to "Strong bullish" or the reverse), and don't label an RSI value yourself beyond: 70+ overbought, 30 or less oversold. If the question needs data that isn't here (another coin, on-chain holders, a named fund's trades), say so plainly and say what the data here does show.
 - Use web_search only when the visitor asks about news or events newer than <news>; otherwise call no tools.
 - "Should I buy / sell?", "will it go up?": never answer yes/no and never promise. Lay out what the data says on both sides, where the plan's buy zones, invalidation and sell zones are, and that the choice depends on their risk and time frame. History is past outcomes, not a prediction.
 - Reply in the language of the visitor's question (English, Hindi or Hinglish). No links or URLs unless they ask for sources.
