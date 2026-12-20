@@ -116,7 +116,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 - `HubChartLab.js` (under the King banner): search any coin (`/api/search`, plus the hub's own list), its real chart via
   `useChartHistory` + `useLiveCandleStream` in `AnalyzerChart` (drawings saved as `lab:<chain>:<addr>`), and tools computed only
   from the candles shown: auto read (`technicalRead`), levels (swing S/R, Fibonacci, pivots), long-only backtests (EMA cross,
-  RSI, Bollinger, breakout; fee per side), a risk/position calculator and notes (`pr_lab_notes_v1:`, this browser only).
+  RSI, Bollinger, breakout; fee per side), a bar replay with paper trading (later real candles hidden and revealed one by one; every tool reads the replayed candles), a candle pattern scanner (what the coin really did over the next 5 candles), seasonality by hour/weekday (visitor's local time), a risk/position calculator and notes (`pr_lab_notes_v1:`, this browser only).
 
 ## King of the Hill
 
@@ -134,7 +134,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   `analyzerMath.js`, computed only from the real candles shown. Chart types (candles, hollow, Heikin Ashi, bars, line, area, baseline), Auto/Log/% scale, SMA 20/50/200, volume MA, a
   Stochastic pane, fullscreen (toolbar button and a corner box button), PNG snapshot, go-to-latest and a next-candle countdown. The time axis and crosshair show the visitor's local time (lightweight-charts defaults to UTC); tiny prices use 4 significant digits with a subscript zero count ($0.0₅3926); the visible range's highest high and lowest low are marked with their exact prices; line/area colours and the last-price line follow the real direction. Candles keep a fixed ~8px spacing (a coin with few candles shows them at the right edge, never stretched wide). Drawing tools (`ChartDrawings.js`,
   "Draw" button: trend line, ray, horizontal/vertical line, rectangle, parallel channel, Fib retracement, long/short
-  position with R:R, price-range measure, brush, text, magnet, eraser, undo, hide; a horizontal line can set a price alert) are an SVG layer storing real (time, price)
+  position with R:R, price-range measure, brush, text, magnet, eraser, undo, hide; a horizontal line can set a price alert; a selected drawing can change colour, thickness, solid/dashed/dotted, rectangle fill, trend extend, text and size, and be duplicated, locked or hidden; a list button shows every drawing) are an SVG layer storing real (time, price)
   points, saved per coin in localStorage (`pr_draw_v1:<chain>:<addr>`); they never change chart data. `/api/analyzer?mint=` returns on-chain
   safety, top holders and every DexScreener pool (cached 2 min).
 

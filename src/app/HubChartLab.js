@@ -4,9 +4,11 @@
 // yourself on its real chart. Every figure here is computed only from the real candles shown
 // (GeckoTerminal, Binance, pump.fun trades: the same loader as the coin page); nothing is
 // estimated or invented. Tools: auto read, levels (swing S/R, Fibonacci, pivots), strategy
-// backtest, position/risk calculator and private notes saved in this browser.
+// backtest, bar replay with paper trading (the future candles are hidden, then revealed one by one),
+// candle pattern scanner (what really happened after each pattern on this coin), seasonality
+// (by hour / weekday, visitor's local time), position/risk calculator and private notes saved in this browser.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Search, FlaskConical, Gauge, Layers, History, Calculator, NotebookPen, ExternalLink, Loader2, X } from "lucide-react";
+import { Search, FlaskConical, Gauge, Layers, History, Calculator, NotebookPen, ExternalLink, Loader2, X, Rewind, Play, Pause, SkipBack, SkipForward, Shapes, CalendarClock } from "lucide-react";
 import AnalyzerChart from "./AnalyzerChart";
 import TokenLogo from "./TokenLogo";
 import { useChartHistory, TIMEFRAMES, BINANCE_SOLANA_MINTS } from "./useChartHistory";
@@ -25,10 +27,75 @@ const keyOf = (c) => `${coinChain(c) || "cex"}:${c?.baseToken?.address || ""}`;
 const TOOLS = [
   ["read", "Auto read", Gauge],
   ["levels", "Levels", Layers],
+  ["replay", "Replay", Rewind],
+  ["patterns", "Patterns", Shapes],
   ["backtest", "Backtest", History],
+  ["season", "Seasonality", CalendarClock],
   ["risk", "Risk calc", Calculator],
   ["notes", "Notes", NotebookPen],
 ];
+
+// ---------- candle patterns (real candles only) ----------
+const PATTERNS = {
+  bullEngulf: { name: "Bullish engulfing", bias: 1 },
+  bearEngulf: { name: "Bearish engulfing", bias: -1 },
+  hammer: { name: "Hammer", bias: 1 },
+  star: { name: "Shooting star", bias: -1 },
+  soldiers: { name: "3 green in a row", bias: 1 },
+  crows: { name: "3 red in a row", bias: -1 },
+  doji: { name: "Doji (indecision)", bias: 0 },
+};
+const AHEAD = 5;
+function scanPatterns(c) {
+  const hits = [];
+  for (let i = 2; i < c.length; i++) {
+    const b = c[i], p = c[i - 1], q = c[i - 2];
+    const range = b.high - b.low;
+    if (!(range > 0)) continue;
+    const body = Math.abs(b.close - b.open);
+    const upW = b.high - Math.max(b.open, b.close), loW = Math.min(b.open, b.close) - b.low;
+    const green = b.close > b.open, pGreen = p.close > p.open, qGreen = q.close > q.open;
+    const pBody = Math.abs(p.close - p.open);
+    const found = [];
+    if (green && !pGreen && pBody > 0 && b.close >= p.open && b.open <= p.close && body > pBody) found.push("bullEngulf");
+    else if (!green && pGreen && pBody > 0 && b.open >= p.close && b.close <= p.open && body > pBody) found.push("bearEngulf");
+    if (body <= range * 0.08) found.push("doji");
+    else if (loW >= body * 2 && upW <= range * 0.15 && p.close < q.close) found.push("hammer");
+    else if (upW >= body * 2 && loW <= range * 0.15 && p.close > q.close) found.push("star");
+    if (green && pGreen && qGreen && b.close > p.close && p.close > q.close && !(c[i - 3] && c[i - 3].close > c[i - 3].open)) found.push("soldiers");
+    if (!green && !pGreen && !qGreen && b.close < p.close && p.close < q.close && !(c[i - 3] && c[i - 3].close < c[i - 3].open)) found.push("crows");
+    for (const k of found) {
+      const after = c[i + AHEAD];
+      hits.push({ k, i, time: b.time, price: b.close, ret: after ? (after.close / b.close - 1) * 100 : null });
+    }
+  }
+  const stats = Object.keys(PATTERNS).map((k) => {
+    const done = hits.filter((h) => h.k === k && h.ret != null);
+    const bias = PATTERNS[k].bias;
+    const avg = done.length ? done.reduce((s, h) => s + h.ret, 0) / done.length : null;
+    const worked = done.length && bias ? (done.filter((h) => (bias > 0 ? h.ret > 0 : h.ret < 0)).length / done.length) * 100 : null;
+    const bigMove = done.length ? done.reduce((s, h) => s + Math.abs(h.ret), 0) / done.length : null;
+    return { k, n: hits.filter((h) => h.k === k).length, done: done.length, avg, worked, bigMove };
+  });
+  return { hits, stats };
+}
+
+// ---------- seasonality (visitor's local time) ----------
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+function seasonality(c, by) {
+  const n = by === "hour" ? 24 : 7;
+  const B = Array.from({ length: n }, () => ({ n: 0, sum: 0, up: 0 }));
+  for (const b of c) {
+    if (!(b.open > 0)) continue;
+    const d = new Date(b.time * 1000);
+    const k = by === "hour" ? d.getHours() : d.getDay();
+    const r = (b.close / b.open - 1) * 100;
+    B[k].n++;
+    B[k].sum += r;
+    if (b.close > b.open) B[k].up++;
+  }
+  return B.map((x, k) => ({ k, label: by === "hour" ? String(k).padStart(2, "0") : WEEKDAYS[k], n: x.n, avg: x.n ? x.sum / x.n : null, up: x.n ? (x.up / x.n) * 100 : null }));
+}
 
 // ---------- search ----------
 function useCoinSearch(q, coins) {
@@ -241,7 +308,57 @@ export default function HubChartLab({ coins = [], onChart }) {
   );
   useLiveCandleStream({ addr: coin && !otherChain ? addr : "", symbol: sym, pair: binanceLive ? `${BINANCE_SOLANA_MINTS[addr] || sym}USDT` : activePool, isSolana: !binanceLive && isSolana, onTick });
 
-  const clean = useMemo(() => cleanCandles(candles), [candles]);
+  const full = useMemo(() => cleanCandles(candles), [candles]);
+
+  // Bar replay: the chart and every tool see only the candles up to the replay point; the
+  // later (real) candles are revealed one by one. Paper trades fill at the replayed close.
+  const [replay, setReplay] = useState(null); // { idx, playing, speed }
+  const [paper, setPaper] = useState({ pos: null, trades: [] });
+  const [replayBack, setReplayBack] = useState(100);
+  useEffect(() => {
+    setReplay(null);
+    setPaper({ pos: null, trades: [] });
+  }, [addr, tf]);
+  const startReplay = () => {
+    if (full.length < 30) return;
+    const back = Math.min(Math.max(10, replayBack), full.length - 20);
+    setReplay({ idx: full.length - 1 - back, playing: false, speed: 1 });
+    setPaper({ pos: null, trades: [] });
+  };
+  const stepReplay = useCallback(
+    (d) =>
+      setReplay((r) => {
+        if (!r) return r;
+        const idx = Math.max(19, Math.min(full.length - 1, r.idx + d));
+        return { ...r, idx, playing: idx >= full.length - 1 ? false : r.playing };
+      }),
+    [full.length]
+  );
+  useEffect(() => {
+    if (!replay?.playing) return undefined;
+    const id = setInterval(() => stepReplay(1), [900, 450, 180][replay.speed - 1] || 900);
+    return () => clearInterval(id);
+  }, [replay?.playing, replay?.speed, stepReplay]);
+  const clean = useMemo(() => (replay ? full.slice(0, replay.idx + 1) : full), [full, replay]);
+  const replayPrice = replay ? full[replay.idx]?.close || 0 : 0;
+  const PAPER_USD = 1000;
+  const paperOpen = (side) =>
+    setPaper((pp) => (pp.pos || !replayPrice ? pp : { ...pp, pos: { side, entry: replayPrice, idx: replay.idx, time: full[replay.idx].time } }));
+  const paperClose = () =>
+    setPaper((pp) => {
+      if (!pp.pos || !replayPrice) return pp;
+      const raw = pp.pos.side === "long" ? replayPrice / pp.pos.entry - 1 : pp.pos.entry / replayPrice - 1;
+      const r = (raw - 0.005) * 100; // 0.25% fee in and out
+      return { pos: null, trades: [...pp.trades, { ...pp.pos, exit: replayPrice, bars: replay.idx - pp.pos.idx, ret: r, pnl: (PAPER_USD * r) / 100 }] };
+    });
+  const openPnl = paper.pos && replayPrice ? ((paper.pos.side === "long" ? replayPrice / paper.pos.entry - 1 : paper.pos.entry / replayPrice - 1) - 0.005) * 100 : null;
+  const paperTotal = paper.trades.reduce((s, t) => s + t.pnl, 0);
+
+  const pat = useMemo(() => (tool === "patterns" && clean.length >= 20 ? scanPatterns(clean) : null), [tool, clean]);
+  const intraday = (TF_SECONDS[effectiveTf] || 60) < 86400;
+  const [seasonBy, setSeasonBy] = useState("hour");
+  const seasonMode = intraday ? seasonBy : "weekday";
+  const season = useMemo(() => (tool === "season" && clean.length >= 20 ? seasonality(clean, seasonMode) : null), [tool, clean, seasonMode]);
   const last = clean.at(-1)?.close || 0;
   const read = useMemo(() => (clean.length ? technicalRead(clean) : null), [clean]);
   const stats = useMemo(() => {
@@ -456,7 +573,7 @@ export default function HubChartLab({ coins = [], onChart }) {
             </div>
             <AnalyzerChart
               title={`$${sym}`}
-              candles={candles}
+              candles={replay ? clean : candles}
               loading={loading}
               intervalSec={TF_SECONDS[effectiveTf] || 60}
               storageKey={`lab:${keyOf(coin)}`}
@@ -464,6 +581,7 @@ export default function HubChartLab({ coins = [], onChart }) {
             />
             <div className="flex items-center justify-between gap-2 text-[10px] text-emerald-200/50">
               <span>
+                {replay ? `Replay: candle ${replay.idx + 1} of ${full.length} (${tTime(full[replay.idx].time)}), later candles hidden · ` : ""}
                 {clean.length ? `${clean.length} real ${effectiveTf} candles` : "Waiting for real candles"}
                 {effectiveTf !== tf ? ` (no ${tf} history for this coin, showing ${effectiveTf})` : ""} · Draw, indicators and fullscreen are in the chart&apos;s toolbar
               </span>
@@ -477,7 +595,7 @@ export default function HubChartLab({ coins = [], onChart }) {
 
           {/* Tools */}
           <div className="min-w-0 bg-black/25 border border-emerald-900/60 rounded-xl p-2.5 space-y-2.5">
-            <div className="grid grid-cols-5 gap-1">
+            <div className="grid grid-cols-4 gap-1">
               {TOOLS.map(([k, label, Icon]) => (
                 <button
                   key={k}
@@ -634,6 +752,158 @@ export default function HubChartLab({ coins = [], onChart }) {
                 )}
               </div>
             )}
+
+            {tool === "replay" && (
+              <div className="space-y-2">
+                {!replay ? (
+                  <>
+                    <p className="text-[11px] text-emerald-100/80">
+                      Go back in time and trade the chart blind: the later real candles are hidden and revealed one by one. Practise reading the chart without knowing what came next.
+                    </p>
+                    <label className="block text-[10px] text-emerald-200/60">
+                      Start {Math.min(replayBack, Math.max(0, full.length - 20))} candles back
+                      <input type="range" min={10} max={Math.max(10, full.length - 20)} value={Math.min(replayBack, Math.max(10, full.length - 20))} onChange={(e) => setReplayBack(Number(e.target.value))} className="w-full accent-emerald-400" />
+                    </label>
+                    <button type="button" disabled={full.length < 30} onClick={startReplay} className="w-full py-2 rounded-lg bg-emerald-500 text-black text-xs font-black disabled:opacity-40">
+                      {full.length < 30 ? `Needs 30 real candles (${full.length} so far)` : "Start replay"}
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <div className="flex items-center gap-1">
+                      <button type="button" title="Back one candle" onClick={() => stepReplay(-1)} className="p-1.5 rounded-lg border border-emerald-900/70 text-emerald-200 hover:text-white"><SkipBack className="w-3.5 h-3.5" /></button>
+                      <button type="button" title={replay.playing ? "Pause" : "Play"} disabled={replay.idx >= full.length - 1} onClick={() => setReplay((r) => ({ ...r, playing: !r.playing }))} className="p-1.5 rounded-lg bg-emerald-500 text-black disabled:opacity-40">{replay.playing ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}</button>
+                      <button type="button" title="Next candle" disabled={replay.idx >= full.length - 1} onClick={() => stepReplay(1)} className="p-1.5 rounded-lg border border-emerald-900/70 text-emerald-200 hover:text-white disabled:opacity-40"><SkipForward className="w-3.5 h-3.5" /></button>
+                      {[1, 2, 3].map((sp) => (
+                        <button key={sp} type="button" onClick={() => setReplay((r) => ({ ...r, speed: sp }))} className={`px-1.5 py-1 rounded text-[10px] font-black ${replay.speed === sp ? "bg-emerald-500/25 text-white" : "text-emerald-200/60"}`}>{["1x", "2x", "5x"][sp - 1]}</button>
+                      ))}
+                      <button type="button" onClick={() => { setReplay(null); setPaper({ pos: null, trades: [] }); }} className="ml-auto px-2 py-1 rounded text-[10px] font-black text-red-300 border border-red-500/40">Exit</button>
+                    </div>
+                    <div className="h-1 rounded-full bg-emerald-950 overflow-hidden"><div className="h-full bg-emerald-400" style={{ width: `${((replay.idx + 1) / full.length) * 100}%` }} /></div>
+                    <div className="flex items-center justify-between text-[10px] text-emerald-200/60">
+                      <span>{tTime(full[replay.idx].time)}</span>
+                      <span>{full.length - 1 - replay.idx} hidden</span>
+                    </div>
+                    <div className="rounded-lg border border-emerald-900/60 p-2 space-y-1.5">
+                      <div className="flex items-center justify-between text-[10px] uppercase font-black text-emerald-200/50">
+                        Paper trading · ${PAPER_USD} per trade
+                        <span className="font-mono normal-case text-white">{fp(replayPrice)}</span>
+                      </div>
+                      {!paper.pos ? (
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <button type="button" onClick={() => paperOpen("long")} className="py-1.5 rounded-lg text-xs font-black text-white" style={{ background: "#16c784" }}>Buy (long)</button>
+                          <button type="button" onClick={() => paperOpen("short")} className="py-1.5 rounded-lg text-xs font-black text-white" style={{ background: "#ea3943" }}>Sell (short)</button>
+                        </div>
+                      ) : (
+                        <div className="flex items-center gap-2">
+                          <span className="text-[11px] text-emerald-100">{paper.pos.side === "long" ? "Long" : "Short"} from {fp(paper.pos.entry)}</span>
+                          <span className={`font-mono text-xs font-black ${tone(openPnl)}`}>{pct(openPnl)}</span>
+                          <button type="button" onClick={paperClose} className="ml-auto px-2 py-1 rounded-lg bg-white/10 text-white text-[11px] font-black">Close</button>
+                        </div>
+                      )}
+                      {paper.trades.length > 0 && (
+                        <>
+                          <div className="flex items-center justify-between text-[11px]">
+                            <span className="text-emerald-200/60">{paper.trades.length} trades · {Math.round((paper.trades.filter((t) => t.pnl > 0).length / paper.trades.length) * 100)}% won</span>
+                            <span className={`font-mono font-black ${tone(paperTotal)}`}>{paperTotal >= 0 ? "+" : "-"}{usd(Math.abs(paperTotal))}</span>
+                          </div>
+                          <div className="max-h-28 overflow-y-auto space-y-0.5">
+                            {[...paper.trades].reverse().map((t, i) => (
+                              <div key={i} className="flex items-center justify-between text-[10px] font-mono">
+                                <span className="text-emerald-200/60">{t.side === "long" ? "L" : "S"} {fp(t.entry)} → {fp(t.exit)} · {t.bars} bars</span>
+                                <span className={tone(t.ret)}>{pct(t.ret)}</span>
+                              </div>
+                            ))}
+                          </div>
+                        </>
+                      )}
+                    </div>
+                    <p className="text-[9px] text-emerald-200/40">Real past candles only; nothing is invented. Practice only, no money moves. 0.25% fee counted in and out. Every other tool reads the replayed chart too.</p>
+                  </>
+                )}
+              </div>
+            )}
+
+            {tool === "patterns" &&
+              (!pat ? (
+                <p className="text-[11px] text-emerald-200/60">Needs at least 20 real candles ({clean.length} so far).</p>
+              ) : (
+                <div className="space-y-2">
+                  <p className="text-[10px] text-emerald-200/60">Classic candle patterns found in these {clean.length} candles, and what this coin really did over the next {AHEAD} candles.</p>
+                  <div className="space-y-1">
+                    {pat.stats.filter((x) => x.n > 0).map((x) => (
+                      <div key={x.k} className="grid grid-cols-[1fr_auto_auto_auto] gap-2 items-center text-[11px]">
+                        <span className={PATTERNS[x.k].bias > 0 ? "text-emerald-300" : PATTERNS[x.k].bias < 0 ? "text-red-300" : "text-emerald-100"}>{PATTERNS[x.k].name}</span>
+                        <span className="font-mono text-emerald-200/60">×{x.n}</span>
+                        <span className={`font-mono ${tone(x.avg)}`} title={`Average move over the next ${AHEAD} candles`}>{x.avg == null ? "—" : pct(x.avg)}</span>
+                        <span className="font-mono text-white w-16 text-right" title="How often the expected direction followed">{x.worked != null ? `${Math.round(x.worked)}% hit` : x.bigMove != null ? `±${x.bigMove.toFixed(1)}%` : "—"}</span>
+                      </div>
+                    ))}
+                    {!pat.stats.some((x) => x.n > 0) && <p className="text-[11px] text-emerald-200/60">No classic patterns in these candles.</p>}
+                  </div>
+                  {pat.hits.length > 0 && (
+                    <>
+                      <div className="text-[10px] uppercase font-black text-emerald-200/50 pt-1">Latest</div>
+                      <div className="space-y-0.5">
+                        {pat.hits.slice(-7).reverse().map((h, i) => (
+                          <div key={i} className="flex items-center justify-between text-[10px]">
+                            <span className="text-emerald-100/80">{tTime(h.time)} · {PATTERNS[h.k].name}</span>
+                            <span className={`font-mono ${h.ret == null ? "text-emerald-200/40" : tone(h.ret)}`}>{h.ret == null ? `waiting ${AHEAD - (clean.length - 1 - h.i)} more` : pct(h.ret)}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                  <p className="text-[9px] text-emerald-200/40">&quot;Hit&quot; = the move went the way the pattern suggests. Few examples mean little; past moves don&apos;t promise future ones.</p>
+                </div>
+              ))}
+
+            {tool === "season" &&
+              (!season ? (
+                <p className="text-[11px] text-emerald-200/60">Needs at least 20 real candles ({clean.length} so far).</p>
+              ) : (
+                <div className="space-y-2">
+                  <div className="flex items-center gap-1">
+                    {intraday ? (
+                      [["hour", "By hour"], ["weekday", "By weekday"]].map(([k, label]) => (
+                        <button key={k} type="button" onClick={() => setSeasonBy(k)} className={`px-2 py-0.5 rounded text-[10px] font-black ${seasonMode === k ? "bg-emerald-500 text-black" : "text-emerald-200/60 border border-emerald-900/70"}`}>{label}</button>
+                      ))
+                    ) : (
+                      <span className="text-[10px] font-black text-emerald-200/60">By weekday (daily candles)</span>
+                    )}
+                    <span className="ml-auto text-[9px] text-emerald-200/40">your local time</span>
+                  </div>
+                  {(() => {
+                    const max = Math.max(0.0001, ...season.map((b) => Math.abs(b.avg || 0)));
+                    const filled = season.filter((b) => b.n);
+                    const best = filled.reduce((a, b) => (a && a.avg >= b.avg ? a : b), null);
+                    const worst = filled.reduce((a, b) => (a && a.avg <= b.avg ? a : b), null);
+                    return (
+                      <>
+                        <div className="flex items-stretch gap-[2px] h-24">
+                          {season.map((b) => (
+                            <div key={b.k} className="flex-1 flex flex-col" title={b.n ? `${b.label}: avg ${pct(b.avg)} per candle, ${Math.round(b.up)}% green, ${b.n} candles` : `${b.label}: no candles`}>
+                              <div className="flex-1 flex items-end">{b.avg > 0 && <div className="w-full rounded-t-sm bg-emerald-400/80" style={{ height: `${(b.avg / max) * 100}%` }} />}</div>
+                              <div className="h-px bg-emerald-900" />
+                              <div className="flex-1 flex items-start">{b.avg < 0 && <div className="w-full rounded-b-sm bg-red-400/80" style={{ height: `${(-b.avg / max) * 100}%` }} />}</div>
+                            </div>
+                          ))}
+                        </div>
+                        <div className="flex gap-[2px] text-[8px] text-emerald-200/40 font-mono">
+                          {season.map((b) => <span key={b.k} className="flex-1 text-center">{seasonMode === "hour" ? (b.k % 3 === 0 ? b.label : "") : b.label}</span>)}
+                        </div>
+                        {best && worst && (
+                          <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+                            <div className="rounded-lg border border-emerald-900/60 p-1.5"><div className="text-[9px] uppercase font-black text-emerald-200/50">Strongest</div><span className="text-white font-black">{seasonMode === "hour" ? `${best.label}:00` : best.label}</span> <span className={tone(best.avg)}>{pct(best.avg, 3)}</span><div className="text-[9px] text-emerald-200/50">{Math.round(best.up)}% green · {best.n} candles</div></div>
+                            <div className="rounded-lg border border-emerald-900/60 p-1.5"><div className="text-[9px] uppercase font-black text-emerald-200/50">Weakest</div><span className="text-white font-black">{seasonMode === "hour" ? `${worst.label}:00` : worst.label}</span> <span className={tone(worst.avg)}>{pct(worst.avg, 3)}</span><div className="text-[9px] text-emerald-200/50">{Math.round(worst.up)}% green · {worst.n} candles</div></div>
+                          </div>
+                        )}
+                      </>
+                    );
+                  })()}
+                  <p className="text-[9px] text-emerald-200/40">Average real move per candle in each {seasonMode === "hour" ? "hour" : "weekday"}, from {clean.length} candles. Longer timeframes cover more days; few candles per bar mean little.</p>
+                </div>
+              ))}
 
             {tool === "risk" && (
               <div className="space-y-2 text-[11px]">

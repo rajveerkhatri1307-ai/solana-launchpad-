@@ -11,6 +11,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   MousePointer2, Slash, MoveUpRight, Minus, SeparatorVertical, Square, Ruler, Pencil, Type,
   Magnet, Eraser, Undo2, Trash2, Eye, EyeOff, ListOrdered, TrendingUp, TrendingDown, Rows2, Bell,
+  Copy, Lock, Unlock, MoveHorizontal, Layers, X,
 } from "lucide-react";
 
 export const DRAW_TOOLS = [
@@ -204,6 +205,7 @@ export function DrawingLayer({ chartRef, getSeries, ready, candles, intervalSec,
   const downAt = useRef(null);
   const drag = useRef(null);
   const [alertMsg, setAlertMsg] = useState("");
+  const [listOpen, setListOpen] = useState(false);
 
   // Chart type or price scale changed: positions move, so redraw on the next frame
   useEffect(() => {
@@ -333,13 +335,17 @@ export function DrawingLayer({ chartRef, getSeries, ready, candles, intervalSec,
       const list = drawingsRef.current;
       for (let k = list.length - 1; k >= 0; k--) {
         const d = list[k];
+        if (d.hidden) continue;
         const ps = d.pts.map(xy);
         if (ps.some((p) => !p)) continue;
         const [a, b] = ps;
         let dist = Infinity;
         if (d.type === "hline") dist = Math.abs(y - a.y);
         else if (d.type === "vline") dist = Math.abs(x - a.x);
-        else if (d.type === "trend") dist = distToSeg(x, y, a.x, a.y, b.x, b.y);
+        else if (d.type === "trend" && d.extend) {
+          const k2 = 4000 / (Math.hypot(b.x - a.x, b.y - a.y) || 1);
+          dist = distToSeg(x, y, a.x - (b.x - a.x) * k2, a.y - (b.y - a.y) * k2, a.x + (b.x - a.x) * k2, a.y + (b.y - a.y) * k2);
+        } else if (d.type === "trend") dist = distToSeg(x, y, a.x, a.y, b.x, b.y);
         else if (d.type === "ray") {
           const k2 = 4000 / (Math.hypot(b.x - a.x, b.y - a.y) || 1);
           dist = distToSeg(x, y, a.x, a.y, a.x + (b.x - a.x) * k2, a.y + (b.y - a.y) * k2);
@@ -453,7 +459,7 @@ export function DrawingLayer({ chartRef, getSeries, ready, candles, intervalSec,
   // Cursor mode: grab a drawing (or one of its handles) to move it; otherwise the chart gets the pointer
   const onDownCapture = (e) => {
     if (tool !== "cursor" || hidden || e.button > 0) return;
-    if (!wrap.current) return;
+    if (!wrap.current || e.target?.closest?.("[data-draw-ui]")) return;
     const { x, y } = local(e);
     if (x > plotW) return;
     let handle = -1;
@@ -472,6 +478,7 @@ export function DrawingLayer({ chartRef, getSeries, ready, candles, intervalSec,
       return;
     }
     setSel(id);
+    if (drawingsRef.current.find((d) => d.id === id)?.locked) return;
     const chart = chartRef.current?.main;
     chart?.applyOptions({ handleScroll: false, handleScale: false });
     const start = toPoint(x, y);
@@ -552,31 +559,36 @@ export function DrawingLayer({ chartRef, getSeries, ready, candles, intervalSec,
     const list = draft ? [...drawings, shape({ id: "__draft", color: DEFAULT_COLOR[draft.type], ...draft })] : drawings;
     const H = height;
     return list.map((d) => {
+      if (d.hidden) return null;
       const ps = d.pts.map(xy);
       if (ps.some((p) => !p)) return null;
       const [a, b] = ps;
       const c = d.color || "#38bdf8";
       const isSel = d.id === sel;
-      const sw = isSel ? 2.2 : 1.6;
+      const sw = (d.width || 1.6) + (isSel ? 0.6 : 0);
+      const dashOf = (def) => (d.dash === "dash" ? "7 5" : d.dash === "dot" ? "1.5 4" : d.dash === "solid" ? undefined : def);
       const handles = isSel && d.type !== "brush" ? ps.map((p, i) => <circle key={"h" + i} cx={p.x} cy={p.y} r={5} fill="#030806" stroke={c} strokeWidth={2} />) : null;
       let body = null;
-      if (d.type === "trend") body = <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={c} strokeWidth={sw} />;
+      if (d.type === "trend" && d.extend) {
+        const k = 4000 / (Math.hypot(b.x - a.x, b.y - a.y) || 1);
+        body = <line x1={a.x - (b.x - a.x) * k} y1={a.y - (b.y - a.y) * k} x2={a.x + (b.x - a.x) * k} y2={a.y + (b.y - a.y) * k} stroke={c} strokeWidth={sw} strokeDasharray={dashOf()} strokeLinecap="round" />;
+      } else if (d.type === "trend") body = <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={c} strokeWidth={sw} strokeDasharray={dashOf()} strokeLinecap="round" />;
       else if (d.type === "ray") {
         const k = 4000 / (Math.hypot(b.x - a.x, b.y - a.y) || 1);
-        body = <line x1={a.x} y1={a.y} x2={a.x + (b.x - a.x) * k} y2={a.y + (b.y - a.y) * k} stroke={c} strokeWidth={sw} />;
+        body = <line x1={a.x} y1={a.y} x2={a.x + (b.x - a.x) * k} y2={a.y + (b.y - a.y) * k} stroke={c} strokeWidth={sw} strokeDasharray={dashOf()} strokeLinecap="round" />;
       } else if (d.type === "hline") {
         const label = f(d.pts[0].p);
         const w = label.length * 6.6 + 10;
         body = (
           <>
-            <line x1={0} y1={a.y} x2={plotW} y2={a.y} stroke={c} strokeWidth={sw} strokeDasharray="6 4" />
+            <line x1={0} y1={a.y} x2={plotW} y2={a.y} stroke={c} strokeWidth={sw} strokeDasharray={dashOf("6 4")} />
             <rect x={plotW - w - 2} y={a.y - 9} width={w} height={18} rx={4} fill={c} />
             <text x={plotW - 7} y={a.y + 4} textAnchor="end" fontSize="10.5" fontFamily="ui-monospace, monospace" fontWeight="700" fill="#030806">{label}</text>
           </>
         );
-      } else if (d.type === "vline") body = <line x1={a.x} y1={0} x2={a.x} y2={H} stroke={c} strokeWidth={sw} strokeDasharray="6 4" />;
+      } else if (d.type === "vline") body = <line x1={a.x} y1={0} x2={a.x} y2={H} stroke={c} strokeWidth={sw} strokeDasharray={dashOf("6 4")} />;
       else if (d.type === "rect") {
-        body = <rect x={Math.min(a.x, b.x)} y={Math.min(a.y, b.y)} width={Math.abs(b.x - a.x)} height={Math.abs(b.y - a.y)} fill={c} fillOpacity={0.12} stroke={c} strokeWidth={sw} />;
+        body = <rect x={Math.min(a.x, b.x)} y={Math.min(a.y, b.y)} width={Math.abs(b.x - a.x)} height={Math.abs(b.y - a.y)} fill={c} fillOpacity={d.fill ?? 0.12} stroke={c} strokeWidth={sw} strokeDasharray={dashOf()} />;
       } else if (d.type === "fib") {
         const x1 = Math.min(a.x, b.x);
         const fibCols = ["#9ca3af", "#f6465d", "#f59e0b", "#0ecb81", "#38bdf8", "#c084fc", "#9ca3af"];
@@ -656,19 +668,19 @@ export function DrawingLayer({ chartRef, getSeries, ready, candles, intervalSec,
         body = a2 && b2 ? (
           <>
             <polygon points={`${a.x},${a.y} ${b.x},${b.y} ${b2.x},${b2.y} ${a2.x},${a2.y}`} fill={c} fillOpacity={0.1} />
-            <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={c} strokeWidth={sw} />
-            <line x1={a2.x} y1={a2.y} x2={b2.x} y2={b2.y} stroke={c} strokeWidth={sw} />
+            <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={c} strokeWidth={sw} strokeDasharray={dashOf()} />
+            <line x1={a2.x} y1={a2.y} x2={b2.x} y2={b2.y} stroke={c} strokeWidth={sw} strokeDasharray={dashOf()} />
             {am && bm && <line x1={am.x} y1={am.y} x2={bm.x} y2={bm.y} stroke={c} strokeWidth={1} strokeDasharray="4 4" opacity={0.6} />}
           </>
         ) : null;
       } else if (d.type === "brush") {
-        body = <polyline points={ps.map((p) => `${p.x},${p.y}`).join(" ")} fill="none" stroke={c} strokeWidth={isSel ? 3 : 2.2} strokeLinecap="round" strokeLinejoin="round" />;
+        body = <polyline points={ps.map((p) => `${p.x},${p.y}`).join(" ")} fill="none" stroke={c} strokeWidth={(d.width || 2.2) + (isSel ? 0.8 : 0)} strokeDasharray={dashOf()} strokeLinecap="round" strokeLinejoin="round" />;
       } else if (d.type === "text") {
-        const w = Math.max(30, (d.text || "").length * 7.5) + 8;
+        const w = Math.max(30, (d.text || "").length * 7.5 * ((d.size || 12.5) / 12.5)) + 8;
         body = (
           <>
             <rect x={a.x - 4} y={a.y - 16} width={w} height={21} rx={5} fill="#030806" fillOpacity={0.75} stroke={isSel ? c : "none"} />
-            <text x={a.x} y={a.y} fontSize="12.5" fontWeight="700" fill={c}>{d.text}</text>
+            <text x={a.x} y={a.y} fontSize={d.size || 12.5} fontWeight="700" fill={c}>{d.text}</text>
           </>
         );
       }
@@ -684,6 +696,17 @@ export function DrawingLayer({ chartRef, getSeries, ready, candles, intervalSec,
 
   const selD = drawings.find((d) => d.id === sel);
   const drawing = tool !== "cursor";
+  const edit = (patch, record = true) => setDrawings((prev) => prev.map((d) => (d.id === sel ? { ...d, ...patch } : d)), record);
+  const duplicate = () => {
+    const src = drawingsRef.current.find((d) => d.id === sel);
+    if (!src) return;
+    const dt = ivRef.current * 5;
+    // A horizontal line copy moves up 1% (a time shift wouldn't show); everything else moves 5 candles right.
+    const pts = src.type === "hline" ? src.pts.map((p) => ({ t: p.t, p: p.p * 1.01 })) : src.pts.map((p) => ({ t: p.t + dt, p: p.p }));
+    const copy = { ...src, id: uid(), locked: false, hidden: false, pts };
+    setDrawings((prev) => [...prev, copy].slice(-MAX_DRAWINGS));
+    setSel(copy.id);
+  };
 
   return (
     <div ref={wrap} className="absolute inset-0 z-[5]" style={{ pointerEvents: "none" }}>
@@ -701,8 +724,8 @@ export function DrawingLayer({ chartRef, getSeries, ready, candles, intervalSec,
         {shapes}
       </svg>
       {selD && !drawing && (
-        <div className="absolute left-2 top-2 z-10 flex items-center gap-1 px-1.5 py-1 rounded-lg bg-[#06100b]/95 border border-emerald-900/70 shadow-lg" style={{ pointerEvents: "auto" }}>
-          <span className="text-[10px] font-bold text-emerald-200/80 px-1">{NAMES[selD.type]}</span>
+        <div data-draw-ui className="absolute left-14 top-2 z-10 max-w-[calc(100%-4rem)] flex flex-wrap items-center gap-1 px-1.5 py-1 rounded-lg bg-[#06100b]/95 border border-emerald-900/70 shadow-lg" style={{ pointerEvents: "auto" }}>
+          <span className="text-[10px] font-bold text-emerald-200/80 px-1">{NAMES[selD.type]}{selD.locked ? " · locked" : ""}</span>
           {selD.type === "hline" && onAlertAt && (
             <button
               type="button"
@@ -723,11 +746,67 @@ export function DrawingLayer({ chartRef, getSeries, ready, candles, intervalSec,
                 key={col}
                 type="button"
                 title="Colour"
-                onClick={() => setDrawings((prev) => prev.map((d) => (d.id === sel ? { ...d, color: col } : d)))}
+                onClick={() => edit({ color: col })}
                 className={`w-4 h-4 rounded-full border ${selD.color === col ? "border-white" : "border-transparent"}`}
                 style={{ background: col }}
               />
             ))}
+          {!["measure", "long", "short", "fib", "text"].includes(selD.type) && (
+            <>
+              <span className="w-px h-4 bg-emerald-900/80 mx-0.5" />
+              {[1, 2, 3, 4].map((w) => (
+                <button key={w} type="button" title={`Thickness ${w}`} onClick={() => edit({ width: w + 0.2 })} className={`w-5 h-5 grid place-items-center rounded ${Math.round(selD.width || (selD.type === "brush" ? 2 : 1.6)) === w ? "bg-emerald-500/25" : ""}`}>
+                  <span className="block w-3.5 rounded-full bg-gray-200" style={{ height: w }} />
+                </button>
+              ))}
+              <span className="w-px h-4 bg-emerald-900/80 mx-0.5" />
+              {[
+                ["solid", "Solid", "0"],
+                ["dash", "Dashed", "4 3"],
+                ["dot", "Dotted", "1 3"],
+              ].map(([k, label, da]) => (
+                <button key={k} type="button" title={label} onClick={() => edit({ dash: k })} className={`w-6 h-5 grid place-items-center rounded ${(selD.dash || (["hline", "vline"].includes(selD.type) ? "dash" : "solid")) === k ? "bg-emerald-500/25" : ""}`}>
+                  <svg width="16" height="4"><line x1="1" y1="2" x2="15" y2="2" stroke="#e5e7eb" strokeWidth="2" strokeDasharray={da} strokeLinecap="round" /></svg>
+                </button>
+              ))}
+            </>
+          )}
+          {selD.type === "rect" && (
+            <button type="button" title="Fill" onClick={() => edit({ fill: (selD.fill ?? 0.12) >= 0.3 ? 0 : (selD.fill ?? 0.12) >= 0.12 ? 0.3 : 0.12 })} className="px-1.5 py-0.5 rounded text-[10px] font-bold text-emerald-200 border border-emerald-900/70">
+              Fill {(selD.fill ?? 0.12) === 0 ? "off" : (selD.fill ?? 0.12) >= 0.3 ? "strong" : "light"}
+            </button>
+          )}
+          {selD.type === "trend" && (
+            <button type="button" title="Extend the line both ways" onClick={() => edit({ extend: !selD.extend })} className={`p-1 rounded ${selD.extend ? "bg-emerald-500/25 text-white" : "text-gray-300"}`}>
+              <MoveHorizontal className="w-3.5 h-3.5" />
+            </button>
+          )}
+          {selD.type === "text" && (
+            <>
+              <input
+                value={selD.text || ""}
+                onChange={(e) => edit({ text: e.target.value.slice(0, 80) }, false)}
+                onBlur={() => pushHistory(drawingsRef.current)}
+                className="w-28 bg-black/50 border border-emerald-900/70 rounded px-1 py-0.5 text-[11px] text-white outline-none"
+                aria-label="Edit text"
+              />
+              {[11, 14, 18].map((z) => (
+                <button key={z} type="button" title={`Size ${z}`} onClick={() => edit({ size: z })} className={`px-1 rounded text-gray-200 font-bold ${(selD.size || 12.5) === z || (!selD.size && z === 11) ? "" : ""} ${Math.abs((selD.size || 12.5) - z) < 1.6 ? "bg-emerald-500/25" : ""}`} style={{ fontSize: z * 0.75 }}>
+                  A
+                </button>
+              ))}
+            </>
+          )}
+          <span className="w-px h-4 bg-emerald-900/80 mx-0.5" />
+          <button type="button" title="Duplicate" onClick={duplicate} className="p-1 rounded text-gray-300 hover:text-white">
+            <Copy className="w-3.5 h-3.5" />
+          </button>
+          <button type="button" title={selD.locked ? "Unlock" : "Lock (stops it moving)"} onClick={() => edit({ locked: !selD.locked })} className={`p-1 rounded ${selD.locked ? "text-amber-300" : "text-gray-300 hover:text-white"}`}>
+            {selD.locked ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
+          </button>
+          <button type="button" title="Hide" onClick={() => { edit({ hidden: true }); setSel(null); }} className="p-1 rounded text-gray-300 hover:text-white">
+            <EyeOff className="w-3.5 h-3.5" />
+          </button>
           <button
             type="button"
             title="Delete drawing"
@@ -735,9 +814,42 @@ export function DrawingLayer({ chartRef, getSeries, ready, candles, intervalSec,
               setDrawings((prev) => prev.filter((d) => d.id !== sel));
               setSel(null);
             }}
-            className="ml-0.5 p-1 rounded text-gray-300 hover:text-red-400"
+            className="p-1 rounded text-gray-300 hover:text-red-400"
           >
             <Trash2 className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+      {/* Every drawing on this chart: select, show/hide, lock, delete */}
+      {drawings.length > 0 && !hidden && (
+        <div data-draw-ui className="absolute right-2 bottom-2 z-10 flex flex-col items-end gap-1" style={{ pointerEvents: "auto" }}>
+          {listOpen && (
+            <div className="w-56 max-h-56 overflow-y-auto rounded-lg bg-[#06100b]/95 border border-emerald-900/70 shadow-lg p-1">
+              <div className="flex items-center justify-between px-1 pb-1 text-[10px] font-black text-emerald-200/70">
+                Drawings ({drawings.length})
+                <button type="button" onClick={() => setListOpen(false)} className="text-gray-400 hover:text-white" aria-label="Close list"><X className="w-3 h-3" /></button>
+              </div>
+              {[...drawings].reverse().map((d) => (
+                <div key={d.id} className={`flex items-center gap-1 px-1 py-0.5 rounded ${d.id === sel ? "bg-emerald-500/15" : "hover:bg-white/5"}`}>
+                  <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: d.color || "#38bdf8" }} />
+                  <button type="button" onClick={() => { setTool("cursor"); setSel(d.id); if (d.hidden) setDrawings((prev) => prev.map((x) => (x.id === d.id ? { ...x, hidden: false } : x))); }} className={`flex-1 min-w-0 text-left text-[10px] truncate ${d.hidden ? "text-gray-500 line-through" : "text-gray-200"}`}>
+                    {NAMES[d.type]}{d.type === "text" && d.text ? `: ${d.text}` : d.type === "hline" ? ` ${f(d.pts[0].p)}` : ""}
+                  </button>
+                  <button type="button" title={d.hidden ? "Show" : "Hide"} onClick={() => setDrawings((prev) => prev.map((x) => (x.id === d.id ? { ...x, hidden: !x.hidden } : x)))} className="p-0.5 text-gray-400 hover:text-white">
+                    {d.hidden ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                  </button>
+                  <button type="button" title={d.locked ? "Unlock" : "Lock"} onClick={() => setDrawings((prev) => prev.map((x) => (x.id === d.id ? { ...x, locked: !x.locked } : x)))} className={`p-0.5 ${d.locked ? "text-amber-300" : "text-gray-400 hover:text-white"}`}>
+                    {d.locked ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
+                  </button>
+                  <button type="button" title="Delete" onClick={() => { setDrawings((prev) => prev.filter((x) => x.id !== d.id)); if (sel === d.id) setSel(null); }} className="p-0.5 text-gray-400 hover:text-red-400">
+                    <Trash2 className="w-3 h-3" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+          <button type="button" onClick={() => setListOpen((v) => !v)} title="List of drawings" className="flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-[#06100b]/90 border border-emerald-900/70 text-[10px] font-bold text-emerald-200 hover:text-white">
+            <Layers className="w-3 h-3" /> {drawings.length}
           </button>
         </div>
       )}
