@@ -2,6 +2,7 @@
 
 import CopyText from "./CopyText";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import TradePanel from "./TradePanel";
 import {
   ArrowLeft, Star, Copy, Check, ExternalLink, ShieldCheck, ShieldAlert, Activity, Users,
   Share2, RefreshCw, ChevronDown,
@@ -105,6 +106,16 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
   // Solana, another chain's DEX coin (Ethereum, BSC, Base…), or an exchange-listed coin ("")
   const chain = coinChain(coin);
   const isSolana = chain === "solana";
+  // Buying and selling (through Jupiter) for Solana coins with a mint address
+  const tradable = isSolana && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(addr) && addr !== "So11111111111111111111111111111111111111112";
+  const [wide, setWide] = useState(false); // the side column sits next to the chart
+  useEffect(() => {
+    const mq = window.matchMedia("(min-width: 1280px)");
+    const on = () => setWide(mq.matches);
+    on();
+    mq.addEventListener?.("change", on);
+    return () => mq.removeEventListener?.("change", on);
+  }, []);
   const otherChain = Boolean(chain) && !isSolana;
   const gtNet = gtNetworkOf(chain);
   const isWatched = watchlist.includes(addr);
@@ -451,11 +462,13 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
               )}
             </section>
 
+            {tradable && !wide && <TradePanel mint={addr} symbol={sym} />}
             <LiveTradesList mint={addr} pair={activePool} symbol={sym} isSolana={isSolana} network={otherChain ? gtNet : ""} chain={chain} />
           </div>
 
           {/* Right: real-data panels */}
           <div className="space-y-4">
+            {tradable && wide && <TradePanel mint={addr} symbol={sym} />}
             {windows.length > 0 && (
             <Card icon={Activity} title="Buy / sell pressure" right={<span className="text-[9px] text-emerald-200/40 font-mono">DexScreener · main pool</span>}>
               {(

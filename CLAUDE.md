@@ -167,6 +167,14 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   Memo and ComputeBudget instructions are ignored. Skip publicnode there (it returns empty
   signature history).
 
+## Buy / sell (Jupiter)
+
+- `TradePanel.js` (Coin Analyzer, Solana coins only) trades through Jupiter from the visitor's own wallet; the site never holds
+  funds. `jupiterSwap.js`: Ultra (`lite-api.jup.ag/ultra/v1/order` + `/execute`, also routes pump.fun curve coins) first, then the
+  Swap API (`/swap/v1/quote` + `/swap`) as fallback. Every transaction is simulated before the wallet signs; a failed simulation
+  blocks it. Decimals come from the RPC, else Jupiter's `tokens/v2/search`. Trades are saved per wallet (`pr_trades_v1:<wallet>`).
+  Jupiter's Ultra fee is 0.1%; the site adds no fee of its own.
+
 ## AI Copilot
 
 - `LaunchCopilot.js` (chat UI) streams from `/api/ai-chat`, which runs Claude with live tools
