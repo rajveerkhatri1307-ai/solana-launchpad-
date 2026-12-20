@@ -288,7 +288,6 @@ async function newsHeadlines(q, n = 8) {
     .then((r) => (r.ok ? r.text() : ""))
     .catch(() => "");
   return [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)]
-    .slice(0, n)
     .map((m) => {
       const x = m[1];
       return {
@@ -297,7 +296,12 @@ async function newsHeadlines(q, n = 8) {
         date: unxml(x.match(/<pubDate>([\s\S]*?)<\/pubDate>/)?.[1]),
       };
     })
-    .filter((i) => i.title);
+    // real stories only: drop price pages, converters and product pages ("Solana Price - …", "1 WORK to SOL - …")
+    .filter((i) => {
+      const head = i.title.replace(/\s+-\s+[^-]+$/, "");
+      return head.split(/\s+/).length >= 5 && !/\b(converter|convert|live price|price today|price chart|price prediction)\b/i.test(head);
+    })
+    .slice(0, n);
 }
 
 // Pro Hub "AI Analyst": the browser sends a brief of figures it computed from Binance's real data;
@@ -841,7 +845,7 @@ export async function POST(req) {
         let runCtx = ctx;
         if (analysis) {
           raw({ t: "s", v: "Reading the latest news…" });
-          const news = analysisCoin ? await newsHeadlines(`${analysisCoin} crypto`).catch(() => []) : [];
+          const news = analysisCoin ? await newsHeadlines(`${analysisCoin} crypto when:7d`).catch(() => []) : [];
           raw({ t: "n", items: news });
           runCtx =
             ctx +
