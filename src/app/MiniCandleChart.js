@@ -13,11 +13,14 @@ const SPACING = 8;
 const UP = "#0ecb81";
 const DOWN = "#f6465d";
 
-export default function MiniCandleChart({ candles, height = 220, mode = "candles", showEma = true }) {
+// `lines`: optional price lines [{ price, color, title, style }] (e.g. the AI Analyst's zones), kept in view
+export default function MiniCandleChart({ candles, height = 220, mode = "candles", showEma = true, lines = null, spacing = SPACING }) {
   const el = useRef(null);
   const chart = useRef(null);
   const s = useRef({});
   const low = useRef(0); // no price labels under the lowest real price (the volume area)
+  const plines = useRef([]);
+  const extra = useRef(null); // price range the lines need, so the scale keeps them on screen
   const theme = useTheme();
 
   useEffect(() => {
@@ -77,15 +80,33 @@ export default function MiniCandleChart({ candles, height = 220, mode = "candles
       const pf = priceFormatFor(rows.at(-1).close);
       s.current.candle.applyOptions({ priceFormat: pf });
       s.current.line.applyOptions({ priceFormat: pf });
-      low.current = Math.min(...rows.map((r) => r.low)) * 0.97;
+      const lp = (lines || []).map((l) => Number(l.price)).filter((x) => Number.isFinite(x) && x > 0);
+      low.current = Math.min(...rows.map((r) => r.low), ...lp) * 0.97;
+      extra.current = lp.length ? { min: Math.min(...lp), max: Math.max(...lp) } : null;
+      const keep = (orig) => {
+        const r = orig();
+        if (!r || !extra.current) return r;
+        return { ...r, priceRange: { minValue: Math.min(r.priceRange.minValue, extra.current.min), maxValue: Math.max(r.priceRange.maxValue, extra.current.max) } };
+      };
+      s.current.candle.applyOptions({ autoscaleInfoProvider: keep });
+      s.current.line.applyOptions({ autoscaleInfoProvider: keep });
+      for (const { ser, pl } of plines.current) {
+        try {
+          ser.removePriceLine(pl);
+        } catch {}
+      }
+      const ser = mode === "line" ? s.current.line : s.current.candle;
+      plines.current = (lines || [])
+        .filter((l) => Number.isFinite(Number(l.price)) && l.price > 0)
+        .map((l) => ({ ser, pl: ser.createPriceLine({ price: Number(l.price), color: l.color || "#a7f3d0", lineWidth: 1, lineStyle: l.style ?? LineStyle.Dashed, axisLabelVisible: true, title: l.title || "" }) }));
       // the latest candles at a fixed spacing, anchored to the right edge
       const n = rows.length;
       const w = el.current?.clientWidth || 400;
-      const span = Math.max(20, Math.floor((w - 70) / SPACING));
-      c.timeScale().applyOptions({ barSpacing: SPACING });
+      const span = Math.max(20, Math.floor((w - 70) / spacing));
+      c.timeScale().applyOptions({ barSpacing: spacing });
       c.timeScale().setVisibleLogicalRange({ from: n + 3 - span, to: n + 3 });
     }
-  }, [candles, mode, showEma]);
+  }, [candles, mode, showEma, lines, spacing]);
 
   return <div ref={el} style={{ height }} className="w-full" />;
 }

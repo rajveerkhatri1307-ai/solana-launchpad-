@@ -89,7 +89,7 @@ function CodeBlock({ code, lang }) {
   );
 }
 
-function Markdown({ text }) {
+export function Markdown({ text }) {
   const lines = String(text || "").replace(/\n{3,}/g, "\n\n").split("\n");
   const blocks = [];
   let list = null;

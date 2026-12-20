@@ -123,7 +123,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 
 ## Pro Hub
 
-- `HomeHubPage.js`: ticker and King banner, then three tabs (`HUB_TABS`: Market, Callouts, Chart Lab; saved as `pr_hub_tab`, link `?hub=`), only the open one
+- `HomeHubPage.js`: ticker and King banner, then four tabs (`HUB_TABS`: Market, Callouts, Chart Lab, AI Analyst; saved as `pr_hub_tab`, link `?hub=`), only the open one
   drawn. Callouts get the whole page there (`HubCallouts wide`: 1-4 column grid). Market: moonshot/pair cards with real 24h sparklines (`/api/sparklines`), `MarketBreadth.js` (shares and
   money totals only, never coin counts), `HubMultiChart.js` (four `MiniCandleChart`s of real pool candles, fixed ~8px candle spacing anchored right like the coin page's chart: the busiest
   real trading coins, no stablecoins or wrapped BTC/ETH/SOL, one per ticker; all four load at once from `/api/chart-candles` and GeckoTerminal
@@ -134,6 +134,15 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   `useChartHistory` + `useLiveCandleStream` in `AnalyzerChart` (drawings saved as `lab:<chain>:<addr>`), and tools computed only
   from the candles shown: auto read (`technicalRead`), levels (swing S/R, Fibonacci, pivots), long-only backtests (EMA cross,
   RSI, Bollinger, breakout; fee per side), a bar replay with paper trading (later real candles hidden and revealed one by one; every tool reads the replayed candles), a candle pattern scanner (what the coin really did over the next 5 candles), seasonality by hour/weekday (visitor's local time), a risk/position calculator and notes (`pr_lab_notes_v1:`, this browser only).
+
+- `HubAnalyst.js` (AI Analyst tab) + `aiAnalyst.js`: for coins traded against USDT on Binance, the browser reads the full daily history
+  (paged), 1,000 weekly/4h/1h candles, the order book (1,000 levels) and 1,000 latest trades, and computes only from them: bias on 4
+  timeframes (`technicalRead`), buy/sell zones (swing points that turned price 2+ times, the year's heaviest-traded prices, 50D/200D/50W/200W
+  averages, 1-year high/low, ATH; order-book walls add weight but never make a zone alone), invalidation (zone 1 minus one daily ATR),
+  similar past setups (RSI, distance from 200D average, 30-day move) with real 7/30/90-day outcomes and sample sizes, month seasonality,
+  past drawdowns, aggressive-buyer share (kline taker volume), book depth and large trades. `/api/ai-chat` with `analysis` (that brief) and
+  `analysisCoin` adds Google News headlines (`newsHeadlines`, sent as `{t:"n"}`) and `ANALYST_RULES`: the AI may only use the brief's numbers
+  and must present history as past outcomes, never a guaranteed prediction.
 
 ## King of the Hill
 

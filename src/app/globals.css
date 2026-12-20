@@ -243,3 +243,8 @@ html.light .hero-glint { mix-blend-mode: normal; background: linear-gradient(90d
 @media (prefers-reduced-motion: reduce) {
   .trade-success-card, .trade-success-check, .trade-success-ring { animation: none; }
 }
+
+/* Pro Hub AI Analyst: soft breathing glow (transform/opacity only; off on phones and for reduced motion) */
+@keyframes aiOrb { 0%, 100% { opacity: 0.55; transform: scale(1); } 50% { opacity: 1; transform: scale(1.08); } }
+.ai-orb { animation: aiOrb 4s ease-in-out infinite; will-change: transform, opacity; }
+@media (max-width: 767px), (prefers-reduced-motion: reduce) { .ai-orb { animation: none; } }
