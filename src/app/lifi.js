@@ -1,0 +1,317 @@
+"use client";
+
+// Cross-chain and other-blockchain trading through LI.FI (li.quest): coins on Ethereum, Base,
+// BNB Chain, Arbitrum… and real BTC, from the visitor's own wallets. Solana-side payments are
+// signed by the Solana wallet (Phantom, Solflare, Trust…); EVM-side ones by an EVM wallet found
+// through EIP-6963 (Phantom, Trust, MetaMask, Coinbase…). Every transaction is test-run first
+// (Solana simulation / eth_estimateGas); a failing one never reaches the wallet. LI.FI charges its
+// own 0.25%. A site fee is added only when NEXT_PUBLIC_LIFI_INTEGRATOR (registered on LI.FI's
+// portal with a fee wallet) and NEXT_PUBLIC_LIFI_FEE (e.g. 0.0025) are set.
+
+import { VersionedTransaction } from "@solana/web3.js";
+import { executeTrade } from "./jupiterSwap";
+
+const API = "https://li.quest/v1";
+export const ZERO = "0x0000000000000000000000000000000000000000";
+export const SOL_NATIVE = "11111111111111111111111111111111";
+const INTEGRATOR = process.env.NEXT_PUBLIC_LIFI_INTEGRATOR || "";
+const FEE = Number(process.env.NEXT_PUBLIC_LIFI_FEE || 0);
+export const SITE_FEE_ON = Boolean(INTEGRATOR && FEE > 0 && FEE < 0.03);
+
+// The site's chain ids (DexScreener's, plus CoinGecko platform names) -> LI.FI chain ids
+export const LIFI_CHAIN = {
+  solana: 1151111081099710,
+  bitcoin: 20000000000001,
+  ethereum: 1,
+  base: 8453,
+  bsc: 56,
+  "binance-smart-chain": 56,
+  arbitrum: 42161,
+  "arbitrum-one": 42161,
+  polygon: 137,
+  "polygon-pos": 137,
+  avalanche: 43114,
+  optimism: 10,
+  "optimistic-ethereum": 10,
+  linea: 59144,
+  scroll: 534352,
+  zksync: 324,
+  sonic: 146,
+  unichain: 130,
+  mantle: 5000,
+  celo: 42220,
+  gnosischain: 100,
+  gnosis: 100,
+  cronos: 25,
+  berachain: 80094,
+  hyperevm: 999,
+  seiv2: 1329,
+  monad: 143,
+  ink: 57073,
+  soneium: 1868,
+  worldchain: 480,
+  plasma: 9745,
+  katana: 747474,
+  flare: 14,
+  ronin: 2020,
+  apechain: 33139,
+  mode: 34443,
+  metis: 1088,
+  fraxtal: 252,
+  kaia: 8217,
+  xdc: 50,
+};
+export const lifiChainId = (chain) => LIFI_CHAIN[String(chain || "").toLowerCase()] || null;
+
+async function getJson(url, opts) {
+  const r = await fetch(url, { cache: "no-store", ...opts, signal: AbortSignal.timeout(45000) });
+  const d = await r.json().catch(() => null);
+  if (!r.ok) throw new Error(d?.message || `LI.FI answered ${r.status}`);
+  return d;
+}
+const post = (path, body) => getJson(`${API}${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+
+let CHAINS = null;
+export async function lifiChains() {
+  if (CHAINS) return CHAINS;
+  const d = await getJson(`${API}/chains?chainTypes=EVM,SVM,UTXO`);
+  CHAINS = new Map((d?.chains || []).map((c) => [c.id, c]));
+  return CHAINS;
+}
+export async function lifiChain(id) {
+  return (await lifiChains()).get(id) || null;
+}
+
+// Token facts (symbol, decimals, USD price) on a chain
+const TOKENS = new Map();
+export async function lifiToken(chainId, token) {
+  const k = `${chainId}:${token}`;
+  if (TOKENS.has(k)) return TOKENS.get(k);
+  const t = await getJson(`${API}/token?chain=${chainId}&token=${encodeURIComponent(token)}`);
+  TOKENS.set(k, t);
+  return t;
+}
+
+// The best single-transaction routes for a trade (one signature, then LI.FI's bridge delivers)
+export async function lifiRoutes({ fromChain, toChain, fromToken, toToken, fromAmount, fromAddress, toAddress }) {
+  const options = { slippage: 0.015, order: "RECOMMENDED", allowSwitchChain: false };
+  if (SITE_FEE_ON) Object.assign(options, { integrator: INTEGRATOR, fee: FEE });
+  const d = await post("/advanced/routes", {
+    fromChainId: fromChain,
+    toChainId: toChain,
+    fromTokenAddress: fromToken,
+    toTokenAddress: toToken,
+    fromAmount: String(fromAmount),
+    fromAddress,
+    toAddress,
+    options,
+  });
+  const routes = (d?.routes || []).filter((r) => Array.isArray(r.steps) && r.steps.length === 1);
+  if (!routes.length) throw new Error("No route for this trade right now. Try a different amount, or again in a minute.");
+  return routes;
+}
+
+// The transaction of the first route LI.FI can build right now
+export async function lifiStepTx(routes) {
+  let last = null;
+  for (const r of routes.slice(0, 4)) {
+    try {
+      const s = await post("/advanced/stepTransaction", r.steps[0]);
+      if (s?.transactionRequest) return { route: r, step: s, tx: s.transactionRequest };
+    } catch (e) {
+      last = e;
+    }
+  }
+  throw new Error(last?.message ? `Couldn't build this trade: ${last.message.slice(0, 120)}` : "Couldn't build this trade right now. Try again in a minute.");
+}
+
+// Plain-English summary of a route
+export function routeFacts(r, fromUsdHint) {
+  const step = r.steps[0];
+  const est = step.estimate || {};
+  const fromUsd = Number(r.fromAmountUSD || fromUsdHint || 0);
+  const toUsd = Number(r.toAmountUSD || 0);
+  const fees = [...(est.feeCosts || []), ...(est.gasCosts || [])].reduce((a, f) => a + Number(f.amountUSD || 0), 0);
+  return {
+    toAmount: BigInt(r.toAmount || "0"),
+    toAmountMin: BigInt(r.toAmountMin || "0"),
+    fromUsd,
+    toUsd,
+    feesUsd: fees,
+    loss: fromUsd > 0 && toUsd > 0 ? Math.max(0, (1 - toUsd / fromUsd) * 100) : null,
+    seconds: Number(est.executionDuration || 0),
+    via: step.toolDetails?.name || step.tool || "LI.FI",
+    crossChain: r.fromChainId !== r.toChainId,
+  };
+}
+
+export function lifiPlain(e) {
+  const m = String(e?.message || e || "");
+  if (e?.code === 4001 || /reject|denied|cancel/i.test(m)) return "You cancelled in your wallet.";
+  if (/insufficient funds|exceeds balance|Attempt to debit|insufficient/i.test(m)) return "Not enough funds in your wallet for this trade and its network fee.";
+  if (/execution reverted|revert/i.test(m)) return "This trade would fail on-chain right now (price moved or not enough balance), so it wasn't sent.";
+  if (/blockhash|expired/i.test(m)) return "The trade took too long and expired. Nothing was spent; try again.";
+  return m.slice(0, 200) || "The trade failed.";
+}
+
+// ---- EVM wallets (EIP-6963 discovery, window.ethereum fallback) ----
+export function evmWallets() {
+  return new Promise((resolve) => {
+    if (typeof window === "undefined") return resolve([]);
+    const found = new Map();
+    const on = (ev) => {
+      const d = ev?.detail;
+      if (d?.provider && d?.info?.uuid) found.set(d.info.rdns || d.info.uuid, { name: d.info.name, icon: d.info.icon, provider: d.provider });
+    };
+    window.addEventListener("eip6963:announceProvider", on);
+    window.dispatchEvent(new Event("eip6963:requestProvider"));
+    setTimeout(() => {
+      window.removeEventListener("eip6963:announceProvider", on);
+      const list = Array.from(found.values());
+      if (!list.length && window.ethereum) {
+        const e = window.ethereum;
+        const name = e.isPhantom ? "Phantom" : e.isTrust || e.isTrustWallet ? "Trust Wallet" : e.isCoinbaseWallet ? "Coinbase Wallet" : e.isMetaMask ? "MetaMask" : "Browser wallet";
+        list.push({ name, icon: "", provider: e });
+      }
+      resolve(list);
+    }, 350);
+  });
+}
+
+export async function evmConnect(provider) {
+  const accts = await provider.request({ method: "eth_requestAccounts" });
+  if (!accts?.[0]) throw new Error("The wallet didn't share an address.");
+  return accts[0];
+}
+
+const hex = (n) => "0x" + BigInt(n).toString(16);
+
+export async function ensureChain(provider, chainId) {
+  const cur = parseInt(await provider.request({ method: "eth_chainId" }), 16);
+  if (cur === chainId) return;
+  try {
+    await provider.request({ method: "wallet_switchEthereumChain", params: [{ chainId: hex(chainId) }] });
+  } catch (e) {
+    if (e?.code !== 4902 && !/unrecognized|not added|unknown chain/i.test(String(e?.message))) throw e;
+    const c = await lifiChain(chainId);
+    const mm = c?.metamask;
+    if (!mm) throw e;
+    await provider.request({ method: "wallet_addEthereumChain", params: [{ chainId: hex(chainId), chainName: mm.chainName, nativeCurrency: mm.nativeCurrency, rpcUrls: mm.rpcUrls, blockExplorerUrls: mm.blockExplorerUrls }] });
+  }
+  const now = parseInt(await provider.request({ method: "eth_chainId" }), 16);
+  if (now !== chainId) throw new Error("Please switch your wallet to the right network and try again.");
+}
+
+const pad = (v) => BigInt(v).toString(16).padStart(64, "0");
+const addrWord = (a) => String(a).toLowerCase().replace(/^0x/, "").padStart(64, "0");
+
+// Read-only calls go to the chain's public RPC (the wallet may be on another network)
+async function rpc(chainId, method, params) {
+  const c = await lifiChain(chainId);
+  const urls = (c?.metamask?.rpcUrls || []).filter((u) => /^https:/.test(u));
+  let last = null;
+  for (const u of urls.slice(0, 3)) {
+    try {
+      const r = await fetch(u, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }), signal: AbortSignal.timeout(10000) });
+      const d = await r.json();
+      if (d?.error) throw new Error(d.error.message);
+      return d.result;
+    } catch (e) {
+      last = e;
+    }
+  }
+  throw last || new Error("No RPC for this chain");
+}
+
+export async function evmBalance(chainId, owner, token) {
+  if (!token || token === ZERO) return BigInt((await rpc(chainId, "eth_getBalance", [owner, "latest"])) || "0x0");
+  const r = await rpc(chainId, "eth_call", [{ to: token, data: "0x70a08231" + addrWord(owner) }, "latest"]);
+  return BigInt(r && r !== "0x" ? r : "0x0");
+}
+
+async function waitReceipt(provider, hash, onStep) {
+  const until = Date.now() + 180000;
+  while (Date.now() < until) {
+    const r = await provider.request({ method: "eth_getTransactionReceipt", params: [hash] }).catch(() => null);
+    if (r) {
+      if (r.status === "0x0") throw new Error("execution reverted");
+      return r;
+    }
+    onStep?.("Waiting for the network to confirm…");
+    await new Promise((s) => setTimeout(s, 2500));
+  }
+  throw new Error("The network didn't confirm within 3 minutes. Check your wallet's activity before trying again.");
+}
+
+// Sends LI.FI's EVM transaction: right network, token approval when needed (exact amount only),
+// a test-run (eth_estimateGas: a failing trade is never sent), then the wallet signs.
+export async function runEvm({ provider, from, chainId, fromToken, fromAmount, step, tx, onStep = () => {} }) {
+  onStep("Switching your wallet to the right network…");
+  await ensureChain(provider, chainId);
+  const spender = step?.estimate?.approvalAddress;
+  if (fromToken && fromToken !== ZERO && spender) {
+    const allowance = BigInt(
+      (await provider.request({ method: "eth_call", params: [{ to: fromToken, data: "0xdd62ed3e" + addrWord(from) + addrWord(spender) }, "latest"] })) || "0x0"
+    );
+    if (allowance < BigInt(fromAmount)) {
+      onStep("Approve the coin for this trade in your wallet (exact amount only)…");
+      const data = "0x095ea7b3" + addrWord(spender) + pad(fromAmount);
+      const ah = await provider.request({ method: "eth_sendTransaction", params: [{ from, to: fromToken, data }] });
+      await waitReceipt(provider, ah, onStep);
+    }
+  }
+  onStep("Checking the transaction…");
+  const base = { from, to: tx.to, data: tx.data, value: tx.value ? hex(tx.value) : "0x0" };
+  const gas = BigInt(await provider.request({ method: "eth_estimateGas", params: [base] }));
+  onStep("Approve in your wallet…");
+  const hash = await provider.request({ method: "eth_sendTransaction", params: [{ ...base, gas: hex((gas * 12n) / 10n) }] });
+  onStep("Confirming…");
+  await waitReceipt(provider, hash, onStep);
+  return hash;
+}
+
+// Signs and sends LI.FI's Solana transaction (simulated first, resent until confirmed)
+export async function runSolana({ tx, wallet, connection, onStep }) {
+  const vt = VersionedTransaction.deserialize(Buffer.from(tx.data, "base64"));
+  const r = await executeTrade({ quote: { transaction: vt, via: "swap" }, wallet, connection, onStep });
+  return r.signature;
+}
+
+// Delivery status of a sent trade: PENDING / DONE / FAILED (+ the receiving transaction)
+export async function lifiStatus({ txHash, bridge, fromChain, toChain }) {
+  const q = new URLSearchParams({ txHash, fromChain: String(fromChain), toChain: String(toChain) });
+  if (bridge) q.set("bridge", bridge);
+  try {
+    return await getJson(`${API}/status?${q}`);
+  } catch {
+    return { status: "PENDING" };
+  }
+}
+
+// The visitor's Bitcoin address from Phantom, when it has one
+export async function phantomBtcAddress() {
+  try {
+    const p = typeof window !== "undefined" ? window.phantom?.bitcoin : null;
+    if (!p?.requestAccounts) return "";
+    const a = await p.requestAccounts();
+    return (a || []).find((x) => x.purpose === "payment")?.address || a?.[0]?.address || "";
+  } catch {
+    return "";
+  }
+}
+export const isBtcAddress = (a) => /^(bc1[02-9ac-hj-np-z]{11,71}|[13][1-9A-HJ-NP-Za-km-z]{25,34})$/.test(String(a || "").trim());
+export const isEvmAddress = (a) => /^0x[0-9a-fA-F]{40}$/.test(String(a || "").trim());
+
+export function savedXTrades() {
+  try {
+    return JSON.parse(localStorage.getItem("pr_xtrades_v1") || "[]");
+  } catch {
+    return [];
+  }
+}
+export function saveXTrade(t) {
+  try {
+    const list = [t, ...savedXTrades().filter((x) => x.id !== t.id)].slice(0, 40);
+    localStorage.setItem("pr_xtrades_v1", JSON.stringify(list));
+  } catch {}
+}

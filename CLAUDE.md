@@ -193,6 +193,14 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 - Exchange coins (CoinGecko ids, Big Market Cap) trade their official Solana token when CoinGecko lists one:
   `/api/solana-mint?id=` (CoinGecko `coins/list?include_platform=true`, cached 12 h in memory and a temp file); the panel says
   it trades the Solana version. Coins with no Solana version (BTC, ETH, XRP…) have no trade box.
+- Exchange coins with no official Solana token trade their wrapped Solana version (`/api/solana-mint?id=&sym=&price=`:
+  Jupiter-verified, same ticker or wTICKER/cbTICKER…, price within 3%, $100K+ liquidity; e.g. BTC→WBTC Portal, ETH→ETH Portal,
+  XRP→wXRP). The route also returns `platforms` (EVM addresses) and `native` (bitcoin/ethereum/bsc…).
+- Cross-chain box (`CrossChainPanel.js`, `lifi.js`, LI.FI `li.quest/v1` advanced/routes + stepTransaction, single-step routes only):
+  other-chain DEX coins and the real BTC/ETH/BNB. Pay SOL (Solana wallet) or the chain's coin (EVM wallet via EIP-6963); sell
+  EVM coins to the chain's coin or SOL. Review, re-price (1.5%), Solana simulation / `eth_estimateGas` before the wallet, exact
+  ERC-20 approvals, delivery tracked by `/v1/status` (`pr_xtrades_v1`). LI.FI takes 0.25%; a site fee needs
+  `NEXT_PUBLIC_LIFI_INTEGRATOR` + `NEXT_PUBLIC_LIFI_FEE` (integrator registered on portal.li.fi with a fee wallet).
 - Limit orders: Jupiter's Trigger API (`lite-api.jup.ag/trigger/v1`: `createOrder`, `execute`, `cancelOrder`,
   `getTriggerOrders?user=&orderStatus=active`) in `jupiterLimit.js`. Price in SOL per coin, min $5 per order, optional
   expiry (unix seconds), filled by Jupiter with 0 slippage, Jupiter charges 0.1% on fill, no site fee.

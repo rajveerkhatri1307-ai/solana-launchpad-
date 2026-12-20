@@ -3,6 +3,8 @@
 import CopyText from "./CopyText";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import TradePanel from "./TradePanel";
+import CrossChainPanel from "./CrossChainPanel";
+import { lifiChainId, ZERO } from "./lifi";
 import {
   ArrowLeft, Star, Copy, Check, ExternalLink, ShieldCheck, ShieldAlert, Activity, Users,
   Share2, RefreshCw, ChevronDown,
@@ -108,21 +110,44 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
   const isSolana = chain === "solana";
   // Buying and selling (through Jupiter) for Solana coins with a mint address, and for
   // exchange-listed coins that have an official Solana version (CoinGecko's "solana" platform)
+  // (or, for BTC/ETH/XRP…, their most-traded wrapped Solana version), plus where the real coin
+  // trades on its own blockchain (the cross-chain box, LI.FI)
   const [cexMint, setCexMint] = useState("");
+  const [cexWrapped, setCexWrapped] = useState(false);
+  const [cexTarget, setCexTarget] = useState(null);
+  const coinPrice0 = Number(coin?.priceUsd || 0);
   useEffect(() => {
     setCexMint("");
+    setCexWrapped(false);
+    setCexTarget(null);
     if (chain || !/^[a-z0-9-]{1,80}$/.test(addr)) return;
     let off = false;
-    fetch(`/api/solana-mint?id=${addr}`)
-      .then((r) => r.json())
-      .then((d) => {
-        if (!off && d?.mint) setCexMint(d.mint);
-      })
-      .catch(() => {});
+    let tries = 0;
+    const ask = () =>
+      fetch(`/api/solana-mint?id=${addr}&sym=${encodeURIComponent(sym)}&price=${coinPrice0 || ""}`)
+        .then((r) => r.json())
+        .then((d) => {
+          if (off) return;
+          if (d?.pending && tries++ < 4) return setTimeout(ask, 4000);
+          if (d?.mint) {
+            setCexMint(d.mint);
+            setCexWrapped(Boolean(d.wrapped));
+          }
+          if (d?.native && d.native !== "solana") {
+            setCexTarget({ chain: d.native, token: d.native === "bitcoin" ? "bitcoin" : ZERO, symbol: sym });
+          } else if (d?.native !== "solana") {
+            const k = ["ethereum", "base", "binance-smart-chain", "arbitrum-one", "polygon-pos", "avalanche", "optimistic-ethereum"].find((c) => d?.platforms?.[c]);
+            if (k) setCexTarget({ chain: k, token: d.platforms[k], symbol: sym });
+          }
+        })
+        .catch(() => {});
+    ask();
     return () => {
       off = true;
     };
-  }, [addr, chain]);
+  }, [addr, chain, sym, coinPrice0 > 0]);
+  // Coins on another chain's DEX trade there (or from SOL) through the cross-chain box
+  const xTarget = isSolana ? null : chain ? (lifiChainId(chain) ? { chain, token: addr, symbol: sym } : null) : cexTarget;
   const tradeMint = isSolana ? addr : cexMint;
   const tradable = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(tradeMint) && tradeMint !== "So11111111111111111111111111111111111111112";
   const [wide, setWide] = useState(false); // the side column sits next to the chart
@@ -479,13 +504,15 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
               )}
             </section>
 
-            {tradable && !wide && <TradePanel mint={tradeMint} symbol={sym} priceUsd={price} solanaVersion={!isSolana} />}
+            {tradable && !wide && <TradePanel mint={tradeMint} symbol={sym} priceUsd={price} solanaVersion={!isSolana} wrapped={cexWrapped} />}
+            {xTarget && !wide && <CrossChainPanel target={xTarget} priceUsd={price} heading={chain ? "" : `Real ${sym} on its own network`} />}
             <LiveTradesList mint={addr} pair={activePool} symbol={sym} isSolana={isSolana} network={otherChain ? gtNet : ""} chain={chain} />
           </div>
 
           {/* Right: real-data panels */}
           <div className="space-y-4">
-            {tradable && wide && <TradePanel mint={tradeMint} symbol={sym} priceUsd={price} solanaVersion={!isSolana} />}
+            {tradable && wide && <TradePanel mint={tradeMint} symbol={sym} priceUsd={price} solanaVersion={!isSolana} wrapped={cexWrapped} />}
+            {xTarget && wide && <CrossChainPanel target={xTarget} priceUsd={price} heading={chain ? "" : `Real ${sym} on its own network`} />}
             {windows.length > 0 && (
             <Card icon={Activity} title="Buy / sell pressure" right={<span className="text-[9px] text-emerald-200/40 font-mono">DexScreener · main pool</span>}>
               {(

@@ -97,7 +97,7 @@ export default function TradePanel(props) {
   return <TradeBox {...props} />;
 }
 
-function TradeBox({ mint, symbol, priceUsd = 0, solanaVersion = false }) {
+function TradeBox({ mint, symbol, priceUsd = 0, solanaVersion = false, wrapped = false }) {
   const { connection } = useConnection();
   const wallet = useWallet();
   const { setVisible } = useWalletModal();
@@ -551,7 +551,7 @@ function TradeBox({ mint, symbol, priceUsd = 0, solanaVersion = false }) {
       </div>
       {solanaVersion && (
         <p className="mt-2 text-[10px] text-amber-200/80">
-          Trades {symbol}'s official Solana token ({mint.slice(0, 4)}…{mint.slice(-4)}), which lands in your Solana wallet.
+          {wrapped ? <>Trades the Solana version of {symbol} ({mint.slice(0, 4)}…{mint.slice(-4)}), a wrapped token backed 1:1 by real {symbol}, priced the same. It lands in your Solana wallet.</> : <>Trades {symbol}'s official Solana token ({mint.slice(0, 4)}…{mint.slice(-4)}), which lands in your Solana wallet.</>}
         </p>
       )}
 

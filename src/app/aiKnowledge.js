@@ -38,6 +38,12 @@ export function getCopilotReply(rawInput, { solPrice = 0 } = {}) {
       [{ section: "tools", label: "Open Tools" }]
     );
   }
+  if (/(buy|sell|trade|swap|kharid|bech)/.test(low) && !/launch|create/.test(low)) {
+    return A(
+      "Open any coin and use its trade box, from your own wallet (the site never holds funds):\n- **Solana coins:** Buy/Sell through **Jupiter** (market or limit orders), 0.25% pump.royal fee\n- **BTC, ETH, XRP, BNB, DOGE…:** their **Solana version** through Jupiter (backed 1:1, same price)\n- **Coins on Ethereum, Base, BNB Chain and 30+ other networks, and real BTC/ETH/BNB:** the **cross-chain box** (LI.FI): pay with SOL or the chain's own coin; LI.FI charges 0.25%\nEvery trade shows a review screen first and is test-run before your wallet asks. Coins that can't be sold back have no trade box.",
+      []
+    );
+  }
   if (/(cost|price|how much|fee|sol (do|will)|budget|kitna)/.test(low)) {
     return A(
       `**Launching a coin:** a first buy of at least **$1** in SOL (your own tokens) + **0.01 SOL** launch fee + ~0.016 SOL Solana rent ≈ **0.045 SOL**${usd(0.045)} total. No separate pool step: the coin trades on its bonding curve straight away.\nKeep about **0.06 SOL** in your wallet. Optional: Royal Verified badge +0.01 SOL, King of the Hill +1 SOL at launch (or 1 SOL later from the King of the Hill banner on the Market page or Pro Hub).`,
