@@ -43,6 +43,8 @@ const routeOf = (o) =>
 // by a plain SOL transfer inside the same transaction (one signature). Buys: 0.25% of the SOL paid.
 // Sells: 0.25% of the SOL the trade is guaranteed to return (its minimum), so never more than 0.25%.
 export const SITE_FEE_BPS = 25;
+export const NO_SELL_MSG =
+  "Buying is blocked: no market can buy this coin back right now (Jupiter has no sell route), so you couldn't sell it. This happens with pump.fun coins whose curve holds no real SOL.";
 const siteFee = (lamports) => (BigInt(lamports) * BigInt(SITE_FEE_BPS)) / 10000n;
 
 const ix = (i) =>
@@ -104,6 +106,34 @@ async function buildWithFee({ quote, taker, feeLamports, connection }) {
   return { tx: new VersionedTransaction(msg), lastValidBlockHeight };
 }
 
+// Can `coinsRaw` of `mint` be sold back for SOL right now? Some coins can be bought but not sold
+// (e.g. pump.fun "Mayhem mode" curves holding no real SOL): buying those would trap the visitor.
+// "no" only when Jupiter itself says there's no route; a busy or unreachable API gives "unknown".
+const SELL_CHECK = new Map(); // mint -> { v, at }
+export async function sellRoute(mint, coinsRaw) {
+  const c = SELL_CHECK.get(mint);
+  if (c && c.v !== "unknown" && Date.now() - c.at < 60000) return c.v;
+  const ask = async (path) => {
+    try {
+      const r = await fetch(JUP + path, { cache: "no-store", signal: AbortSignal.timeout(15000) });
+      const d = await r.json().catch(() => null);
+      if (Number(d?.outAmount) > 0) return "yes";
+      const m = String(d?.error || d?.errorMessage || d?.errorCode || "");
+      if (/no route|not tradable|could not find any route|failed to get quotes|ROUTE_NOT_FOUND|TOKEN_NOT_TRADABLE/i.test(m)) return "no";
+      return "unknown";
+    } catch {
+      return "unknown";
+    }
+  };
+  let v = await ask(`/swap/v1/quote?inputMint=${mint}&outputMint=${SOL_MINT}&amount=${coinsRaw}&slippageBps=150&restrictIntermediateTokens=true`);
+  if (v !== "yes") {
+    const u = await ask(`/ultra/v1/order?inputMint=${mint}&outputMint=${SOL_MINT}&amount=${coinsRaw}`);
+    v = u === "yes" ? "yes" : v === "no" && u === "no" ? "no" : "unknown";
+  }
+  SELL_CHECK.set(mint, { v, at: Date.now() });
+  return v;
+}
+
 // A price for `amount` (smallest units) of inputMint, the site fee included. With `taker` (the
 // wallet) and `connection`, also builds the transaction for that wallet to sign.
 export async function getQuote({ inputMint, outputMint, amount, taker, connection }) {
@@ -121,6 +151,9 @@ export async function getQuote({ inputMint, outputMint, amount, taker, connectio
   if (quote) {
     const sellFee = buying ? 0n : siteFee(quote.otherAmountThreshold || quote.outAmount);
     const feeLamports = buying ? buyFee : sellFee;
+    // Buying: make sure the coins could be sold back; if not, refuse to build the trade
+    const canSell = buying ? await sellRoute(outputMint, quote.outAmount) : "yes";
+    if (canSell === "no" && taker) throw new Error(NO_SELL_MSG);
     let transaction = null;
     let fee = feeLamports;
     if (taker && connection) {
@@ -136,6 +169,7 @@ export async function getQuote({ inputMint, outputMint, amount, taker, connectio
       priceImpact: pct(quote),
       feeBps: 0,
       siteFeeLamports: String(fee),
+      noSellRoute: canSell === "no",
       route: routeOf(quote),
       transaction,
       requestId: null,
@@ -148,6 +182,8 @@ export async function getQuote({ inputMint, outputMint, amount, taker, connectio
   if (taker) q.set("taker", taker);
   const o = await jget(`/ultra/v1/order?${q}`);
   if (taker && o?.errorMessage) throw new Error(o.errorMessage);
+  const ultraSell = buying && Number(o?.outAmount) > 0 ? await sellRoute(outputMint, o.outAmount) : "yes";
+  if (ultraSell === "no" && taker) throw new Error(NO_SELL_MSG);
   if (!(Number(o?.outAmount) > 0) || (taker && !o.transaction)) throw new Error("Jupiter found no route for this coin right now");
   return {
     via: "ultra",
@@ -158,6 +194,7 @@ export async function getQuote({ inputMint, outputMint, amount, taker, connectio
     priceImpact: pct(o),
     feeBps: Number(o.feeBps || 0),
     siteFeeLamports: "0",
+    noSellRoute: ultraSell === "no",
     route: routeOf(o),
     transaction: o.transaction || null,
     requestId: o.requestId,

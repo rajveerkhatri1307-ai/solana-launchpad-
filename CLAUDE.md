@@ -181,6 +181,12 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   Protection layers: a review screen with the exact price per coin (fees included) vs the page price, risky orders need a
   tick; a market trade is re-priced for the wallet right before signing and stops for a new review if it got >1.5% worse;
   every transaction is simulated; the wallet shows its own preview.
+- Before any buy (market or limit) `sellRoute()` in `jupiterSwap.js` checks Jupiter can sell the coins back (Swap API, then
+  Ultra; cached 60 s). When Jupiter says there's no route, buying is blocked (`NO_SELL_MSG`): pump.fun "Mayhem mode" curves
+  can hold ~0 real SOL, so they can be bought but not sold anywhere. A busy API counts as "unknown" and doesn't block.
+- Exchange coins (CoinGecko ids, Big Market Cap) trade their official Solana token when CoinGecko lists one:
+  `/api/solana-mint?id=` (CoinGecko `coins/list?include_platform=true`, cached 12 h in memory and a temp file); the panel says
+  it trades the Solana version. Coins with no Solana version (BTC, ETH, XRP…) have no trade box.
 - Limit orders: Jupiter's Trigger API (`lite-api.jup.ag/trigger/v1`: `createOrder`, `execute`, `cancelOrder`,
   `getTriggerOrders?user=&orderStatus=active`) in `jupiterLimit.js`. Price in SOL per coin, min $5 per order, optional
   expiry (unix seconds), filled by Jupiter with 0 slippage, Jupiter charges 0.1% on fill, no site fee.

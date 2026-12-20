@@ -5,7 +5,7 @@ import { PublicKey, LAMPORTS_PER_SOL } from "@solana/web3.js";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { useWalletModal } from "@solana/wallet-adapter-react-ui";
 import { Check, Copy, Loader2, ShieldCheck, Wallet, AlertTriangle, X, Clock } from "lucide-react";
-import { SOL_MINT, getQuote, executeTrade, savedTrades, saveTrade, jupDecimals } from "./jupiterSwap";
+import { SOL_MINT, getQuote, executeTrade, savedTrades, saveTrade, jupDecimals, sellRoute, NO_SELL_MSG } from "./jupiterSwap";
 import { placeLimitOrder, cancelLimitOrder, openLimitOrders, MIN_ORDER_USD } from "./jupiterLimit";
 
 // Buy and sell any Solana coin from its page, laid out like an exchange order box: Buy/Sell,
@@ -52,7 +52,7 @@ const rawToUi = (raw, dec) => Number(raw) / 10 ** dec;
 const clean = (v) => v.replace(/[^0-9.]/g, "").replace(/(\..*)\./g, "$1");
 const dec9 = (n) => (Number.isFinite(n) && n > 0 ? n.toFixed(9).replace(/\.?0+$/, "") : "");
 
-export default function TradePanel({ mint, symbol, priceUsd = 0 }) {
+export default function TradePanel({ mint, symbol, priceUsd = 0, solanaVersion = false }) {
   const { connection } = useConnection();
   const wallet = useWallet();
   const { setVisible } = useWalletModal();
@@ -196,7 +196,10 @@ export default function TradePanel({ mint, symbol, priceUsd = 0 }) {
           setQuoteErr("");
         }
       } catch (e) {
-        if (seq === qSeq.current) setQuoteErr(String(e?.message || "No price right now"));
+        if (seq === qSeq.current) {
+          const m = String(e?.message || "No price right now");
+          setQuoteErr(/no route|not tradable|failed to get quotes/i.test(m) ? (side === "sell" ? "No market can buy this coin right now (Jupiter has no route). Selling isn't possible at the moment." : "Jupiter has no route to buy this coin right now.") : m);
+        }
       } finally {
         if (seq === qSeq.current) setQuoting(false);
       }
@@ -291,7 +294,7 @@ export default function TradePanel({ mint, symbol, priceUsd = 0 }) {
     return w;
   };
 
-  const openReview = () => {
+  const openReview = async () => {
     setResult(null);
     if (!wallet.publicKey) return setVisible(true);
     if (!wallet.signTransaction) return setResult({ ok: false, text: "This wallet can't sign here. Try Phantom, Solflare or Backpack." });
@@ -317,6 +320,10 @@ export default function TradePanel({ mint, symbol, priceUsd = 0 }) {
     }
     if (!(lp > 0 && la > 0 && lt > 0) || decimals == null || limTooMuch) return;
     if (px.sol > 0 && limitUsd < MIN_ORDER_USD) return setResult({ ok: false, text: `Limit orders must be worth at least $${MIN_ORDER_USD} (this one is ${usd(limitUsd)}).` });
+    if (side === "buy") {
+      const coinsRaw = toRaw(dec9(la) || lAmt, decimals);
+      if ((await sellRoute(mint, coinsRaw.toString())) === "no") return setResult({ ok: false, text: NO_SELL_MSG });
+    }
     const r = { kind: "limit", side, sol: lt, coins: la, priceSol: lp, vsNow: limitVsNow, expiry: Number(expiry) };
     r.warns = warnsFor(r);
     setAck(false);
@@ -433,7 +440,8 @@ export default function TradePanel({ mint, symbol, priceUsd = 0 }) {
   };
 
   const isBuy = side === "buy";
-  const ready = kind === "market" ? !!fig && inRaw > 0n && !mktTooMuch : lp > 0 && la > 0 && lt > 0 && !limTooMuch && decimals != null;
+  const noSell = side === "buy" && !!quote?.noSellRoute;
+  const ready = kind === "market" ? !!fig && inRaw > 0n && !mktTooMuch && !noSell : lp > 0 && la > 0 && lt > 0 && !limTooMuch && decimals != null;
   const btnLabel = !wallet.publicKey
     ? "Connect wallet to trade"
     : busy
@@ -442,6 +450,8 @@ export default function TradePanel({ mint, symbol, priceUsd = 0 }) {
     ? isBuy
       ? "Not enough SOL"
       : `Not enough ${symbol}`
+    : noSell && kind === "market"
+    ? "Can't be sold: buying blocked"
     : kind === "market"
     ? `${isBuy ? "Buy" : "Sell"} ${symbol}`
     : `Place limit ${side}`;
@@ -494,6 +504,11 @@ export default function TradePanel({ mint, symbol, priceUsd = 0 }) {
         ))}
         <span className="ml-auto pb-1.5 text-[9px] text-emerald-200/40 font-mono">via Jupiter</span>
       </div>
+      {solanaVersion && (
+        <p className="mt-2 text-[10px] text-amber-200/80">
+          Trades {symbol}'s official Solana token ({mint.slice(0, 4)}…{mint.slice(-4)}), which lands in your Solana wallet.
+        </p>
+      )}
 
       {/* Available */}
       <div className="flex justify-between mt-2 mb-1.5 text-[10px]">
@@ -617,6 +632,11 @@ export default function TradePanel({ mint, symbol, priceUsd = 0 }) {
             </>
           )}
         </div>
+      )}
+      {noSell && kind === "market" && (
+        <p className="mt-2 flex items-start gap-1.5 rounded-lg bg-red-500/10 border border-red-500/50 p-2 text-[11px] text-red-200">
+          <AlertTriangle className="w-3.5 h-3.5 mt-px shrink-0" /> {NO_SELL_MSG}
+        </p>
       )}
 
       <button

@@ -106,8 +106,25 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
   // Solana, another chain's DEX coin (Ethereum, BSC, Base…), or an exchange-listed coin ("")
   const chain = coinChain(coin);
   const isSolana = chain === "solana";
-  // Buying and selling (through Jupiter) for Solana coins with a mint address
-  const tradable = isSolana && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(addr) && addr !== "So11111111111111111111111111111111111111112";
+  // Buying and selling (through Jupiter) for Solana coins with a mint address, and for
+  // exchange-listed coins that have an official Solana version (CoinGecko's "solana" platform)
+  const [cexMint, setCexMint] = useState("");
+  useEffect(() => {
+    setCexMint("");
+    if (chain || !/^[a-z0-9-]{1,80}$/.test(addr)) return;
+    let off = false;
+    fetch(`/api/solana-mint?id=${addr}`)
+      .then((r) => r.json())
+      .then((d) => {
+        if (!off && d?.mint) setCexMint(d.mint);
+      })
+      .catch(() => {});
+    return () => {
+      off = true;
+    };
+  }, [addr, chain]);
+  const tradeMint = isSolana ? addr : cexMint;
+  const tradable = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(tradeMint) && tradeMint !== "So11111111111111111111111111111111111111112";
   const [wide, setWide] = useState(false); // the side column sits next to the chart
   useEffect(() => {
     const mq = window.matchMedia("(min-width: 1280px)");
@@ -462,13 +479,13 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
               )}
             </section>
 
-            {tradable && !wide && <TradePanel mint={addr} symbol={sym} priceUsd={price} />}
+            {tradable && !wide && <TradePanel mint={tradeMint} symbol={sym} priceUsd={price} solanaVersion={!isSolana} />}
             <LiveTradesList mint={addr} pair={activePool} symbol={sym} isSolana={isSolana} network={otherChain ? gtNet : ""} chain={chain} />
           </div>
 
           {/* Right: real-data panels */}
           <div className="space-y-4">
-            {tradable && wide && <TradePanel mint={addr} symbol={sym} priceUsd={price} />}
+            {tradable && wide && <TradePanel mint={tradeMint} symbol={sym} priceUsd={price} solanaVersion={!isSolana} />}
             {windows.length > 0 && (
             <Card icon={Activity} title="Buy / sell pressure" right={<span className="text-[9px] text-emerald-200/40 font-mono">DexScreener · main pool</span>}>
               {(
