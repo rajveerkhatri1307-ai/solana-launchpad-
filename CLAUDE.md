@@ -188,7 +188,8 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   every transaction is simulated; the wallet shows its own preview.
 - Before any buy (market or limit) `sellRoute()` in `jupiterSwap.js` checks Jupiter can sell the coins back (Swap API, then
   Ultra; cached 60 s). When Jupiter says there's no route, buying is blocked (`NO_SELL_MSG`): pump.fun "Mayhem mode" curves
-  can hold ~0 real SOL, so they can be bought but not sold anywhere. A busy API counts as "unknown" and doesn't block.
+  can hold ~0 real SOL, so they can be bought but not sold anywhere. Such coins stay listed but `TradePanel` shows no trade box
+  (a notice instead; `canTrade`: 0.01 SOL buy quote, then `sellRoute`). A busy API counts as "unknown" and doesn't block.
 - Exchange coins (CoinGecko ids, Big Market Cap) trade their official Solana token when CoinGecko lists one:
   `/api/solana-mint?id=` (CoinGecko `coins/list?include_platform=true`, cached 12 h in memory and a temp file); the panel says
   it trades the Solana version. Coins with no Solana version (BTC, ETH, XRP…) have no trade box.

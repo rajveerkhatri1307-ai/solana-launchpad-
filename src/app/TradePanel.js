@@ -52,7 +52,52 @@ const rawToUi = (raw, dec) => Number(raw) / 10 ** dec;
 const clean = (v) => v.replace(/[^0-9.]/g, "").replace(/(\..*)\./g, "$1");
 const dec9 = (n) => (Number.isFinite(n) && n > 0 ? n.toFixed(9).replace(/\.?0+$/, "") : "");
 
-export default function TradePanel({ mint, symbol, priceUsd = 0, solanaVersion = false }) {
+// Coins no market can buy back (pump.fun "Mayhem mode" curves with no real SOL, tokens Jupiter
+// won't trade) stay listed with their real figures, but get no buy or sell box: buying them
+// would trap the visitor's money. Checked once per coin (Jupiter), before the box is shown.
+const TRADE_CHECK = new Map(); // mint -> "yes" | "no" | "unknown"
+async function canTrade(mint) {
+  if (TRADE_CHECK.has(mint)) return TRADE_CHECK.get(mint);
+  let coins = "1000000";
+  try {
+    const r = await fetch(`https://lite-api.jup.ag/swap/v1/quote?inputMint=${SOL_MINT}&outputMint=${mint}&amount=10000000&slippageBps=150`, { cache: "no-store", signal: AbortSignal.timeout(12000) });
+    const d = await r.json().catch(() => null);
+    if (Number(d?.outAmount) > 0) coins = String(d.outAmount);
+  } catch {}
+  const v = await sellRoute(mint, coins);
+  if (v !== "unknown") TRADE_CHECK.set(mint, v);
+  return v;
+}
+
+export default function TradePanel(props) {
+  const { mint } = props;
+  const [check, setCheck] = useState(() => TRADE_CHECK.get(mint) || "unknown");
+  useEffect(() => {
+    let off = false;
+    setCheck(TRADE_CHECK.get(mint) || "unknown");
+    canTrade(mint).then((v) => !off && setCheck(v)).catch(() => {});
+    return () => {
+      off = true;
+    };
+  }, [mint]);
+  if (check === "no") {
+    return (
+      <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-100 flex items-start gap-2">
+        <AlertTriangle className="w-4 h-4 mt-px shrink-0 text-amber-300" />
+        <div>
+          <p className="font-black text-amber-200 mb-0.5">Buying and selling is off for this coin</p>
+          <p className="leading-snug">
+            No market can buy this coin back right now (Jupiter finds no sell route), so anyone who buys it couldn&apos;t sell.
+            Its price, chart and details above are real.
+          </p>
+        </div>
+      </div>
+    );
+  }
+  return <TradeBox {...props} />;
+}
+
+function TradeBox({ mint, symbol, priceUsd = 0, solanaVersion = false }) {
   const { connection } = useConnection();
   const wallet = useWallet();
   const { setVisible } = useWalletModal();
