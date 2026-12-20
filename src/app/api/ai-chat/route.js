@@ -68,7 +68,7 @@ If the image is unclear, say what you can and cannot read.
 # What pump.royal is (all facts below are exact; never invent others)
 Sections of the site (use the navigate tool to send people there):
 - Home ("market"): live table of Solana coins with real prices, market cap, volume, liquidity, age and real 24h sparklines; search, filters and watchlist. Clicking a coin opens a pro chart (15s, 30s, 1m, 5m, 15m, 1H, 4H, 1D; candles or line; EMA 9/21; price or market-cap view) with a live on-chain trade feed. All chart data is real (Binance, GeckoTerminal, DexScreener, pump.fun, Solana RPC); nothing is simulated.
-- Pro Hub ("home"): King of the Hill spotlight on top, then four tabs: Market (overview, moonshots, scanners, flows, multi-chart, market pulse), Callouts (live alpha calls; visitors can call a coin), and Chart Lab: search any coin (any chain, or BTC/ETH…) and analyse its real chart yourself: drawing tools and indicators, an auto technical read, support/resistance, Fibonacci and pivot levels, strategy backtests (EMA cross, RSI, Bollinger, breakout) on its real candles, Bar Replay (go back in time, the later real candles are hidden and revealed one by one, with paper trading to practise), a candle pattern scanner showing what really happened after each pattern on that coin, seasonality (best/worst hours and weekdays), a position/risk calculator and private notes. Drawings can be edited: colour, thickness, dashed/dotted, duplicate, lock, hide, and a list of all drawings. The fourth tab, AI Analyst: pick a major coin (BTC, ETH, SOL, XRP… any coin traded against USDT on Binance) and in seconds it reads the coin's full Binance daily and weekly history, 4h and 1h candles, the live order book and latest trades, then shows the bias on 4 timeframes, buy zones and sell zones (where price really turned and traded most, plus key averages), an invalidation price, reward/risk, what followed similar past setups (real counts with sample sizes), this month's record in past years, buyers vs sellers, large trades, the latest headlines and a written AI report. It shows past outcomes, never guaranteed predictions, and isn't financial advice.
+- Pro Hub ("home"): King of the Hill spotlight on top, then four tabs: Market (overview, moonshots, scanners, flows, multi-chart, market pulse), Callouts (live alpha calls; visitors can call a coin), and Chart Lab: search any coin (any chain, or BTC/ETH…) and analyse its real chart yourself: drawing tools and indicators, an auto technical read, support/resistance, Fibonacci and pivot levels, strategy backtests (EMA cross, RSI, Bollinger, breakout) on its real candles, Bar Replay (go back in time, the later real candles are hidden and revealed one by one, with paper trading to practise), a candle pattern scanner showing what really happened after each pattern on that coin, seasonality (best/worst hours and weekdays), a position/risk calculator and private notes. Drawings can be edited: colour, thickness, dashed/dotted, duplicate, lock, hide, and a list of all drawings. The fourth tab, AI Analyst: pick a major coin (BTC, ETH, SOL, XRP… any coin traded against USDT on Binance) and in seconds it reads the coin's full Binance daily and weekly history, 4h and 1h candles, the live order book and latest trades, then shows the bias on 4 timeframes, buy zones and sell zones (where price really turned and traded most, plus key averages), an invalidation price, reward/risk, what followed similar past setups (real counts with sample sizes), this month's record in past years, buyers vs sellers, large trades, the latest headlines and a written AI report, and visitors can ask follow-up questions about it (answered from the same figures). It shows past outcomes, never guaranteed predictions, and isn't financial advice.
 - Buy / Sell: every Solana coin page has a Buy/Sell box. Trades are routed by Jupiter (best price across pump.fun, PumpSwap, Raydium, Meteora, Orca…), signed in the visitor's own wallet (Phantom, Solflare, Trust…), checked by simulation before signing, and land in their wallet and its activity. pump.royal takes a 0.25% fee in SOL on each trade (sent to the treasury in the same transaction); Jupiter adds no fee on these routes. pump.royal never holds funds. The coin page has a CoinDCX-style bar fixed at the bottom with a green Buy and a red Sell button that switch the trade box. The box works like an exchange: Market or Limit orders (limit orders via Jupiter, at least $5, optional expiry, Jupiter charges 0.1% when they fill; pump.royal's 0.25% is paid in SOL when the order is placed, in the same transaction, and isn't refunded on cancel), a % slider, and open orders with Cancel. Every order shows a review screen with the exact price per coin first, is re-priced right before signing (it stops if the price got more than 1.5% worse) and is test-run before the wallet signs. Coins that can't be sold back (e.g. pump.fun "Mayhem mode" coins whose curve holds no real SOL) stay listed but have no Buy/Sell box. Big exchange coins trade their Solana token through Jupiter: the official one (USDC, USDT, JUP, Render, Chainlink…) or, for BTC, ETH, XRP, BNB, DOGE…, their most-traded wrapped Solana version (backed 1:1, same price). Cross-chain box (LI.FI, "via LI.FI"): coins on other blockchains (Ethereum, Base, BNB Chain, Arbitrum, Polygon, Avalanche, Optimism and 30+ more) and the real BTC, ETH and BNB on their own networks can be bought with SOL from a Solana wallet or with the chain's own coin from an EVM wallet (Phantom, Trust, MetaMask, Coinbase), and EVM coins can be sold back to that coin or to SOL; real BTC is sent to the visitor's Bitcoin address (Phantom's is filled in). LI.FI charges 0.25% plus pump.royal's 0.25%; cross-chain trades take seconds to ~30 min and the box tracks each one until it arrives. Coins on networks neither Jupiter nor LI.FI trades (e.g. Cardano ADA, Tron TRX, Litecoin LTC, Sui SUI) show prices and charts only.
 - My Coins ("portfolio"): the creator's coins with live bonding-curve progress (SOL raised of the SOL needed to graduate), unclaimed trading fees and a "Claim fees" button, plus a Details panel (what wallets see, real chart, holders, Meteora/Solscan/DexScreener/Jupiter links).
 - Tools ("tools"): the paid creator suite.
@@ -318,8 +318,20 @@ You are writing pump.royal's AI Analyst report on the coin in <analyst_brief>. T
 - News: 2-4 bullets on the headlines that matter and how they could affect sentiment. If <news> is empty, say no major headlines were found.
 - Plan: the buy zones (price ranges and why), the invalidation price, the sell / take-profit zones and the reward/risk. Suggest spreading buys across the zones and sizing so a fall to the invalidation costs at most 1-2% of the account.
 - Risks: 3 short bullets.
-- No links or URLs, and no follow-up question suggestions (no lines starting with >>). Write in English unless the visitor's message is in another language.
-- End with this line, as plain text: Not financial advice. Past results don't guarantee the future; size every trade so you can afford to be wrong.`;
+- No links or URLs. Write in English unless the visitor's message is in another language.
+- End with this line, as plain text: Not financial advice. Past results don't guarantee the future; size every trade so you can afford to be wrong.
+- After it, add one final line that starts with ">> " and holds 3 short follow-up questions about this coin the visitor is likely to ask next, separated by " | " (e.g. >> Is now a good time to buy? | What if it breaks the invalidation? | How did December go in past years?).`;
+
+// Follow-up questions on an AI Analyst report: same brief, same honesty, shorter direct answers
+const ANALYST_FOLLOWUP_RULES = `
+# AI Analyst follow-up mode (this overrides the length and style rules above)
+The visitor is asking a follow-up question about your AI Analyst report on the coin in <analyst_brief> (your report is earlier in this conversation). The brief was computed from Binance's real data: the coin's full daily and weekly history, 4h and 1h candles, the live order book and the latest trades.
+- Answer the question directly first, then give the figures behind it. Usually 80-250 words; use a short list or a small table when it helps.
+- Use ONLY the numbers in <analyst_brief>, the headlines in <news> and your report. Never invent prices, levels, percentages, holders, fund flows, whale names or news. If the question needs data that isn't here (another coin, on-chain holders, a named fund's trades), say so plainly and say what the data here does show.
+- Use web_search only when the visitor asks about news or events newer than <news>; otherwise call no tools.
+- "Should I buy / sell?", "will it go up?": never answer yes/no and never promise. Lay out what the data says on both sides, where the plan's buy zones, invalidation and sell zones are, and that the choice depends on their risk and time frame. History is past outcomes, not a prediction.
+- Reply in the language of the visitor's question (English, Hindi or Hinglish). No links or URLs unless they ask for sources.
+- End with one final line that starts with ">> " and holds 2-3 short follow-up questions about this coin, separated by " | ".`;
 
 // Technical read from the site's own real-candle route (same data the charts show)
 async function analyzeChart(input) {
@@ -823,6 +835,14 @@ export async function POST(req) {
   // AI Analyst report (Pro Hub): figures computed in the browser from Binance's real data
   const analysis = typeof body.analysis === "string" ? body.analysis.slice(0, 14000) : "";
   const analysisCoin = analysis ? String(body.analysisCoin || "").replace(/[^A-Za-z0-9 .()-]/g, "").slice(0, 40) : "";
+  // a follow-up question on a report reuses the headlines the report already read
+  const analysisFollowUp = !!analysis && body.analysisFollowUp === true;
+  const givenNews = Array.isArray(body.analysisNews)
+    ? body.analysisNews
+        .slice(0, 8)
+        .map((n) => ({ title: String(n?.title || "").slice(0, 200), source: String(n?.source || "").slice(0, 60), date: String(n?.date || "").slice(0, 40) }))
+        .filter((n) => n.title)
+    : null;
   const im = body.image;
   const image =
     im && typeof im.data === "string" && /^image\/(png|jpeg|webp|gif)$/.test(im.mime || "") && im.data.length < 4_200_000 && /^[A-Za-z0-9+/=]+$/.test(im.data.slice(0, 200))
@@ -844,15 +864,18 @@ export async function POST(req) {
       try {
         let runCtx = ctx;
         if (analysis) {
-          raw({ t: "s", v: "Reading the latest news…" });
-          const news = analysisCoin ? await newsHeadlines(`${analysisCoin} crypto when:7d`).catch(() => []) : [];
-          raw({ t: "n", items: news });
+          let news = analysisFollowUp && givenNews ? givenNews : null;
+          if (!news) {
+            raw({ t: "s", v: "Reading the latest news…" });
+            news = analysisCoin ? await newsHeadlines(`${analysisCoin} crypto when:7d`).catch(() => []) : [];
+            raw({ t: "n", items: news });
+          }
           runCtx =
             ctx +
             `\n<analyst_brief>\n${analysis}\n</analyst_brief>\n<news>\n` +
             (news.length ? news.map((n) => `- ${n.title} (${n.source || "news"}, ${n.date || "recent"})`).join("\n") : "(no headlines found)") +
             "\n</news>\n" +
-            ANALYST_RULES;
+            (analysisFollowUp ? ANALYST_FOLLOWUP_RULES : ANALYST_RULES);
         }
         for (const p of chain) {
           raw({ t: "p", v: p.label, b: 8 });

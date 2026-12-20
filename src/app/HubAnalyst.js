@@ -5,7 +5,7 @@
 // writes them up. Every number shown is computed from that real data; history is shown as past
 // outcomes with sample sizes, never as a promise.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Brain, Search, Loader2, Check, Sparkles, ShieldAlert, Target, History, Activity, Newspaper, Calculator, Database, TrendingUp, TrendingDown, Minus } from "lucide-react";
+import { Brain, Search, Loader2, Check, Sparkles, ShieldAlert, Target, History, Activity, Newspaper, Calculator, Database, TrendingUp, TrendingDown, Minus, MessageCircle, Send } from "lucide-react";
 import MiniCandleChart from "./MiniCandleChart";
 import { Markdown } from "./LaunchCopilot";
 import { collect, analyse, brief, usd, monthName } from "./aiAnalyst";
@@ -52,6 +52,52 @@ const num = (n) => Number(n || 0).toLocaleString("en-US");
 // the last report stays while the visitor moves between hub tabs
 let lastReport = null;
 
+// The AI ends its answers with ">> q1 | q2 | q3": shown as tappable follow-up questions, not as text
+function splitFollow(text) {
+  const sug = [];
+  const body = String(text || "")
+    .split("\n")
+    .filter((l) => {
+      const t = l.trim();
+      if (t === ">" || t.startsWith(">>")) {
+        sug.push(...t.replace(/^>+\s*/, "").split("|").map((x) => x.trim()).filter((x) => x.length > 2 && x.length < 120));
+        return false;
+      }
+      return true;
+    })
+    .join("\n")
+    .trim();
+  return { body, sug: sug.slice(0, 3) };
+}
+
+// POST to the site's AI and hand each streamed event to `on`; { off } when the AI can't answer
+async function streamAI(body, signal, on) {
+  const res = await fetch("/api/ai-chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal });
+  const type = res.headers.get("content-type") || "";
+  if (!res.ok || !type.includes("ndjson")) {
+    const j = await res.json().catch(() => ({}));
+    return { off: j.limited ? j.reply : j.nokey ? "The AI writer isn't switched on for this site yet." : "The AI writer is unavailable right now." };
+  }
+  const reader = res.body.getReader();
+  const dec = new TextDecoder();
+  let buf = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    let nl;
+    while ((nl = buf.indexOf("\n")) >= 0) {
+      const line = buf.slice(0, nl).trim();
+      buf = buf.slice(nl + 1);
+      if (!line) continue;
+      try {
+        on(JSON.parse(line));
+      } catch {}
+    }
+  }
+  return {};
+}
+
 function Card({ icon: Icon, title, right, children, className = "" }) {
   return (
     <section className={`bg-[#07110c] border border-emerald-900/60 rounded-2xl p-3 sm:p-4 ${className}`}>
@@ -90,20 +136,126 @@ function Stat({ label, value, sub, cls = "text-white" }) {
   );
 }
 
+function FollowUps({ rep, asking, ask, value, setValue }) {
+  const chat = rep.chat || [];
+  const lastDone = [...chat].reverse().find((c) => c.state === "done");
+  const fromAI = splitFollow(lastDone ? lastDone.a : rep.ai).sug;
+  const defaults = [
+    `Is now a good time to buy ${rep.sym}?`,
+    rep.a.stop ? `What if ${rep.sym} falls below ${fmt(rep.a.stop)}?` : null,
+    "Explain the history numbers simply",
+    "Explain this report in Hindi",
+  ].filter(Boolean);
+  // "Is now a good time to buy?" and "…to buy BTC?" are the same question
+  const key = (q) => q.toLowerCase().split(rep.sym.toLowerCase()).join("").split(rep.name.toLowerCase()).join("").replace(/[^a-z\u0900-\u097f]/g, "");
+  const asked = new Set(chat.map((c) => key(c.q)));
+  const chips = [...fromAI, ...defaults].filter((q, i, all) => all.findIndex((x) => key(x) === key(q)) === i && !asked.has(key(q))).slice(0, 4);
+  return (
+    <div className="mt-4 pt-3 border-t border-emerald-900/60">
+      <p className="flex items-center gap-1.5 text-[11px] font-black text-emerald-300 uppercase tracking-wide mb-2">
+        <MessageCircle className="w-3.5 h-3.5" /> Ask the analyst about {rep.name}
+      </p>
+
+      {chat.length > 0 && (
+        <div className="space-y-3 mb-3">
+          {chat.map((c, i) => (
+            <div key={i} className="space-y-1.5">
+              <div className="flex justify-end">
+                <p className="max-w-[85%] bg-emerald-500/15 border border-emerald-600/40 text-white rounded-2xl rounded-br-md px-3 py-1.5 text-[12.5px]">{c.q}</p>
+              </div>
+              <div className="flex gap-2">
+                <div className="w-6 h-6 shrink-0 rounded-lg bg-gradient-to-br from-emerald-400 to-cyan-500 flex items-center justify-center">
+                  <Brain className="w-3.5 h-3.5 text-black" />
+                </div>
+                <div className="min-w-0 flex-1 text-[12.5px] sm:text-[13px] text-emerald-50/90 leading-relaxed">
+                  {c.state === "loading" ? (
+                    <p className="flex items-center gap-2 text-emerald-200/70">
+                      <Loader2 className="w-4 h-4 animate-spin" /> Thinking it through with {rep.sym}'s figures…
+                    </p>
+                  ) : (
+                    <Markdown text={splitFollow(c.a).body} />
+                  )}
+                  {c.state === "streaming" && <span className="inline-block w-2 h-4 bg-emerald-400 align-middle animate-pulse" />}
+                  {c.provider && c.state === "done" && <p className="text-[10px] text-emerald-100/35 mt-1">answered by {c.provider}</p>}
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {!asking && chips.length > 0 && (
+        <div className="flex flex-wrap gap-1.5 mb-2">
+          {chips.map((q) => (
+            <button
+              key={q}
+              type="button"
+              onClick={() => ask(q)}
+              className="text-left px-2.5 py-1.5 rounded-xl text-[11.5px] font-bold bg-black/30 border border-emerald-800/60 text-emerald-200 hover:border-emerald-500 hover:text-white transition"
+            >
+              {q}
+            </button>
+          ))}
+        </div>
+      )}
+
+      <form
+        className="flex gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          ask(value);
+        }}
+      >
+        <input
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          maxLength={500}
+          placeholder={`Ask anything about ${rep.sym}: levels, timing, risk…`}
+          aria-label="Follow-up question"
+          className="flex-1 min-w-0 bg-black/40 border border-emerald-800/70 rounded-xl px-3 py-2.5 text-[13px] text-white placeholder:text-emerald-100/35 outline-none focus:border-emerald-500"
+        />
+        <button type="submit" disabled={asking || !value.trim()} aria-label="Ask" className="shrink-0 flex items-center gap-1.5 px-3.5 rounded-xl bg-emerald-500 text-black font-black text-sm disabled:opacity-50">
+          {asking ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+          <span className="hidden sm:inline">Ask</span>
+        </button>
+      </form>
+    </div>
+  );
+}
+
 export default function HubAnalyst() {
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [steps, setSteps] = useState({});
   const [err, setErr] = useState("");
-  const [rep, setRep] = useState(lastReport);
+  // coming back to the tab: anything that was still being written when the visitor left can't resume
+  const [rep, setRep] = useState(() => {
+    if (!lastReport) return null;
+    const r = lastReport;
+    const busyNow = r.aiState === "loading" || r.aiState === "streaming";
+    return {
+      ...r,
+      aiState: busyNow ? (r.ai ? "done" : "off") : r.aiState,
+      ai: busyNow && !r.ai ? "The write-up stopped when you left this tab. Run the analysis again for a fresh report." : r.ai,
+      chat: (r.chat || []).filter((c) => c.state === "done" || c.state === "off"),
+    };
+  });
   const [account, setAccount] = useState("1000");
   const [riskPct, setRiskPct] = useState("1");
   const abortRef = useRef(null);
+  const followAbort = useRef(null);
+  const [followQ, setFollowQ] = useState("");
 
   useEffect(() => {
     lastReport = rep;
   }, [rep]);
-  useEffect(() => () => abortRef.current?.abort(), []);
+  useEffect(
+    () => () => {
+      abortRef.current?.abort();
+      followAbort.current?.abort();
+    },
+    []
+  );
 
   const step = (id, label, done) => setSteps((s) => ({ ...s, [id]: { label, done: !!done } }));
 
@@ -111,6 +263,7 @@ export default function HubAnalyst() {
     const sym = String(raw || "").toUpperCase().replace(/USDT$/, "").replace(/[^A-Z0-9]/g, "").slice(0, 12);
     if (!sym || busy) return;
     abortRef.current?.abort();
+    followAbort.current?.abort();
     setBusy(true);
     setErr("");
     setSteps({});
@@ -123,7 +276,7 @@ export default function HubAnalyst() {
       const a = analyse(data);
       const name = NAME[sym] || sym;
       step("compute", `Checked ${num(a.analogs?.count || 0)} similar past setups, ${a.buyZones.length + a.sellZones.length} price zones`, true);
-      const report = { sym, name, a, ai: "", aiState: "loading", provider: "", news: null, at: Date.now() };
+      const report = { sym, name, a, ai: "", aiState: "loading", provider: "", news: null, chat: [], at: Date.now() };
       setRep(report);
       setBusy(false);
       writeUp(report);
@@ -140,42 +293,15 @@ export default function HubAnalyst() {
     const patch = (fn) => setRep((r) => (r && r.at === report.at ? { ...r, ...fn(r) } : r));
     step("ai", "Reading the latest news and writing the report…");
     try {
-      const res = await fetch("/api/ai-chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+      const out = await streamAI(
+        {
           messages: [{ role: "user", text: `Write the full AI Analyst report for ${report.name} (${report.sym}).` }],
           context: { section: "hub", focus: `${report.name} (${report.sym}) in the Pro Hub AI Analyst` },
           analysis: brief(report.a, report.name, fmt),
           analysisCoin: report.name,
-        }),
-        signal: ctrl.signal,
-      });
-      const type = res.headers.get("content-type") || "";
-      if (!res.ok || !type.includes("ndjson")) {
-        const j = await res.json().catch(() => ({}));
-        patch(() => ({ aiState: "off", ai: j.limited ? j.reply : j.nokey ? "The AI writer isn't switched on for this site yet." : "The AI writer is unavailable right now." }));
-        step("ai", "AI write-up unavailable; every figure above is complete", true);
-        return;
-      }
-      const reader = res.body.getReader();
-      const dec = new TextDecoder();
-      let buf = "";
-      for (;;) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buf += dec.decode(value, { stream: true });
-        let nl;
-        while ((nl = buf.indexOf("\n")) >= 0) {
-          const line = buf.slice(0, nl).trim();
-          buf = buf.slice(nl + 1);
-          if (!line) continue;
-          let ev;
-          try {
-            ev = JSON.parse(line);
-          } catch {
-            continue;
-          }
+        },
+        ctrl.signal,
+        (ev) => {
           if (ev.t === "d") patch((r) => ({ ai: r.ai + ev.v, aiState: "streaming" }));
           else if (ev.t === "p") patch(() => ({ provider: ev.v }));
           else if (ev.t === "n") {
@@ -183,6 +309,11 @@ export default function HubAnalyst() {
             step("ai", `Read ${ev.items?.length || 0} latest headlines; writing the report…`);
           } else if (ev.t === "e") patch((r) => ({ aiState: r.ai ? "done" : "off", ai: r.ai ? r.ai + `\n\n${ev.v}` : ev.v }));
         }
+      );
+      if (out.off) {
+        patch(() => ({ aiState: "off", ai: out.off }));
+        step("ai", "AI write-up unavailable; every figure above is complete", true);
+        return;
       }
       patch((r) => ({ aiState: r.aiState === "off" ? "off" : "done", ai: (r.ai || "").trim() }));
       step("ai", "Report written", true);
@@ -190,6 +321,55 @@ export default function HubAnalyst() {
       if (e?.name === "AbortError") return;
       patch((r) => ({ aiState: r.ai ? "done" : "off", ai: r.ai || "Connection lost while writing. Every figure above is complete." }));
       step("ai", "AI write-up interrupted; every figure above is complete", true);
+    }
+  };
+
+  // Follow-up questions on the report: the AI answers from the same brief, headlines and its report
+  const asking = !!rep?.chat?.some((c) => c.state === "loading" || c.state === "streaming");
+  const ask = async (raw) => {
+    const q = String(raw || "").trim().slice(0, 500);
+    if (!q || !rep || rep.aiState !== "done" || asking) return;
+    const at = rep.at;
+    const idx = (rep.chat || []).length;
+    const history = [
+      { role: "user", text: `Write the full AI Analyst report for ${rep.name} (${rep.sym}).` },
+      { role: "assistant", text: splitFollow(rep.ai).body },
+      ...(rep.chat || [])
+        .filter((c) => c.state === "done" && c.a)
+        .slice(-4)
+        .flatMap((c) => [
+          { role: "user", text: c.q },
+          { role: "assistant", text: splitFollow(c.a).body },
+        ]),
+      { role: "user", text: q },
+    ];
+    setFollowQ("");
+    setRep((r) => (r && r.at === at ? { ...r, chat: [...(r.chat || []), { q, a: "", state: "loading", provider: "" }] } : r));
+    const patchItem = (fn) => setRep((r) => (r && r.at === at ? { ...r, chat: r.chat.map((c, i) => (i === idx ? { ...c, ...fn(c) } : c)) } : r));
+    const ctrl = new AbortController();
+    followAbort.current = ctrl;
+    try {
+      const out = await streamAI(
+        {
+          messages: history,
+          context: { section: "hub", focus: `${rep.name} (${rep.sym}) in the Pro Hub AI Analyst` },
+          analysis: brief(rep.a, rep.name, fmt),
+          analysisCoin: rep.name,
+          analysisFollowUp: true,
+          analysisNews: (rep.news || []).slice(0, 8),
+        },
+        ctrl.signal,
+        (ev) => {
+          if (ev.t === "d") patchItem((c) => ({ a: c.a + ev.v, state: "streaming" }));
+          else if (ev.t === "p") patchItem(() => ({ provider: ev.v }));
+          else if (ev.t === "e") patchItem((c) => ({ a: c.a ? c.a + `\n\n${ev.v}` : ev.v, state: c.a ? "done" : "off" }));
+        }
+      );
+      if (out.off) patchItem(() => ({ a: out.off, state: "off" }));
+      else patchItem((c) => ({ state: c.state === "off" ? "off" : "done", a: (c.a || "").trim() || "No answer came back. Please ask again." }));
+    } catch (e) {
+      if (e?.name === "AbortError") return;
+      patchItem((c) => ({ state: c.a ? "done" : "off", a: c.a || "Connection lost. Please ask again." }));
     }
   };
 
@@ -418,7 +598,7 @@ export default function HubAnalyst() {
               right={rep.provider ? <span className="text-[10px] font-bold text-emerald-100/45">written by {rep.provider}</span> : null}
             >
               <div className="text-[12.5px] sm:text-[13px] text-emerald-50/90 leading-relaxed">
-                {rep.ai ? <Markdown text={rep.ai.split("\n").filter((l) => !l.trim().startsWith(">>")).join("\n")} /> : null}
+                {rep.ai ? <Markdown text={splitFollow(rep.ai).body} /> : null}
                 {rep.aiState === "loading" && (
                   <p className="flex items-center gap-2 text-emerald-200/70">
                     <Loader2 className="w-4 h-4 animate-spin" /> Writing the report from the figures above…
@@ -426,6 +606,10 @@ export default function HubAnalyst() {
                 )}
                 {rep.aiState === "streaming" && <span className="inline-block w-2 h-4 bg-emerald-400 align-middle animate-pulse" />}
               </div>
+
+              {rep.aiState === "done" && (
+                <FollowUps rep={rep} asking={asking} ask={ask} value={followQ} setValue={setFollowQ} />
+              )}
             </Card>
 
             <div className="space-y-3">
