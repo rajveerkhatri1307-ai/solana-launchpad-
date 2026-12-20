@@ -202,6 +202,11 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   ERC-20 approvals (an approval left open by a trade that didn't go through is remembered in `pr_xapprovals_v1`, re-checked on-chain
   on load and offered for cancelling: approve 0), delivery tracked by `/v1/status` (`pr_xtrades_v1`). LI.FI takes 0.25%; a site fee needs
   `NEXT_PUBLIC_LIFI_INTEGRATOR` + `NEXT_PUBLIC_LIFI_FEE` (integrator registered on portal.li.fi with a fee wallet).
+- My Coins starts with My wallet (`WalletHoldings.js`): every token the connected Solana wallet holds (`/api/wallet-tokens?owner=`, read
+  through `withRpc`, both token programs, cached 10 s; the browser's connection is the backup), priced by Jupiter `tokens/v2/search`
+  (max 400 coins), plus the trades made on this site (`pr_trades_v1:<wallet>`, `pr_xtrades_v1`). Coins sold to zero aren't listed.
+- BTC, ETH, BNB… (exchange coins whose Solana token is wrapped): the real-coin cross-chain box comes first; the wrapped Solana
+  version opens from a button under it, so nobody buys the wrapped one thinking it's the real coin.
 - Limit orders: Jupiter's Trigger API (`lite-api.jup.ag/trigger/v1`: `createOrder`, `execute`, `cancelOrder`,
   `getTriggerOrders?user=&orderStatus=active`) in `jupiterLimit.js`. Price in SOL per coin, min $5 per order, optional
   expiry (unix seconds), filled by Jupiter with 0 slippage, Jupiter charges 0.1% on fill, no site fee.

@@ -8,6 +8,7 @@ import { TOKEN_PROGRAM_ID } from "@solana/spl-token";
 import BN from "bn.js";
 import { DynamicBondingCurveClient } from "@meteora-ag/dynamic-bonding-curve-sdk";
 import MyCoinPage, { meteoraLink } from "./MyCoinPage";
+import WalletHoldings from "./WalletHoldings";
 import { CREATOR_SHARE_PCT, GRADUATION_MCAP_USD } from "./curveSettings";
 import { buildClaimPoolFeeTxs } from "./poolFees";
 
@@ -325,6 +326,7 @@ export default function CreatedCoinsPage({ onOpenCreate, onChart }) {
 
   return (
     <div className="space-y-4 text-xs">
+      <WalletHoldings onChart={onChart} />
       <div className="bg-[#08130e] border border-emerald-500/40 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xl">
         <div>
           <h2 className="font-black text-base text-white flex items-center gap-2">

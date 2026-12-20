@@ -148,6 +148,32 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
   }, [addr, chain, sym, coinPrice0 > 0]);
   // Coins on another chain's DEX trade there (or from SOL) through the cross-chain box
   const xTarget = isSolana ? null : chain ? (lifiChainId(chain) ? { chain, token: addr, symbol: sym } : null) : cexTarget;
+  // BTC, ETH, BNB…: the real coin on its own network comes first; the wrapped Solana version is
+  // offered underneath on request, so nobody buys the wrapped one thinking it's the real coin.
+  const realFirst = Boolean(xTarget && !chain && cexWrapped);
+  const [showWrapped, setShowWrapped] = useState(false);
+  const tradeBoxes = () => {
+    const solBox = tradable ? <TradePanel mint={tradeMint} symbol={sym} priceUsd={price} solanaVersion={!isSolana} wrapped={cexWrapped} /> : null;
+    const realBox = xTarget ? <CrossChainPanel target={xTarget} priceUsd={price} heading={chain ? "" : `Real ${sym} on its own network`} /> : null;
+    if (!realFirst) return <>{solBox}{realBox}</>;
+    return (
+      <>
+        {realBox}
+        {solBox && (
+          <div className="space-y-2">
+            <button
+              type="button"
+              onClick={() => setShowWrapped((v) => !v)}
+              className="w-full text-left text-[11px] font-bold text-emerald-200/80 bg-[#08130e] border border-emerald-900/60 rounded-xl px-3 py-2"
+            >
+              {showWrapped ? "▾" : "▸"} Or buy wrapped {sym} on Solana instead (a Solana token backed 1:1 by real {sym}, lands in your Solana wallet)
+            </button>
+            {showWrapped && solBox}
+          </div>
+        )}
+      </>
+    );
+  };
   const tradeMint = isSolana ? addr : cexMint;
   const tradable = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(tradeMint) && tradeMint !== "So11111111111111111111111111111111111111112";
   const [wide, setWide] = useState(false); // the side column sits next to the chart
@@ -504,15 +530,13 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
               )}
             </section>
 
-            {tradable && !wide && <TradePanel mint={tradeMint} symbol={sym} priceUsd={price} solanaVersion={!isSolana} wrapped={cexWrapped} />}
-            {xTarget && !wide && <CrossChainPanel target={xTarget} priceUsd={price} heading={chain ? "" : `Real ${sym} on its own network`} />}
+            {!wide && tradeBoxes()}
             <LiveTradesList mint={addr} pair={activePool} symbol={sym} isSolana={isSolana} network={otherChain ? gtNet : ""} chain={chain} />
           </div>
 
           {/* Right: real-data panels */}
           <div className="space-y-4">
-            {tradable && wide && <TradePanel mint={tradeMint} symbol={sym} priceUsd={price} solanaVersion={!isSolana} wrapped={cexWrapped} />}
-            {xTarget && wide && <CrossChainPanel target={xTarget} priceUsd={price} heading={chain ? "" : `Real ${sym} on its own network`} />}
+            {wide && tradeBoxes()}
             {windows.length > 0 && (
             <Card icon={Activity} title="Buy / sell pressure" right={<span className="text-[9px] text-emerald-200/40 font-mono">DexScreener · main pool</span>}>
               {(
