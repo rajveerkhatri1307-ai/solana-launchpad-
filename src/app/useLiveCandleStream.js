@@ -184,21 +184,36 @@ export function useLiveCandleStream({ addr, symbol, pair, isSolana, onTick }) {
       };
     } else {
       const sym = String(pair || `${symbol}USDT`).toLowerCase();
-      // Binance's trade stream; where stream.binance.com is blocked, its official mirror
+      let lastMsg = 0;
+      let retry = null;
+      // Binance's trade stream; where stream.binance.com is blocked, its official mirror. A dropped
+      // stream (network change, phone asleep, Binance's daily cut) reconnects after a few seconds.
       const connect = (hostIdx) => {
-        if (closed || hostIdx >= BINANCE_WS_HOSTS.length) return;
+        if (closed) return;
+        if (hostIdx >= BINANCE_WS_HOSTS.length) {
+          retry = setTimeout(() => connect(0), 15000);
+          return;
+        }
         let gotData = false;
+        let sock;
         try {
-          ws = new WebSocket(`${BINANCE_WS_HOSTS[hostIdx]}/ws/${sym}@trade`);
+          sock = ws = new WebSocket(`${BINANCE_WS_HOSTS[hostIdx]}/ws/${sym}@trade`);
         } catch {
           connect(hostIdx + 1);
           return;
         }
-        ws.onerror = () => {
-          if (!gotData) connect(hostIdx + 1);
+        sock.onerror = () => {
+          if (!gotData) {
+            sock.onclose = null;
+            connect(hostIdx + 1);
+          }
         };
-        ws.onmessage = (evt) => {
+        sock.onclose = () => {
+          if (!closed && gotData && ws === sock) retry = setTimeout(() => connect(hostIdx), 3000);
+        };
+        sock.onmessage = (evt) => {
           gotData = true;
+          lastMsg = Date.now();
           try {
             const d = JSON.parse(evt.data);
             const p = Number(d?.p || 0);
@@ -210,11 +225,28 @@ export function useLiveCandleStream({ addr, symbol, pair, isSolana, onTick }) {
         };
       };
       connect(0);
+      // Backup: while the stream is silent (blocked network, reconnecting), Binance's REST price
+      // every 2 s keeps the last candle moving with the real price
+      const sym2 = sym.toUpperCase();
+      const poll = setInterval(async () => {
+        if (closed || Date.now() - lastMsg < 4000) return;
+        if (typeof document !== "undefined" && document.hidden) return;
+        const d = await binanceJson(`/api/v3/ticker/price?symbol=${sym2}`, 4000).catch(() => null);
+        const p = Number(d?.price || 0);
+        if (!closed && p > 0 && Date.now() - lastMsg >= 4000 && typeof onTickRef.current === "function") {
+          onTickRef.current({ price: p, volDelta: 0 });
+        }
+      }, 2000);
 
       return () => {
         closed = true;
+        clearInterval(poll);
+        clearTimeout(retry);
         try {
-          if (ws && ws.readyState === WebSocket.OPEN) ws.close();
+          if (ws) {
+            ws.onclose = null;
+            if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) ws.close();
+          }
         } catch {}
       };
     }

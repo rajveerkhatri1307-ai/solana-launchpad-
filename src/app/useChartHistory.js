@@ -234,17 +234,13 @@ export function useChartHistory({
               if (bnSeries.length > 0) {
                 if (typeof setSource === "function") setSource("binance");
                 if (typeof setEffectiveTf === "function") setEffectiveTf(gotSubMin ? tf : tfMeta.bnInt === "1m" ? "1m" : tf);
+                // Binance's own candles are the truth: the fetched last candle (exact open/high/low/close
+                // right now) replaces the shown one. Keeping the shown close froze the chart wherever the
+                // live stream didn't get through. A newer live candle (opened after this fetch) stays.
                 setCandles((prev) => {
                   const lastFetched = bnSeries.at(-1);
-                  const liveSame = prev.find((c) => c.time === lastFetched.time);
-                  if (!liveSame) return bnSeries;
-                  const merged = bnSeries.slice();
-                  merged.splice(merged.length - 1, 1, Object.assign({}, lastFetched, {
-                    close: liveSame.close,
-                    high: Math.max(lastFetched.high, liveSame.high),
-                    low: Math.min(lastFetched.low, liveSame.low),
-                  }));
-                  return merged;
+                  const newer = prev.filter((c) => c.time > lastFetched.time);
+                  return newer.length ? bnSeries.concat(newer) : bnSeries;
                 });
                 setLoadingChart(false);
                 return;

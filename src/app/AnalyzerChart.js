@@ -37,6 +37,7 @@ function smartPrice(v) {
   let sig = Math.round(n * Math.pow(10, zeros + 4));
   if (sig >= 10000) { zeros -= 1; sig = Math.round(sig / 10); } // 0.000099999 rounds up to 0.0001
   const digits = String(sig).slice(0, 4).replace(/0+$/, "") || "0";
+  if (zeros < 0) return formatExactPrice(n); // 0.99996 rounds up to 1
   if (zeros < 4) return "$0." + "0".repeat(zeros) + digits;
   return "$0.0" + String(zeros).split("").map((d) => SUB[d]).join("") + digits;
 }

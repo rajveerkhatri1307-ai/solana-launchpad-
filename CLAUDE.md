@@ -51,6 +51,9 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   and `PriceVerifiedBadge.js` shows when the table was last checked. A pool that opened <24h ago, well after the coin (post-graduation),
   never supplies the coin's 24h gain. `npm run verify:prices [site]` runs the same check from the command line.
 - Live ticks only extend real history: no candle from an empty chart, and no flat candle when the price didn't move.
+- Big coins on Binance: the 20 s history refresh replaces the last candle with Binance's fetched one (keeping the shown close froze the
+  chart wherever the trade stream was blocked). `useLiveCandleStream` reconnects a dropped Binance stream and, while it is silent
+  for 4 s, polls Binance's REST price every 2 s (`binanceJson`), so the chart always moves with the real price.
 - Chart loading (`useChartHistory.js`) is progressive: the browser's GeckoTerminal calls (chart priority, with headroom kept in `gtBrowser.js`'s per-minute window) and the server start at once, pump.fun trades join after 1 s; hovering or touching a table row prefetches its candles (`prefetchChart`); the best real series shown so far is never replaced by a worse one. The last real candles of each coin/pool/timeframe are kept in localStorage (`pr_cndl_v1:`, 6 h) and shown instantly on reopen. `/api/chart-candles` answers from its cache at once and refreshes in the background (stale-while-revalidate, 20 s fresh, 20 min max), and asks GeckoTerminal and pump.fun's trade pages (newest 500 shared by all timeframes for 20 s; a deeper read of up to 3,000 trades runs in the background for 5m+ and is reused for 2 min, joined by transaction id) at the same time.
 - The table's ATH column (pump.fun-style bar) uses pump.fun `ath_market_cap` (`/api/pumpfun-exact`), CoinGecko's ATH for exchange coins, else the
   highest real price on the coin's 24h line (tagged "24h" for coins older than a day). The bar is current market cap / ATH.
