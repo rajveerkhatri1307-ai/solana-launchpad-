@@ -12,6 +12,7 @@ import { curveSeenAt } from "./useSolanaLiveTape";
 const PRICE_FIX_PCT = 1.5; // a shown price this far from the verified one is corrected
 const VERIFIED_POOL = new Map(); // mint -> { pool, t }: the pool the verifier confirmed
 const STALE_DEX = new Map(); // mint -> { price, t }: a DexScreener price real trades showed was behind
+const CONFIRMED = new Map(); // mint -> { price, t }: a price two sources agreed on
 const STATUS = { checkedAt: 0, checked: 0, fixed: 0, verified: 0 };
 let version = 0;
 const listeners = new Set();
@@ -29,9 +30,13 @@ export function verifiedPoolFor(mint) {
 
 // True while DexScreener's price is still where the verifier found it behind the real trades
 // (within 1%: its two views of the pool round differently); once it moves, it is used again
+// Also true for 15 s after two sources agreed on a price more than 3% away (DexScreener's views of
+// one pool can briefly disagree); the verifier checks again within 8 s
 export function isStaleDexPrice(mint, price) {
   const s = STALE_DEX.get(mint);
-  return !!s && Date.now() - s.t < 60000 && Math.abs(Number(price) / s.price - 1) < 0.01 && Math.abs(Number(price) / s.verified - 1) > 0.015;
+  if (s && Date.now() - s.t < 60000 && Math.abs(Number(price) / s.price - 1) < 0.01 && Math.abs(Number(price) / s.verified - 1) > 0.015) return true;
+  const c = CONFIRMED.get(mint);
+  return !!c && Date.now() - c.t < 15000 && Math.abs(Number(price) / c.price - 1) > 0.03;
 }
 
 export function useVerifyStatus() {
@@ -91,6 +96,8 @@ export function usePriceVerifier(rows, onFix) {
           if (!(v?.price > 0)) continue;
           if (v.status === "verified") verified += 1;
           if (v.pool && v.status !== "unverified") VERIFIED_POOL.set(mint, { pool: v.pool, t: Date.now() });
+          if (v.status === "verified") CONFIRMED.set(mint, { price: Number(v.price), t: Date.now() });
+          else CONFIRMED.delete(mint);
           if (v.status === "verified" && v.dexPrice > 0 && v.dexPrice !== v.price) STALE_DEX.set(mint, { price: Number(v.dexPrice), verified: Number(v.price), t: Date.now() });
           else STALE_DEX.delete(mint);
           const now = latest.get(mint) || {};
