@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { isOnScreen } from "./browserSparklines";
+import { verifiedPoolFor, isStaleDexPrice } from "./priceVerifier";
 
 const BASELINE_24H_CACHE = new Map();
 const BASELINE_1H_CACHE = new Map();
@@ -73,6 +74,7 @@ export function useEverySecondPrices(visibleCoins = [], onPriceUpdates) {
 
       try {
         const updates = {};
+        const held = new Set(); // coins whose verified pool wasn't in this answer: keep their verified figures
 
         // 1. Every second: exact live DEX prices for the next 30 coins on the page
         // Two DexScreener views of the same 30 coins: tokens/v1 always covers every coin (one
@@ -134,9 +136,27 @@ export function useEverySecondPrices(visibleCoins = [], onPriceUpdates) {
               imageUrl: pair.info?.imageUrl || "",
             };
           });
-          best.forEach((pair, mint) => {
+          const ms = (v) => (typeof v === "number" ? v : Date.parse(v || "") || 0);
+          const coinBorn = new Map((coinsRef.current || []).map((c) => [c?.baseToken?.address, ms(c?.createdAt)]));
+          best.forEach((pair0, mint) => {
+            // Stick to the pool the verifier confirmed (DexScreener's two views list different pools)
+            let pair = pair0;
+            const vp = verifiedPoolFor(mint);
+            if (vp && pair.pairAddress !== vp) {
+              const exact = pairs.find((x) => x.pairAddress === vp && x.baseToken?.address === mint && Number(x.priceUsd) > 0);
+              if (!exact) return held.add(mint);
+              pair = exact;
+            }
+            // DexScreener still shows the pool price real trades already moved past: keep the verified one
+            if (isStaleDexPrice(mint, pair.priceUsd)) return held.add(mint);
             const p = Number(pair.priceUsd);
-            const growth = computeLiveGrowthRates(mint, p, pair.priceChange?.h24 ?? null, pair.priceChange?.h1 ?? null, true);
+            // A pool that opened less than 24h ago, well after the coin (e.g. its post-graduation
+            // pool), measures "24h" from its own opening price: that is not the coin's 24h change,
+            // so the coin's own figure (from its list) keeps moving with the price instead
+            const opened = Number(pair.pairCreatedAt || 0);
+            const born = coinBorn.get(mint) || 0;
+            const notCoin24h = pair.dexId !== "pumpfun" && opened > 0 && Date.now() - opened < 86400000 && born > 0 && opened - born > 600000;
+            const growth = computeLiveGrowthRates(mint, p, notCoin24h ? null : pair.priceChange?.h24 ?? null, pair.priceChange?.h1 ?? null, true);
             updates[mint] = {
               priceUsd: p,
               h1: growth.h1,
@@ -152,7 +172,7 @@ export function useEverySecondPrices(visibleCoins = [], onPriceUpdates) {
         }
 
         // 2. Every 2nd tick (2.0s) or for any ungraduated Pump.fun mint: sync exact Solana RPC bonding-curve reserves
-        const missingMints = solanaMints.filter((m) => !updates[m]);
+        const missingMints = solanaMints.filter((m) => !updates[m] && !held.has(m));
         const curveCheckMints = missingMints.length > 0 ? missingMints : cycleRef.current % 2 === 0 ? solanaMints.slice(0, 15) : [];
 
         if (curveCheckMints.length > 0) {

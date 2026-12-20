@@ -6,7 +6,8 @@
     "dev": "next dev",
     "prebuild": "node scripts/gen-light-theme.js || echo light theme generator skipped",
     "build": "next build",
-    "start": "next start"
+    "start": "next start",
+    "verify:prices": "node scripts/verify-prices.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",

@@ -12,6 +12,8 @@ import MarketPulseBar from "./MarketPulseBar";
 import KingSpotlight from "./KingSpotlight";
 import CoinTable, { prefetchSparks } from "./CoinTable";
 import CoinGrid from "./CoinGrid";
+import PriceVerifiedBadge from "./PriceVerifiedBadge";
+import { usePriceVerifier } from "./priceVerifier";
 
 const FILTERS = [
   { id: "trending", label: "Trending", icon: Flame },
@@ -82,6 +84,13 @@ export default function MarketTerminal({
     setLiveMap((prev) => ({ ...prev, ...updates }));
   }, []);
   useLiveExchangeStream(handleTicks);
+
+  const earliest = (a, b) => {
+    const t = (v) => (typeof v === "number" ? v : Date.parse(v || "") || 0);
+    const x = t(a), y = t(b);
+    if (x > 0 && y > 0) return x <= y ? a : b;
+    return x > 0 ? a : y > 0 ? b : null;
+  };
 
   const handleSecondTicks = useCallback((updates) => {
     setSecondPriceMap((prev) => {
@@ -329,7 +338,9 @@ export default function MarketTerminal({
         );
         const merged = {
           ...c,
-          createdAt: solTick.createdAt || c.createdAt || null,
+          // the coin's age: the earlier of its list date and its live pool's opening (a graduated
+          // coin's new pool opened after the coin itself)
+          createdAt: earliest(c.createdAt, solTick.createdAt),
           info: { imageUrl: solTick.imageUrl || c.info?.imageUrl || "" },
           priceUsd: solTick.priceUsd,
           priceChange: {
@@ -411,6 +422,10 @@ export default function MarketTerminal({
     }
     return shown;
   }, [pageSlice, secondPriceMap, liveMap, filter, query, shuffleTick]);
+
+  // Every few seconds the shown prices and 24h gains are checked against independent real
+  // sources (/api/verify-prices); any figure they contradict is corrected
+  usePriceVerifier(visible, handleSecondTicks);
 
 
   const formatMoney = (n) => {
@@ -513,6 +528,7 @@ export default function MarketTerminal({
         </div>
       ) : (
         <div>
+          {!query.trim() && <PriceVerifiedBadge />}
           {view === "grid" ? (
             <CoinGrid list={visible} formatMoney={formatMoney} onChart={onChart} watchlist={watchlist} onToggleWatch={onToggleWatch} />
           ) : (
