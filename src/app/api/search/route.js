@@ -194,7 +194,10 @@ export async function GET(request) {
     if (!mint || mint.length < 20 || !(c.priceUsd > 0)) return;
     const k = keyOf(c);
     const prev = map.get(k);
-    if (!prev || liqRank > (prev.liquidity?.usd || 0)) map.set(k, prev ? { ...c, info: { imageUrl: c.info.imageUrl || prev.info.imageUrl } } : c);
+    // A coin with a PumpSwap pool has finished its pump.fun curve: the old curve's frozen price is never used
+    if (prev && prev.dexId === "pumpswap" && c.onCurve) return;
+    const grad = prev?.onCurve && c.dexId === "pumpswap";
+    if (!prev || grad || liqRank > (prev.liquidity?.usd || 0)) map.set(k, prev ? { ...c, info: { imageUrl: c.info.imageUrl || prev.info.imageUrl } } : c);
     else if (!prev.info.imageUrl && c.info.imageUrl) prev.info.imageUrl = c.info.imageUrl;
   };
 

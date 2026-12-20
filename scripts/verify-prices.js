@@ -37,13 +37,14 @@ async function json(url, init) {
       if (!v) continue;
       tally[v.status] = (tally[v.status] || 0) + 1;
       const off = v.priceOffPct;
-      const flag = off != null && Math.abs(off) > 5 && v.status === "verified";
+      // a verified price (two sources agree) may differ by 5%; one source alone by 20%
+      const flag = off != null && ((Math.abs(off) > 5 && v.status === "verified") || (Math.abs(off) > 20 && v.status === "single"));
       if (flag) bad += 1;
       const src = Object.entries(v.sources || {}).map(([k, p]) => `${k} ${p.toPrecision(4)}`).join(", ");
       console.log(`${flag ? "✗" : "✓"} ${String(c.name).slice(0, 14).padEnd(14)} listed ${c.price?.toPrecision(4) ?? "—"}  verified ${v.price?.toPrecision(4) ?? "—"} (${v.status}; ${src})  ${off != null ? `${off > 0 ? "+" : ""}${off}%` : ""}  24h listed ${c.h24 ?? "—"} / source ${v.h24 ?? "—"} (${v.h24Status})`);
     }
   }
-  console.log(`\nChecked ${Object.values(tally).reduce((a, b) => a + b, 0)} listed coins: ${JSON.stringify(tally)}; listed price off >5% from a verified one: ${bad}`);
+  console.log(`\nChecked ${Object.values(tally).reduce((a, b) => a + b, 0)} listed coins: ${JSON.stringify(tally)}; listed price off >5% from a verified one (>20% from a single source): ${bad}`);
   console.log("The table in the browser corrects such rows itself every 8 s (15 s on phones).");
   process.exit(bad ? 1 : 0);
 })().catch((e) => {

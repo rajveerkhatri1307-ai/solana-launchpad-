@@ -1,5 +1,6 @@
 import { observePrices } from "../priceObs";
 import { NextResponse } from "next/server";
+import { applyCurveTruth } from "../curveState";
 import { getSolUsd } from "../solUsd";
 import { curveFigures, isGenuine } from "../../coinQuality";
 
@@ -246,7 +247,7 @@ async function freshList() {
     );
   }
 
-  const list = Array.from(map.values()).filter(isGenuine).sort(
+  const list = (await applyCurveTruth(Array.from(map.values()))).filter(isGenuine).sort(
     (a, b) => Number(b.priceChange?.h24 || 0) - Number(a.priceChange?.h24 || 0)
   );
 

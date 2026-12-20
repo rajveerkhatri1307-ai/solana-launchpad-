@@ -1,6 +1,8 @@
 import { observePrices } from "../priceObs";
 import { NextResponse } from "next/server";
 import { isGenuine } from "../../coinQuality";
+import { betterPool } from "../../pickPool";
+import { finishedCurves, applyCurveTruth } from "../curveState";
 
 export const dynamic = "force-dynamic";
 
@@ -75,6 +77,23 @@ async function freshList() {
   ]);
 
   const map = new Map();
+  // Every pair seen for each coin; the one shown is chosen at the end (pickCand)
+  const cands = new Map();
+  const addCand = (mint, entry) => {
+    const list = cands.get(mint) || [];
+    const i = list.findIndex((x) => x.pairAddress === entry.pairAddress);
+    if (i >= 0) list[i] = entry;
+    else list.push(entry);
+    cands.set(mint, list);
+  };
+  let finished = new Set();
+  const buildMap = () => {
+    map.clear();
+    for (const [mint, list] of cands) {
+      const c = pickCand(list, finished.has(mint));
+      if (c) map.set(mint, c);
+    }
+  };
 
   // 1. Parse all PumpSwap, Pump.fun, Trending, New Daily Pools & Top 24H Gainers
   gtResults.forEach((res) => {
@@ -99,20 +118,19 @@ async function freshList() {
 
       const meta = metaMap.get(baseId);
       const sym = (attr.name || "SOL").split("/").at(0)?.trim() || "SOL";
-      const existing = map.get(mint);
-      if (!existing || liq >= Number(existing.liquidity?.usd || 0)) {
-        map.set(mint, {
+      {
+        addCand(mint, {
           dexId: gtDex === "pump-fun" ? "pumpfun" : gtDex,
           onCurve: gtDex === "pump-fun",
-          pairAddress: attr.address || existing?.pairAddress || mint,
-          createdAt: attr.pool_created_at || existing?.createdAt || null,
+          pairAddress: attr.address || mint,
+          createdAt: attr.pool_created_at || null,
           isPumpMarket: mint.endsWith("pump"),
           baseToken: {
             address: mint,
-            name: (meta?.name || existing?.baseToken?.name || sym).slice(0, 28),
+            name: (meta?.name || sym).slice(0, 28),
             symbol: sym.slice(0, 12),
           },
-          info: { imageUrl: normalizeLogoUrl(meta?.image_url) || existing?.info?.imageUrl || "" },
+          info: { imageUrl: normalizeLogoUrl(meta?.image_url) || "" },
           priceUsd: price,
           priceChange: {
             m5: num(attr.price_change_percentage?.m5),
@@ -141,20 +159,19 @@ async function freshList() {
 
     if (!mint || mint.length < 32 || !(price > 0)) return;
 
-    const existing = map.get(mint);
-    if (!existing || liq >= Number(existing.liquidity?.usd || 0)) {
-      map.set(mint, {
+    {
+      addCand(mint, {
         dexId: p.dexId || null,
         onCurve: p.dexId === "pumpfun",
-        pairAddress: p.pairAddress || existing?.pairAddress || mint,
-        createdAt: p.pairCreatedAt || existing?.createdAt || null,
+        pairAddress: p.pairAddress || mint,
+        createdAt: p.pairCreatedAt || null,
         isPumpMarket: mint.endsWith("pump"),
         baseToken: {
           address: mint,
-          name: (p.baseToken?.name || existing?.baseToken?.name || "SOL").slice(0, 28),
-          symbol: (p.baseToken?.symbol || existing?.baseToken?.symbol || "SOL").slice(0, 12),
+          name: (p.baseToken?.name || "SOL").slice(0, 28),
+          symbol: (p.baseToken?.symbol || "SOL").slice(0, 12),
         },
-        info: { imageUrl: normalizeLogoUrl(p.info?.imageUrl) || existing?.info?.imageUrl || "" },
+        info: { imageUrl: normalizeLogoUrl(p.info?.imageUrl) || "" },
         priceUsd: price,
         priceChange: {
           m5: num(p.priceChange?.m5),
@@ -175,6 +192,8 @@ async function freshList() {
       res.value.pairs.forEach(upsertPair);
     }
   });
+
+  buildMap();
 
   // 3. Batch-verify top gainers + latest boosted & newly profiled Pump.fun tokens via DexScreener
   const preSorted = Array.from(map.values())
@@ -206,7 +225,14 @@ async function freshList() {
     );
   }
 
-  const list = Array.from(map.values()).filter(isGenuine).sort(
+  // pump.fun curves that are finished on-chain: their DexScreener/GeckoTerminal curve pair is frozen at
+  // the pre-graduation price, so those coins are priced from their real pool (looked up when not seen yet)
+  finished = await finishedCurves([...cands].filter(([, l]) => l.some((c) => c.onCurve)).map(([m]) => m));
+  const need = [...finished].filter((m) => !cands.get(m)?.some((c) => !c.onCurve)).slice(0, 25);
+  await Promise.allSettled(need.map(async (m) => (await poolsOf(dexBase, m)).filter((p) => p?.baseToken?.address === m).forEach(upsertPair)));
+
+  buildMap();
+  const list = (await applyCurveTruth(Array.from(map.values()))).filter(isGenuine).sort(
     (a, b) => Number(b.priceChange?.h24 || 0) - Number(a.priceChange?.h24 || 0)
   );
 
@@ -217,6 +243,52 @@ async function freshList() {
   }
 
   return NextResponse.json({ coins: list.length > 0 ? list : GAINERS_CACHE || [] });
+}
+
+// A coin's row uses the pair where it trades right now (pickPool.js rule: most trades in the
+// last hour, then 24h volume). Once a coin has a PumpSwap pool its pump.fun bonding curve is
+// finished: DexScreener/GeckoTerminal keep listing that dead curve at its last price before
+// graduation (often ~10x the real price, with a big "24h gain"), so it is never used then.
+// A pool that opened <24h ago, well after the coin, doesn't give the coin's 24h change.
+// Every pool of one coin (DexScreener token-pairs), cached 2 min
+const POOLS = new Map();
+async function poolsOf(dexBase, mint) {
+  const hit = POOLS.get(mint);
+  if (hit && Date.now() - hit.at < 120000) return hit.pairs;
+  let pairs = [];
+  try {
+    const r = await fetch(`${dexBase}/token-pairs/v1/solana/${mint}`, { cache: "no-store", signal: AbortSignal.timeout(8000) });
+    if (r.ok) pairs = (await r.json()) || [];
+  } catch {}
+  if (!Array.isArray(pairs)) pairs = [];
+  if (POOLS.size > 3000) POOLS.clear();
+  POOLS.set(mint, { at: Date.now(), pairs });
+  return pairs;
+}
+
+function pickCand(list, curveDone = false) {
+  if (!list?.length) return null;
+  const graduated = curveDone || list.some((c) => c.dexId === "pumpswap");
+  let pool = graduated ? list.filter((c) => !c.onCurve) : list;
+  if (!pool.length) return null;
+  const usable = pool.filter((c) => c.onCurve || Number(c.liquidity?.usd || 0) >= 500);
+  if (usable.length) pool = usable;
+  let best = pool[0];
+  for (const c of pool) if (betterPool(c, best)) best = c;
+  const t = (x) => (x == null ? NaN : typeof x === "number" ? x : Date.parse(x));
+  const first = Math.min(...list.map((c) => t(c.createdAt)).filter(Number.isFinite));
+  const opened = t(best.createdAt);
+  const out = { ...best, info: { ...best.info, imageUrl: best.info?.imageUrl || list.find((c) => c.info?.imageUrl)?.info.imageUrl || "" } };
+  if (Number.isFinite(first) && Number.isFinite(opened) && opened - first > 10 * 60000) {
+    out.createdAt = list.find((c) => t(c.createdAt) === first).createdAt;
+    const age = Date.now() - opened;
+    const pc = { ...best.priceChange };
+    if (age < 24 * 3600000) pc.h24 = null;
+    if (age < 6 * 3600000) pc.h6 = null;
+    if (age < 3600000) pc.h1 = null;
+    out.priceChange = pc;
+  }
+  return out;
 }
 
 // Stale-while-revalidate: visitors always get the last list at once; a refresh runs in the

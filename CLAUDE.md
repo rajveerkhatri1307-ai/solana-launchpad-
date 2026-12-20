@@ -65,6 +65,13 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   compute "gain since launch" as a 24h change. `src/app/coinQuality.js` (`isGenuine`) hides coins
   whose market cap isn't backed by liquidity/trading, and 1000%+ gains that trading didn't drive.
   GeckoTerminal no longer sorts pools by price change (only `h24_volume_usd_desc`, `h24_tx_count_desc`).
+- Graduated pump.fun coins: DexScreener and GeckoTerminal keep listing the finished curve pair (its address is the curve account)
+  frozen at the pre-graduation price, often ~10x the real price with a big fake "24h gain". `api/curveState.js` reads curve
+  accounts on-chain (`complete` flag, reserves; 100 per RPC call): `/api/pumpfun-live` picks each coin's pair from every pair
+  seen (`pickCand`: never a finished curve, then the `pickPool.js` rule) and looks up the real pools of finished coins, and both
+  coin-list routes run `applyCurveTruth` (finished-curve rows dropped, live SOL curves priced from their reserves with % changes
+  re-based, and `gateByAge`: a window longer than the pool's life is null). `npm run verify:prices` flags >5% off a verified
+  price and >20% off a single source.
 - Bonding-curve coins (DexScreener `dexId: "pumpfun"`, GeckoTerminal dex `pump-fun`) are reported with $0
   liquidity; tag them `onCurve` so `isGenuine` doesn't hide them (most 1000%+ runners are on the curve).
   `browserDiscovery.js` adds GeckoTerminal trending/new pools fetched by each visitor's browser, then sweeps
