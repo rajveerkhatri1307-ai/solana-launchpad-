@@ -384,6 +384,8 @@ export function usd(n) {
 const MONTH = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 export const monthName = (m) => MONTH[m];
 
+const first0 = (a, fmt) => (a.buyZones[0] ? fmt(a.buyZones[0].lo) : "n/a");
+
 // Compact brief for the AI writer: only the computed figures, so it can't invent any
 export function brief(a, name, fmt) {
   const f = (x, d = 1) => (x == null || !Number.isFinite(x) ? "n/a" : x.toFixed(d));
@@ -401,7 +403,7 @@ export function brief(a, name, fmt) {
     `Daily ATR ${fmt(a.atrD)} (${f(a.atrPct, 2)}% a day); 30-day annualised volatility ${f(a.vol30, 0)}%.`,
     `Buy zones below:\n${z(a.buyZones)}`,
     `Sell / take-profit zones above:\n${z(a.sellZones)}`,
-    `Invalidation (below first buy zone minus 1 daily ATR): ${a.stop ? fmt(a.stop) : "n/a"}. Reward/risk to first target: ${a.rr ? f(a.rr, 2) : "n/a"}.`,
+    `Invalidation price: ${a.stop ? fmt(a.stop) : "n/a"} (= the bottom of buy zone 1, ${first0(a, fmt)}, minus one average daily range of ${fmt(a.atrD)}; a daily close below it means the buy idea failed). Reward/risk from buy zone 1 to the first sell zone: ${a.rr ? f(a.rr, 2) : "n/a"}.`,
     a.analogs
       ? `Similar past setups (RSI ${f(a.analogs.now.rsi)}, ${f(a.analogs.now.dist)}% from 200D average, ${f(a.analogs.now.ret30)}% over 30 days)${a.analogs.widened ? " [tolerance widened]" : ""}: ${a.analogs.count} matches. ${fw("Next 7 days", a.analogs.d7)}. ${fw("Next 30 days", a.analogs.d30)}. ${fw("Next 90 days", a.analogs.d90)}.`
       : "Similar past setups: not enough history.",
