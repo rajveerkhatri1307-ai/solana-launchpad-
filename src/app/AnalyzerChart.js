@@ -76,6 +76,7 @@ const baseOptions = (el, height, fmt) => ({
     textColor: "#a7f3d0",
     fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
     fontSize: 11,
+    attributionLogo: false, // credited in the site footer instead of a logo link on every chart
   },
   grid: { vertLines: { color: "rgba(16,185,129,0.035)" }, horzLines: { color: "rgba(16,185,129,0.06)" } },
   crosshair: {

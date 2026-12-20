@@ -12,8 +12,11 @@ export default function ComplianceFooter() {
         </div>
         <p className="text-center md:text-right max-w-2xl text-[11px] leading-relaxed flex items-center justify-center gap-1.5">
           <ShieldCheck className="w-4 h-4 text-emerald-500 shrink-0" />
-          Non-custodial Solana SPL token creator & live market data viewer. We do not facilitate token swaps, custody assets, or hold liquidity.
+          Non-custodial: coins are created and traded from your own wallet (trades routed by Jupiter and LI.FI); we never hold your funds.
         </p>
+      </div>
+      <div className="max-w-7xl mx-auto mt-3 text-center md:text-right text-[10px] text-emerald-200/35">
+        Charts powered by TradingView Lightweight Charts™ · Copyright © TradingView, Inc.
       </div>
     </footer>
   );

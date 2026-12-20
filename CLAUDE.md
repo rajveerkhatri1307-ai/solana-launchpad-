@@ -50,6 +50,9 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   curve price (`curveSeenAt`) while the check ran; the per-second feed sticks to the verified pool and skips a DexScreener price trades showed was behind,
   and `PriceVerifiedBadge.js` shows when the table was last checked. A pool that opened <24h ago, well after the coin (post-graduation),
   never supplies the coin's 24h gain. `npm run verify:prices [site]` runs the same check from the command line.
+- No TradingView links: lightweight-charts' logo is off (`attributionLogo: false` in `chartTheme`, `AnalyzerChart` and `MiniCandleChart`)
+  and the site footer credits TradingView Lightweight Charts™ as plain text; the coin page's TradingView tab (`BinanceTVChart.js`) has
+  transparent covers over the widget's logo and snapshot button.
 - Live ticks only extend real history: no candle from an empty chart, and no flat candle when the price didn't move.
 - Big coins on Binance: the 20 s history refresh replaces the last candle with Binance's fetched one (keeping the shown close froze the
   chart wherever the trade stream was blocked). `useLiveCandleStream` reconnects a dropped Binance stream and, while it is silent
@@ -121,8 +124,10 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 ## Pro Hub
 
 - `HomeHubPage.js`: moonshot/pair cards with real 24h sparklines (`/api/sparklines`), `MarketBreadth.js` (shares and
-  money totals only, never coin counts), `HubMultiChart.js` (four `MiniCandleChart`s from GeckoTerminal pool candles in
-  the browser) `HubScanners.js` (buy pressure, volume surge, turnover, fresh runners, sell-off radar; real txns/volume/liquidity only, coins missing a figure are left out) and `HubCallouts.js` (auto-scrolling callouts; each lists the real figures that triggered it and the
+  money totals only, never coin counts), `HubMultiChart.js` (four `MiniCandleChart`s of real pool candles: the busiest
+  real trading coins, no stablecoins or wrapped BTC/ETH/SOL, one per ticker; all four load at once from `/api/chart-candles` and GeckoTerminal
+  in the browser in parallel, longer series wins, last candles kept in `pr_hubmc_v1:` 6 h), `MarketPulse.js` (Binance candles for
+  SOL/BTC/ETH/BONK/WIF/JUP with a buy/sell gauge from `technicalRead` per interval; replaced TradingView's widgets), `HubScanners.js` (buy pressure, volume surge, turnover, fresh runners, sell-off radar; real txns/volume/liquidity only, coins missing a figure are left out) and `HubCallouts.js` (auto-scrolling callouts; each lists the real figures that triggered it and the
   move since the price recorded when first called; user calls must resolve to a real priced coin).
 - `HubChartLab.js` (under the King banner): search any coin (`/api/search`, plus the hub's own list), its real chart via
   `useChartHistory` + `useLiveCandleStream` in `AnalyzerChart` (drawings saved as `lab:<chain>:<addr>`), and tools computed only

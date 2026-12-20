@@ -22,7 +22,7 @@ export default function MiniCandleChart({ candles, height = 220, mode = "candles
     const c = createChart(el.current, {
       width: el.current.clientWidth || 400,
       height,
-      layout: { background: { type: ColorType.Solid, color: "#030806" }, textColor: "#a7f3d0", fontSize: 10, fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" },
+      layout: { background: { type: ColorType.Solid, color: "#030806" }, textColor: "#a7f3d0", fontSize: 10, fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", attributionLogo: false },
       grid: { vertLines: { color: "rgba(16,185,129,0.05)" }, horzLines: { color: "rgba(16,185,129,0.05)" } },
       crosshair: { mode: CrosshairMode.Normal, vertLine: { color: "rgba(167,243,208,0.35)", style: LineStyle.Dashed }, horzLine: { color: "rgba(167,243,208,0.35)", style: LineStyle.Dashed } },
       rightPriceScale: { borderColor: "rgba(16,185,129,0.2)", scaleMargins: { top: 0.08, bottom: 0.22 } },

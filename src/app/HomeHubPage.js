@@ -7,7 +7,7 @@ import { Flame, BarChart2, ArrowUpRight, RefreshCw } from "lucide-react";
 import KingSpotlight from "./KingSpotlight";
 import SolanaDexEmbedChart from "./SolanaDexEmbedChart";
 import CryptoHeatmapAndCompare from "./CryptoHeatmapAndCompare";
-import TradingViewTechnicalWidget from "./TradingViewTechnicalWidget";
+import MarketPulse from "./MarketPulse";
 import TradingViewScreener from "./TradingViewScreener";
 import { formatExactPrice } from "./chartHelpers";
 import HubCallouts from "./HubCallouts";
@@ -315,7 +315,7 @@ export default function HomeHubPage({ allCoins = [], onChart, onGoToTable }) {
           <HubMultiChart coins={filteredSolanaPairsAll} onChart={onChart} />
           <SolanaDexEmbedChart />
           <CryptoHeatmapAndCompare onChart={onChart} />
-          <TradingViewTechnicalWidget />
+          <MarketPulse />
           <TradingViewScreener onChart={onChart} />
         </div>
 

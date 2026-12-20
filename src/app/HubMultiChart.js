@@ -6,10 +6,10 @@ import { LayoutGrid, Maximize2 } from "lucide-react";
 import MiniCandleChart from "./MiniCandleChart";
 import { formatExactPrice } from "./chartHelpers";
 import { coinChain, gtNetworkOf, chainLabel } from "./chains";
-import { waitWhileChartOpen } from "./gtPriority";
-
-// Four live charts side by side: real GeckoTerminal candles for each coin's own pool,
-// fetched by this browser (one request per chart, refreshed every minute).
+// Four live charts side by side: real candles of each coin's own pool. All four load at once,
+// from the site's candle cache (/api/chart-candles) and GeckoTerminal in this browser in
+// parallel; the longer real series wins. The last candles are kept 6 h so a return visit shows
+// them instantly. Stablecoins and wrapped BTC/ETH/SOL are left out (their lines are flat).
 const TFS = [
   { id: "5m", type: "minute", agg: 5, label: "5m" },
   { id: "15m", type: "minute", agg: 15, label: "15m" },
@@ -22,11 +22,54 @@ const HEADERS = { Accept: "application/json;version=20230302" };
 const POOL_CACHE = new Map(); // addr -> pool address GeckoTerminal indexes
 
 async function gtJson(url) {
-  await waitWhileChartOpen();
   try {
     return await gtQueue(url, GT_PRIORITY.CHART);
   } catch {
     return null;
+  }
+}
+
+const STABLE = /^(USDC|USDT|USDS|USDE|USD1|USDG|USDH|USDY|PYUSD|FDUSD|DAI|TUSD|EURC|USDX|USDB|USDD|AUSD|UXD|SUSD|BUSD|FRAX|EUSD|USX|USD\*?)$/i;
+const WRAPPED = /^(W|CB|ST|JITO|M|B|JUP|H|V|INF|LST|S|W?ST|DSOL|BN|LB|J)?(BTC|ETH|SOL)$/i;
+const isFlat = (c) => {
+  const sym = String(c?.baseToken?.symbol || "").replace(/^\$/, "");
+  const p = Number(c?.priceUsd || 0);
+  return STABLE.test(sym) || WRAPPED.test(sym) || /SOL$/i.test(sym) && /stak|liquid/i.test(c?.baseToken?.name || "") || (/USD/i.test(sym) && p > 0.97 && p < 1.03);
+};
+const tradesH1 = (c) => Number(c?.txns?.h1?.buys || 0) + Number(c?.txns?.h1?.sells || 0);
+
+const CACHE = "pr_hubmc_v1:";
+const readCache = (k) => {
+  try {
+    const j = JSON.parse(localStorage.getItem(CACHE + k) || "null");
+    return j && Date.now() - j.t < 6 * 3600e3 && Array.isArray(j.c) ? j.c : null;
+  } catch {
+    return null;
+  }
+};
+const writeCache = (k, c) => {
+  try {
+    localStorage.setItem(CACHE + k, JSON.stringify({ t: Date.now(), c: c.slice(-200) }));
+  } catch {}
+};
+
+const poolOf = (coin) => {
+  const addr = coin.baseToken.address;
+  const pa = String(coin.pairAddress || "");
+  const isPool = pa !== addr && (/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(pa) || /^0x[a-fA-F0-9]{40,64}$/.test(pa));
+  return POOL_CACHE.get(addr) || (isPool ? pa : "");
+};
+
+// The site's candle cache: answers at once from the server's last copy
+async function serverCandles(coin, tf) {
+  if (coinChain(coin) !== "solana") return [];
+  const q = new URLSearchParams({ mint: coin.baseToken.address, pair: poolOf(coin), symbol: coin.baseToken.symbol || "", tf });
+  try {
+    const r = await fetch(`/api/chart-candles?${q}`, { cache: "no-store", signal: AbortSignal.timeout(25000) });
+    const j = r.ok ? await r.json() : null;
+    return Array.isArray(j?.candles) ? j.candles.map((x) => ({ time: Number(x.time), open: Number(x.open), high: Number(x.high), low: Number(x.low), close: Number(x.close), volume: Number(x.volume || 0) })) : [];
+  } catch {
+    return [];
   }
 }
 
@@ -35,9 +78,7 @@ async function loadCandles(coin, tf) {
   const net = gtNetworkOf(coinChain(coin));
   if (!net) return [];
   // a real pool address only (exchange pairs like "SOLUSDT" are not pools)
-  const pa = String(coin.pairAddress || "");
-  const isPool = pa !== addr && (/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(pa) || /^0x[a-fA-F0-9]{40,64}$/.test(pa));
-  let pool = POOL_CACHE.get(addr) || (isPool ? pa : "");
+  let pool = poolOf(coin);
   if (!pool) {
     const j = await gtJson(`${GT}/${net}/tokens/${encodeURIComponent(addr)}/pools?page=1`);
     pool = j?.data?.[0]?.attributes?.address || "";
@@ -53,7 +94,20 @@ async function loadCandles(coin, tf) {
 }
 
 export default function HubMultiChart({ coins = [], onChart }) {
-  const candidates = useMemo(() => coins.filter((c) => gtNetworkOf(coinChain(c))).slice(0, 40), [coins]);
+  // Real trading coins only, one per ticker, busiest first (stablecoins draw a flat line)
+  const candidates = useMemo(() => {
+    const seen = new Set();
+    return coins
+      .filter((c) => gtNetworkOf(coinChain(c)) && !isFlat(c) && Number(c.priceUsd) > 0)
+      .sort((a, b) => tradesH1(b) - tradesH1(a) || Number(b.volume?.h24 || 0) - Number(a.volume?.h24 || 0))
+      .filter((c) => {
+        const k = String(c.baseToken.symbol || "").toUpperCase();
+        if (seen.has(k)) return false;
+        seen.add(k);
+        return true;
+      })
+      .slice(0, 40);
+  }, [coins]);
   const [slots, setSlots] = useState([]);
   const [tf, setTf] = useState("15m");
   const [mode, setMode] = useState("candles");
@@ -76,23 +130,43 @@ export default function HubMultiChart({ coins = [], onChart }) {
 
   useEffect(() => {
     let dead = false;
+    // The last real candles of each chart show at once (kept 6 h in this browser)
+    for (const addr of slotsRef.current) {
+      const key = `${addr}:${tf}`;
+      const hit = !dataRef.current[key]?.length && readCache(key);
+      if (hit && hit.length) setData((p) => ({ ...p, [key]: hit }));
+    }
+    const show = (key, rows) => {
+      if (dead || !rows.length) return;
+      setData((p) => {
+        const cur = p[key] || [];
+        // a fresher copy of at least similar length replaces; a much shorter one never does
+        if (cur.length && rows.length < cur.length * 0.6 && rows.at(-1).time <= cur.at(-1).time) return p;
+        writeCache(key, rows);
+        return { ...p, [key]: rows };
+      });
+    };
     const run = async () => {
       if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
-      for (const addr of slotsRef.current) {
-        const coin = coinOf(addr);
-        if (!coin || dead) continue;
-        const key = `${addr}:${tf}`;
-        setLoading((p) => ({ ...p, [key]: true }));
-        const rows = await loadCandles(coin, tf).catch(() => []);
-        if (dead) return;
-        // keep the last real series if a refresh comes back empty (rate limit)
-        if (rows.length) setData((p) => ({ ...p, [key]: rows }));
-        setLoading((p) => ({ ...p, [key]: false }));
-      }
+      // all four charts at once; each asks the site's cache and GeckoTerminal in parallel
+      await Promise.all(
+        slotsRef.current.map(async (addr) => {
+          const coin = coinOf(addr);
+          if (!coin || dead) return;
+          const key = `${addr}:${tf}`;
+          setLoading((p) => ({ ...p, [key]: true }));
+          const sort = (r) => r.filter((x) => x.time > 0 && x.close > 0).sort((a, b) => a.time - b.time);
+          await Promise.all([
+            serverCandles(coin, tf).then((r) => show(key, sort(r))),
+            loadCandles(coin, tf).catch(() => []).then((r) => show(key, sort(r))),
+          ]);
+          if (!dead) setLoading((p) => ({ ...p, [key]: false }));
+        })
+      );
       // A chart that came back empty (GeckoTerminal busy) tries again soon, not in a minute
       if (!dead && slotsRef.current.some((a) => !dataRef.current[`${a}:${tf}`]?.length)) {
         clearTimeout(retry);
-        retry = setTimeout(run, 8000);
+        retry = setTimeout(run, 6000);
       }
     };
     let retry = null;

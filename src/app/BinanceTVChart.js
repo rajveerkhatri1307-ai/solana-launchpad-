@@ -48,8 +48,12 @@ export default function BinanceTVChart({ pair, tf = "1d", height = 560 }) {
   }, [pair, tf]);
 
   return (
-    <div className="w-full rounded-xl overflow-hidden border border-emerald-900/40" style={{ height }}>
+    <div className="relative w-full rounded-xl overflow-hidden border border-emerald-900/40" style={{ height }}>
       <div ref={box} className="tradingview-widget-container w-full h-full" />
+      {/* TradingView's logo (bottom-left of the chart area) and snapshot button (top-right) open
+          tradingview.com: transparent covers keep visitors on the site; the chart works as before */}
+      <div aria-hidden className="absolute z-10" style={{ left: 52, bottom: 24, width: 96, height: 52 }} />
+      <div aria-hidden className="absolute z-10" style={{ right: 0, top: 0, width: 48, height: 40 }} />
     </div>
   );
 }
