@@ -124,11 +124,11 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 ## Pro Hub
 
 - `HomeHubPage.js`: ticker and King banner, then four tabs (`HUB_TABS`: Market, Callouts, Chart Lab, AI Analyst; saved as `pr_hub_tab`, link `?hub=`), only the open one
-  drawn. Callouts get the whole page there (`HubCallouts wide`: 1-4 column grid). Market: moonshot/pair cards with real 24h sparklines (`/api/sparklines`), `MarketBreadth.js` (shares and
+  drawn. Callouts get the whole page there (`HubCallouts wide`: a board of coin cards like pump.fun's, big logo, name, market cap, the signals, price since call; 1-3 columns, grows as the visitor scrolls, no auto-scroll). Market: moonshot/pair cards with real 24h sparklines (`/api/sparklines`), `MarketBreadth.js` (shares and
   money totals only, never coin counts), `HubMultiChart.js` (four `MiniCandleChart`s of real pool candles, fixed ~8px candle spacing anchored right like the coin page's chart: the busiest
   real trading coins, no stablecoins or wrapped BTC/ETH/SOL, one per ticker; all four load at once from `/api/chart-candles` and GeckoTerminal
   in the browser in parallel, longer series wins, last candles kept in `pr_hubmc_v1:` 6 h), `MarketPulse.js` (Binance candles for
-  SOL/BTC/ETH/BONK/WIF/JUP with a buy/sell gauge from `technicalRead` per interval; replaced TradingView's widgets), `HubScanners.js` (buy pressure, volume surge, turnover, fresh runners, sell-off radar; real txns/volume/liquidity only, coins missing a figure are left out) and `HubCallouts.js` (auto-scrolling callouts; each lists the real figures that triggered it and the
+  SOL/BTC/ETH/BONK/WIF/JUP with a buy/sell gauge from `technicalRead` per interval; replaced TradingView's widgets), `HubScanners.js` (buy pressure, volume surge, turnover, fresh runners, sell-off radar; real txns/volume/liquidity only, coins missing a figure are left out) and `HubCallouts.js` (callout cards; each lists the real figures that triggered it and the
   move since the price recorded when first called; user calls must resolve to a real priced coin).
 - `HubChartLab.js` (Chart Lab tab): search any coin (`/api/search`, plus the hub's own list), its real chart via
   `useChartHistory` + `useLiveCandleStream` in `AnalyzerChart` (drawings saved as `lab:<chain>:<addr>`), and tools computed only

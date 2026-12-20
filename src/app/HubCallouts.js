@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Radio, Send, Copy, Check, Zap, TrendingUp, Flame, Sparkles, User, Pause, Play, ChevronUp, ChevronDown, MousePointer2, Bell, BellOff, Share2, Trophy } from "lucide-react";
+import { Radio, Send, Copy, Check, Zap, TrendingUp, Flame, Sparkles, User, Bell, BellOff, Share2, Trophy, Clock } from "lucide-react";
 import TokenLogo from "./TokenLogo";
 import { formatExactPrice } from "./chartHelpers";
 import { isGenuine } from "./coinQuality";
@@ -68,11 +68,8 @@ export default function HubCallouts({ coins = [], onChart, wide = false }) {
   const [posting, setPosting] = useState(false);
   const [err, setErr] = useState("");
   const [copied, setCopied] = useState("");
-  const [paused, setPaused] = useState(false);
-  const [speed, setSpeed] = useState(2); // 1 slow, 2 normal, 3 fast
-  const [hover, setHover] = useState(false);
-  const [atTop, setAtTop] = useState(true);
-  const box = useRef(null);
+  const [shown, setShown] = useState(48); // the board grows as the visitor scrolls (no auto-scroll)
+  const more = useRef(null);
   const [, tick] = useState(0);
   const [sort, setSort] = useState("strong");
   const [notify, setNotify] = useState(false);
@@ -146,7 +143,7 @@ export default function HubCallouts({ coins = [], onChart, wide = false }) {
     for (const [a, v] of Object.entries(log)) {
       const c = live.get(a);
       const now = Number(c?.priceUsd || 0);
-      if (!c || !(now > 0) || !(v.price > 0)) continue;
+      if (!c || !(now > 0) || !(v.price > 0) || Date.now() - v.at < 5 * 60000) continue; // a call needs 5 minutes before it is judged
       rows.push({ c, since: ((now - v.price) / v.price) * 100 });
     }
     if (rows.length < 3) return null;
@@ -175,35 +172,14 @@ export default function HubCallouts({ coins = [], onChart, wide = false }) {
     setNotify(p === "granted");
   };
 
-  // Auto-scroll the feed; pauses while hovered or when the visitor presses pause
+  useEffect(() => setShown(48), [tab, sort]);
   useEffect(() => {
-    const el = box.current;
-    if (!el || paused || hover) return;
-    const pxPerSec = [0, 14, 28, 56][speed];
-    let raf = 0, last = 0, carry = 0, holdUntil = 0;
-    const step = (t) => {
-      raf = requestAnimationFrame(step);
-      if (!last) last = t;
-      const dt = Math.min(100, t - last);
-      last = t;
-      if (t < holdUntil || el.scrollHeight <= el.clientHeight + 4) return;
-      if (el.scrollTop + el.clientHeight >= el.scrollHeight - 2) {
-        el.scrollTop = 0; // back to the strongest calls, after a short pause at the end
-        holdUntil = t + 1200;
-        carry = 0;
-        return;
-      }
-      carry += (pxPerSec * dt) / 1000;
-      const whole = Math.floor(carry);
-      if (whole >= 1) {
-        el.scrollTop += whole;
-        carry -= whole;
-      }
-    };
-    raf = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(raf);
-  }, [paused, hover, speed, items.length]);
-  const touchTimer = useRef(null);
+    const el = more.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver((ents) => ents[0]?.isIntersecting && setShown((n) => n + 48), { rootMargin: "600px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [items.length, shown]);
 
   const post = async (e) => {
     e.preventDefault();
@@ -249,190 +225,149 @@ export default function HubCallouts({ coins = [], onChart, wide = false }) {
   ];
   const KIND_CLS = { buys: "text-emerald-300", momentum: "text-amber-300", new: "text-sky-300", volume: "text-orange-300", mine: "text-fuchsia-300" };
 
+  const marketCap = (c) => num(c.marketCap) || num(c.fdv);
+
   return (
-    // Stretches to the full height of the hub column beside it; the feed scrolls inside
-    <aside className={`${wide ? "flex-1 w-full" : "lg:col-span-1"} bg-[#08130e] border border-emerald-500/40 rounded-2xl p-3 flex flex-col gap-2.5 shadow-xl min-h-0`}>
-      <div className="flex items-center justify-between border-b border-emerald-900/60 pb-2">
-        <span className="inline-flex items-center gap-1.5 font-black text-xs text-white">
-          <Radio className="w-4 h-4 text-emerald-400 animate-pulse" /> Live Alpha Callouts
-        </span>
-        <span className="flex items-center gap-1">
-        <button type="button" onClick={toggleNotify} title={notify ? "Alerts on: new strong calls pop up" : "Get a browser alert for new strong calls"} className={`p-1 rounded ${notify ? "bg-emerald-500 text-black" : "bg-emerald-500/15 text-emerald-300"}`}>
-          {notify ? <Bell className="w-3 h-3" /> : <BellOff className="w-3 h-3" />}
+    <section className={`${wide ? "w-full" : "lg:col-span-1"} space-y-3`}>
+      <div className="flex items-end justify-between gap-2">
+        <div className="min-w-0">
+          <h2 className="inline-flex items-center gap-2 font-black text-lg sm:text-xl text-white">
+            <span className="relative flex w-2.5 h-2.5">
+              <span className="absolute inset-0 rounded-full bg-emerald-400 animate-ping opacity-60" />
+              <span className="relative w-2.5 h-2.5 rounded-full bg-emerald-400" />
+            </span>
+            Callouts
+          </h2>
+          <p className="text-[11.5px] text-emerald-100/50">Coins showing real signals right now, and how each did since it was called.</p>
+        </div>
+        <button type="button" onClick={toggleNotify} title={notify ? "Alerts on: new strong calls pop up" : "Get a browser alert for new strong calls"} className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-black ${notify ? "bg-emerald-500 text-black" : "bg-[#08130e] border border-emerald-900/70 text-emerald-200/80 hover:text-white"}`}>
+          {notify ? <Bell className="w-3.5 h-3.5" /> : <BellOff className="w-3.5 h-3.5" />} {notify ? "Alerts on" : "Alerts"}
         </button>
-        <button type="button" onClick={() => setPaused((p) => !p)} title={paused ? "Resume auto-scroll" : "Pause auto-scroll"} className="inline-flex items-center gap-1 text-[11px] sm:text-xs sm:text-[11px] font-black px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300">
-          {paused ? <Play className="w-2.5 h-2.5" /> : <Pause className="w-2.5 h-2.5" />} {paused ? "PAUSED" : "LIVE"}
-        </button>
-        </span>
       </div>
 
-      <form onSubmit={post} className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-2 space-y-1.5">
-        <input value={ca} onChange={(e) => setCa(e.target.value)} placeholder="Paste any token CA to call it…" className="w-full bg-[#08130e] border border-emerald-900/70 focus:border-emerald-400 rounded-lg px-2 py-1.5 text-[11px] sm:text-xs text-white font-mono outline-none" />
-        <div className="flex items-center gap-1">
-          <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Why? (e.g. dev locked LP)" className="flex-1 min-w-0 bg-[#08130e] border border-emerald-900/70 focus:border-emerald-400 rounded-lg px-2 py-1 text-[11px] sm:text-xs text-white outline-none" />
-          <button type="submit" disabled={posting} className="inline-flex items-center gap-1 bg-emerald-500 hover:bg-emerald-400 text-black font-black text-[11px] sm:text-xs px-2.5 py-1 rounded-lg shrink-0 disabled:opacity-50">
-            <Send className="w-2.5 h-2.5" /> {posting ? "…" : "Call"}
-          </button>
-        </div>
-        {err && <div className="text-[11px] sm:text-xs text-red-300">{err}</div>}
+      <form onSubmit={post} className="flex flex-col sm:flex-row gap-2 bg-[#08130e] border border-emerald-900/70 rounded-xl p-2">
+        <input value={ca} onChange={(e) => setCa(e.target.value)} placeholder="Paste a token address to call it" className="sm:flex-[3] min-w-0 bg-[#040a07] border border-emerald-900/70 focus:border-emerald-400 rounded-lg px-3 py-2 text-xs text-white font-mono outline-none" />
+        <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Why? (e.g. dev locked LP)" className="sm:flex-[2] min-w-0 bg-[#040a07] border border-emerald-900/70 focus:border-emerald-400 rounded-lg px-3 py-2 text-xs text-white outline-none" />
+        <button type="submit" disabled={posting} className="inline-flex items-center justify-center gap-1.5 bg-emerald-500 hover:bg-emerald-400 text-black font-black text-xs px-4 py-2 rounded-lg shrink-0 disabled:opacity-50">
+          <Send className="w-3.5 h-3.5" /> {posting ? "Checking…" : "Call coin"}
+        </button>
       </form>
+      {err && <div className="text-xs text-red-300 -mt-1">{err}</div>}
 
-      <div className="flex flex-wrap gap-1">
-        {TABS.map((t) => (
-          <button key={t.id} type="button" onClick={() => setTab(t.id)} className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[11px] sm:text-xs sm:text-[11px] font-black ${tab === t.id ? "bg-emerald-500 text-black" : "bg-[#040a07] border border-emerald-900/70 text-emerald-200/70 hover:text-white"}`}>
-            <t.icon className="w-2.5 h-2.5" /> {t.label}
-          </button>
-        ))}
-      </div>
-
-      <div className="flex items-center justify-between gap-1 text-[10.5px] font-black">
-        <span className="text-emerald-200/45">Auto-scroll</span>
-        <div className="flex gap-1">
-          {[[0, "Off"], [1, "Slow"], [2, "Normal"], [3, "Fast"]].map(([v, label]) => {
-            const on = v === 0 ? paused : !paused && speed === v;
-            return (
-              <button
-                key={label}
-                type="button"
-                onClick={() => {
-                  if (v === 0) setPaused(true);
-                  else {
-                    setPaused(false);
-                    setSpeed(v);
-                  }
-                }}
-                className={`px-1.5 py-0.5 rounded ${on ? "bg-emerald-500/20 text-emerald-200 border border-emerald-400/50" : "border border-emerald-900/70 text-emerald-200/60 hover:text-white"}`}
-              >
-                {label}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      <div className="flex items-center justify-between gap-1 text-[10.5px] font-black">
-        <span className="text-emerald-200/45">Sort</span>
-        <div className="flex gap-1">
-          {[["strong", "Strongest"], ["newest", "Newest"], ["best", "Best since call"]].map(([id, label]) => (
-            <button key={id} type="button" onClick={() => setSort(id)} className={`px-1.5 py-0.5 rounded ${sort === id ? "bg-amber-400/20 text-amber-200 border border-amber-400/50" : "border border-emerald-900/70 text-emerald-200/60 hover:text-white"}`}>
-              {label}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex gap-1.5 overflow-x-auto no-scrollbar max-w-full">
+          {TABS.map((t) => (
+            <button key={t.id} type="button" onClick={() => setTab(t.id)} className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-black whitespace-nowrap ${tab === t.id ? "bg-emerald-500 text-black" : "bg-[#08130e] border border-emerald-900/70 text-emerald-200/70 hover:text-white"}`}>
+              <t.icon className="w-3.5 h-3.5" /> {t.label}
             </button>
           ))}
         </div>
+        <label className="inline-flex items-center gap-1.5 text-xs font-black text-emerald-200/60">
+          Sort
+          <select value={sort} onChange={(e) => setSort(e.target.value)} className="bg-[#08130e] border border-emerald-900/70 rounded-lg px-2 py-1.5 text-xs font-black text-white outline-none">
+            <option value="strong">Strongest signal</option>
+            <option value="newest">Newest call</option>
+            <option value="best">Best since call</option>
+          </select>
+        </label>
       </div>
 
       {board && (
-        <button type="button" onClick={() => onChart?.(board.best.c)} className="flex items-center justify-between gap-2 bg-gradient-to-r from-amber-500/10 to-emerald-500/10 border border-amber-400/30 rounded-xl px-2 py-1.5 text-left">
-          <span className="flex items-center gap-1.5 min-w-0 text-[11px]">
-            <Trophy className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+        <button type="button" onClick={() => onChart?.(board.best.c)} className="w-full flex items-center justify-between gap-2 bg-gradient-to-r from-amber-500/10 to-emerald-500/10 border border-amber-400/30 rounded-xl px-3 py-2 text-left">
+          <span className="flex items-center gap-2 min-w-0 text-xs">
+            <Trophy className="w-4 h-4 text-amber-300 shrink-0" />
             <span className="text-emerald-200/70 shrink-0">Top call today</span>
             <b className="text-white truncate">${board.best.c.baseToken.symbol}</b>
             <b className={board.best.since >= 0 ? "text-emerald-400" : "text-red-400"}>{pct(board.best.since)}</b>
           </span>
-          <span className="text-[10.5px] text-emerald-200/60 shrink-0">{board.upShare}% of calls up</span>
+          <span className="text-[11px] text-emerald-200/60 shrink-0">{board.upShare}% of calls up since called</span>
         </button>
       )}
 
-      <div className="relative flex-1 min-h-[420px] lg:min-h-0">
-        <div
-          ref={box}
-          onMouseEnter={() => setHover(true)}
-          onMouseLeave={() => setHover(false)}
-          onTouchStart={() => {
-            clearTimeout(touchTimer.current);
-            setHover(true);
-          }}
-          onTouchEnd={() => {
-            clearTimeout(touchTimer.current);
-            touchTimer.current = setTimeout(() => setHover(false), 3000); // phones: auto-scroll resumes after a touch
-          }}
-          onScroll={(e) => setAtTop(e.currentTarget.scrollTop < 8)}
-          className={`absolute inset-0 overflow-y-auto pr-1 callout-scroll ${wide ? "grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-2 content-start" : "space-y-1.5"}`}
-        >
-        {items.length === 0 && <div className="col-span-full text-[11px] sm:text-xs text-emerald-200/50 text-center py-6">{tab === "mine" ? "Your calls appear here, with their result since you called." : "Waiting for live signals…"}</div>}
-        {items.map((item) => {
+      {items.length === 0 && <div className="text-xs text-emerald-200/50 text-center py-10 bg-[#08130e] border border-emerald-900/70 rounded-xl">{tab === "mine" ? "Your calls appear here, with their result since you called." : "Waiting for live signals…"}</div>}
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2.5">
+        {items.slice(0, shown).map((item) => {
           const c = item.coin;
           const a = c.baseToken.address;
           const now = Number(c.priceUsd || 0);
           const since = item.called?.price > 0 && now > 0 ? ((now - item.called.price) / item.called.price) * 100 : null;
           const h24 = num(c.priceChange?.h24);
+          const mc = marketCap(c);
           const chain = coinChain(c);
+          const strength = item.isMine ? null : Math.min(100, (item.sig[0]?.score || 0) + item.sig.length * 5);
           return (
-            <div key={item.id} onClick={() => onChart?.(c)} className={`callout-card bg-[#040a07] hover:border-emerald-400/60 border rounded-xl p-2 space-y-1 cursor-pointer transition ${item.isMine ? "border-fuchsia-500/40" : "border-emerald-900/70"}`}>
-              <div className="flex items-center justify-between gap-1 h-5 overflow-hidden">
+            <div key={item.id} onClick={() => onChart?.(c)} className={`callout-card group flex gap-3 p-2.5 rounded-xl bg-[#040a07] border cursor-pointer transition-colors hover:bg-[#08130e] ${item.isMine ? "border-fuchsia-500/40 hover:border-fuchsia-400/70" : "border-emerald-900/60 hover:border-emerald-400/60"}`}>
+              <TokenLogo src={c.info?.imageUrl} mint={a} symbol={c.baseToken.symbol} sizeClass="w-[88px] h-[88px] sm:w-24 sm:h-24 rounded-lg text-lg shrink-0" />
+              <div className="min-w-0 flex-1 flex flex-col gap-0.5">
                 <div className="flex items-center gap-1.5 min-w-0">
-                  <TokenLogo src={c.info?.imageUrl} mint={a} symbol={c.baseToken.symbol} sizeClass="w-5 h-5 rounded text-[8px]" />
-                  <span className="font-black text-white text-[11px] truncate">${c.baseToken.symbol}</span>
-                  {chain && chain !== "solana" && <span className="text-[8px] font-black px-1 rounded border border-sky-500/50 text-sky-300">{chainLabel(chain)}</span>}
+                  <span className="font-black text-white text-sm truncate">{c.baseToken.name || c.baseToken.symbol}</span>
+                  <span className="text-xs font-bold text-emerald-200/60 shrink-0">({c.baseToken.symbol})</span>
+                  {chain && chain !== "solana" && <span className="text-[9px] font-black px-1 rounded border border-sky-500/50 text-sky-300 shrink-0">{chainLabel(chain)}</span>}
                 </div>
-                {h24 != null && <span className={`text-[11px] sm:text-xs font-black shrink-0 ${h24 >= 0 ? "text-emerald-400" : "text-red-400"}`}>{pct(h24)} 24h</span>}
-              </div>
-              <div className="h-1 rounded-full bg-emerald-950 overflow-hidden" title="Signal strength">
-                {!item.isMine && item.sig[0]?.score > 0 && <div className="h-full bg-gradient-to-r from-emerald-500 to-amber-400" style={{ width: `${Math.min(100, item.sig[0].score + item.sig.length * 5)}%` }} />}
-              </div>
-              {[0, 1].map((i) => {
-                const s = item.sig[i];
-                return (
-                  <div key={i} className={`text-[11px] sm:text-xs sm:text-[11px] font-bold truncate leading-4 h-4 ${s ? KIND_CLS[s.kind] || "text-emerald-300" : ""}`}>
-                    {s ? `▸ ${s.text}` : "\u00a0"}
-                  </div>
-                );
-              })}
-              <div className="flex items-center justify-between text-[11px] sm:text-xs sm:text-[11px] pt-1 border-t border-emerald-950 gap-1 h-7 whitespace-nowrap overflow-hidden">
-                <span className="font-mono text-white/90 truncate">{formatExactPrice(now)}</span>
-                {item.called && (
-                  <span className="font-mono text-emerald-200/60 shrink-0" title={`Called at ${formatExactPrice(item.called.price)}`}>
-                    {ago(item.called.at)} ago{since != null && <b className={`ml-1 ${since >= 0 ? "text-emerald-400" : "text-red-400"}`}>{pct(since)}</b>}
+                <div className="flex items-center gap-1 text-[11px] text-emerald-100/50 min-w-0">
+                  <Clock className="w-3 h-3 shrink-0" />
+                  <span className="truncate">
+                    {item.isMine ? "your call" : "called"} {item.called ? `${ago(item.called.at)} ago` : "now"}
+                    {item.called?.price > 0 && <> at {formatExactPrice(item.called.price)}</>}
                   </span>
+                </div>
+                <div className="flex items-baseline gap-2 flex-wrap">
+                  <span className="text-[12.5px] font-black text-emerald-400">market cap: {mc ? usd(mc) : "—"}</span>
+                  {h24 != null && <span className={`text-[11px] font-black ${h24 >= 0 ? "text-emerald-400" : "text-red-400"}`}>{pct(h24)} 24h</span>}
+                </div>
+                {strength != null && (
+                  <div className="h-1 rounded-full bg-emerald-950 overflow-hidden my-0.5" title="Signal strength">
+                    <div className="h-full bg-gradient-to-r from-emerald-500 to-amber-400" style={{ width: `${strength}%` }} />
+                  </div>
                 )}
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    navigator.clipboard?.writeText(a);
-                    setCopied(a);
-                    setTimeout(() => setCopied(""), 1500);
-                  }}
-                  className="px-1.5 py-0.5 rounded bg-[#08130e] border border-emerald-900/70 text-emerald-300 font-bold inline-flex items-center gap-0.5 shrink-0"
-                >
-                  {copied === a ? <Check className="w-2.5 h-2.5" /> : <Copy className="w-2.5 h-2.5" />} CA
-                </button>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    const url = `${window.location.origin}/?coin=${a}`;
-                    const text = `$${c.baseToken.symbol}: ${item.sig[0]?.text || "called"}`;
-                    if (navigator.share) navigator.share({ title: `$${c.baseToken.symbol}`, text, url }).catch(() => {});
-                    else navigator.clipboard?.writeText(`${text}\n${url}`);
-                  }}
-                  title="Share"
-                  className="p-0.5 rounded bg-[#08130e] border border-emerald-900/70 text-emerald-300 shrink-0"
-                >
-                  <Share2 className="w-2.5 h-2.5" />
-                </button>
+                {item.sig.slice(0, 2).map((sg, i) => (
+                  <div key={i} className={`text-[11px] font-bold truncate leading-4 ${KIND_CLS[sg.kind] || "text-emerald-300"}`}>▸ {sg.text}</div>
+                ))}
+                <div className="mt-auto pt-1 flex items-center gap-1.5 text-[11px] whitespace-nowrap">
+                  <span className="font-mono text-white/85 truncate">{formatExactPrice(now)}</span>
+                  {since != null && (
+                    <span title="Since called" className={`font-black px-1.5 rounded ${since >= 0 ? "bg-emerald-500/15 text-emerald-400" : "bg-red-500/15 text-red-400"}`}>
+                      {pct(since)} since call
+                    </span>
+                  )}
+                  <span className="ml-auto flex gap-1 shrink-0">
+                    <button
+                      type="button"
+                      title="Copy address"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        navigator.clipboard?.writeText(a);
+                        setCopied(a);
+                        setTimeout(() => setCopied(""), 1500);
+                      }}
+                      className="px-1.5 py-0.5 rounded bg-[#08130e] border border-emerald-900/70 text-emerald-300 font-bold inline-flex items-center gap-0.5"
+                    >
+                      {copied === a ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />} CA
+                    </button>
+                    <button
+                      type="button"
+                      title="Share"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        const url = `${window.location.origin}/?coin=${a}`;
+                        const text = `$${c.baseToken.symbol}: ${item.sig[0]?.text || "called"}`;
+                        if (navigator.share) navigator.share({ title: `$${c.baseToken.symbol}`, text, url }).catch(() => {});
+                        else navigator.clipboard?.writeText(`${text}\n${url}`);
+                      }}
+                      className="p-1 rounded bg-[#08130e] border border-emerald-900/70 text-emerald-300"
+                    >
+                      <Share2 className="w-3 h-3" />
+                    </button>
+                  </span>
+                </div>
               </div>
             </div>
           );
         })}
-              </div>
-        {/* scroll cue: fades at the edges, buttons to move the feed, live auto-scroll icon */}
-        <div className={`pointer-events-none absolute inset-x-0 top-0 h-6 bg-gradient-to-b from-[#08130e] to-transparent transition-opacity ${atTop ? "opacity-0" : "opacity-100"}`} />
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-[#08130e] to-transparent" />
-        <div className="absolute right-1.5 bottom-1.5 flex flex-col items-center gap-1 z-10">
-          <button type="button" title="Scroll up" onClick={() => box.current?.scrollBy({ top: -220, behavior: "smooth" })} className="p-1 rounded-full bg-[#040a07]/90 border border-emerald-500/40 text-emerald-300 hover:text-white">
-            <ChevronUp className="w-3 h-3" />
-          </button>
-          <span title={paused || hover ? "Auto-scroll paused" : "Auto-scrolling"} className="flex flex-col items-center px-1 py-1 rounded-full bg-[#040a07]/90 border border-emerald-500/40">
-            <MousePointer2 className="w-3 h-3 text-emerald-300 -rotate-90" />
-            <span className={`mt-0.5 w-1 h-1.5 rounded-full bg-emerald-400 ${paused || hover ? "" : "scroll-cue"}`} />
-          </span>
-          <button type="button" title="Scroll down" onClick={() => box.current?.scrollBy({ top: 220, behavior: "smooth" })} className="p-1 rounded-full bg-[#040a07]/90 border border-emerald-500/40 text-emerald-300 hover:text-white">
-            <ChevronDown className="w-3 h-3" />
-          </button>
-        </div>
       </div>
-      <div className="text-[11px] sm:text-xs sm:text-[11px] text-emerald-200/40 leading-snug">Signals come from live market figures. &quot;Since call&quot; compares today&apos;s price with the price when the coin was first called in this browser. Not financial advice.</div>
-    </aside>
+      {shown < items.length && <div ref={more} className="h-8" />}
+      <div className="text-[11px] text-emerald-200/40 leading-snug">Signals come from live market figures. &quot;Since call&quot; compares today&apos;s price with the price when the coin was first called in this browser. Not financial advice.</div>
+    </section>
   );
 }

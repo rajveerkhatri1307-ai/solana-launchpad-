@@ -241,9 +241,7 @@ export default function HomeHubPage({ allCoins = [], onChart, onGoToTable }) {
       {hubTab === "ai" && <HubAnalyst />}
 
       {hubTab === "callouts" && (
-        <div className="flex h-[calc(100vh-140px)] min-h-[620px]">
-          <HubCallouts coins={mergedCoins} onChart={onChart} wide />
-        </div>
+        <HubCallouts coins={mergedCoins} onChart={onChart} wide />
       )}
 
       {hubTab === "market" && (
