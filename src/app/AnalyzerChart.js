@@ -29,7 +29,7 @@ function compact(v) {
 const SUB = "₀₁₂₃₄₅₆₇₈₉";
 // Exact price with 4 significant digits; 4+ zeros after the point are written as a small count
 // ($0.0₅3926 = $0.000003926), the way DexScreener and pump.fun show tiny prices
-function smartPrice(v) {
+export function smartPrice(v) {
   const n = Number(v);
   if (!Number.isFinite(n) || n <= 0) return n === 0 ? "$0" : "";
   if (n >= 1) return formatExactPrice(n);
@@ -46,7 +46,7 @@ function smartPrice(v) {
 // lightweight-charts shows UTC unless told otherwise
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const pad2 = (n) => String(n).padStart(2, "0");
-function localTick(time, tickType) {
+export function localTick(time, tickType) {
   const d = new Date(Number(time) * 1000);
   if (tickType === 0) return String(d.getFullYear());
   if (tickType === 1) return MONTHS[d.getMonth()];
@@ -54,12 +54,12 @@ function localTick(time, tickType) {
   const hm = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
   return tickType === 4 ? `${hm}:${pad2(d.getSeconds())}` : hm;
 }
-function localTime(time) {
+export function localTime(time) {
   const d = new Date(Number(time) * 1000);
   return `${d.getDate()} ${MONTHS[d.getMonth()]} '${String(d.getFullYear()).slice(2)}  ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 }
 
-function priceFormatFor(sample, isMcap) {
+export function priceFormatFor(sample, isMcap) {
   if (isMcap) return { type: "price", precision: 0, minMove: 1 };
   const v = Math.abs(Number(sample) || 0);
   let precision = 2;

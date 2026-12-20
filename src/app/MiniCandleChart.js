@@ -2,12 +2,14 @@
 
 import React, { useEffect, useRef } from "react";
 import { createChart, ColorType, CrosshairMode, LineStyle } from "lightweight-charts";
-import { formatExactPrice } from "./chartHelpers";
+import { smartPrice, localTick, localTime, priceFormatFor } from "./AnalyzerChart";
 import { cleanCandles, ema } from "./analyzerMath";
 import { useTheme, chartTheme } from "./theme";
 
 // Compact real-candle chart (candles or line, volume, EMA 9/21) for the Pro Hub grid.
-// Draws only the candles it is given; nothing is interpolated.
+// Draws only the candles it is given; nothing is interpolated. Like the coin page's chart, candles
+// keep a fixed ~8px spacing: a coin with few candles shows them at the right edge, never stretched.
+const SPACING = 8;
 const UP = "#0ecb81";
 const DOWN = "#f6465d";
 
@@ -15,6 +17,7 @@ export default function MiniCandleChart({ candles, height = 220, mode = "candles
   const el = useRef(null);
   const chart = useRef(null);
   const s = useRef({});
+  const low = useRef(0); // no price labels under the lowest real price (the volume area)
   const theme = useTheme();
 
   useEffect(() => {
@@ -26,12 +29,12 @@ export default function MiniCandleChart({ candles, height = 220, mode = "candles
       grid: { vertLines: { color: "rgba(16,185,129,0.05)" }, horzLines: { color: "rgba(16,185,129,0.05)" } },
       crosshair: { mode: CrosshairMode.Normal, vertLine: { color: "rgba(167,243,208,0.35)", style: LineStyle.Dashed }, horzLine: { color: "rgba(167,243,208,0.35)", style: LineStyle.Dashed } },
       rightPriceScale: { borderColor: "rgba(16,185,129,0.2)", scaleMargins: { top: 0.08, bottom: 0.22 } },
-      timeScale: { borderColor: "rgba(16,185,129,0.2)", timeVisible: true, secondsVisible: false, rightOffset: 3 },
-      localization: { priceFormatter: (p) => (p < 0 ? "" : formatExactPrice(p)) },
+      timeScale: { borderColor: "rgba(16,185,129,0.2)", timeVisible: true, secondsVisible: false, rightOffset: 4, barSpacing: SPACING, minBarSpacing: 2, tickMarkFormatter: localTick },
+      localization: { priceFormatter: (p) => (p < 0 || p < low.current ? "" : smartPrice(p)), timeFormatter: localTime },
       handleScroll: { mouseWheel: false, pressedMouseMove: true },
       handleScale: { mouseWheel: false, pinch: true },
     });
-    s.current.candle = c.addCandlestickSeries({ upColor: UP, downColor: DOWN, wickUpColor: UP, wickDownColor: DOWN, borderVisible: false, priceLineVisible: true });
+    s.current.candle = c.addCandlestickSeries({ upColor: UP, downColor: DOWN, wickUpColor: UP, wickDownColor: DOWN, borderVisible: false, priceLineVisible: true, priceLineStyle: LineStyle.Dotted });
     s.current.line = c.addAreaSeries({ lineColor: UP, topColor: "rgba(14,203,129,0.25)", bottomColor: "rgba(14,203,129,0)", lineWidth: 2, priceLineVisible: true });
     s.current.vol = c.addHistogramSeries({ priceFormat: { type: "volume" }, priceScaleId: "vol", lastValueVisible: false, priceLineVisible: false });
     c.priceScale("vol").applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
@@ -70,7 +73,18 @@ export default function MiniCandleChart({ candles, height = 220, mode = "candles
     const line = (vals) => times.map((t, i) => (vals[i] == null || !Number.isFinite(vals[i]) ? { time: t } : { time: t, value: vals[i] }));
     s.current.e9.setData(showEma && rows.length >= 9 ? line(ema(closes, 9)) : []);
     s.current.e21.setData(showEma && rows.length >= 21 ? line(ema(closes, 21)) : []);
-    if (rows.length) c.timeScale().fitContent();
+    if (rows.length) {
+      const pf = priceFormatFor(rows.at(-1).close);
+      s.current.candle.applyOptions({ priceFormat: pf });
+      s.current.line.applyOptions({ priceFormat: pf });
+      low.current = Math.min(...rows.map((r) => r.low)) * 0.97;
+      // the latest candles at a fixed spacing, anchored to the right edge
+      const n = rows.length;
+      const w = el.current?.clientWidth || 400;
+      const span = Math.max(20, Math.floor((w - 70) / SPACING));
+      c.timeScale().applyOptions({ barSpacing: SPACING });
+      c.timeScale().setVisibleLogicalRange({ from: n + 3 - span, to: n + 3 });
+    }
   }, [candles, mode, showEma]);
 
   return <div ref={el} style={{ height }} className="w-full" />;
