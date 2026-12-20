@@ -545,6 +545,7 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, show24 = true, cexCols =
   return (
     <tr
       key={`${addr}_${idx}`}
+      data-row=""
       onClick={() => onChart && onChart(c)}
       onPointerEnter={(e) => { if (e.pointerType === "mouse") prefetchChart(c); }}
       onPointerDown={() => prefetchChart(c)}
@@ -784,6 +785,49 @@ export default function CoinTable({
   }, []);
   const [sparkW, sparkH] = useSparkSize();
   const [resolvedAges, setResolvedAges] = useState({});
+
+  // Long lists draw only the rows near the screen (the rest are empty space of the same height),
+  // so an endless list of thousands of coins scrolls as smoothly as 100 rows
+  const tbodyRef = useRef(null);
+  const rowHRef = useRef(52);
+  const WINDOW_FROM = 150;
+  const [win, setWin] = useState({ start: 0, end: 80 });
+  const listLen = list.length;
+  useEffect(() => {
+    if (listLen <= WINDOW_FROM) return undefined;
+    let raf = 0;
+    const measure = () => {
+      raf = 0;
+      const tb = tbodyRef.current;
+      if (!tb) return;
+      const rows = tb.querySelectorAll("tr[data-row]");
+      if (rows.length > 4) {
+        const h = (rows[rows.length - 1].getBoundingClientRect().bottom - rows[0].getBoundingClientRect().top) / rows.length;
+        if (h > 20 && h < 200) rowHRef.current = h;
+      }
+      const rowH = rowHRef.current;
+      const top = tb.getBoundingClientRect().top;
+      const first = Math.floor(-top / rowH);
+      const last = Math.ceil((-top + window.innerHeight) / rowH);
+      const start = Math.max(0, Math.floor((first - 40) / 20) * 20);
+      const end = Math.min(listLen, Math.ceil((last + 40) / 20) * 20);
+      setWin((w) => (w.start === start && w.end === end ? w : { start, end }));
+    };
+    const onScroll = () => {
+      if (!raf) raf = requestAnimationFrame(measure);
+    };
+    measure();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onScroll);
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onScroll);
+      if (raf) cancelAnimationFrame(raf);
+    };
+  }, [listLen]);
+  const windowed = listLen > WINDOW_FROM;
+  const winStart = windowed ? Math.min(win.start, Math.max(0, listLen - 1)) : 0;
+  const winEnd = windowed ? Math.max(winStart, Math.min(win.end, listLen)) : listLen;
   const latestListRef = useRef(list);
   latestListRef.current = list;
 
@@ -1115,8 +1159,10 @@ export default function CoinTable({
               <th data-col="btn" className="py-3 pl-2 pr-4 font-medium text-right hidden sm:table-cell w-[92px]">Chart</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-emerald-950/70">
-            {(() => { const seenKeys = new Set(); return list.map((c, idx) => {
+          <tbody ref={tbodyRef} className="divide-y divide-emerald-950/70">
+            {winStart > 0 && <tr aria-hidden="true" style={{ height: winStart * rowHRef.current }}><td colSpan={13} /></tr>}
+            {(() => { const seenKeys = new Set(); return list.slice(winStart, winEnd).map((c, i) => {
+              const idx = winStart + i;
               const addr = c.baseToken?.address || String(idx);
               // Stable key per coin: re-sorting moves rows instead of rebuilding them
               const rowKey = seenKeys.has(addr) ? `${addr}_${idx}` : addr;
@@ -1147,6 +1193,7 @@ export default function CoinTable({
                 />
               );
             }); })()}
+            {winEnd < listLen && <tr aria-hidden="true" style={{ height: (listLen - winEnd) * rowHRef.current }}><td colSpan={13} /></tr>}
           </tbody>
         </table>
       </div>

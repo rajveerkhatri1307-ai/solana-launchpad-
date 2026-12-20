@@ -78,8 +78,9 @@ export default function MarketTerminal({
   const [localListedPools, setLocalListedPools] = useState([]);
   const [remoteHits, setRemoteHits] = useState([]);
   const [searchingRemote, setSearchingRemote] = useState(false);
-  const [page, setPage] = useState(1);
-  const perPage = 100;
+  // Rows shown: the list keeps growing as the visitor scrolls (100 more each time), no limit
+  const [shownRows, setShownRows] = useState(100);
+  const setPage = () => setShownRows(100);
 
   const handleTicks = useCallback((updates) => {
     setLiveMap((prev) => ({ ...prev, ...updates }));
@@ -200,7 +201,20 @@ export default function MarketTerminal({
 
     localListedPools.forEach((c) => upsert({ ...c, isLocalPool: true }));
     allCoins.forEach(upsert);
-    return Array.from(map.values());
+    // A Solana token that is an exchange coin's own Solana version (USDC, JUP, RENDER… from
+    // Jupiter or a pool) is listed once, as the exchange coin: same ticker and the same price
+    const globalPrice = new Map();
+    for (const [k, c] of map) if (k.startsWith("GLOBAL_")) globalPrice.set(k.slice(7), Number(c.priceUsd || 0));
+    const out = [];
+    for (const [k, c] of map) {
+      if (!k.startsWith("GLOBAL_") && !c.isLocalPool && !c.isRoyalVerified) {
+        const gp = globalPrice.get(String(c.baseToken?.symbol || "").toUpperCase());
+        const p = Number(c.priceUsd || 0);
+        if (gp > 0 && p > 0 && Math.abs(p / gp - 1) < 0.03) continue;
+      }
+      out.push(c);
+    }
+    return out;
   }, [localListedPools, allCoins]);
 
   const quotesVersion = useLiveQuotesVersion();
@@ -327,9 +341,22 @@ export default function MarketTerminal({
     };
   }, [hasCoins]);
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / perPage));
-  const safePage = Math.min(page, totalPages);
-  const pageSlice = filtered.slice((safePage - 1) * perPage, safePage * perPage);
+  const pageSlice = filtered.slice(0, shownRows);
+  const hasMoreRows = filtered.length > shownRows;
+  // Endless list: 100 more rows load when the bottom of the table comes near the screen
+  const moreRef = useRef(null);
+  useEffect(() => {
+    const el = moreRef.current;
+    if (!el || !hasMoreRows || typeof IntersectionObserver === "undefined") return undefined;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) setShownRows((n) => n + 100);
+      },
+      { rootMargin: "900px 0px" }
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [hasMoreRows, shownRows]);
 
   // 1-second REST sync + Sub-second Solana Mainnet WebSocket trade listener
   useEverySecondPrices(pageSlice, handleSecondTicks);
@@ -563,34 +590,16 @@ export default function MarketTerminal({
         </div>
       )}
 
-      {totalPages > 1 && (
-        <div className="flex flex-wrap items-center justify-between gap-2 bg-[#08130e] border border-emerald-900/60 rounded-xl px-3 py-2 text-xs">
-          <span className="text-emerald-200/70">
-            Page <b className="text-white">{safePage}</b>
-            {discovery && discovery.done < discovery.total && !query.trim() && (
-              <span className="ml-2 inline-flex items-center gap-1 text-emerald-300/80">
-                <RefreshCw className="w-3 h-3 animate-spin" /> Finding more coins… {Math.round((discovery.done / discovery.total) * 100)}%
-              </span>
-            )}
-          </span>
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              disabled={safePage <= 1}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-              className="px-3 py-1 rounded-lg bg-[#040a07] border border-emerald-900/70 text-emerald-300 font-bold disabled:opacity-40"
-            >
-              Prev
+      {/* Endless list: more rows load as the visitor nears the bottom (no page numbers, no count) */}
+      {!loading && pageSlice.length > 0 && (hasMoreRows || (discovery && discovery.done < discovery.total && !query.trim())) && (
+        <div ref={moreRef} className="flex items-center justify-center gap-2 py-3 text-xs text-emerald-300/80">
+          <RefreshCw className="w-3 h-3 animate-spin" />
+          {hasMoreRows ? "Loading more coins…" : "Finding more coins…"}
+          {hasMoreRows && (
+            <button type="button" onClick={() => setShownRows((n) => n + 100)} className="ml-1 px-2.5 py-1 rounded-lg bg-emerald-500 text-black font-black">
+              Show more
             </button>
-            <button
-              type="button"
-              disabled={safePage >= totalPages}
-              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-              className="px-3 py-1 rounded-lg bg-emerald-500 text-black font-black disabled:opacity-40"
-            >
-              Next
-            </button>
-          </div>
+          )}
         </div>
       )}
     </div>

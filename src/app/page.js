@@ -174,11 +174,32 @@ export default function HomePage() {
 
       if (!prev) {
         map.set(key, c);
+      } else if (c.jup && !prev.jup) {
+        // Jupiter's list only fills figures the coin's own sources (pump.fun, its pools) lack
+        const fill = (a, b) => {
+          if (!a) return b || a;
+          const o = { ...a };
+          for (const k of Object.keys(b || {})) if (o[k] == null) o[k] = b[k];
+          return o;
+        };
+        map.set(key, {
+          ...prev,
+          priceUsd: Number(prev.priceUsd || 0) > 0 ? prev.priceUsd : c.priceUsd,
+          priceChange: fill(prev.priceChange, c.priceChange),
+          volume: fill(prev.volume, c.volume),
+          txns: fill(prev.txns, c.txns),
+          liquidity: Number(prev.liquidity?.usd || 0) > 0 ? prev.liquidity : c.liquidity,
+          marketCap: Number(prev.marketCap || 0) > 0 ? prev.marketCap : c.marketCap,
+          createdAt: prev.createdAt || c.createdAt || null,
+          holders: c.holders ?? prev.holders ?? null,
+          info: { imageUrl: prev.info?.imageUrl || c.info?.imageUrl || "" },
+        });
       } else {
         const hasNewPrice = Number(c.priceUsd || 0) > 0;
         map.set(key, {
           ...prev,
           ...c,
+          jup: Boolean(c.jup && prev.jup), // once a coin's own source lists it, Jupiter only fills gaps
           createdAt: c.createdAt || prev.createdAt || null,
           priceUsd: hasNewPrice ? c.priceUsd : prev.priceUsd,
           priceChange: hasNewPrice ? c.priceChange : prev.priceChange,
@@ -236,6 +257,26 @@ export default function HomePage() {
   // Each visitor's browser also finds the day's trending and new coins on GeckoTerminal
   const [discovery, setDiscovery] = useState(null); // { done, total } of the deep sweep
   useEffect(() => startBrowserDiscovery(applyCoinBatch, 180000, setDiscovery), [applyCoinBatch]);
+
+  // Every coin Jupiter can trade (its verified list and top traded/trending/new lists, ~2,500+
+  // priced coins), added after the first lists so it never slows the first paint; every 60s
+  useEffect(() => {
+    const load = () => {
+      if (document.visibilityState !== "visible") return;
+      fetch("/api/jup-coins", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (Array.isArray(d?.coins) && d.coins.length) applyCoinBatch(d.coins);
+        })
+        .catch(() => {});
+    };
+    const first = setTimeout(load, 2500);
+    const id = setInterval(load, 60000);
+    return () => {
+      clearTimeout(first);
+      clearInterval(id);
+    };
+  }, [applyCoinBatch]);
 
   // Continuously poll newly generated daily Pump.fun & PumpSwap coins every 25s
   useEffect(() => {

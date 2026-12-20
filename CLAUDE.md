@@ -54,6 +54,11 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 - Chart loading (`useChartHistory.js`) is progressive: the browser's GeckoTerminal calls (chart priority, with headroom kept in `gtBrowser.js`'s per-minute window) and the server start at once, pump.fun trades join after 1 s; hovering or touching a table row prefetches its candles (`prefetchChart`); the best real series shown so far is never replaced by a worse one. The last real candles of each coin/pool/timeframe are kept in localStorage (`pr_cndl_v1:`, 6 h) and shown instantly on reopen. `/api/chart-candles` answers from its cache at once and refreshes in the background (stale-while-revalidate, 20 s fresh, 20 min max), and asks GeckoTerminal and pump.fun's trade pages (newest 500 shared by all timeframes for 20 s; a deeper read of up to 3,000 trades runs in the background for 5m+ and is reused for 2 min, joined by transaction id) at the same time.
 - The table's ATH column (pump.fun-style bar) uses pump.fun `ath_market_cap` (`/api/pumpfun-exact`), CoinGecko's ATH for exchange coins, else the
   highest real price on the coin's 24h line (tagged "24h" for coins older than a day). The bar is current market cap / ATH.
+- Endless coin list: `/api/jup-coins` adds every coin Jupiter can trade with real figures (verified list every 10 min, top
+  traded/trending/organic 5m-24h and newest every minute; gzip; pool coins under $1K liquidity, $200B+ caps and 50x-mcap wash
+  volume dropped; a window longer than the coin's life gives no % change). It only fills gaps for coins other sources list.
+  A Solana token with an exchange coin's ticker and price (USDC, JUP…) is listed once, as the exchange coin. The table grows by
+  100 rows as the visitor scrolls (no pages, no count) and `CoinTable.js` draws only the rows near the screen past 150 rows.
 - Coin table figures are the sources' own (pump.fun `price_change_24h_bps`, `volume_24h_usd`,
   `canonical_pool_liquidity_usd`; DexScreener/GeckoTerminal pools). A missing figure stays `null`
   and shows "—"; never derive 1h/6h from 24h, estimate volume/liquidity from market cap, or
