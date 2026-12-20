@@ -213,7 +213,14 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   only on a real no-route answer (`errorCode` / 400 / 404); a trade being signed is never moved to Ultra because Jupiter was busy.
 - Limit orders: Jupiter's Trigger API (`lite-api.jup.ag/trigger/v1`: `createOrder`, `execute`, `cancelOrder`,
   `getTriggerOrders?user=&orderStatus=active`) in `jupiterLimit.js`. Price in SOL per coin, min $5 per order, optional
-  expiry (unix seconds), filled by Jupiter with 0 slippage, Jupiter charges 0.1% on fill, no site fee.
+  expiry (unix seconds), filled by Jupiter with 0 slippage, Jupiter charges 0.1% on fill. The site's 0.25% (SOL side: buys the SOL put in, sells the SOL
+  asked for) is a SOL transfer to the treasury added to Jupiter's order transaction (`withSiteFee`, compute limit +1000), paid at
+  placement, not refunded on cancel; such orders go to `/execute` and, if Jupiter doesn't land them, are sent by the site (same signature).
+  Jupiter's own fee option (`feeAccount`) needs a Jupiter referral token account of the coin received; a plain wallet there would
+  make the order unfillable, so it isn't used.
+- Coin page Buy / Sell bar (`CoinAnalyzer.js`): fixed at the bottom, green #16c784 Buy and red #ea3943 Sell (inline colours so light
+  mode keeps them), shown when the coin can be traded (`useTradeCheck` or a cross-chain target). It switches the trade box's side
+  (`sideReq`) and scrolls to it; the boxes have no Buy/Sell tabs of their own. Sell on real BTC opens the wrapped BTC box.
 
 ## AI Copilot
 

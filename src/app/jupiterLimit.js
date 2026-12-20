@@ -1,11 +1,18 @@
 "use client";
 
-import { checkAndSign, plain, toTx } from "./jupiterSwap";
+import { ComputeBudgetProgram, SystemProgram, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
+import { checkAndSign, plain, toTx, siteFeeFor, SOL_MINT } from "./jupiterSwap";
+import { getTreasuryPubkey } from "./treasury";
+import { Buffer } from "buffer";
 
 // Limit orders through Jupiter's Trigger API. The order sits in Jupiter's on-chain limit-order
 // program; Jupiter fills it when the market reaches the price (with 0 slippage) and the coins or
 // SOL arrive in the visitor's wallet. Jupiter charges 0.1% when an order fills. Orders need to
 // be worth at least $5 (Jupiter's minimum). The wallet signs both placing and cancelling.
+// pump.royal's 0.25% is a SOL transfer to the treasury added to the order transaction itself
+// (buys: 0.25% of the SOL put in; sells: 0.25% of the SOL asked for), paid when the order is
+// placed. Jupiter's own fee option can't be used: it pays the fee in the coin received, into a
+// Jupiter referral token account that has to exist for every coin.
 const JUP = "https://lite-api.jup.ag/trigger/v1";
 export const MIN_ORDER_USD = 5;
 
@@ -25,32 +32,85 @@ async function call(path, body) {
   return d;
 }
 
-async function submit({ b64, requestId, wallet, connection, onStep }) {
-  const raw = await checkAndSign({ tx: toTx(b64), wallet, connection, onStep });
-  onStep("Sending through Jupiter…");
-  const r = await call("/execute", { signedTransaction: raw.toString("base64"), requestId });
-  if (r?.status && r.status !== "Success") throw new Error(plain(r?.error || `Failed (${r?.code ?? "unknown"})`));
-  return r?.signature;
+async function confirmOwn(raw, connection, onStep) {
+  const signature = await connection.sendRawTransaction(raw, { skipPreflight: true, maxRetries: 0 });
+  onStep("Confirming on Solana…");
+  const until = Date.now() + 60000;
+  while (Date.now() < until) {
+    const st = (await connection.getSignatureStatuses([signature]).catch(() => null))?.value?.[0];
+    if (st?.err) throw new Error(`The order failed on Solana: ${JSON.stringify(st.err)}`);
+    if (st && (st.confirmationStatus === "confirmed" || st.confirmationStatus === "finalized")) return signature;
+    await connection.sendRawTransaction(raw, { skipPreflight: true, maxRetries: 0 }).catch(() => {});
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+  throw new Error("The order wasn't confirmed in time. Check Open orders before trying again.");
+}
+
+// ownSend: if Jupiter doesn't land it, the site sends the same signed transaction itself
+// (same signature, so it can only ever land once).
+async function submit({ tx, requestId, wallet, connection, onStep, ownSend = false }) {
+  const raw = await checkAndSign({ tx, wallet, connection, onStep });
+  onStep("Sending…");
+  try {
+    const r = await call("/execute", { signedTransaction: raw.toString("base64"), requestId });
+    if (r?.status && r.status !== "Success") throw new Error(plain(r?.error || `Failed (${r?.code ?? "unknown"})`));
+    if (r?.signature) return r.signature;
+    if (!ownSend) throw new Error("Jupiter didn't confirm the order");
+  } catch (e) {
+    if (!ownSend) throw e;
+  }
+  return confirmOwn(raw, connection, onStep);
+}
+
+// Adds the site fee transfer to Jupiter's order transaction, with room for it in the compute limit.
+async function withSiteFee(tx, payer, feeLamports, connection) {
+  const alts = [];
+  for (const l of tx.message.addressTableLookups || []) {
+    const t = (await connection.getAddressLookupTable(l.accountKey)).value;
+    if (!t) throw new Error("Couldn't add the fee to this order");
+    alts.push(t);
+  }
+  const msg = TransactionMessage.decompile(tx.message, { addressLookupTableAccounts: alts });
+  const ixs = msg.instructions.map((ix) =>
+    ix.programId.equals(ComputeBudgetProgram.programId) && ix.data[0] === 2
+      ? ComputeBudgetProgram.setComputeUnitLimit({ units: Buffer.from(ix.data).readUInt32LE(1) + 1000 })
+      : ix
+  );
+  ixs.push(SystemProgram.transfer({ fromPubkey: payer, toPubkey: getTreasuryPubkey(), lamports: feeLamports }));
+  return new VersionedTransaction(
+    new TransactionMessage({ payerKey: msg.payerKey, recentBlockhash: msg.recentBlockhash, instructions: ixs }).compileToV0Message(alts)
+  );
 }
 
 // makingAmount: what the wallet puts in (smallest units of inputMint); takingAmount: what it
 // wants back (smallest units of outputMint). expiredAt: unix seconds, or null for no expiry.
-export async function placeLimitOrder({ inputMint, outputMint, makingAmount, takingAmount, expiredAt, wallet, connection, onStep = () => {} }) {
-  const maker = wallet.publicKey.toBase58();
-  onStep("Building the order with Jupiter…");
+// Returns { order, signature, siteFeeLamports }.
+export async function buildLimitOrder({ inputMint, outputMint, makingAmount, takingAmount, expiredAt, maker, payerKey, connection }) {
   const params = { makingAmount: String(makingAmount), takingAmount: String(takingAmount) };
   if (expiredAt) params.expiredAt = String(expiredAt);
-  const d = await call("/createOrder", { inputMint, outputMint, maker, payer: maker, params, computeUnitPrice: "auto", wrapAndUnwrapSol: true });
+  const solSide = inputMint === SOL_MINT ? makingAmount : outputMint === SOL_MINT ? takingAmount : 0;
+  const [d, fee] = await Promise.all([
+    call("/createOrder", { inputMint, outputMint, maker, payer: maker, params, computeUnitPrice: "auto", wrapAndUnwrapSol: true }),
+    solSide ? siteFeeFor(connection, solSide) : Promise.resolve(0n),
+  ]);
   if (!d?.transaction) throw new Error("Jupiter couldn't build this order");
-  const signature = await submit({ b64: d.transaction, requestId: d.requestId, wallet, connection, onStep });
-  return { order: d.order, signature };
+  let tx = toTx(d.transaction);
+  if (fee > 0n) tx = await withSiteFee(tx, payerKey, fee, connection);
+  return { tx, requestId: d.requestId, order: d.order, fee };
+}
+
+export async function placeLimitOrder({ inputMint, outputMint, makingAmount, takingAmount, expiredAt, wallet, connection, onStep = () => {} }) {
+  onStep("Building the order with Jupiter…");
+  const b = await buildLimitOrder({ inputMint, outputMint, makingAmount, takingAmount, expiredAt, maker: wallet.publicKey.toBase58(), payerKey: wallet.publicKey, connection });
+  const signature = await submit({ tx: b.tx, requestId: b.requestId, wallet, connection, onStep, ownSend: b.fee > 0n });
+  return { order: b.order, signature, siteFeeLamports: b.fee };
 }
 
 export async function cancelLimitOrder({ order, wallet, connection, onStep = () => {} }) {
   onStep("Building the cancel with Jupiter…");
   const d = await call("/cancelOrder", { maker: wallet.publicKey.toBase58(), computeUnitPrice: "auto", order });
   if (!d?.transaction) throw new Error("Jupiter couldn't cancel this order");
-  return submit({ b64: d.transaction, requestId: d.requestId, wallet, connection, onStep });
+  return submit({ tx: toTx(d.transaction), requestId: d.requestId, wallet, connection, onStep });
 }
 
 // The wallet's open orders (Jupiter returns amounts both raw and in whole coins)

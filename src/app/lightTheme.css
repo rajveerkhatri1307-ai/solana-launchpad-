@@ -123,6 +123,7 @@ html.light .placeholder\:text-emerald-200\/30::placeholder { color: rgba(21, 94,
 html.light .placeholder\:text-emerald-200\/35::placeholder { color: rgba(21, 94, 117, 0.35); }
 html.light .ring-emerald-400\/60 { --tw-ring-color: rgba(34, 211, 238, 0.6); }
 html.light .ring-white { --tw-ring-color: rgb(15, 23, 42); }
+html.light .ring-white\/70 { --tw-ring-color: rgba(15, 23, 42, 0.84); }
 html.light .shadow-\[0_0_18px_rgba\(16\,185\,129\,0\.18\)\] { box-shadow: 0 0 18px rgba(16,157,185,0.18); }
 html.light .shadow-\[0_0_22px_rgba\(52\,211\,153\,0\.45\)\] { box-shadow: 0 0 22px rgba(52,185,211,0.45); }
 html.light .shadow-\[0_0_60px_rgba\(16\,185\,129\,0\.18\)\] { box-shadow: 0 0 60px rgba(16,157,185,0.18); }

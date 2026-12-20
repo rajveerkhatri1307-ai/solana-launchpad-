@@ -2,7 +2,7 @@
 
 import CopyText from "./CopyText";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import TradePanel from "./TradePanel";
+import TradePanel, { useTradeCheck } from "./TradePanel";
 import CrossChainPanel from "./CrossChainPanel";
 import { lifiChainId, ZERO } from "./lifi";
 import {
@@ -153,11 +153,11 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
   const realFirst = Boolean(xTarget && !chain && cexWrapped);
   const [showWrapped, setShowWrapped] = useState(false);
   const tradeBoxes = () => {
-    const solBox = tradable ? <TradePanel mint={tradeMint} symbol={sym} priceUsd={price} solanaVersion={!isSolana} wrapped={cexWrapped} /> : null;
-    const realBox = xTarget ? <CrossChainPanel target={xTarget} priceUsd={price} heading={chain ? "" : `Real ${sym} on its own network`} /> : null;
-    if (!realFirst) return <>{solBox}{realBox}</>;
+    const solBox = tradable ? <TradePanel mint={tradeMint} symbol={sym} priceUsd={price} solanaVersion={!isSolana} wrapped={cexWrapped} sideReq={sideReq} /> : null;
+    const realBox = xTarget ? <CrossChainPanel target={xTarget} priceUsd={price} heading={chain ? "" : `Real ${sym} on its own network`} sideReq={sideReq} /> : null;
+    if (!realFirst) return <div id="pr-trade-box" className="space-y-4 scroll-mt-24">{solBox}{realBox}</div>;
     return (
-      <>
+      <div id="pr-trade-box" className="space-y-4 scroll-mt-24">
         {realBox}
         {solBox && (
           <div className="space-y-2">
@@ -168,14 +168,29 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
             >
               {showWrapped ? "▾" : "▸"} Or buy wrapped {sym} on Solana instead (a Solana token backed 1:1 by real {sym}, lands in your Solana wallet)
             </button>
-            {showWrapped && solBox}
+            {showWrapped && <div id="pr-trade-wrapped" className="scroll-mt-24">{solBox}</div>}
           </div>
         )}
-      </>
+      </div>
     );
   };
   const tradeMint = isSolana ? addr : cexMint;
   const tradable = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(tradeMint) && tradeMint !== "So11111111111111111111111111111111111111112";
+  // CoinDCX-style bar: green Buy / red Sell, always at the bottom of the coin page. It switches
+  // the trade box's side and scrolls to it. Selling real BTC isn't possible (Bitcoin has no
+  // wallet connection here), so Sell opens the wrapped BTC box, which can sell it.
+  const [sideReq, setSideReq] = useState({ side: "buy", n: 0 });
+  const tradeCheck = useTradeCheck(tradable ? tradeMint : "");
+  const showBar = Boolean(xTarget || (tradable && tradeCheck !== "no"));
+  const pickSide = (side) => {
+    const sellWrapped = side === "sell" && realFirst && xTarget?.chain === "bitcoin";
+    if (sellWrapped) setShowWrapped(true);
+    setSideReq((r) => ({ side, n: r.n + 1 }));
+    setTimeout(() => {
+      const el = document.getElementById(sellWrapped ? "pr-trade-wrapped" : "pr-trade-box");
+      el?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 60);
+  };
   const [wide, setWide] = useState(false); // the side column sits next to the chart
   useEffect(() => {
     const mq = window.matchMedia("(min-width: 1280px)");
@@ -383,7 +398,7 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
 
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#020604] overflow-y-auto" role="dialog" aria-label={`${name} analyzer`}>
+    <div className={`fixed inset-0 z-50 bg-[#020604] overflow-y-auto ${showBar ? "pb-20" : ""}`} role="dialog" aria-label={`${name} analyzer`}>
       {/* Header */}
       <header className="relative lg:sticky top-0 z-20 bg-[#020604] border-b border-emerald-900/60">
         <div className="max-w-[1600px] mx-auto px-2 sm:px-5 py-2 sm:py-2.5 flex flex-wrap items-center gap-x-3 sm:gap-x-4 gap-y-1.5 sm:gap-y-2">
@@ -631,6 +646,34 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
           </div>
         </div>
       </main>
+
+      {showBar && (
+        <div className="fixed bottom-0 inset-x-0 z-[60] bg-[#020604] border-t border-emerald-900/70 px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+          <div className="max-w-[1600px] mx-auto flex items-center gap-2 sm:gap-3">
+            <div className="hidden sm:flex items-center gap-2 min-w-0 mr-auto">
+              <TokenLogo src={coin.info?.imageUrl} mint={addr} symbol={sym} sizeClass="w-7 h-7 rounded-lg text-[10px]" />
+              <span className="font-black text-white truncate">{sym}</span>
+              {price > 0 && <span className="font-mono text-sm text-emerald-100">{formatExactPrice(price)}</span>}
+            </div>
+            <button
+              type="button"
+              onClick={() => pickSide("buy")}
+              style={{ backgroundColor: "#16c784" }}
+              className={`flex-1 sm:flex-none sm:w-56 py-3 rounded-xl text-black text-sm font-black uppercase tracking-wide hover:brightness-110 active:scale-[0.98] transition ${sideReq.side === "buy" && sideReq.n ? "ring-2 ring-white/70" : ""}`}
+            >
+              Buy {sym}
+            </button>
+            <button
+              type="button"
+              onClick={() => pickSide("sell")}
+              style={{ backgroundColor: "#ea3943" }}
+              className={`flex-1 sm:flex-none sm:w-56 py-3 rounded-xl text-white text-sm font-black uppercase tracking-wide hover:brightness-110 active:scale-[0.98] transition ${sideReq.side === "sell" ? "ring-2 ring-white/70" : ""}`}
+            >
+              Sell {sym}
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

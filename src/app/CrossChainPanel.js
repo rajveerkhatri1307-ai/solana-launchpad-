@@ -69,7 +69,7 @@ const short = (a) => (a ? `${a.slice(0, 5)}…${a.slice(-4)}` : "");
 const mins = (s) => (s < 60 ? `${Math.max(1, Math.round(s))} s` : `${Math.round(s / 60)} min`);
 // same-chain swaps land in one transaction; cross-chain ones are delivered by the bridge
 
-export default function CrossChainPanel({ target, priceUsd = 0, heading = "" }) {
+export default function CrossChainPanel({ target, priceUsd = 0, heading = "", sideReq = null }) {
   const { connection } = useConnection();
   const wallet = useWallet();
   const { setVisible } = useWalletModal();
@@ -81,6 +81,15 @@ export default function CrossChainPanel({ target, priceUsd = 0, heading = "" }) 
   const [nInfo, setNInfo] = useState(null); // native coin of the target chain
   const [chainName, setChainName] = useState("");
   const [side, setSide] = useState("buy");
+  // The bar's Buy / Sell buttons switch the side (selling needs an EVM coin)
+  useEffect(() => {
+    if (!sideReq?.side || (sideReq.side === "sell" && !tIsEvm)) return;
+    setSide(sideReq.side);
+    setAmount("");
+    setResult(null);
+    setPay(sideReq.side === "buy" ? "sol" : "native");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sideReq?.n]);
   const [pay, setPay] = useState("sol"); // buy: sol | native | eth  ·  sell: native | sol
   const [amount, setAmount] = useState("");
   const [evm, setEvm] = useState(null); // { address, provider, name }
@@ -398,25 +407,13 @@ export default function CrossChainPanel({ target, priceUsd = 0, heading = "" }) 
         <span className="text-[9px] text-sky-200/50 font-mono">via LI.FI</span>
       </div>
 
-      {(tIsEvm || side === "buy") && (
-        <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-black/30 border border-emerald-900/60 mb-2">
-          {(tIsEvm ? ["buy", "sell"] : ["buy"]).map((s) => (
-            <button
-              key={s}
-              type="button"
-              onClick={() => {
-                setSide(s);
-                setAmount("");
-                setResult(null);
-                setPay(s === "buy" ? "sol" : "native");
-              }}
-              className={`py-2 rounded-lg text-xs font-black uppercase tracking-wide ${side === s ? (s === "buy" ? "bg-emerald-500 text-black" : "bg-red-500 text-white") : "text-emerald-200/60 hover:text-white"} ${tIsEvm ? "" : "col-span-2"}`}
-            >
-              {s} {tSym}
-            </button>
-          ))}
-        </div>
-      )}
+      {/* Side (set by the green Buy / red Sell bar at the bottom of the coin page) */}
+      <div className={`flex items-center justify-between gap-2 px-3 py-2 mb-2 rounded-xl border ${side === "buy" ? "bg-emerald-500/15 border-emerald-500/50" : "bg-red-500/15 border-red-500/50"}`}>
+        <span className={`text-xs font-black uppercase tracking-wide ${side === "buy" ? "text-emerald-300" : "text-red-300"}`}>
+          {side === "buy" ? "Buy" : "Sell"} {tSym}
+        </span>
+        <span className="text-[10px] text-emerald-200/50">{tIsEvm ? "Switch with the Buy / Sell bar below" : "Buy only on this network"}</span>
+      </div>
 
       <div className="flex items-center gap-1.5 mb-2 text-[11px] flex-wrap">
         <span className="text-emerald-200/60 font-bold">{side === "buy" ? "Pay with" : "Receive"}</span>

@@ -86,6 +86,12 @@ async function feeAllowed(connection, feeLamports) {
   }
 }
 
+// The site fee for a trade worth `lamports` of SOL: 0.25%, or 0 while the treasury can't take it yet.
+export async function siteFeeFor(connection, lamports) {
+  const fee = siteFee(lamports);
+  return fee > 0n && (await feeAllowed(connection, fee)) ? fee : 0n;
+}
+
 async function buildWithFee({ quote, taker, feeLamports, connection }) {
   const s = await jpost("/swap/v1/swap-instructions", {
     quoteResponse: quote,

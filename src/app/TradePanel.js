@@ -5,7 +5,7 @@ import { PublicKey, LAMPORTS_PER_SOL } from "@solana/web3.js";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { useWalletModal } from "@solana/wallet-adapter-react-ui";
 import { Check, Copy, Loader2, ShieldCheck, Wallet, AlertTriangle, X, Clock } from "lucide-react";
-import { SOL_MINT, getQuote, executeTrade, savedTrades, saveTrade, jupDecimals, sellRoute, NO_SELL_MSG } from "./jupiterSwap";
+import { SOL_MINT, getQuote, executeTrade, savedTrades, saveTrade, jupDecimals, sellRoute, NO_SELL_MSG, SITE_FEE_BPS } from "./jupiterSwap";
 import TradeSuccess from "./TradeSuccess";
 import { placeLimitOrder, cancelLimitOrder, openLimitOrders, MIN_ORDER_USD } from "./jupiterLimit";
 
@@ -70,17 +70,23 @@ async function canTrade(mint) {
   return v;
 }
 
-export default function TradePanel(props) {
-  const { mint } = props;
-  const [check, setCheck] = useState(() => TRADE_CHECK.get(mint) || "unknown");
+// "yes" | "no" | "unknown": can this coin be bought and sold back through Jupiter?
+export function useTradeCheck(mint) {
+  const [check, setCheck] = useState(() => (mint ? TRADE_CHECK.get(mint) || "unknown" : "no"));
   useEffect(() => {
     let off = false;
+    if (!mint) return setCheck("no");
     setCheck(TRADE_CHECK.get(mint) || "unknown");
     canTrade(mint).then((v) => !off && setCheck(v)).catch(() => {});
     return () => {
       off = true;
     };
   }, [mint]);
+  return check;
+}
+
+export default function TradePanel(props) {
+  const check = useTradeCheck(props.mint);
   if (check === "no") {
     return (
       <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-100 flex items-start gap-2">
@@ -98,12 +104,22 @@ export default function TradePanel(props) {
   return <TradeBox {...props} />;
 }
 
-function TradeBox({ mint, symbol, priceUsd = 0, solanaVersion = false, wrapped = false }) {
+function TradeBox({ mint, symbol, priceUsd = 0, solanaVersion = false, wrapped = false, sideReq = null }) {
   const { connection } = useConnection();
   const wallet = useWallet();
   const { setVisible } = useWalletModal();
   const owner = wallet.publicKey?.toBase58() || "";
   const [side, setSide] = useState("buy");
+  // The bar's Buy / Sell buttons switch the side
+  useEffect(() => {
+    if (!sideReq?.side) return;
+    setSide(sideReq.side);
+    setAmount("");
+    setLAmt("");
+    setLTotal("");
+    setResult(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sideReq?.n]);
   const [kind, setKind] = useState("market");
   const [amount, setAmount] = useState(""); // market: SOL to pay (buy) or coins to sell
   const [lPrice, setLPrice] = useState(""); // limit: SOL per coin
@@ -298,7 +314,7 @@ function TradeBox({ mint, symbol, priceUsd = 0, solanaVersion = false, wrapped =
   };
   const limitUsd = lt * px.sol;
   const limitVsNow = curSol > 0 && lp > 0 ? (lp / curSol - 1) * 100 : null;
-  const limTooMuch = side === "buy" ? solBal != null && lt > Math.max(0, solBal - SOL_KEEP) : tokBal != null && la > tokBal.ui + 1e-12;
+  const limTooMuch = side === "buy" ? solBal != null && lt * (1 + SITE_FEE_BPS / 10000) > Math.max(0, solBal - SOL_KEEP) : tokBal != null && la > tokBal.ui + 1e-12;
 
   // % slider: share of what the wallet can spend (SOL for buys, coins for sells)
   const setPct = (p) => {
@@ -371,7 +387,7 @@ function TradeBox({ mint, symbol, priceUsd = 0, solanaVersion = false, wrapped =
       const coinsRaw = toRaw(dec9(la) || lAmt, decimals);
       if ((await sellRoute(mint, coinsRaw.toString())) === "no") return setResult({ ok: false, text: NO_SELL_MSG });
     }
-    const r = { kind: "limit", side, sol: lt, coins: la, priceSol: lp, vsNow: limitVsNow, expiry: Number(expiry) };
+    const r = { kind: "limit", side, sol: lt, coins: la, priceSol: lp, vsNow: limitVsNow, expiry: Number(expiry), siteFee: (lt * SITE_FEE_BPS) / 10000 };
     r.warns = warnsFor(r);
     setAck(false);
     setReview(r);
@@ -435,7 +451,7 @@ function TradeBox({ mint, symbol, priceUsd = 0, solanaVersion = false, wrapped =
         const coinsRaw = toRaw(dec9(la) || lAmt, decimals);
         const solRaw = toRaw(dec9(lt), 9);
         const expiredAt = review.expiry > 0 ? Math.floor(Date.now() / 1000) + review.expiry * 86400 : null;
-        const { signature } = await placeLimitOrder({
+        const { signature, siteFeeLamports } = await placeLimitOrder({
           inputMint: side === "buy" ? SOL_MINT : mint,
           outputMint: side === "buy" ? mint : SOL_MINT,
           makingAmount: side === "buy" ? solRaw : coinsRaw,
@@ -453,7 +469,7 @@ function TradeBox({ mint, symbol, priceUsd = 0, solanaVersion = false, wrapped =
           side,
           title: side === "buy" ? "Limit buy placed!" : "Limit sell placed!",
           subtitle: "Jupiter fills it when the price gets there.",
-          lines: [["Amount", `${fmt(la)} ${symbol}`], ["Price", `${fmtP(lp)} SOL each`], ["Total", `${fmt(lt)} SOL`]],
+          lines: [["Amount", `${fmt(la)} ${symbol}`], ["Price", `${fmtP(lp)} SOL each`], ["Total", `${fmt(lt)} SOL`], ...(siteFeeLamports > 0n ? [["pump.royal fee", `${fmt(Number(siteFeeLamports) / 1e9)} SOL`]] : [])],
           note: "See or cancel it under Open orders.",
         });
       }
@@ -524,26 +540,12 @@ function TradeBox({ mint, symbol, priceUsd = 0, solanaVersion = false, wrapped =
 
   return (
     <section className="bg-[#06100b] border border-emerald-500/40 rounded-2xl p-3">
-      {/* Buy / Sell */}
-      <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-black/30 border border-emerald-900/60">
-        {["buy", "sell"].map((s) => (
-          <button
-            key={s}
-            type="button"
-            onClick={() => {
-              setSide(s);
-              setAmount("");
-              setLAmt("");
-              setLTotal("");
-              setResult(null);
-            }}
-            className={`py-2 rounded-lg text-xs font-black uppercase tracking-wide transition-colors ${
-              side === s ? (s === "buy" ? "bg-emerald-500 text-black" : "bg-red-500 text-white") : "text-emerald-200/60 hover:text-white"
-            }`}
-          >
-            {s} {symbol}
-          </button>
-        ))}
+      {/* Side (set by the green Buy / red Sell bar at the bottom of the coin page) */}
+      <div className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl border ${side === "buy" ? "bg-emerald-500/15 border-emerald-500/50" : "bg-red-500/15 border-red-500/50"}`}>
+        <span className={`text-xs font-black uppercase tracking-wide ${side === "buy" ? "text-emerald-300" : "text-red-300"}`}>
+          {side === "buy" ? "Buy" : "Sell"} {symbol}
+        </span>
+        <span className="text-[10px] text-emerald-200/50">Switch with the Buy / Sell bar below</span>
       </div>
 
       {/* Market / Limit */}
@@ -842,13 +844,14 @@ function TradeBox({ mint, symbol, priceUsd = 0, solanaVersion = false, wrapped =
                 <>
                   <div className="flex justify-between"><span className="text-emerald-200/60">Order value</span><span className="font-mono text-emerald-100">{usd(review.sol * px.sol)}</span></div>
                   <div className="flex justify-between"><span className="text-emerald-200/60">Expires</span><span className="text-emerald-100">{review.expiry ? `in ${review.expiry} day${review.expiry > 1 ? "s" : ""}` : "Never (cancel any time)"}</span></div>
-                  <div className="flex justify-between"><span className="text-emerald-200/60">Fee</span><span className="text-emerald-100">Jupiter 0.1% when it fills</span></div>
+                  <div className="flex justify-between"><span className="text-emerald-200/60">pump.royal fee (0.25%)</span><span className="font-mono text-emerald-100">{fmt(review.siteFee)} SOL, paid now</span></div>
+                  <div className="flex justify-between"><span className="text-emerald-200/60">Jupiter fee</span><span className="text-emerald-100">0.1% when it fills</span></div>
                 </>
               )}
             </div>
             {review.kind === "limit" && (
               <p className="mt-2 text-[10px] text-emerald-200/60">
-                Your {isBuy ? "SOL" : symbol} is held in Jupiter's on-chain limit-order program until the order fills or you cancel it. It fills only at your price or better.
+                Your {isBuy ? "SOL" : symbol} is held in Jupiter's on-chain limit-order program until the order fills or you cancel it. It fills only at your price or better. pump.royal&apos;s 0.25% is paid in SOL when you place the order and isn&apos;t refunded if you cancel it.
               </p>
             )}
             {review.warns.length > 0 && (
