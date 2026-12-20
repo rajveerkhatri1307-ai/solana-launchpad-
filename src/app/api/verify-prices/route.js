@@ -27,11 +27,7 @@ async function cached(key, ttl, fn) {
       return value;
     })
     .catch(() => {
-      // Source refused or timed out: keep serving the last real answer for up to 2 minutes
-      if (hit?.value != null && Date.now() - hit.ts < 120000) {
-        cache.set(key, { ts: hit.ts, value: hit.value });
-        return hit.value;
-      }
+      // Source refused or timed out: no answer (an older one would confirm an old price)
       cache.delete(key);
       return null;
     });

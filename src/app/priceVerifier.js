@@ -103,6 +103,8 @@ export function usePriceVerifier(rows, onFix) {
           // Sources that disagree with each other still correct a shown price outside all of them
           const outside = v.low > 0 && v.high > 0 && now.price > 0 && (now.price > v.high * 1.1 || now.price < v.low * 0.9);
           if (v.status !== "verified" && v.status !== "single" && !(v.status === "conflict" && outside)) continue;
+          // One source alone only corrects a row that is clearly stuck (over 10% away)
+          if (v.status === "single" && now.price > 0 && Math.abs(now.price / v.price - 1) <= 0.1) continue;
           const priceOff = now.price > 0 ? Math.abs((now.price / v.price - 1) * 100) : Infinity;
           const h24Off = v.h24 != null && now.h24 != null ? Math.abs(now.h24 - v.h24) : v.h24 != null ? Infinity : 0;
           const h24Fix = v.h24 != null && (v.h24Status === "verified" || v.h24Status === "single") && h24Off > Math.max(2, Math.abs(v.h24) * 0.03);
