@@ -1,13 +1,15 @@
 "use client";
 
-import { VersionedTransaction } from "@solana/web3.js";
+import { ComputeBudgetProgram, PublicKey, SystemProgram, TransactionInstruction, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
+import { getTreasuryPubkey } from "./treasury";
 import { Buffer } from "buffer";
 
 // Buying and selling through Jupiter. Jupiter finds the best route across every Solana market
 // (pump.fun curves, PumpSwap, Raydium, Meteora, Orca...) and, with its Ultra API, also lands
 // the signed transaction on-chain. The visitor's own wallet signs every trade, so each one
 // shows in that wallet's activity and the coins arrive in that wallet.
-// If Ultra can't build a trade, Jupiter's Swap API builds it and the site sends it.
+// Jupiter's Swap API builds each trade (plus the site's 0.25% fee) and the site sends it; when that
+// API has no route, Jupiter Ultra builds and lands it instead.
 export const SOL_MINT = "So11111111111111111111111111111111111111112";
 const JUP = "https://lite-api.jup.ag";
 
@@ -30,7 +32,6 @@ async function jpost(path, body) {
 }
 
 const pct = (o) => {
-  if (o?.priceImpact != null && Number.isFinite(Number(o.priceImpact))) return Math.abs(Number(o.priceImpact));
   if (o?.priceImpactPct != null && Number.isFinite(Number(o.priceImpactPct))) return Math.abs(Number(o.priceImpactPct) * 100);
   return null;
 };
@@ -38,59 +39,129 @@ const pct = (o) => {
 const routeOf = (o) =>
   Array.from(new Set((o?.routePlan || []).map((r) => r?.swapInfo?.label).filter(Boolean))).join(" → ") || null;
 
-// A price for `amount` (smallest units) of inputMint. With `taker` (the wallet), Ultra also builds
-// the transaction for that wallet.
-export async function getQuote({ inputMint, outputMint, amount, taker }) {
-  const q = new URLSearchParams({ inputMint, outputMint, amount: String(amount) });
-  if (taker) q.set("taker", taker);
+// pump.royal's own fee on every trade: 0.25%, always in SOL, sent straight to the treasury wallet
+// by a plain SOL transfer inside the same transaction (one signature). Buys: 0.25% of the SOL paid.
+// Sells: 0.25% of the SOL the trade is guaranteed to return (its minimum), so never more than 0.25%.
+export const SITE_FEE_BPS = 25;
+const siteFee = (lamports) => (BigInt(lamports) * BigInt(SITE_FEE_BPS)) / 10000n;
+
+const ix = (i) =>
+  new TransactionInstruction({
+    programId: new PublicKey(i.programId),
+    keys: (i.accounts || []).map((a) => ({ pubkey: new PublicKey(a.pubkey), isSigner: !!a.isSigner, isWritable: !!a.isWritable })),
+    data: Buffer.from(i.data || "", "base64"),
+  });
+
+// Jupiter's compute limit was measured without the fee transfer: leave room for it
+function roomierLimit(i) {
+  const d = Buffer.from(i.data || "", "base64");
+  if (i.programId === ComputeBudgetProgram.programId.toBase58() && d[0] === 2 && d.length >= 5) {
+    return ComputeBudgetProgram.setComputeUnitLimit({ units: Math.min(1400000, d.readUInt32LE(1) + 5000) });
+  }
+  return ix(i);
+}
+
+// Solana refuses a transfer that leaves an account below its rent minimum (~0.00089 SOL), so while
+// the treasury wallet holds less than that, small fees would make the whole trade fail. Then the fee
+// is skipped (the trade still goes through). Once funded, it stays funded: remembered for the session.
+const RENT_MIN = 890880n;
+let treasuryFunded = false;
+async function feeAllowed(connection, feeLamports) {
+  if (treasuryFunded) return true;
   try {
-    const o = await jget(`/ultra/v1/order?${q}`);
-    if (o?.outAmount && Number(o.outAmount) > 0 && (!taker || o.transaction)) {
-      return {
-        via: "ultra",
-        inAmount: String(o.inAmount),
-        outAmount: String(o.outAmount),
-        minOut: String(o.otherAmountThreshold || o.outAmount),
-        slippageBps: Number(o.slippageBps || 0),
-        priceImpact: pct(o),
-        feeBps: Number(o.feeBps || 0),
-        route: routeOf(o),
-        transaction: o.transaction || null,
-        requestId: o.requestId,
-        gasless: !!o.gasless,
-      };
+    const bal = BigInt(await connection.getBalance(getTreasuryPubkey(), "confirmed"));
+    if (bal >= RENT_MIN) treasuryFunded = true;
+    return bal + feeLamports >= RENT_MIN;
+  } catch {
+    return false;
+  }
+}
+
+async function buildWithFee({ quote, taker, feeLamports, connection }) {
+  const s = await jpost("/swap/v1/swap-instructions", {
+    quoteResponse: quote,
+    userPublicKey: taker,
+    wrapAndUnwrapSol: true,
+    dynamicComputeUnitLimit: true,
+    dynamicSlippage: true,
+    prioritizationFeeLamports: { priorityLevelWithMaxLamports: { maxLamports: 1000000, priorityLevel: "high" } },
+  });
+  if (!s?.swapInstruction) throw new Error(s?.error || "Jupiter couldn't build this trade");
+  const user = new PublicKey(taker);
+  const list = [
+    ...(s.computeBudgetInstructions || []).map(roomierLimit),
+    ...(s.setupInstructions || []).map(ix),
+    ix(s.swapInstruction),
+    ...(s.cleanupInstruction ? [ix(s.cleanupInstruction)] : []),
+    ...(s.otherInstructions || []).map(ix),
+  ];
+  if (feeLamports > 0n) list.push(SystemProgram.transfer({ fromPubkey: user, toPubkey: getTreasuryPubkey(), lamports: feeLamports }));
+  const alts = (
+    await Promise.all((s.addressLookupTableAddresses || []).map((a) => connection.getAddressLookupTable(new PublicKey(a)).then((r) => r.value)))
+  ).filter(Boolean);
+  const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash("confirmed");
+  const msg = new TransactionMessage({ payerKey: user, recentBlockhash: blockhash, instructions: list }).compileToV0Message(alts);
+  return { tx: new VersionedTransaction(msg), lastValidBlockHeight };
+}
+
+// A price for `amount` (smallest units) of inputMint, the site fee included. With `taker` (the
+// wallet) and `connection`, also builds the transaction for that wallet to sign.
+export async function getQuote({ inputMint, outputMint, amount, taker, connection }) {
+  const buying = inputMint === SOL_MINT;
+  const total = BigInt(amount);
+  const buyFee = buying ? siteFee(total) : 0n;
+  const swapIn = total - buyFee;
+  let quote = null;
+  try {
+    quote = await jget(`/swap/v1/quote?inputMint=${inputMint}&outputMint=${outputMint}&amount=${swapIn}&slippageBps=150&restrictIntermediateTokens=true`);
+    if (!(Number(quote?.outAmount) > 0)) quote = null;
+  } catch {
+    quote = null;
+  }
+  if (quote) {
+    const sellFee = buying ? 0n : siteFee(quote.otherAmountThreshold || quote.outAmount);
+    const feeLamports = buying ? buyFee : sellFee;
+    let transaction = null;
+    let fee = feeLamports;
+    if (taker && connection) {
+      if (fee > 0n && !(await feeAllowed(connection, fee))) fee = 0n;
+      transaction = (await buildWithFee({ quote, taker, feeLamports: fee, connection })).tx;
     }
-    if (taker && o?.errorMessage) throw new Error(o.errorMessage);
-  } catch (e) {
-    // The wallet can't afford it: the Swap API would say the same, so stop here
-    if (!taker || /insufficient/i.test(String(e?.message))) throw e;
+    return {
+      via: "swap",
+      inAmount: String(total),
+      outAmount: String(BigInt(quote.outAmount) - sellFee),
+      minOut: String(BigInt(quote.otherAmountThreshold || quote.outAmount) - sellFee),
+      slippageBps: Number(quote.slippageBps || 150),
+      priceImpact: pct(quote),
+      feeBps: 0,
+      siteFeeLamports: String(fee),
+      route: routeOf(quote),
+      transaction,
+      requestId: null,
+    };
   }
-  // Fallback: Jupiter's Swap API (the site sends the signed transaction itself)
-  const quote = await jget(`/swap/v1/quote?inputMint=${inputMint}&outputMint=${outputMint}&amount=${amount}&slippageBps=150&restrictIntermediateTokens=true`);
-  if (!(Number(quote?.outAmount) > 0)) throw new Error("Jupiter found no route for this coin right now");
-  let transaction = null;
-  if (taker) {
-    const s = await jpost("/swap/v1/swap", {
-      quoteResponse: quote,
-      userPublicKey: taker,
-      dynamicComputeUnitLimit: true,
-      dynamicSlippage: true,
-      prioritizationFeeLamports: { priorityLevelWithMaxLamports: { maxLamports: 1000000, priorityLevel: "high" } },
-    });
-    transaction = s?.swapTransaction || null;
-    if (!transaction) throw new Error("Jupiter couldn't build this trade");
-  }
+
+  // Fallback when the Swap API has no route: Jupiter Ultra (lands the trade itself). Ultra only
+  // accepts integrator fees of 0.5% or more, so these rare trades carry no site fee.
+  const q = new URLSearchParams({ inputMint, outputMint, amount: String(total) });
+  if (taker) q.set("taker", taker);
+  const o = await jget(`/ultra/v1/order?${q}`);
+  if (taker && o?.errorMessage) throw new Error(o.errorMessage);
+  if (!(Number(o?.outAmount) > 0) || (taker && !o.transaction)) throw new Error("Jupiter found no route for this coin right now");
   return {
-    via: "swap",
-    inAmount: String(quote.inAmount),
-    outAmount: String(quote.outAmount),
-    minOut: String(quote.otherAmountThreshold || quote.outAmount),
-    slippageBps: Number(quote.slippageBps || 150),
-    priceImpact: pct(quote),
-    feeBps: 0,
-    route: routeOf(quote),
-    transaction,
-    requestId: null,
+    via: "ultra",
+    inAmount: String(o.inAmount),
+    outAmount: String(o.outAmount),
+    minOut: String(o.otherAmountThreshold || o.outAmount),
+    slippageBps: Number(o.slippageBps || 0),
+    priceImpact: pct(o),
+    feeBps: Number(o.feeBps || 0),
+    siteFeeLamports: "0",
+    route: routeOf(o),
+    transaction: o.transaction || null,
+    requestId: o.requestId,
+    gasless: !!o.gasless,
   };
 }
 
@@ -116,7 +187,7 @@ function plain(e) {
 // onStep(text) reports progress. Returns { signature, inAmount, outAmount }.
 export async function executeTrade({ quote, wallet, connection, onStep = () => {} }) {
   if (!quote?.transaction) throw new Error("No trade to sign");
-  const tx = VersionedTransaction.deserialize(Buffer.from(quote.transaction, "base64"));
+  const tx = typeof quote.transaction === "string" ? VersionedTransaction.deserialize(Buffer.from(quote.transaction, "base64")) : quote.transaction;
 
   onStep("Checking the trade…");
   try {

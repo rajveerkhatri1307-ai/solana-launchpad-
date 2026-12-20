@@ -170,10 +170,13 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 ## Buy / sell (Jupiter)
 
 - `TradePanel.js` (Coin Analyzer, Solana coins only) trades through Jupiter from the visitor's own wallet; the site never holds
-  funds. `jupiterSwap.js`: Ultra (`lite-api.jup.ag/ultra/v1/order` + `/execute`, also routes pump.fun curve coins) first, then the
-  Swap API (`/swap/v1/quote` + `/swap`) as fallback. Every transaction is simulated before the wallet signs; a failed simulation
-  blocks it. Decimals come from the RPC, else Jupiter's `tokens/v2/search`. Trades are saved per wallet (`pr_trades_v1:<wallet>`).
-  Jupiter's Ultra fee is 0.1%; the site adds no fee of its own.
+  funds. `jupiterSwap.js`: Jupiter's Swap API (`/swap/v1/quote` + `/swap/v1/swap-instructions`, routes pump.fun curve coins too)
+  builds the trade and the site adds its fee, `SITE_FEE_BPS` = 25 (0.25%), as a plain SOL transfer to the treasury in the same
+  transaction (buys: 0.25% of the SOL paid, taken before the swap; sells: 0.25% of the trade's minimum SOL out). Jupiter's own
+  fee option can't be used: it takes fees in the bought coin (an account per coin), and Ultra/Swap V2 referral fees start at 0.5%.
+  Only when the Swap API has no route does Ultra (`/ultra/v1/order` + `/execute`) trade, with no site fee. Every transaction is
+  simulated before the wallet signs; a failed simulation blocks it. Decimals come from the RPC, else Jupiter's `tokens/v2/search`.
+  Trades are saved per wallet (`pr_trades_v1:<wallet>`). Keep the Copilot facts in step with the fee.
 
 ## AI Copilot
 

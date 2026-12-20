@@ -169,13 +169,15 @@ export default function TradePanel({ mint, symbol }) {
         outputMint: side === "buy" ? mint : SOL_MINT,
         amount: inRaw.toString(),
         taker: owner,
+        connection,
       });
       const res = await executeTrade({ quote: q, wallet, connection, onStep: setStep });
       const dIn = side === "buy" ? 9 : decimals;
       const dOut = side === "buy" ? decimals : 9;
       const spent = Number(res.inAmount) / 10 ** dIn;
       const got = Number(res.outAmount) / 10 ** dOut;
-      const text = side === "buy" ? `Bought ${fmt(got)} ${symbol} for ${fmt(spent)} SOL` : `Sold ${fmt(spent)} ${symbol} for ${fmt(got)} SOL`;
+      const ab = q.via === "swap" ? "about " : "";
+      const text = side === "buy" ? `Bought ${ab}${fmt(got)} ${symbol} for ${fmt(spent)} SOL` : `Sold ${fmt(spent)} ${symbol} for ${ab}${fmt(got)} SOL`;
       saveTrade(owner, { mint, symbol, side, spent, got, signature: res.signature, t: Date.now() });
       setResult({ ok: true, text, signature: res.signature });
       setAmount("");
@@ -291,6 +293,7 @@ export default function TradePanel({ mint, symbol }) {
               <div className="flex justify-between"><span className="text-emerald-200/60">{quote.via === "ultra" ? "Price impact + pool fees" : "Price impact"}</span><span className={`font-mono ${impact > 5 ? "text-red-400 font-black" : impact > 1 ? "text-amber-300" : "text-emerald-300"}`}>{impact < 0.01 ? "<0.01" : impact.toFixed(2)}%</span></div>
             )}
             {quote.route && <div className="flex justify-between gap-2"><span className="text-emerald-200/60">Route</span><span className="text-emerald-100 truncate">{quote.route}</span></div>}
+            {Number(quote.siteFeeLamports) > 0 && <div className="flex justify-between"><span className="text-emerald-200/60">pump.royal fee (0.25%)</span><span className="font-mono text-emerald-100">{fmt(Number(quote.siteFeeLamports) / 1e9)} SOL</span></div>}
             {quote.feeBps > 0 && <div className="flex justify-between"><span className="text-emerald-200/60">Jupiter fee</span><span className="font-mono text-emerald-100">{(quote.feeBps / 100).toFixed(2)}%</span></div>}
             {quoting && <p className="text-[9px] text-emerald-200/40 text-right">updating…</p>}
           </>
