@@ -635,7 +635,7 @@ export function brief(a, name, fmt) {
       )
       .join("\n") || "none found";
   const sig = a.signals;
-  const st = (x, k) => (x ? `${k}: ${x.n} cases, higher ${f(x.up, 0)}% of the time, median ${f(x.median)}%` : `${k}: n/a`);
+  const st = (x, k) => (x ? `${k} later: ${x.n} cases with data, higher ${f(x.up, 0)}% of the time, median ${f(x.median)}%` : `${k} later: n/a`);
   const fw = (k, x) => (x ? `${k}: ${x.n} cases, rose ${f(x.up, 0)}% of the time, median ${f(x.median)}%, range p10 ${f(x.p10)}% to p90 ${f(x.p90)}%` : `${k}: n/a`);
   const lines = [
     `Coin: ${name} (${a.sym} on Binance). Price ${fmt(a.price)}, 24h ${f(a.chg24, 2)}%, 24h volume ${usd(a.vol24)}.`,
@@ -643,7 +643,10 @@ export function brief(a, name, fmt) {
     `Computed bias: ${a.bias} (research score ${f(a.score, 2)} on -1..1, confidence ${a.confidence}%).`,
     `Research scorecard (each pillar -1 bearish … +1 bullish):\n${a.pillars.map((p) => `- ${p.label}: ${p.score >= 0 ? "+" : ""}${f(p.score, 2)} (${p.note})`).join("\n")}`,
     `Timeframes: ${a.tfs.map((t) => `${t.id} ${t.verdict} (RSI ${f(t.rsi)})`).join("; ")}.`,
-    `Averages: 50D ${fmt(a.ma.ma50d)}, 200D ${fmt(a.ma.ma200d)}, 50W ${fmt(a.ma.ma50w)}, 200W ${fmt(a.ma.ma200w)}.`,
+    `Averages (price is above or below each by the % shown): ${[["50-day", a.ma.ma50d], ["200-day", a.ma.ma200d], ["50-week", a.ma.ma50w], ["200-week", a.ma.ma200w]]
+      .filter(([, v]) => v)
+      .map(([k, v]) => `${k} ${fmt(v)} (price ${Math.abs(((a.price - v) / v) * 100).toFixed(1)}% ${a.price >= v ? "above" : "below"} it)`)
+      .join(", ")}.`,
     `All-time high (Binance) ${fmt(a.ath)} on ${new Date(a.athTime * 1000).toISOString().slice(0, 10)}; price is ${f(a.fromAth)}% from it. 1-year range ${fmt(a.yearLo)}–${fmt(a.yearHi)}.`,
     `Past deepest falls from a high: ${a.drawdowns.map((d) => `${f(d.dd, 0)}% (fell for ${d.fallDays} days to a low in ${new Date(d.lowT * 1000).toISOString().slice(0, 7)}; ${d.recoverDays != null ? `took ${d.recoverDays} days to get back above the old high` : "not back above the old high yet"})`).join(", ") || "n/a"}.`,
     a.volr ? `Volatility now: ${f(a.volr.now, 0)}% a year (30-day), higher than ${f(a.volr.pct, 0)}% of all past 30-day windows (median ${f(a.volr.median, 0)}%).` : "",
