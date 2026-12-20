@@ -49,7 +49,7 @@ const getJson = async (url, headers = {}, ms = 6000) => {
 const num = (v) => (v == null || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
 
 async function dexPool(mint) {
-  return cached(`dex:${mint}`, 12000, async () => {
+  return cached(`dex:${mint}`, 8000, async () => {
     const pairs = await getJson(`${DEX}/token-pairs/v1/solana/${mint}`);
     const list = Array.isArray(pairs) ? pairs : [];
     const p = pickTradingPool(list, mint);
@@ -79,11 +79,12 @@ async function dexPool(mint) {
 // curve, PumpSwap, Raydium, Meteora). Newest trade of at least $1 (dust trades can print odd
 // prices); `samePool` says whether it happened in the pool DexScreener picked.
 async function pumpTrades(mint) {
-  const d = await cached(`pf:${mint}`, 10000, () => getJson(`${PF}/${mint}?limit=30`, { Origin: "https://pump.fun", Referer: "https://pump.fun/" }));
+  const d = await cached(`pf:${mint}`, 8000, () => getJson(`${PF}/${mint}?limit=30`, { Origin: "https://pump.fun", Referer: "https://pump.fun/" }));
   return Array.isArray(d?.trades) ? d.trades : [];
 }
-// The price real trades are setting now: the median of the newest trades (up to 5, of $1 or
-// more, in one pool, within 3 minutes of the newest), so one big trade's slippage doesn't set it
+// The price real trades are setting now: the median of the newest trades (up to 3, of $1 or
+// more, in one pool, within 10 seconds of the newest), so one big trade's slippage doesn't set
+// it and a fast move isn't averaged with older prices
 // DexScreener names a bonding curve by its own pair address and pump.fun by the curve account, so
 // a curve is matched by venue ("pump"); PumpSwap, Raydium and Meteora pools by address
 function lastTrade(trades, pool, dexId) {
@@ -94,7 +95,7 @@ function lastTrade(trades, pool, dexId) {
   const src = samePool ? inPool : trades.filter(ok);
   if (!src.length) return null;
   const newest = Number(src[0].blockTimeMs || 0);
-  const recent = src.filter((x) => (x.pool?.address === src[0].pool?.address || x.venue === src[0].venue && x.venue === "pump") && newest - Number(x.blockTimeMs || 0) <= 180000).slice(0, 5);
+  const recent = src.filter((x) => (x.pool?.address === src[0].pool?.address || x.venue === src[0].venue && x.venue === "pump") && newest - Number(x.blockTimeMs || 0) <= 10000).slice(0, 3);
   const ps = recent.map((x) => num(x.priceUsd)).sort((a, b) => a - b);
   const mid = ps.length % 2 ? ps[(ps.length - 1) / 2] : (ps[ps.length / 2 - 1] + ps[ps.length / 2]) / 2;
   return { price: mid, n: ps.length, ageMs: Date.now() - newest, samePool, venue: src[0].venue };
@@ -160,11 +161,13 @@ export async function POST(request) {
 
     let price = null;
     let status = "unverified";
-    const confirmers = [pumpPrice, gtPrice].filter((p) => near(p, dex?.price));
+    // On a bonding curve a trade's price is its average fill (slippage included) while the curve
+    // quotes the spot price, so trades there agree within 5%
+    const confirmers = [pumpPrice, gtPrice].filter((p) => near(p, dex?.price) || (dex?.onCurve && p > 0 && Math.abs(p / dex.price - 1) <= 0.05));
     if (dex && confirmers.length) {
       price = dex.price;
       status = "verified";
-    } else if (dex && freshTrade && !near(freshTrade, dex.price) && (!gtPrice || near(gtPrice, freshTrade) || !near(gtPrice, dex.price))) {
+    } else if (dex && freshTrade && Math.abs(freshTrade / dex.price - 1) > (dex.onCurve ? 0.05 : PRICE_TOL) && (!gtPrice || near(gtPrice, freshTrade) || !near(gtPrice, dex.price))) {
       // DexScreener's pool price is behind the trades happening in that very pool
       price = freshTrade;
       status = "verified";

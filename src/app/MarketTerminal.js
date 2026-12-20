@@ -14,6 +14,7 @@ import CoinTable, { prefetchSparks } from "./CoinTable";
 import CoinGrid from "./CoinGrid";
 import PriceVerifiedBadge from "./PriceVerifiedBadge";
 import { usePriceVerifier } from "./priceVerifier";
+import { binanceJson } from "./binance";
 
 const FILTERS = [
   { id: "trending", label: "Trending", icon: Flame },
@@ -209,11 +210,27 @@ export default function MarketTerminal({
     [baseCoins, quotesVersion]
   );
 
-  const liveSolUsd = useMemo(() => {
-    if (liveMap.SOL?.price > 0) return liveMap.SOL.price;
-    const solObj = baseCoins.find((c) => (c.baseToken?.symbol || "").toUpperCase() === "SOL" && Number(c.priceUsd || 0) > 10);
-    return solObj ? Number(solObj.priceUsd) : 0;
-  }, [liveMap.SOL, baseCoins]);
+  // SOL/USD for pricing bonding curves on-chain: Binance's live stream, else Binance's REST price
+  // every 10 s (a browser that can't open the stream), never an old list price
+  const [restSolUsd, setRestSolUsd] = useState(0);
+  const haveStreamSol = liveMap.SOL?.price > 0;
+  useEffect(() => {
+    if (haveStreamSol) return;
+    let stop = false;
+    const load = () =>
+      binanceJson("/api/v3/ticker/price?symbol=SOLUSDT")
+        .then((d) => {
+          if (!stop && Number(d?.price) > 0) setRestSolUsd(Number(d.price));
+        })
+        .catch(() => {});
+    load();
+    const id = setInterval(load, 10000);
+    return () => {
+      stop = true;
+      clearInterval(id);
+    };
+  }, [haveStreamSol]);
+  const liveSolUsd = haveStreamSol ? liveMap.SOL.price : restSolUsd;
 
   const getTrueMcap = useCallback(
     (c) => {

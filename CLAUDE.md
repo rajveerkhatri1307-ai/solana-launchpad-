@@ -44,9 +44,10 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   (`useChartHistory.js`), with `data-api.binance.vision` / `data-stream.binance.vision` as fallback everywhere (`binance.js`: `binanceJson`, `BINANCE_WS_HOSTS`), then the coin's DEX pools.
 - One live price per coin: the table's per-second quotes are shared through `liveQuotes.js` (`putQuotes`, `withLiveQuote`), so the ticker, King banner and Pro Hub show the same price and % as the table; the Coin Analyzer re-applies the latest live tick to loaded history, so the chart's last close equals the page price.
 - Price/gain verification: `/api/verify-prices` checks shown prices and 24h gains against DexScreener's most-traded pool
-  (`token-pairs`), the median of pump.fun's newest real trades in that pool (a curve matches by venue `pump`) and GeckoTerminal;
+  (`token-pairs`), the median of pump.fun's newest real trades in that pool (up to 3 within 10 s; a curve matches by venue `pump`) and GeckoTerminal;
   fresh real trades outrank a lagging DexScreener price. `priceVerifier.js` (`usePriceVerifier`, every 8 s, 15 s on phones) corrects
-  table rows off by >1.5%, the per-second feed sticks to the verified pool and skips a DexScreener price trades showed was behind,
+  table rows off by >1.5% (4% for curve coins, whose trades fill around the spot price), never a row that got newer live data or an on-chain
+  curve price (`curveSeenAt`) while the check ran; the per-second feed sticks to the verified pool and skips a DexScreener price trades showed was behind,
   and `PriceVerifiedBadge.js` shows when the table was last checked. A pool that opened <24h ago, well after the coin (post-graduation),
   never supplies the coin's 24h gain. `npm run verify:prices [site]` runs the same check from the command line.
 - Live ticks only extend real history: no candle from an empty chart, and no flat candle when the price didn't move.

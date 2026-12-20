@@ -13,6 +13,12 @@ function readU64LE(bytes, offset) {
   return Number(val);
 }
 
+// When each coin's bonding curve last reported its exact on-chain price (mint -> ms)
+const CURVE_SEEN = new Map();
+export function curveSeenAt(mint) {
+  return CURVE_SEEN.get(mint) || 0;
+}
+
 export function useSolanaLiveTape(visibleCoins = [], solUsdPrice = 0, onOnchainTick) {
   const callbackRef = useRef(onOnchainTick);
   const solPriceRef = useRef(solUsdPrice);
@@ -91,6 +97,7 @@ export function useSolanaLiveTape(visibleCoins = [], solUsdPrice = 0, onOnchainT
             const solUsd = solPriceRef.current;
             if (solUsd > 0 && !complete && vTok > 0 && vSol > 0 && typeof callbackRef.current === "function") {
               const exactPriceUsd = (vSol / vTok) * solUsd;
+              CURVE_SEEN.set(mint, Date.now());
               const exactMcapUsd = Math.round(exactPriceUsd * (readU64LE(bytes, 40) / 1e6 || 1e9));
               callbackRef.current({
                 [mint]: {

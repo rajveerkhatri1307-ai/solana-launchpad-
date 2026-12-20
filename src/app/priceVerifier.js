@@ -3,6 +3,7 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { isOnScreen } from "./browserSparklines";
 import { computeLiveGrowthRates } from "./useEverySecondPrices";
+import { curveSeenAt } from "./useSolanaLiveTape";
 
 // Keeps the coin table honest: every few seconds the prices and 24h gains of the rows on screen
 // (then the rest, in turn) are sent to /api/verify-prices, which checks them against
@@ -26,10 +27,11 @@ export function verifiedPoolFor(mint) {
   return v && Date.now() - v.t < 60000 ? v.pool : null;
 }
 
-// True while DexScreener still repeats the exact pool price the verifier found behind the trades
+// True while DexScreener's price is still where the verifier found it behind the real trades
+// (within 1%: its two views of the pool round differently); once it moves, it is used again
 export function isStaleDexPrice(mint, price) {
   const s = STALE_DEX.get(mint);
-  return !!s && Date.now() - s.t < 60000 && Number(price) === s.price;
+  return !!s && Date.now() - s.t < 60000 && Math.abs(Number(price) / s.price - 1) < 0.01 && Math.abs(Number(price) / s.verified - 1) > 0.015;
 }
 
 export function useVerifyStatus() {
@@ -70,6 +72,8 @@ export function usePriceVerifier(rows, onFix) {
       for (let i = 0; i < Math.min(rest.length, Math.max(0, 30 - onScreen.length)); i++) extra.push(rest[(cursor + i) % rest.length]);
       cursor = rest.length ? (cursor + extra.length) % rest.length : 0;
       const batch = [...onScreen, ...extra].slice(0, 30).map(shownOf);
+      const sentAt = Date.now();
+      const sent = new Map(batch.map((b) => [b.mint, b.price]));
       busy = true;
       try {
         const r = await fetch("/api/verify-prices", {
@@ -87,16 +91,23 @@ export function usePriceVerifier(rows, onFix) {
           if (!(v?.price > 0)) continue;
           if (v.status === "verified") verified += 1;
           if (v.pool && v.status !== "unverified") VERIFIED_POOL.set(mint, { pool: v.pool, t: Date.now() });
-          if (v.status === "verified" && v.dexPrice > 0 && v.dexPrice !== v.price) STALE_DEX.set(mint, { price: Number(v.dexPrice), t: Date.now() });
+          if (v.status === "verified" && v.dexPrice > 0 && v.dexPrice !== v.price) STALE_DEX.set(mint, { price: Number(v.dexPrice), verified: Number(v.price), t: Date.now() });
           else STALE_DEX.delete(mint);
           const now = latest.get(mint) || {};
+          // The row got a newer live price while the check ran, or its bonding curve reported its
+          // exact on-chain price since: that is fresher than the check, so it stays (unless far off)
+          const moved = now.price > 0 && sent.get(mint) > 0 && now.price !== sent.get(mint);
+          const curveLive = curveSeenAt(mint) >= sentAt - 15000;
+          const farOff = now.price > 0 && Math.abs(now.price / v.price - 1) > 0.3;
+          if ((moved || curveLive) && !farOff) continue;
           // Sources that disagree with each other still correct a shown price outside all of them
           const outside = v.low > 0 && v.high > 0 && now.price > 0 && (now.price > v.high * 1.1 || now.price < v.low * 0.9);
           if (v.status !== "verified" && v.status !== "single" && !(v.status === "conflict" && outside)) continue;
           const priceOff = now.price > 0 ? Math.abs((now.price / v.price - 1) * 100) : Infinity;
           const h24Off = v.h24 != null && now.h24 != null ? Math.abs(now.h24 - v.h24) : v.h24 != null ? Infinity : 0;
           const h24Fix = v.h24 != null && (v.h24Status === "verified" || v.h24Status === "single") && h24Off > Math.max(2, Math.abs(v.h24) * 0.03);
-          if (priceOff <= PRICE_FIX_PCT && !h24Fix) continue;
+          // Curve coins show the on-chain spot price; trades there fill a few % around it
+          if (priceOff <= (v.onCurve ? 4 : PRICE_FIX_PCT) && !h24Fix) continue;
           // Set the 24h/1h reference from the verified figures, so the table's live % follows them
           // (a pool younger than the coin gives no 24h figure: the coin's own one moves with the price)
           const g = computeLiveGrowthRates(mint, v.price, h24Fix ? v.h24 : null, v.h1, true);
