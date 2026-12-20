@@ -140,10 +140,16 @@ export default function HubMultiChart({ coins = [], onChart }) {
       if (dead || !rows.length) return;
       setData((p) => {
         const cur = p[key] || [];
-        // a fresher copy of at least similar length replaces; a much shorter one never does
-        if (cur.length && rows.length < cur.length * 0.6 && rows.at(-1).time <= cur.at(-1).time) return p;
-        writeCache(key, rows);
-        return { ...p, [key]: rows };
+        let next = rows;
+        // a shorter answer (a source with only the newest trades) updates the latest candles but
+        // never wipes the longer real history already shown
+        if (cur.length && rows.length < cur.length) {
+          const byTime = new Map(cur.map((c) => [c.time, c]));
+          for (const c of rows) byTime.set(c.time, c);
+          next = [...byTime.values()].sort((a, b) => a.time - b.time).slice(-300);
+        }
+        writeCache(key, next);
+        return { ...p, [key]: next };
       });
     };
     const run = async () => {
