@@ -387,7 +387,8 @@ export const monthName = (m) => MONTH[m];
 // Compact brief for the AI writer: only the computed figures, so it can't invent any
 export function brief(a, name, fmt) {
   const f = (x, d = 1) => (x == null || !Number.isFinite(x) ? "n/a" : x.toFixed(d));
-  const z = (list) => list.map((g, i) => `${i + 1}) ${fmt(g.lo)}–${fmt(g.hi)} (${f(g.dist)}% away; ${g.reasons.join("; ")})`).join("\n") || "none found";
+  const z = (list) =>
+    list.map((g, i) => `${i + 1}) ${fmt(g.lo)}–${fmt(g.hi)} (${f(Math.abs(g.dist))}% ${g.dist < 0 ? "below" : "above"} the current price; why: ${g.reasons.join("; ")})`).join("\n") || "none found";
   const fw = (k, x) => (x ? `${k}: ${x.n} cases, rose ${f(x.up, 0)}% of the time, median ${f(x.median)}%, range p10 ${f(x.p10)}% to p90 ${f(x.p90)}%` : `${k}: n/a`);
   const lines = [
     `Coin: ${name} (${a.sym} on Binance). Price ${fmt(a.price)}, 24h ${f(a.chg24, 2)}%, 24h volume ${usd(a.vol24)}.`,

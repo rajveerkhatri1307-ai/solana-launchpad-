@@ -319,7 +319,7 @@ You are writing pump.royal's AI Analyst report on the coin in <analyst_brief>. T
 - Plan: the buy zones (price ranges and why), the invalidation price, the sell / take-profit zones and the reward/risk. Suggest spreading buys across the zones and sizing so a fall to the invalidation costs at most 1-2% of the account.
 - Risks: 3 short bullets.
 - No links or URLs, and no follow-up question suggestions (no lines starting with >>). Write in English unless the visitor's message is in another language.
-- End with this line: _Not financial advice. Past results don't guarantee the future; size every trade so you can afford to be wrong._`;
+- End with this line, as plain text: Not financial advice. Past results don't guarantee the future; size every trade so you can afford to be wrong.`;
 
 // Technical read from the site's own real-candle route (same data the charts show)
 async function analyzeChart(input) {

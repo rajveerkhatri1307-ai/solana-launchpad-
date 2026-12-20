@@ -181,7 +181,7 @@ export default function HubAnalyst() {
           else if (ev.t === "n") {
             patch(() => ({ news: Array.isArray(ev.items) ? ev.items : [] }));
             step("ai", `Read ${ev.items?.length || 0} latest headlines; writing the report…`);
-          } else if (ev.t === "e") patch((r) => ({ aiState: r.ai ? "done" : "off", ai: r.ai ? r.ai + `\n\n_${ev.v}_` : ev.v }));
+          } else if (ev.t === "e") patch((r) => ({ aiState: r.ai ? "done" : "off", ai: r.ai ? r.ai + `\n\n${ev.v}` : ev.v }));
         }
       }
       patch((r) => ({ aiState: r.aiState === "off" ? "off" : "done", ai: (r.ai || "").trim() }));
