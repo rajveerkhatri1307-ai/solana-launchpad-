@@ -207,6 +207,10 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   (max 400 coins), plus the trades made on this site (`pr_trades_v1:<wallet>`, `pr_xtrades_v1`). Coins sold to zero aren't listed.
 - BTC, ETH, BNB… (exchange coins whose Solana token is wrapped): the real-coin cross-chain box comes first; the wrapped Solana
   version opens from a button under it, so nobody buys the wrapped one thinking it's the real coin.
+- After a trade, `TradeSuccess.js` shows a success screen (real figures from the trade; "My wallet" fires `pr:goto` → My Coins).
+  The launch form's finished screen uses the same tick animation (`.trade-success-*` in `globals.css`).
+- The 0.25% site fee rides the Swap API route only. `getQuote` retries a busy Swap API (3 tries) and moves to Ultra (no site fee)
+  only on a real no-route answer (`errorCode` / 400 / 404); a trade being signed is never moved to Ultra because Jupiter was busy.
 - Limit orders: Jupiter's Trigger API (`lite-api.jup.ag/trigger/v1`: `createOrder`, `execute`, `cancelOrder`,
   `getTriggerOrders?user=&orderStatus=active`) in `jupiterLimit.js`. Price in SOL per coin, min $5 per order, optional
   expiry (unix seconds), filled by Jupiter with 0 slippage, Jupiter charges 0.1% on fill, no site fee.

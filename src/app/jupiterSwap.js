@@ -16,7 +16,12 @@ const JUP = "https://lite-api.jup.ag";
 async function jget(path) {
   const r = await fetch(JUP + path, { cache: "no-store", signal: AbortSignal.timeout(15000) });
   const d = await r.json().catch(() => null);
-  if (!r.ok) throw new Error(d?.error || d?.errorMessage || `Jupiter answered ${r.status}`);
+  if (!r.ok) {
+    const err = new Error(d?.error || d?.errorMessage || `Jupiter answered ${r.status}`);
+    err.status = r.status;
+    err.code = d?.errorCode || "";
+    throw err;
+  }
   return d;
 }
 async function jpost(path, body) {
@@ -75,7 +80,9 @@ async function feeAllowed(connection, feeLamports) {
     if (bal >= RENT_MIN) treasuryFunded = true;
     return bal + feeLamports >= RENT_MIN;
   } catch {
-    return false;
+    // Balance unknown (RPC hiccup): keep the fee. The treasury is funded, and every trade is
+    // simulated before signing, so a fee that couldn't land would stop the trade, not lose it.
+    return true;
   }
 }
 
@@ -141,13 +148,24 @@ export async function getQuote({ inputMint, outputMint, amount, taker, connectio
   const total = BigInt(amount);
   const buyFee = buying ? siteFee(total) : 0n;
   const swapIn = total - buyFee;
+  // The Swap API route carries the site's 0.25% fee. Only a real "no route" answer from Jupiter
+  // sends the trade to Ultra (no site fee); a busy or slow answer is retried, and a trade about
+  // to be signed is never moved to the fee-less route just because Jupiter was briefly busy.
   let quote = null;
-  try {
-    quote = await jget(`/swap/v1/quote?inputMint=${inputMint}&outputMint=${outputMint}&amount=${swapIn}&slippageBps=150&restrictIntermediateTokens=true`);
-    if (!(Number(quote?.outAmount) > 0)) quote = null;
-  } catch {
-    quote = null;
+  let noRoute = false;
+  for (let i = 0; i < 3 && !quote && !noRoute; i++) {
+    try {
+      quote = await jget(`/swap/v1/quote?inputMint=${inputMint}&outputMint=${outputMint}&amount=${swapIn}&slippageBps=150&restrictIntermediateTokens=true`);
+      if (!(Number(quote?.outAmount) > 0)) {
+        quote = null;
+        noRoute = true;
+      }
+    } catch (e) {
+      if (e?.code || e?.status === 400 || e?.status === 404) noRoute = true;
+      else await new Promise((r) => setTimeout(r, 700 * (i + 1)));
+    }
   }
+  if (!quote && !noRoute && taker) throw new Error("Jupiter is busy right now. Please try again in a few seconds.");
   if (quote) {
     const sellFee = buying ? 0n : siteFee(quote.otherAmountThreshold || quote.outAmount);
     const feeLamports = buying ? buyFee : sellFee;

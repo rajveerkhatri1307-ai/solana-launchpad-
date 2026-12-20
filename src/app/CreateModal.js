@@ -7,6 +7,7 @@ import { getTreasuryPubkey as getSiteTreasury } from "./treasury";
 import { throneMemoIx } from "./KingSpotlight";
 import {
   X,
+  Check,
   Rocket,
   CheckCircle2,
   AlertTriangle,
@@ -115,6 +116,7 @@ export default function CreateModal({ onClose, onOpenMyCoins }) {
   const [errorMsg, setErrorMsg] = useState("");
   const [createdMint, setCreatedMint] = useState("");
   const [txSig, setTxSig] = useState("");
+  const [launchInfo, setLaunchInfo] = useState(null); // first buy, for the success screen
 
   const fileInputRef = useRef(null);
 
@@ -335,6 +337,7 @@ export default function CreateModal({ onClose, onOpenMyCoins }) {
       } catch {}
       setCreatedMint(mintPubkey.toBase58());
       setTxSig(signature);
+      setLaunchInfo({ buySol: buyLamports / LAMPORTS_PER_SOL, buyUsd, extras: [royalVerified && "Royal Verified badge", kingOfHill && "King of the Hill (24h)"].filter(Boolean) });
       setStatusMsg("");
     } catch (err) {
       setErrorMsg(err?.message || "Transaction failed or rejected.");
@@ -356,7 +359,29 @@ export default function CreateModal({ onClose, onOpenMyCoins }) {
         </button>
 
         {createdMint ? (
-          <div className="text-center space-y-4 py-4 max-w-lg mx-auto">
+          <div className="trade-success-card text-center space-y-4 py-4 max-w-lg mx-auto">
+            <div className="relative mx-auto w-16 h-16">
+              <span className="trade-success-ring absolute inset-0 rounded-full bg-emerald-400/30" />
+              <span className="trade-success-check absolute inset-0 rounded-full bg-emerald-500 flex items-center justify-center shadow-lg shadow-emerald-500/30">
+                <Check className="w-9 h-9 text-black" strokeWidth={3} />
+              </span>
+            </div>
+            <div>
+              <h3 className="text-xl font-black text-white">Coin launched successfully!</h3>
+              <p className="text-xs text-emerald-200/75 mt-1">
+                ${symbol.trim().toUpperCase()} is live on Solana and trading on its bonding curve right now, in Phantom, Trust and on pump.royal.
+              </p>
+            </div>
+            <div className="bg-black/30 rounded-xl p-3 text-left text-[12px] space-y-1.5">
+              <div className="flex justify-between gap-3"><span className="text-emerald-200/60">Coin</span><span className="font-bold text-white text-right">{name.trim()} (${symbol.trim().toUpperCase()})</span></div>
+              {launchInfo && (
+                <div className="flex justify-between gap-3"><span className="text-emerald-200/60">Your first buy</span><span className="font-bold text-white text-right">{launchInfo.buySol.toFixed(4)} SOL (≈${Number(launchInfo.buyUsd).toFixed(2)}), in your wallet</span></div>
+              )}
+              <div className="flex justify-between gap-3"><span className="text-emerald-200/60">Launch fee</span><span className="font-bold text-white">{LAUNCH_FEE_SOL} SOL</span></div>
+              {launchInfo?.extras?.length > 0 && (
+                <div className="flex justify-between gap-3"><span className="text-emerald-200/60">Boosts</span><span className="font-bold text-white text-right">{launchInfo.extras.join(", ")}</span></div>
+              )}
+            </div>
             <div className="max-w-[300px] mx-auto">
               <LiveCoinPreview
                 logo={effectiveLogo}
@@ -368,10 +393,6 @@ export default function CreateModal({ onClose, onOpenMyCoins }) {
                 gradMcap={GRADUATION_MCAP_USD}
               />
             </div>
-            <h3 className="text-xl font-black text-white">Your coin is live!</h3>
-            <p className="text-xs text-emerald-200/75">
-              It's trading on its bonding curve right now, in Phantom, Trust and on pump.royal. Your first buy is in your wallet.
-            </p>
             <div className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-3 text-left text-xs font-mono space-y-1.5">
               <div className="text-emerald-200/60 text-[10px]">CONTRACT ADDRESS (CA)</div>
               <div className="text-emerald-300 break-all font-bold">{createdMint}</div>
