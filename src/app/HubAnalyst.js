@@ -418,7 +418,7 @@ export default function HubAnalyst() {
               right={rep.provider ? <span className="text-[10px] font-bold text-emerald-100/45">written by {rep.provider}</span> : null}
             >
               <div className="text-[12.5px] sm:text-[13px] text-emerald-50/90 leading-relaxed">
-                {rep.ai ? <Markdown text={rep.ai} /> : null}
+                {rep.ai ? <Markdown text={rep.ai.split("\n").filter((l) => !l.trim().startsWith(">>")).join("\n")} /> : null}
                 {rep.aiState === "loading" && (
                   <p className="flex items-center gap-2 text-emerald-200/70">
                     <Loader2 className="w-4 h-4 animate-spin" /> Writing the report from the figures above…
