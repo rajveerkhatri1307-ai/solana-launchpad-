@@ -5,7 +5,7 @@
 // writes them up. Every number shown is computed from that real data; history is shown as past
 // outcomes with sample sizes, never as a promise.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Brain, Search, Loader2, Check, Sparkles, ShieldAlert, Target, History, Activity, Newspaper, Calculator, Database, TrendingUp, TrendingDown, Minus, MessageCircle, Send } from "lucide-react";
+import { Brain, Search, Loader2, Check, Sparkles, ShieldAlert, Target, History, Activity, Newspaper, Calculator, Database, TrendingUp, TrendingDown, Minus, MessageCircle, Send, Scale, Users, Gauge, Layers, Bitcoin } from "lucide-react";
 import MiniCandleChart from "./MiniCandleChart";
 import { Markdown } from "./LaunchCopilot";
 import { collect, analyse, brief, usd, monthName } from "./aiAnalyst";
@@ -40,6 +40,7 @@ const STEPS = [
   ["history", "Full daily and weekly history"],
   ["intraday", "4-hour and 1-hour candles"],
   ["book", "Live order book and latest trades"],
+  ["research", "Big traders, funding, sentiment and fundamentals"],
   ["compute", "Levels, past setups, seasonality and order flow"],
   ["ai", "AI write-up and latest news"],
 ];
@@ -48,6 +49,44 @@ const fmt = (n) => (n == null || !Number.isFinite(Number(n)) ? "—" : formatExa
 const sgn = (x, d = 1) => (x == null || !Number.isFinite(x) ? "—" : `${x >= 0 ? "+" : ""}${x.toFixed(d)}%`);
 const tone = (v) => (/bull/i.test(v) ? "text-emerald-400" : /bear/i.test(v) ? "text-red-400" : "text-yellow-300");
 const num = (n) => Number(n || 0).toLocaleString("en-US");
+
+const when = (t) => (t ? new Date(t * 1000).toLocaleDateString("en-GB", { month: "short", year: "numeric" }) : "never");
+const stat = (x) => (x ? `${x.up.toFixed(0)}% higher · median ${sgn(x.median)} · ${x.n} cases` : "—");
+
+// one scorecard pillar: a bar to the right (bullish, green) or left (bearish, red) of the centre
+function Pillar({ p }) {
+  const v = Math.max(-1, Math.min(1, p.score));
+  return (
+    <div>
+      <div className="flex justify-between gap-2 text-[11.5px] font-black">
+        <span className="text-white truncate">{p.label}</span>
+        <span className={v >= 0.1 ? "text-emerald-400" : v <= -0.1 ? "text-red-400" : "text-yellow-300"}>{v >= 0.1 ? "Bullish" : v <= -0.1 ? "Bearish" : "Neutral"} {v >= 0 ? "+" : ""}{v.toFixed(2)}</span>
+      </div>
+      <div className="grid grid-cols-2 h-2 my-1 rounded-full bg-emerald-950 overflow-hidden">
+        <div className="flex justify-end border-r border-emerald-700/60">
+          <div className="h-full w-full bg-red-500 origin-right" style={{ transform: `scaleX(${v < 0 ? -v : 0})` }} />
+        </div>
+        <div>
+          <div className="h-full w-full bg-emerald-400 origin-left" style={{ transform: `scaleX(${v > 0 ? v : 0})` }} />
+        </div>
+      </div>
+      <p className="text-[10.5px] text-emerald-100/50 leading-snug">{p.note}</p>
+    </div>
+  );
+}
+
+// a small line of real values (e.g. top traders' long share, one point per day)
+function Spark({ values, color = "#34d399", height = 34 }) {
+  const v = (values || []).filter((x) => Number.isFinite(x));
+  if (v.length < 2) return null;
+  const lo = Math.min(...v), hi = Math.max(...v), span = hi - lo || 1;
+  const pts = v.map((x, i) => `${((i / (v.length - 1)) * 100).toFixed(2)},${(height - 3 - ((x - lo) / span) * (height - 6)).toFixed(2)}`).join(" ");
+  return (
+    <svg viewBox={`0 0 100 ${height}`} preserveAspectRatio="none" className="w-full" style={{ height }}>
+      <polyline points={pts} fill="none" stroke={color} strokeWidth="1.6" vectorEffect="non-scaling-stroke" />
+    </svg>
+  );
+}
 
 // the last report stays while the visitor moves between hub tabs
 let lastReport = null;
@@ -534,10 +573,28 @@ export default function HubAnalyst() {
                 <li>
                   {num(a.stats.book)} order-book levels · {num(a.stats.trades)} latest trades
                 </li>
+                {a.deriv && <li>{num(a.deriv.points)} Binance futures readings (funding, open interest, top traders)</li>}
+                {a.fng && <li>{a.fng.history?.length || 0} days of the Fear &amp; Greed index</li>}
+                {a.rel && <li>{num(a.stats.research.btc)} Bitcoin daily candles for comparison</li>}
+                {a.coin && <li>CoinGecko fundamentals and the whole market</li>}
                 <li>{rep.news ? `${rep.news.length} news headlines` : rep.aiState === "off" ? "News: unavailable" : "News: loading…"}</li>
               </ul>
             </Card>
           </div>
+
+          {/* Research scorecard */}
+          {a.pillars?.length > 0 && (
+            <Card icon={Scale} title="Research scorecard" right={<span className={`text-[11px] font-black ${tone(a.bias)}`}>{a.bias} · score {a.score >= 0 ? "+" : ""}{a.score.toFixed(2)}</span>}>
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-x-5 gap-y-3">
+                {a.pillars.map((p) => (
+                  <Pillar key={p.id} p={p} />
+                ))}
+              </div>
+              <p className="text-[10.5px] text-emerald-100/40 mt-2.5">
+                Each pillar is worked out from the real figures shown under it; the verdict is their weighted average (trend 30%, big traders 20%, history 15%, vs Bitcoin 15%, spot flow 10%, mood 10%; a missing source is left out).
+              </p>
+            </Card>
+          )}
 
           {/* Chart + plan */}
           <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_380px] gap-3">
@@ -559,6 +616,11 @@ export default function HubAnalyst() {
                         <span className="text-emerald-100/55">{sgn(z.dist)}</span>
                       </div>
                       <p className="text-[10.5px] text-emerald-100/55 leading-snug">{z.reasons.slice(0, 3).join(" · ")}</p>
+                      {z.tests?.tests > 0 && (
+                        <p className="text-[10.5px] font-bold text-emerald-100/75 mt-0.5">
+                          {z.tests.held} of {z.tests.tests} past tests {z.tests.side === "above" ? "rejected the price" : "held"} · last {when(z.tests.lastT)}
+                        </p>
+                      )}
                     </li>
                   ))}
                 </ul>
@@ -577,6 +639,11 @@ export default function HubAnalyst() {
                         <span className="text-emerald-100/55">{sgn(z.dist)}</span>
                       </div>
                       <p className="text-[10.5px] text-emerald-100/55 leading-snug">{z.reasons.slice(0, 3).join(" · ")}</p>
+                      {z.tests?.tests > 0 && (
+                        <p className="text-[10.5px] font-bold text-emerald-100/75 mt-0.5">
+                          {z.tests.held} of {z.tests.tests} past tests {z.tests.side === "above" ? "rejected the price" : "held"} · last {when(z.tests.lastT)}
+                        </p>
+                      )}
                     </li>
                   ))}
                 </ul>
@@ -661,6 +728,146 @@ export default function HubAnalyst() {
             </div>
           </div>
 
+          {/* Big traders + sentiment: only figures that really loaded are shown */}
+          {(() => {
+            const d = a.deriv;
+            const fut = d
+              ? [
+                  d.topLongNow != null && { label: "Top traders long", value: `${d.topLongNow.toFixed(1)}%`, sub: d.topLong7d != null ? `7 days ago ${d.topLong7d.toFixed(1)}%` : "", cls: d.topLongNow >= 50 ? "text-emerald-400" : "text-red-400" },
+                  d.allLongNow != null && { label: "All accounts long", value: `${d.allLongNow.toFixed(1)}%`, sub: d.allLong7d != null ? `7 days ago ${d.allLong7d.toFixed(1)}%` : "" },
+                  d.fundingNow != null && { label: "Funding (per 8h)", value: `${d.fundingNow.toFixed(4)}%`, sub: `${d.funding7d != null ? `7-day avg ${d.funding7d.toFixed(4)}% · ` : ""}${d.fundingNow >= 0 ? "longs pay" : "shorts pay"}`, cls: d.fundingNow > 0.03 ? "text-amber-300" : "text-white" },
+                  d.oiUsd != null && { label: "Open interest", value: usd(d.oiUsd), sub: d.oi7d != null ? `${sgn(d.oi7d)} in 7 days${d.oi30d != null ? ` · ${sgn(d.oi30d)} in 30` : ""}` : "" },
+                  d.takerRatio7d != null && { label: "Taker buy/sell (7d)", value: d.takerRatio7d.toFixed(2), sub: "above 1 = buyers more aggressive" },
+                  d.fundingPositive != null && { label: "Funding positive", value: `${d.fundingPositive.toFixed(0)}%`, sub: "of the last 30 days" },
+                ].filter(Boolean)
+              : [];
+            const c = a.coin;
+            const sent = [
+              a.fng?.now && { label: "Fear & Greed", value: `${a.fng.now.value} · ${a.fng.now.label}`, sub: a.fng.avg30 != null ? `30-day avg ${a.fng.avg30.toFixed(0)}` : "", cls: a.fng.now.value <= 25 ? "text-red-400" : a.fng.now.value >= 75 ? "text-emerald-400" : "text-yellow-300" },
+              a.mkt?.btcDominance != null && { label: "Bitcoin dominance", value: `${a.mkt.btcDominance.toFixed(1)}%`, sub: a.mkt.totalMcapUsd ? `market ${usd(a.mkt.totalMcapUsd)}${a.mkt.mcapChange24h != null ? ` · ${sgn(a.mkt.mcapChange24h)} 24h` : ""}` : "" },
+              c?.rank && { label: "Market-cap rank", value: `#${c.rank}`, sub: c.mcapUsd ? `cap ${usd(c.mcapUsd)}` : "" },
+              c?.fdvUsd && { label: "Fully diluted", value: usd(c.fdvUsd), sub: c.mcapUsd ? `${((c.mcapUsd / c.fdvUsd) * 100).toFixed(0)}% of it trading` : "" },
+              c?.circulating && c?.max && { label: "Supply issued", value: `${((c.circulating / c.max) * 100).toFixed(1)}%`, sub: `of max ${Math.round(c.max).toLocaleString("en-US")}` },
+              c?.circulating && !c?.max && { label: "Supply issued", value: Math.round(c.circulating).toLocaleString("en-US"), sub: "no max supply" },
+              c?.sentimentUpPct != null && { label: "Community votes", value: `${c.sentimentUpPct.toFixed(0)}% bullish`, sub: "CoinGecko visitors today" },
+            ].filter(Boolean);
+            const showFut = fut.length > 0;
+            const showSent = sent.length > 0 || a.fng?.history?.length > 2 || c?.categories?.length > 0;
+            if (!showFut && !showSent) return null;
+            return (
+              <div className={`grid grid-cols-1 ${showFut && showSent ? "lg:grid-cols-2" : ""} gap-3`}>
+                {showFut && (
+                  <Card icon={Users} title="Big traders & futures (Binance)" right={<span className="text-[10px] font-bold text-emerald-100/45">{d.symbol}</span>}>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                      {fut.map((x) => (
+                        <Stat key={x.label} label={x.label} value={x.value} sub={x.sub} cls={x.cls} />
+                      ))}
+                    </div>
+                    {d.topSeries?.length > 2 && (
+                      <div className="mt-2.5">
+                        <p className="text-[10.5px] font-bold text-emerald-200/55 mb-0.5">Top traders' long share, last {d.topSeries.length} days</p>
+                        <Spark values={d.topSeries} />
+                      </div>
+                    )}
+                    <p className="text-[10.5px] text-emerald-100/40 mt-1.5">Binance's top traders = its largest futures accounts by position size. Funding above ~0.03% per 8h means longs are crowded.</p>
+                  </Card>
+                )}
+                {showSent && (
+                  <Card icon={Gauge} title="Sentiment & fundamentals">
+                    {sent.length > 0 && (
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                        {sent.map((x) => (
+                          <Stat key={x.label} label={x.label} value={x.value} sub={x.sub} cls={x.cls} />
+                        ))}
+                      </div>
+                    )}
+                    {a.fng?.history?.length > 2 && (
+                      <div className="mt-2.5">
+                        <p className="text-[10.5px] font-bold text-emerald-200/55 mb-0.5">Fear &amp; Greed, last {a.fng.history.length} days (0 = extreme fear, 100 = extreme greed)</p>
+                        <Spark values={a.fng.history.map((h) => h.value)} color="#facc15" />
+                      </div>
+                    )}
+                    {c?.categories?.length > 0 && (
+                      <div className="flex flex-wrap gap-1 mt-2">
+                        {c.categories.map((cat) => (
+                          <span key={cat} className="px-2 py-0.5 rounded-md bg-black/30 border border-emerald-900/50 text-[10px] font-bold text-emerald-200/70">
+                            {cat}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </Card>
+                )}
+              </div>
+            );
+          })()}
+
+          {/* Signal record + vs Bitcoin and ranges */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+            <Card icon={Layers} title={`Signal track record on ${rep.sym}'s own history`}>
+              <div className="overflow-x-auto">
+                <table className="w-full text-[11px]">
+                  <thead>
+                    <tr className="text-emerald-200/50 text-left">
+                      <th className="font-bold pb-1 pr-2">Signal</th>
+                      <th className="font-bold pb-1 pr-2">What followed</th>
+                      <th className="font-bold pb-1">Last</th>
+                    </tr>
+                  </thead>
+                  <tbody className="text-emerald-50/85 align-top">
+                    <tr className="border-t border-emerald-900/40">
+                      <td className="py-1.5 pr-2 font-bold">Golden cross (50D above 200D)</td>
+                      <td className="py-1.5 pr-2">90 days later: {stat(a.signals.golden.d90)}</td>
+                      <td className="py-1.5 whitespace-nowrap">{when(a.signals.golden.lastT)}</td>
+                    </tr>
+                    <tr className="border-t border-emerald-900/40">
+                      <td className="py-1.5 pr-2 font-bold">Death cross (50D below 200D)</td>
+                      <td className="py-1.5 pr-2">90 days later: {stat(a.signals.death.d90)}</td>
+                      <td className="py-1.5 whitespace-nowrap">{when(a.signals.death.lastT)}</td>
+                    </tr>
+                    <tr className="border-t border-emerald-900/40">
+                      <td className="py-1.5 pr-2 font-bold">Weekly RSI 30 or less</td>
+                      <td className="py-1.5 pr-2">52 weeks later: {stat(a.signals.weeklyRsiLow.w52)}</td>
+                      <td className="py-1.5 whitespace-nowrap">{when(a.signals.weeklyRsiLow.lastT)}</td>
+                    </tr>
+                    <tr className="border-t border-emerald-900/40">
+                      <td className="py-1.5 pr-2 font-bold">Weekly RSI 70 or more</td>
+                      <td className="py-1.5 pr-2">12 weeks later: {stat(a.signals.weeklyRsiHigh.w12)}</td>
+                      <td className="py-1.5 whitespace-nowrap">{when(a.signals.weeklyRsiHigh.lastT)}</td>
+                    </tr>
+                    {a.signals.under200w && (
+                      <tr className="border-t border-emerald-900/40">
+                        <td className="py-1.5 pr-2 font-bold">Fell below the 200-week average</td>
+                        <td className="py-1.5 pr-2">52 weeks later: {stat(a.signals.under200w.stats)}</td>
+                        <td className="py-1.5 whitespace-nowrap">{a.signals.under200w.now ? "below now" : "above now"}</td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+              <p className="text-[10.5px] text-emerald-100/50 mt-1.5">
+                Now: {a.signals.trendNow === "golden" ? "50-day average above the 200-day (golden-cross state)" : a.signals.trendNow === "death" ? "50-day average below the 200-day (death-cross state)" : "—"} · weekly RSI{" "}
+                {a.signals.weeklyRsiNow != null ? a.signals.weeklyRsiNow.toFixed(0) : "—"}. Few cases = weak evidence.
+              </p>
+            </Card>
+
+            <Card icon={Bitcoin} title={a.rel ? "Versus Bitcoin, ranges & volatility" : "Ranges & volatility"}>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                {a.rel && (
+                  <>
+                    <Stat label="30 days vs BTC" value={sgn(a.rel.d30 ? a.rel.d30.coin - a.rel.d30.btc : null)} sub={a.rel.d30 ? `${sgn(a.rel.d30.coin)} vs BTC ${sgn(a.rel.d30.btc)}` : ""} cls={a.rel.d30 && a.rel.d30.coin >= a.rel.d30.btc ? "text-emerald-400" : "text-red-400"} />
+                    <Stat label="90 days vs BTC" value={sgn(a.rel.d90 ? a.rel.d90.coin - a.rel.d90.btc : null)} sub={a.rel.d90 ? `${sgn(a.rel.d90.coin)} vs BTC ${sgn(a.rel.d90.btc)}` : ""} cls={a.rel.d90 && a.rel.d90.coin >= a.rel.d90.btc ? "text-emerald-400" : "text-red-400"} />
+                    <Stat label="Moves with BTC" value={a.rel.corr90 != null ? `${(a.rel.corr90 * 100).toFixed(0)}%` : "—"} sub={a.rel.beta90 != null ? `beta ${a.rel.beta90.toFixed(2)}× BTC's moves` : ""} />
+                  </>
+                )}
+                <Stat label="Typical 7 days" value={a.range?.d7 ? `${sgn(a.range.d7.lo, 0)} to ${sgn(a.range.d7.hi, 0)}` : "—"} sub={a.range?.d7 ? `${fmt(a.range.d7.priceLo)} – ${fmt(a.range.d7.priceHi)}` : ""} />
+                <Stat label="Typical 30 days" value={a.range?.d30 ? `${sgn(a.range.d30.lo, 0)} to ${sgn(a.range.d30.hi, 0)}` : "—"} sub={a.range?.d30 ? `${fmt(a.range.d30.priceLo)} – ${fmt(a.range.d30.priceHi)}` : ""} />
+                <Stat label="Volatility now" value={a.volr ? `${a.volr.now.toFixed(0)}% a year` : "—"} sub={a.volr ? `higher than ${a.volr.pct.toFixed(0)}% of its history` : ""} />
+              </div>
+              <p className="text-[10.5px] text-emerald-100/40 mt-1.5">Typical = the middle 80% of all 7- and 30-day moves in the last two years, applied to today's price. Not a forecast.</p>
+            </Card>
+          </div>
+
           {/* History + order flow */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
             <Card icon={History} title="What history says">
@@ -709,7 +916,7 @@ export default function HubAnalyst() {
                 <Stat
                   label="Deepest past falls"
                   value={a.drawdowns.length ? a.drawdowns.map((d) => `${d.dd.toFixed(0)}%`).join(" · ") : "—"}
-                  sub="from a previous high"
+                  sub={a.drawdowns.length ? `back above the old high in ${a.drawdowns.map((d) => (d.recoverDays != null ? `${d.recoverDays}d` : "not yet")).join(" · ")}` : "from a previous high"}
                   cls="text-red-400"
                 />
               </div>

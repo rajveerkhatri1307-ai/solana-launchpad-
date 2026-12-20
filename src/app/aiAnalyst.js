@@ -40,6 +40,11 @@ async function fullDaily(sym) {
 // ---------- data collection ----------
 export async function collect(sym, onStep = () => {}) {
   const t0 = performance.now();
+  // started at once, read after the candles: the site's research route and Bitcoin's daily history (for comparison)
+  const researchP = fetch(`/api/analyst-research?sym=${sym.replace(/USDT$/, "")}`, { cache: "no-store", signal: AbortSignal.timeout(20000) })
+    .then((r) => (r.ok ? r.json() : null))
+    .catch(() => null);
+  const btcP = sym === "BTCUSDT" ? Promise.resolve(null) : klines("BTCUSDT", "1d").catch(() => null);
   onStep("history", "Reading every daily and weekly candle on Binance…");
   const [daily, weekly] = await Promise.all([fullDaily(sym), klines(sym, "1w")]);
   if (daily.length < 60) throw new Error(`Binance has no ${sym} history (not listed there).`);
@@ -58,7 +63,13 @@ export async function collect(sym, onStep = () => {}) {
   const bookLevels = (depth?.bids?.length || 0) + (depth?.asks?.length || 0);
   onStep("book", `Read ${bookLevels.toLocaleString("en-US")} order-book levels + ${(trades?.length || 0).toLocaleString("en-US")} latest trades`, true);
 
-  return { sym, daily, weekly, h4, h1, depth, trades: Array.isArray(trades) ? trades : [], ticker, ms: performance.now() - t0 };
+  onStep("research", "Reading big traders' positions, funding, sentiment and fundamentals…");
+  const [research, btcDaily] = await Promise.all([researchP, btcP]);
+  const fut = research?.futures;
+  const got = [fut && "futures positioning", research?.fearGreed && "Fear & Greed", research?.coin && "CoinGecko fundamentals", btcDaily?.length && "Bitcoin comparison"].filter(Boolean);
+  onStep("research", got.length ? `Read ${got.join(", ")}` : "Extra research sources unavailable right now", true);
+
+  return { sym, daily, weekly, h4, h1, depth, trades: Array.isArray(trades) ? trades : [], ticker, research: research || null, btcDaily: btcDaily || null, ms: performance.now() - t0 };
 }
 
 // ---------- analysis ----------
@@ -133,22 +144,170 @@ function seasonality(daily) {
 }
 
 // The deepest falls from a previous high in the coin's history (bear-market depth)
+// The deepest falls from a previous high, and how long the price took to get back above that high
 function drawdowns(daily) {
   let peak = 0, peakT = 0, worst = [];
   let cur = { dd: 0 };
   for (const c of daily) {
     if (c.high > peak) {
-      if (cur.dd < -30) worst.push(cur);
+      if (cur.dd < -30) worst.push({ ...cur, recoveredT: c.time });
       peak = c.high;
       peakT = c.time;
-      cur = { dd: 0, peakT };
+      cur = { dd: 0, peakT, peak };
     }
     const dd = (c.low / peak - 1) * 100;
-    if (dd < cur.dd) cur = { dd, peakT, lowT: c.time };
+    if (dd < cur.dd) cur = { dd, peakT, peak, lowT: c.time };
   }
-  if (cur.dd < -30) worst.push(cur);
-  return worst.sort((a, b) => a.dd - b.dd).slice(0, 3);
+  if (cur.dd < -30) worst.push(cur); // not recovered yet
+  return worst
+    .sort((a, b) => a.dd - b.dd)
+    .slice(0, 3)
+    .map((d) => ({ ...d, fallDays: Math.round((d.lowT - d.peakT) / DAY), recoverDays: d.recoveredT ? Math.round((d.recoveredT - d.lowT) / DAY) : null }));
 }
+
+// How this coin moved against Bitcoin: % better or worse over 7/30/90 days, and 90-day correlation and beta
+function vsBtc(daily, btc) {
+  if (!btc?.length) return null;
+  const bt = new Map(btc.map((c) => [c.time, c.close]));
+  const rows = daily.filter((c) => bt.has(c.time)).map((c) => ({ t: c.time, a: c.close, b: bt.get(c.time) }));
+  if (rows.length < 100) return null;
+  const ret = (k) => {
+    const x = rows.at(-1), y = rows[rows.length - 1 - k];
+    return y ? { coin: (x.a / y.a - 1) * 100, btc: (x.b / y.b - 1) * 100 } : null;
+  };
+  const r = rows.slice(-91);
+  const ra = [], rb = [];
+  for (let i = 1; i < r.length; i++) {
+    ra.push(Math.log(r[i].a / r[i - 1].a));
+    rb.push(Math.log(r[i].b / r[i - 1].b));
+  }
+  const ma = ra.reduce((s, x) => s + x, 0) / ra.length, mb = rb.reduce((s, x) => s + x, 0) / rb.length;
+  let cov = 0, va = 0, vb = 0;
+  for (let i = 0; i < ra.length; i++) {
+    cov += (ra[i] - ma) * (rb[i] - mb);
+    va += (ra[i] - ma) ** 2;
+    vb += (rb[i] - mb) ** 2;
+  }
+  return { d7: ret(7), d30: ret(30), d90: ret(90), corr90: va && vb ? cov / Math.sqrt(va * vb) : null, beta90: vb ? cov / vb : null };
+}
+
+// Past tests of a zone: times the price came into it from outside (10+ days apart) and whether, 10 days
+// later, it had held (buy zone: closed above its bottom; sell zone: closed below its top)
+function zoneTests(daily, z, side) {
+  let tests = 0, held = 0, last = -99, lastT = null;
+  for (let i = 1; i < daily.length - 10; i++) {
+    const c = daily[i], prev = daily[i - 1];
+    const enter = side === "below" ? c.low <= z.hi && prev.close > z.hi : c.high >= z.lo && prev.close < z.lo;
+    if (!enter || i - last < 10) continue;
+    last = i;
+    tests++;
+    lastT = c.time;
+    const later = daily[i + 10].close;
+    if (side === "below" ? later > z.lo : later < z.hi) held++;
+  }
+  return { tests, held, lastT };
+}
+
+// What really followed classic signals on this coin's own history
+function signalHistory(daily, weekly) {
+  const closes = daily.map((c) => c.close);
+  const s50 = sma(closes, 50), s200 = sma(closes, 200);
+  const fwd = (arr, idxs, k) => {
+    const xs = idxs.filter((i) => i + k < arr.length).map((i) => (arr[i + k] / arr[i] - 1) * 100);
+    return xs.length ? { n: xs.length, up: (xs.filter((x) => x > 0).length / xs.length) * 100, median: median(xs) } : null;
+  };
+  const golden = [], death = [];
+  for (let i = 201; i < daily.length; i++) {
+    if (s50[i - 1] == null || s200[i - 1] == null) continue;
+    const was = s50[i - 1] - s200[i - 1], now = s50[i] - s200[i];
+    if (was <= 0 && now > 0) golden.push(i);
+    if (was >= 0 && now < 0) death.push(i);
+  }
+  const wc = weekly.map((c) => c.close);
+  const wr = rsi(wc, 14);
+  const episodes = (test) => {
+    const out = [];
+    let last = -99;
+    for (let i = 15; i < wc.length; i++) if (wr[i] != null && test(wr[i]) && !(wr[i - 1] != null && test(wr[i - 1])) && i - last >= 8) out.push((last = i));
+    return out;
+  };
+  const low = episodes((v) => v <= 30), high = episodes((v) => v >= 70);
+  const w200 = wc.length >= 200 ? sma(wc, 200) : null;
+  let under = null;
+  if (w200) {
+    const idx = [];
+    let last = -99;
+    for (let i = 200; i < wc.length; i++) if (wc[i] < w200[i] && !(wc[i - 1] < w200[i - 1]) && i - last >= 8) idx.push((last = i));
+    under = { stats: fwd(wc, idx, 52), n: idx.length, now: wc.at(-1) < w200.at(-1) };
+  }
+  const lastOf = (arr, list) => (list.length ? arr[list.at(-1)].time : null);
+  return {
+    golden: { d30: fwd(closes, golden, 30), d90: fwd(closes, golden, 90), lastT: lastOf(daily, golden), count: golden.length },
+    death: { d30: fwd(closes, death, 30), d90: fwd(closes, death, 90), lastT: lastOf(daily, death), count: death.length },
+    trendNow: s50.at(-1) != null && s200.at(-1) != null ? (s50.at(-1) > s200.at(-1) ? "golden" : "death") : null,
+    weeklyRsiLow: { w12: fwd(wc, low, 12), w52: fwd(wc, low, 52), count: low.length, lastT: lastOf(weekly, low) },
+    weeklyRsiHigh: { w12: fwd(wc, high, 12), w52: fwd(wc, high, 52), count: high.length, lastT: lastOf(weekly, high) },
+    weeklyRsiNow: wr.at(-1),
+    under200w: under,
+  };
+}
+
+// How far the price usually moves in 7 and 30 days (the middle 80% of the last two years' moves)
+function typicalRange(daily, price) {
+  const c = daily.slice(-730).map((x) => x.close);
+  const band = (k) => {
+    const xs = [];
+    for (let i = k; i < c.length; i++) xs.push((c[i] / c[i - k] - 1) * 100);
+    if (xs.length < 60) return null;
+    const lo = quant(xs, 0.1), hi = quant(xs, 0.9);
+    return { lo, hi, priceLo: price * (1 + lo / 100), priceHi: price * (1 + hi / 100), n: xs.length };
+  };
+  return { d7: band(7), d30: band(30) };
+}
+
+// Today's 30-day volatility against every 30-day window in the coin's history (percentile)
+function volRegime(daily) {
+  const c = daily.map((x) => x.close);
+  const lr = c.map((x, i) => (i ? Math.log(x / c[i - 1]) : 0));
+  const vols = [];
+  for (let i = 31; i < lr.length; i++) {
+    let s = 0;
+    for (let j = i - 29; j <= i; j++) s += lr[j] * lr[j];
+    vols.push(Math.sqrt(s / 30) * Math.sqrt(365) * 100);
+  }
+  if (vols.length < 60) return null;
+  const now = vols.at(-1);
+  return { now, pct: (vols.filter((v) => v <= now).length / vols.length) * 100, median: median(vols) };
+}
+
+// Binance futures positioning, summarised (all figures as Binance publishes them)
+function derivatives(f) {
+  if (!f) return null;
+  const tp = f.topPositions || [], ga = f.allAccounts || [], tk = f.taker || [];
+  const at = (arr, k) => (arr.length > k ? arr[arr.length - 1 - k].longPct : null);
+  const tk7 = tk.slice(-7);
+  return {
+    symbol: f.symbol,
+    fundingNow: f.fundingRate != null ? f.fundingRate * 100 : null, // % per 8 hours
+    fundingYear: f.fundingRate != null ? f.fundingRate * 3 * 365 * 100 : null,
+    funding7d: f.fundingAvg7d != null ? f.fundingAvg7d * 100 : null,
+    funding30d: f.fundingAvg30d != null ? f.fundingAvg30d * 100 : null,
+    fundingPositive: f.fundingPositiveShare30d,
+    oiUsd: f.oiUsd,
+    oi7d: f.oiChange7d,
+    oi30d: f.oiChange30d,
+    topLongNow: (f.topPositionsHourly || []).at(-1)?.longPct ?? at(tp, 0),
+    topLong7d: at(tp, 7),
+    topLong30d: tp[0]?.longPct ?? null,
+    topSeries: tp.map((x) => x.longPct),
+    allLongNow: at(ga, 0),
+    allLong7d: at(ga, 7),
+    takerRatio7d: tk7.length ? tk7.reduce((s, x) => s + x.ratio, 0) / tk7.length : null,
+    points: (f.funding?.length || 0) + (f.oi?.length || 0) + tp.length + (f.topPositionsHourly?.length || 0) + ga.length + tk.length,
+  };
+}
+
+const clip = (x) => Math.max(-1, Math.min(1, x));
 
 function orderBook(depth, price) {
   if (!depth?.bids?.length || !price) return null;
@@ -320,15 +479,84 @@ export function analyse(data) {
     taker30d: takerShare(daily.slice(-30)),
   };
 
-  // bias: trend first; history and flow can only nudge it
-  let score = combined;
-  if (an?.d30?.n >= 8) score += ((an.d30.up - 50) / 50) * 0.15;
-  if (flow.taker24h != null) score += ((flow.taker24h - 50) / 50) * 0.1;
-  const bias = score >= 0.35 ? "Strong bullish" : score >= 0.1 ? "Bullish" : score <= -0.35 ? "Strong bearish" : score <= -0.1 ? "Bearish" : "Neutral";
-  const agree = tfs.filter((t) => Math.sign(t.score) === Math.sign(score) && t.score !== 0).length;
-  const confidence = Math.round(Math.min(90, 35 + Math.abs(score) * 60 + agree * 5));
+  // ---- deeper research (each piece only from real data; missing sources stay null)
+  for (const z of buyZones) z.tests = { ...zoneTests(daily, z, "below"), side: "below" };
+  for (const z of sellZones) z.tests = { ...zoneTests(daily, z, "above"), side: "above" };
+  const rel = data.sym === "BTCUSDT" ? null : vsBtc(daily, data.btcDaily);
+  const signals = signalHistory(daily, weekly);
+  const range = typicalRange(daily, price);
+  const volr = volRegime(daily);
+  const deriv = derivatives(data.research?.futures);
+  const fng = data.research?.fearGreed || null;
+  const mkt = data.research?.global || null;
+  const coin = data.research?.coin || null;
 
-  const points = daily.length + weekly.length + h4.length + h1.length + ((depth?.bids?.length || 0) + (depth?.asks?.length || 0)) + trades.length;
+  // ---- research scorecard: six pillars, each -1 (bearish) … +1 (bullish), with the inputs shown
+  const pillars = [];
+  pillars.push({ id: "trend", label: "Trend (1W · 1D · 4H · 1H)", w: 0.3, score: clip(combined), note: tfs.map((t) => `${t.id} ${t.verdict}`).join(" · ") });
+  if (an?.d30)
+    pillars.push({
+      id: "history",
+      label: "Similar past setups",
+      w: 0.15,
+      score: clip(((an.d30.up - 50) / 25) * (an.d30.n >= 8 ? 1 : 0.5)),
+      note: `${an.d30.n} cases: higher 30 days later ${an.d30.up.toFixed(0)}% of the time, median ${an.d30.median >= 0 ? "+" : ""}${an.d30.median.toFixed(1)}%`,
+    });
+  if (flow.taker24h != null) {
+    const bidShare = book ? (book.bid2 / (book.bid2 + book.ask2 || 1)) * 100 : 50;
+    pillars.push({
+      id: "flow",
+      label: "Spot buyers vs sellers",
+      w: 0.1,
+      score: clip(((flow.taker24h - 50) / 5 + (bidShare - 50) / 15) / 2),
+      note: `Aggressive buyers ${flow.taker24h.toFixed(1)}% (24h) · bids ${bidShare.toFixed(0)}% of the book within 2%`,
+    });
+  }
+  if (deriv) {
+    const chgTop = deriv.topLongNow != null && deriv.topLong7d != null ? deriv.topLongNow - deriv.topLong7d : 0;
+    const p7 = pct(price, daily[daily.length - 8]?.close);
+    let sc = chgTop / 8; // top traders adding longs (+) or cutting them (-): 8 points in a week = full weight
+    if (deriv.funding7d != null && deriv.funding7d > 0.03) sc -= 0.4; // crowded longs pay a lot to stay long
+    if (deriv.funding7d != null && deriv.funding7d < 0) sc += 0.3; // shorts are paying: squeeze fuel
+    if (deriv.oi7d != null && p7 != null && Math.abs(deriv.oi7d) > 3) sc += (Math.sign(deriv.oi7d) * Math.sign(p7)) * 0.3; // new money with the move
+    pillars.push({
+      id: "derivs",
+      label: "Big traders & futures",
+      w: 0.2,
+      score: clip(sc),
+      note: `Top traders ${deriv.topLongNow?.toFixed(1) ?? "—"}% long (7 days ago ${deriv.topLong7d?.toFixed(1) ?? "—"}%) · funding ${deriv.funding7d != null ? deriv.funding7d.toFixed(4) + "%/8h" : "—"} · open interest ${deriv.oi7d != null ? (deriv.oi7d >= 0 ? "+" : "") + deriv.oi7d.toFixed(1) + "% in 7 days" : "—"}`,
+    });
+  }
+  if (fng?.now)
+    pillars.push({
+      id: "sentiment",
+      label: "Market mood (contrarian)",
+      w: 0.1,
+      score: fng.now.value <= 25 ? 0.6 : fng.now.value >= 75 ? -0.6 : clip((50 - fng.now.value) / 50),
+      note: `Fear & Greed ${fng.now.value} (${fng.now.label}); 30-day average ${fng.avg30?.toFixed(0) ?? "—"}. Extreme fear has often been a better time to buy than extreme greed`,
+    });
+  if (rel?.d30)
+    pillars.push({
+      id: "relative",
+      label: "Strength vs Bitcoin",
+      w: 0.15,
+      score: clip((rel.d30.coin - rel.d30.btc) / 20),
+      note: `30 days: ${rel.d30.coin >= 0 ? "+" : ""}${rel.d30.coin.toFixed(1)}% vs Bitcoin ${rel.d30.btc >= 0 ? "+" : ""}${rel.d30.btc.toFixed(1)}%`,
+    });
+  const wsum = pillars.reduce((t, p) => t + p.w, 0) || 1;
+  const score = pillars.reduce((t, p) => t + p.w * p.score, 0) / wsum;
+  const bias = score >= 0.35 ? "Strong bullish" : score >= 0.1 ? "Bullish" : score <= -0.35 ? "Strong bearish" : score <= -0.1 ? "Bearish" : "Neutral";
+  const agree = pillars.filter((p) => Math.abs(p.score) >= 0.1 && Math.sign(p.score) === Math.sign(score)).length;
+  const confidence = Math.round(Math.min(90, 30 + Math.abs(score) * 50 + (agree / Math.max(1, pillars.length)) * 25));
+
+  const research = {
+    futures: deriv?.points || 0,
+    fng: fng?.history?.length || 0,
+    btc: data.btcDaily?.length || 0,
+    coin: coin ? 1 : 0,
+  };
+  const points =
+    daily.length + weekly.length + h4.length + h1.length + ((depth?.bids?.length || 0) + (depth?.asks?.length || 0)) + trades.length + research.futures + research.fng + research.btc;
   return {
     sym: data.sym,
     price,
@@ -359,7 +587,17 @@ export function analyse(data) {
     book,
     whales,
     flow,
+    pillars,
+    rel,
+    signals,
+    range,
+    volr,
+    deriv,
+    fng,
+    mkt,
+    coin,
     stats: {
+      research,
       daily: daily.length,
       weekly: weekly.length,
       h4: h4.length,
@@ -378,7 +616,7 @@ export function usd(n) {
   const v = Number(n);
   if (!Number.isFinite(v)) return "—";
   const a = Math.abs(v);
-  return a >= 1e9 ? `$${(v / 1e9).toFixed(2)}B` : a >= 1e6 ? `$${(v / 1e6).toFixed(2)}M` : a >= 1e3 ? `$${(v / 1e3).toFixed(1)}K` : `$${v.toFixed(0)}`;
+  return a >= 1e12 ? `$${(v / 1e12).toFixed(2)}T` : a >= 1e9 ? `$${(v / 1e9).toFixed(2)}B` : a >= 1e6 ? `$${(v / 1e6).toFixed(2)}M` : a >= 1e3 ? `$${(v / 1e3).toFixed(1)}K` : `$${v.toFixed(0)}`;
 }
 
 const MONTH = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -389,20 +627,30 @@ const first0 = (a, fmt) => (a.buyZones[0] ? fmt(a.buyZones[0].lo) : "n/a");
 // Compact brief for the AI writer: only the computed figures, so it can't invent any
 export function brief(a, name, fmt) {
   const f = (x, d = 1) => (x == null || !Number.isFinite(x) ? "n/a" : x.toFixed(d));
-  const z = (list) =>
-    list.map((g, i) => `${i + 1}) ${fmt(g.lo)}–${fmt(g.hi)} (${f(Math.abs(g.dist))}% ${g.dist < 0 ? "below" : "above"} the current price; why: ${g.reasons.join("; ")})`).join("\n") || "none found";
+  const z = (list, side) =>
+    list
+      .map(
+        (g, i) =>
+          `${i + 1}) ${fmt(g.lo)}–${fmt(g.hi)} (${f(Math.abs(g.dist))}% ${g.dist < 0 ? "below" : "above"} the current price; why: ${g.reasons.join("; ")}; past tests: ${g.tests?.tests ? `${g.tests.held} of ${g.tests.tests} ${side === "below" ? "held (price above the zone's bottom 10 days later)" : "rejected price (below the zone's top 10 days later)"}` : "none"})`
+      )
+      .join("\n") || "none found";
+  const sig = a.signals;
+  const st = (x, k) => (x ? `${k}: ${x.n} cases, higher ${f(x.up, 0)}% of the time, median ${f(x.median)}%` : `${k}: n/a`);
   const fw = (k, x) => (x ? `${k}: ${x.n} cases, rose ${f(x.up, 0)}% of the time, median ${f(x.median)}%, range p10 ${f(x.p10)}% to p90 ${f(x.p90)}%` : `${k}: n/a`);
   const lines = [
     `Coin: ${name} (${a.sym} on Binance). Price ${fmt(a.price)}, 24h ${f(a.chg24, 2)}%, 24h volume ${usd(a.vol24)}.`,
     `Data read: ${a.stats.daily} daily candles since ${new Date(a.stats.since * 1000).toISOString().slice(0, 10)}, ${a.stats.weekly} weekly, ${a.stats.h4} 4h, ${a.stats.h1} 1h, ${a.stats.book} order-book levels, ${a.stats.trades} latest trades.`,
-    `Computed bias: ${a.bias} (score ${f(a.score, 2)} on -1..1, confidence ${a.confidence}%).`,
+    `Computed bias: ${a.bias} (research score ${f(a.score, 2)} on -1..1, confidence ${a.confidence}%).`,
+    `Research scorecard (each pillar -1 bearish … +1 bullish):\n${a.pillars.map((p) => `- ${p.label}: ${p.score >= 0 ? "+" : ""}${f(p.score, 2)} (${p.note})`).join("\n")}`,
     `Timeframes: ${a.tfs.map((t) => `${t.id} ${t.verdict} (RSI ${f(t.rsi)})`).join("; ")}.`,
     `Averages: 50D ${fmt(a.ma.ma50d)}, 200D ${fmt(a.ma.ma200d)}, 50W ${fmt(a.ma.ma50w)}, 200W ${fmt(a.ma.ma200w)}.`,
     `All-time high (Binance) ${fmt(a.ath)} on ${new Date(a.athTime * 1000).toISOString().slice(0, 10)}; price is ${f(a.fromAth)}% from it. 1-year range ${fmt(a.yearLo)}–${fmt(a.yearHi)}.`,
-    `Past deepest falls from a high: ${a.drawdowns.map((d) => `${f(d.dd, 0)}% (low ${new Date(d.lowT * 1000).toISOString().slice(0, 7)})`).join(", ") || "n/a"}.`,
+    `Past deepest falls from a high: ${a.drawdowns.map((d) => `${f(d.dd, 0)}% (fell for ${d.fallDays} days to a low in ${new Date(d.lowT * 1000).toISOString().slice(0, 7)}; ${d.recoverDays != null ? `took ${d.recoverDays} days to get back above the old high` : "not back above the old high yet"})`).join(", ") || "n/a"}.`,
+    a.volr ? `Volatility now: ${f(a.volr.now, 0)}% a year (30-day), higher than ${f(a.volr.pct, 0)}% of all past 30-day windows (median ${f(a.volr.median, 0)}%).` : "",
+    a.range?.d7 ? `Typical moves (middle 80% of the last 2 years): 7 days ${f(a.range.d7.lo)}% to +${f(a.range.d7.hi)}% (${fmt(a.range.d7.priceLo)}–${fmt(a.range.d7.priceHi)} from here); 30 days ${f(a.range.d30?.lo)}% to +${f(a.range.d30?.hi)}% (${fmt(a.range.d30?.priceLo)}–${fmt(a.range.d30?.priceHi)}).` : "",
     `Daily ATR ${fmt(a.atrD)} (${f(a.atrPct, 2)}% a day); 30-day annualised volatility ${f(a.vol30, 0)}%.`,
-    `Buy zones below:\n${z(a.buyZones)}`,
-    `Sell / take-profit zones above:\n${z(a.sellZones)}`,
+    `Buy zones below:\n${z(a.buyZones, "below")}`,
+    `Sell / take-profit zones above:\n${z(a.sellZones, "above")}`,
     `Invalidation price: ${a.stop ? fmt(a.stop) : "n/a"} (= the bottom of buy zone 1, ${first0(a, fmt)}, minus one average daily range of ${fmt(a.atrD)}; a daily close below it means the buy idea failed). Reward/risk from buy zone 1 to the first sell zone: ${a.rr ? f(a.rr, 2) : "n/a"}.`,
     a.analogs
       ? `Similar past setups (RSI ${f(a.analogs.now.rsi)}, ${f(a.analogs.now.dist)}% from 200D average, ${f(a.analogs.now.ret30)}% over 30 days)${a.analogs.widened ? " [tolerance widened]" : ""}: ${a.analogs.count} matches. ${fw("Next 7 days", a.analogs.d7)}. ${fw("Next 30 days", a.analogs.d30)}. ${fw("Next 90 days", a.analogs.d90)}.`
@@ -411,6 +659,20 @@ export function brief(a, name, fmt) {
     `Aggressive buyers' share of volume: last 24h ${f(a.flow.taker24h)}%, 7 days ${f(a.flow.taker7d)}%, 30 days ${f(a.flow.taker30d)}% (50% = balanced).`,
     a.book ? `Order book: bids ${usd(a.book.bid2)} vs asks ${usd(a.book.ask2)} within 2%; bids ${usd(a.book.bid5)} vs asks ${usd(a.book.ask5)} within 5%. Biggest bid walls: ${a.book.bidWalls.map((w) => `${fmt(w.price)} ${usd(w.usd)}`).join(", ")}. Biggest ask walls: ${a.book.askWalls.map((w) => `${fmt(w.price)} ${usd(w.usd)}`).join(", ")}.` : "",
     a.whales ? `Large trades (top 2%, ≥ ${usd(a.whales.cut)}) in the last ${f(a.whales.spanMin, 1)} minutes: ${a.whales.count}, bought ${usd(a.whales.buyUsd)} vs sold ${usd(a.whales.sellUsd)}.` : "",
+    sig
+      ? `Signal history on this coin: 50D/200D now in a ${sig.trendNow === "golden" ? "golden-cross (50D above 200D)" : "death-cross (50D below 200D)"} state. After golden crosses (${sig.golden.count}, last ${sig.golden.lastT ? new Date(sig.golden.lastT * 1000).toISOString().slice(0, 10) : "never"}): ${st(sig.golden.d30, "30 days")}; ${st(sig.golden.d90, "90 days")}. After death crosses (${sig.death.count}, last ${sig.death.lastT ? new Date(sig.death.lastT * 1000).toISOString().slice(0, 10) : "never"}): ${st(sig.death.d30, "30 days")}; ${st(sig.death.d90, "90 days")}. Weekly RSI now ${f(sig.weeklyRsiNow)}. After weekly RSI fell to 30 or less (${sig.weeklyRsiLow.count} times): ${st(sig.weeklyRsiLow.w12, "12 weeks")}; ${st(sig.weeklyRsiLow.w52, "52 weeks")}. After weekly RSI reached 70+ (${sig.weeklyRsiHigh.count} times): ${st(sig.weeklyRsiHigh.w12, "12 weeks")}; ${st(sig.weeklyRsiHigh.w52, "52 weeks")}.${sig.under200w ? ` Price is ${sig.under200w.now ? "below" : "above"} its 200-week average; after past drops below it (${sig.under200w.n}): ${st(sig.under200w.stats, "52 weeks")}.` : ""}`
+      : "",
+    a.rel
+      ? `Versus Bitcoin: 7 days ${f(a.rel.d7?.coin)}% vs BTC ${f(a.rel.d7?.btc)}%; 30 days ${f(a.rel.d30?.coin)}% vs ${f(a.rel.d30?.btc)}%; 90 days ${f(a.rel.d90?.coin)}% vs ${f(a.rel.d90?.btc)}%. 90-day correlation with BTC ${f(a.rel.corr90, 2)}, beta ${f(a.rel.beta90, 2)} (beta 1.5 = moves ~1.5x BTC's daily moves).`
+      : "",
+    a.deriv
+      ? `Binance futures (${a.deriv.symbol}): funding now ${f(a.deriv.fundingNow, 4)}% per 8h (${f(a.deriv.fundingYear, 1)}% a year), 7-day average ${f(a.deriv.funding7d, 4)}%, 30-day ${f(a.deriv.funding30d, 4)}% (positive ${f(a.deriv.fundingPositive, 0)}% of the time; positive = longs pay shorts). Open interest ${usd(a.deriv.oiUsd)}, ${f(a.deriv.oi7d)}% in 7 days, ${f(a.deriv.oi30d)}% in 30 days. Binance's top traders (by position) are ${f(a.deriv.topLongNow)}% long now vs ${f(a.deriv.topLong7d)}% 7 days ago and ${f(a.deriv.topLong30d)}% 30 days ago; all accounts ${f(a.deriv.allLongNow)}% long (7 days ago ${f(a.deriv.allLong7d)}%). Taker buy/sell ratio, 7-day average ${f(a.deriv.takerRatio7d, 2)} (above 1 = buyers more aggressive).`
+      : "Binance futures data: unavailable for this coin.",
+    a.fng?.now ? `Crypto Fear & Greed index: ${a.fng.now.value} (${a.fng.now.label}); a week ago ${a.fng.weekAgo?.value ?? "n/a"}, 30-day average ${f(a.fng.avg30, 0)}.` : "",
+    a.mkt ? `Whole crypto market: ${usd(a.mkt.totalMcapUsd)} total, ${f(a.mkt.mcapChange24h, 2)}% in 24h; Bitcoin dominance ${f(a.mkt.btcDominance)}%, Ethereum ${f(a.mkt.ethDominance)}%.` : "",
+    a.coin
+      ? `Fundamentals (CoinGecko): market-cap rank #${a.coin.rank ?? "n/a"}, market cap ${usd(a.coin.mcapUsd)}, fully diluted ${usd(a.coin.fdvUsd)}, circulating ${a.coin.circulating != null ? Math.round(a.coin.circulating).toLocaleString("en-US") : "n/a"}${a.coin.max ? ` of max ${Math.round(a.coin.max).toLocaleString("en-US")} (${f((a.coin.circulating / a.coin.max) * 100, 1)}% issued)` : a.coin.total ? ` of total ${Math.round(a.coin.total).toLocaleString("en-US")}` : ""}. All-exchange ATH ${fmt(a.coin.athUsd)}${a.coin.athDate ? ` (${String(a.coin.athDate).slice(0, 10)})` : ""}. 1-year change ${f(a.coin.change1y)}%. CoinGecko community: ${f(a.coin.sentimentUpPct, 0)}% bullish votes. Categories: ${(a.coin.categories || []).join(", ") || "n/a"}.`
+      : "",
   ];
   return lines.filter(Boolean).join("\n");
 }

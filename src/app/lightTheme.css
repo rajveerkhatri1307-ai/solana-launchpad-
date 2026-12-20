@@ -193,6 +193,7 @@ html.light .text-emerald-400 { color: rgb(14, 116, 144); }
 html.light .text-emerald-400\/70 { color: rgba(14, 116, 144, 0.7); }
 html.light .text-emerald-400\/80 { color: rgba(14, 116, 144, 0.8); }
 html.light .text-emerald-50 { color: rgb(22, 78, 99); }
+html.light .text-emerald-50\/85 { color: rgba(22, 78, 99, 0.85); }
 html.light .text-emerald-50\/90 { color: rgba(22, 78, 99, 0.9); }
 html.light .text-emerald-500 { color: rgb(8, 145, 178); }
 html.light .text-emerald-700 { color: rgb(14, 116, 144); }
