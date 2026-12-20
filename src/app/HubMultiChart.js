@@ -36,6 +36,11 @@ const isFlat = (c) => {
   const p = Number(c?.priceUsd || 0);
   return STABLE.test(sym) || WRAPPED.test(sym) || /SOL$/i.test(sym) && /stak|liquid/i.test(c?.baseToken?.name || "") || (/USD/i.test(sym) && p > 0.97 && p < 1.03);
 };
+const seasoned = (c) => {
+  const t = c?.createdAt ?? c?.pairCreatedAt;
+  const ms = t == null ? NaN : typeof t === "number" ? (t < 1e12 ? t * 1000 : t) : Date.parse(t);
+  return Number.isFinite(ms) && Date.now() - ms >= 4 * 3600e3 ? 1 : 0;
+};
 const tradesH1 = (c) => Number(c?.txns?.h1?.buys || 0) + Number(c?.txns?.h1?.sells || 0);
 
 const CACHE = "pr_hubmc_v1:";
@@ -99,7 +104,8 @@ export default function HubMultiChart({ coins = [], onChart }) {
     const seen = new Set();
     return coins
       .filter((c) => gtNetworkOf(coinChain(c)) && !isFlat(c) && Number(c.priceUsd) > 0)
-      .sort((a, b) => tradesH1(b) - tradesH1(a) || Number(b.volume?.h24 || 0) - Number(a.volume?.h24 || 0))
+      // busiest first, but coins with at least 4 h of history first (a minutes-old coin has 1-2 candles)
+      .sort((a, b) => seasoned(b) - seasoned(a) || tradesH1(b) - tradesH1(a) || Number(b.volume?.h24 || 0) - Number(a.volume?.h24 || 0))
       .filter((c) => {
         const k = String(c.baseToken.symbol || "").toUpperCase();
         if (seen.has(k)) return false;
@@ -169,13 +175,16 @@ export default function HubMultiChart({ coins = [], onChart }) {
           if (!dead) setLoading((p) => ({ ...p, [key]: false }));
         })
       );
-      // A chart that came back empty (GeckoTerminal busy) tries again soon, not in a minute
-      if (!dead && slotsRef.current.some((a) => !dataRef.current[`${a}:${tf}`]?.length)) {
+      // A chart that came back empty or with only a few candles (GeckoTerminal busy, so only the
+      // newest trades answered) tries again soon, up to 5 times, not in a minute
+      tries += 1;
+      if (!dead && tries <= 5 && slotsRef.current.some((a) => (dataRef.current[`${a}:${tf}`]?.length || 0) < 5)) {
         clearTimeout(retry);
         retry = setTimeout(run, 6000);
       }
     };
     let retry = null;
+    let tries = 0;
     run();
     const id = setInterval(run, 60000);
     return () => {
