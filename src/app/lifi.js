@@ -245,10 +245,11 @@ async function waitReceipt(provider, hash, onStep) {
 
 // Sends LI.FI's EVM transaction: right network, token approval when needed (exact amount only),
 // a test-run (eth_estimateGas: a failing trade is never sent), then the wallet signs.
-export async function runEvm({ provider, from, chainId, fromToken, fromAmount, step, tx, onStep = () => {} }) {
+export async function runEvm({ provider, from, chainId, fromToken, fromAmount, step, tx, sym = "", dec = 18, onStep = () => {} }) {
   onStep("Switching your wallet to the right network…");
   await ensureChain(provider, chainId);
   const spender = step?.estimate?.approvalAddress;
+  let approved = null;
   if (fromToken && fromToken !== ZERO && spender) {
     const allowance = BigInt(
       (await provider.request({ method: "eth_call", params: [{ to: fromToken, data: "0xdd62ed3e" + addrWord(from) + addrWord(spender) }, "latest"] })) || "0x0"
@@ -258,16 +259,71 @@ export async function runEvm({ provider, from, chainId, fromToken, fromAmount, s
       const data = "0x095ea7b3" + addrWord(spender) + pad(fromAmount);
       const ah = await provider.request({ method: "eth_sendTransaction", params: [{ from, to: fromToken, data }] });
       await waitReceipt(provider, ah, onStep);
+      approved = { chainId, token: fromToken, spender, owner: from, amount: String(fromAmount), sym, dec, at: Date.now() };
+      rememberApproval(approved);
     }
   }
-  onStep("Checking the transaction…");
-  const base = { from, to: tx.to, data: tx.data, value: tx.value ? hex(tx.value) : "0x0" };
-  const gas = BigInt(await provider.request({ method: "eth_estimateGas", params: [base] }));
-  onStep("Approve in your wallet…");
-  const hash = await provider.request({ method: "eth_sendTransaction", params: [{ ...base, gas: hex((gas * 12n) / 10n) }] });
-  onStep("Confirming…");
-  await waitReceipt(provider, hash, onStep);
-  return hash;
+  try {
+    onStep("Checking the transaction…");
+    const base = { from, to: tx.to, data: tx.data, value: tx.value ? hex(tx.value) : "0x0" };
+    const gas = BigInt(await provider.request({ method: "eth_estimateGas", params: [base] }));
+    onStep("Approve in your wallet…");
+    const hash = await provider.request({ method: "eth_sendTransaction", params: [{ ...base, gas: hex((gas * 12n) / 10n) }] });
+    onStep("Confirming…");
+    await waitReceipt(provider, hash, onStep);
+    if (approved) forgetApproval(approved); // the trade used the whole approval
+    return hash;
+  } catch (e) {
+    // The coin was approved but the trade didn't go through: the approval is still open.
+    // The box offers to cancel it at once (and reminds the visitor on their next visit).
+    if (approved) {
+      const err = new Error(e?.message || String(e));
+      err.code = e?.code;
+      err.leftover = approved;
+      throw err;
+    }
+    throw e;
+  }
+}
+
+// ---- Unused approvals: remembered on this device until they're used or cancelled ----
+const AKEY = "pr_xapprovals_v1";
+const sameA = (a, b) => a.chainId === b.chainId && a.token.toLowerCase() === b.token.toLowerCase() && a.spender.toLowerCase() === b.spender.toLowerCase() && a.owner.toLowerCase() === b.owner.toLowerCase();
+export function savedApprovals() {
+  try {
+    return JSON.parse(localStorage.getItem(AKEY) || "[]");
+  } catch {
+    return [];
+  }
+}
+function rememberApproval(a) {
+  try {
+    localStorage.setItem(AKEY, JSON.stringify([a, ...savedApprovals().filter((x) => !sameA(x, a))].slice(0, 20)));
+  } catch {}
+}
+export function forgetApproval(a) {
+  try {
+    localStorage.setItem(AKEY, JSON.stringify(savedApprovals().filter((x) => !sameA(x, a))));
+  } catch {}
+}
+
+// How much the approved contract may still move (read from the chain)
+export async function allowanceLeft(a) {
+  const r = await rpc(a.chainId, "eth_call", [{ to: a.token, data: "0xdd62ed3e" + addrWord(a.owner) + addrWord(a.spender) }, "latest"]);
+  return BigInt(r && r !== "0x" ? r : "0x0");
+}
+
+// Sets the approval back to zero (one small transaction in the visitor's wallet)
+export async function cancelApproval({ provider, from, approval, onStep = () => {} }) {
+  if (from.toLowerCase() !== approval.owner.toLowerCase()) throw new Error("Connect the wallet that gave this approval to cancel it.");
+  onStep("Switching your wallet to the right network…");
+  await ensureChain(provider, approval.chainId);
+  onStep("Confirm the cancellation in your wallet…");
+  const data = "0x095ea7b3" + addrWord(approval.spender) + pad(0);
+  const h = await provider.request({ method: "eth_sendTransaction", params: [{ from, to: approval.token, data }] });
+  await waitReceipt(provider, h, onStep);
+  forgetApproval(approval);
+  return h;
 }
 
 // Signs and sends LI.FI's Solana transaction (simulated first, resent until confirmed)

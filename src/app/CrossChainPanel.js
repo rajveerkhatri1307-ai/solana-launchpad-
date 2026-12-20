@@ -26,6 +26,10 @@ import {
   isEvmAddress,
   savedXTrades,
   saveXTrade,
+  savedApprovals,
+  allowanceLeft,
+  cancelApproval,
+  forgetApproval,
 } from "./lifi";
 
 // Trade box for coins that live on another blockchain (Ethereum, Base, BNB Chain…) and for the
@@ -93,6 +97,38 @@ export default function CrossChainPanel({ target, priceUsd = 0, heading = "" }) 
   const [transfers, setTransfers] = useState([]);
 
   useEffect(() => setTransfers(savedXTrades()), []);
+
+  // Approvals given for trades that didn't go through, still open on-chain (checked on load)
+  const [openApprovals, setOpenApprovals] = useState([]);
+  const checkApprovals = useCallback(async () => {
+    const out = [];
+    for (const a of savedApprovals()) {
+      try {
+        const left = await allowanceLeft(a);
+        if (left > 0n) out.push({ ...a, left: left.toString() });
+        else forgetApproval(a);
+      } catch {
+        out.push(a); // can't read it right now: keep showing it
+      }
+    }
+    setOpenApprovals(out);
+  }, []);
+  useEffect(() => {
+    checkApprovals();
+  }, [checkApprovals]);
+  const revoke = async (a) => {
+    setResult(null);
+    if (!evm) return connectEvm();
+    try {
+      await cancelApproval({ provider: evm.provider, from: evm.address, approval: a, onStep: setBusy });
+      setResult({ ok: true, text: `Approval cancelled: nothing can move your ${a.sym || "coins"} now.` });
+    } catch (e) {
+      setResult({ ok: false, text: lifiPlain(e) });
+    } finally {
+      setBusy("");
+      checkApprovals();
+    }
+  };
 
   // The coin and chain facts
   useEffect(() => {
@@ -282,7 +318,7 @@ export default function CrossChainPanel({ target, priceUsd = 0, heading = "" }) 
       if (from.w === "sol") {
         hash = await runSolana({ tx, wallet, connection, onStep: setBusy });
       } else {
-        hash = await runEvm({ provider: evm.provider, from: evm.address, chainId: from.chainId, fromToken: from.token === ZERO ? null : from.token, fromAmount: inRaw.toString(), step, tx, onStep: setBusy });
+        hash = await runEvm({ provider: evm.provider, from: evm.address, chainId: from.chainId, fromToken: from.token === ZERO ? null : from.token, fromAmount: inRaw.toString(), step, tx, sym: from.sym, dec: from.dec, onStep: setBusy });
       }
       const rf = routeFacts(route);
       const rec = {
@@ -309,8 +345,9 @@ export default function CrossChainPanel({ target, priceUsd = 0, heading = "" }) 
         hash,
       });
     } catch (e) {
-      setResult({ ok: false, text: lifiPlain(e) });
+      setResult({ ok: false, text: e?.leftover ? `${lifiPlain(e)} The approval you just gave for this trade is still open; cancel it below.` : lifiPlain(e) });
       setReview(null);
+      if (e?.leftover) checkApprovals();
     } finally {
       setBusy("");
     }
@@ -487,6 +524,25 @@ export default function CrossChainPanel({ target, priceUsd = 0, heading = "" }) 
           {result.ok ? <Check className="inline w-3.5 h-3.5 mr-1" /> : <AlertTriangle className="inline w-3.5 h-3.5 mr-1" />}
           {result.text}
           {result.hash && <p className="font-mono text-[9px] opacity-70 mt-0.5 break-all">{result.hash}</p>}
+        </div>
+      )}
+
+      {openApprovals.length > 0 && (
+        <div className="mt-2 space-y-1.5">
+          {openApprovals.map((a) => (
+            <div key={`${a.chainId}:${a.token}:${a.spender}:${a.owner}`} className="rounded-lg border border-amber-500/50 bg-amber-500/10 p-2 text-[11px] text-amber-100">
+              <p className="flex gap-1.5">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-px text-amber-300" />
+                <span>
+                  Unused approval: LI.FI may still move up to{" "}
+                  <b>{a.left ? fmt(fromUnits(BigInt(a.left), Number(a.dec ?? 18))) : fmt(fromUnits(BigInt(a.amount || "0"), Number(a.dec ?? 18)))} {a.sym || "coins"}</b> from {short(a.owner)} (a trade that didn&apos;t go through). Cancel it so nothing can use it.
+                </span>
+              </p>
+              <button type="button" disabled={!!busy} onClick={() => revoke(a)} className="mt-1.5 w-full py-1.5 rounded-lg bg-amber-400 text-black text-[11px] font-black disabled:opacity-50">
+                {busy && busy.includes("cancel") ? busy : evm ? "Cancel approval" : "Connect wallet to cancel approval"}
+              </button>
+            </div>
+          ))}
         </div>
       )}
 

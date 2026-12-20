@@ -199,7 +199,8 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 - Cross-chain box (`CrossChainPanel.js`, `lifi.js`, LI.FI `li.quest/v1` advanced/routes + stepTransaction, single-step routes only):
   other-chain DEX coins and the real BTC/ETH/BNB. Pay SOL (Solana wallet) or the chain's coin (EVM wallet via EIP-6963); sell
   EVM coins to the chain's coin or SOL. Review, re-price (1.5%), Solana simulation / `eth_estimateGas` before the wallet, exact
-  ERC-20 approvals, delivery tracked by `/v1/status` (`pr_xtrades_v1`). LI.FI takes 0.25%; a site fee needs
+  ERC-20 approvals (an approval left open by a trade that didn't go through is remembered in `pr_xapprovals_v1`, re-checked on-chain
+  on load and offered for cancelling: approve 0), delivery tracked by `/v1/status` (`pr_xtrades_v1`). LI.FI takes 0.25%; a site fee needs
   `NEXT_PUBLIC_LIFI_INTEGRATOR` + `NEXT_PUBLIC_LIFI_FEE` (integrator registered on portal.li.fi with a fee wallet).
 - Limit orders: Jupiter's Trigger API (`lite-api.jup.ag/trigger/v1`: `createOrder`, `execute`, `cancelOrder`,
   `getTriggerOrders?user=&orderStatus=active`) in `jupiterLimit.js`. Price in SOL per coin, min $5 per order, optional
