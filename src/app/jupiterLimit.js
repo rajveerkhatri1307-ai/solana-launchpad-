@@ -46,20 +46,23 @@ async function confirmOwn(raw, connection, onStep) {
   throw new Error("The order wasn't confirmed in time. Check Open orders before trying again.");
 }
 
-// ownSend: if Jupiter doesn't land it, the site sends the same signed transaction itself
-// (same signature, so it can only ever land once).
+// ownSend: the site also sends the same signed transaction itself, at the same time as Jupiter
+// (one signature, so it can only ever land once); whichever confirms first wins.
 async function submit({ tx, requestId, wallet, connection, onStep, ownSend = false }) {
   const raw = await checkAndSign({ tx, wallet, connection, onStep });
   onStep("Sending…");
-  try {
-    const r = await call("/execute", { signedTransaction: raw.toString("base64"), requestId });
+  const viaJup = call("/execute", { signedTransaction: raw.toString("base64"), requestId }).then((r) => {
     if (r?.status && r.status !== "Success") throw new Error(plain(r?.error || `Failed (${r?.code ?? "unknown"})`));
-    if (r?.signature) return r.signature;
-    if (!ownSend) throw new Error("Jupiter didn't confirm the order");
-  } catch (e) {
-    if (!ownSend) throw e;
+    if (!r?.signature) throw new Error("Jupiter didn't confirm the order");
+    return r.signature;
+  });
+  if (!ownSend) return viaJup;
+  const own = confirmOwn(raw, connection, onStep);
+  try {
+    return await Promise.any([viaJup, own]);
+  } catch {
+    return own; // both failed: report the site's own error (from Solana itself)
   }
-  return confirmOwn(raw, connection, onStep);
 }
 
 // Adds the site fee transfer to Jupiter's order transaction, with room for it in the compute limit.
