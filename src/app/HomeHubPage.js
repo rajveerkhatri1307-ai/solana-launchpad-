@@ -22,6 +22,7 @@ import MarketBreadth from "./MarketBreadth";
 import HubMomentumMatrix from "./HubMomentumMatrix";
 import HubDexShare from "./HubDexShare";
 import HubScanners from "./HubScanners";
+import HubChartLab from "./HubChartLab";
 import { InteractiveMiniSparkline } from "./CoinTable";
 import { storedSparks, rememberSparks } from "./sparkStore";
 import { isGenuine } from "./coinQuality";
@@ -188,6 +189,7 @@ export default function HomeHubPage({ allCoins = [], onChart, onGoToTable }) {
     <div className="space-y-3 text-xs">
       <HubTicker coins={mergedCoins} onChart={onChart} />
       <KingSpotlight allCoins={mergedCoins} onChart={onChart} />
+      <HubChartLab coins={mergedCoins} onChart={onChart} />
 
       {/* Aligned 3/4 Pro Hub Terminal + 1/4 Live Alpha Callouts Column */}
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-3 items-stretch">

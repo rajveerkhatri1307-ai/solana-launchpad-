@@ -113,6 +113,10 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   money totals only, never coin counts), `HubMultiChart.js` (four `MiniCandleChart`s from GeckoTerminal pool candles in
   the browser) `HubScanners.js` (buy pressure, volume surge, turnover, fresh runners, sell-off radar; real txns/volume/liquidity only, coins missing a figure are left out) and `HubCallouts.js` (auto-scrolling callouts; each lists the real figures that triggered it and the
   move since the price recorded when first called; user calls must resolve to a real priced coin).
+- `HubChartLab.js` (under the King banner): search any coin (`/api/search`, plus the hub's own list), its real chart via
+  `useChartHistory` + `useLiveCandleStream` in `AnalyzerChart` (drawings saved as `lab:<chain>:<addr>`), and tools computed only
+  from the candles shown: auto read (`technicalRead`), levels (swing S/R, Fibonacci, pivots), long-only backtests (EMA cross,
+  RSI, Bollinger, breakout; fee per side), a risk/position calculator and notes (`pr_lab_notes_v1:`, this browser only).
 
 ## King of the Hill
 
