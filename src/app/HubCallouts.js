@@ -59,7 +59,7 @@ const readJson = (k, d) => {
   }
 };
 
-export default function HubCallouts({ coins = [], onChart }) {
+export default function HubCallouts({ coins = [], onChart, wide = false }) {
   const [mine, setMine] = useState([]);
   const [log, setLog] = useState({});
   const [tab, setTab] = useState("all");
@@ -251,7 +251,7 @@ export default function HubCallouts({ coins = [], onChart }) {
 
   return (
     // Stretches to the full height of the hub column beside it; the feed scrolls inside
-    <aside className="lg:col-span-1 bg-[#08130e] border border-emerald-500/40 rounded-2xl p-3 flex flex-col gap-2.5 shadow-xl min-h-0">
+    <aside className={`${wide ? "flex-1 w-full" : "lg:col-span-1"} bg-[#08130e] border border-emerald-500/40 rounded-2xl p-3 flex flex-col gap-2.5 shadow-xl min-h-0`}>
       <div className="flex items-center justify-between border-b border-emerald-900/60 pb-2">
         <span className="inline-flex items-center gap-1.5 font-black text-xs text-white">
           <Radio className="w-4 h-4 text-emerald-400 animate-pulse" /> Live Alpha Callouts
@@ -347,9 +347,9 @@ export default function HubCallouts({ coins = [], onChart }) {
             touchTimer.current = setTimeout(() => setHover(false), 3000); // phones: auto-scroll resumes after a touch
           }}
           onScroll={(e) => setAtTop(e.currentTarget.scrollTop < 8)}
-          className="absolute inset-0 overflow-y-auto pr-1 space-y-1.5 callout-scroll"
+          className={`absolute inset-0 overflow-y-auto pr-1 callout-scroll ${wide ? "grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-2 content-start" : "space-y-1.5"}`}
         >
-        {items.length === 0 && <div className="text-[11px] sm:text-xs text-emerald-200/50 text-center py-6">{tab === "mine" ? "Your calls appear here, with their result since you called." : "Waiting for live signals…"}</div>}
+        {items.length === 0 && <div className="col-span-full text-[11px] sm:text-xs text-emerald-200/50 text-center py-6">{tab === "mine" ? "Your calls appear here, with their result since you called." : "Waiting for live signals…"}</div>}
         {items.map((item) => {
           const c = item.coin;
           const a = c.baseToken.address;

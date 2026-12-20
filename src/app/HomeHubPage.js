@@ -3,7 +3,7 @@ import { withLiveQuote, useLiveQuotesVersion } from "./liveQuotes";
 import { gtJson as gtQueue, GT_PRIORITY } from "./gtBrowser";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { Flame, BarChart2, ArrowUpRight, RefreshCw } from "lucide-react";
+import { Flame, BarChart2, ArrowUpRight, RefreshCw, Radio, FlaskConical } from "lucide-react";
 import KingSpotlight from "./KingSpotlight";
 import SolanaDexEmbedChart from "./SolanaDexEmbedChart";
 import CryptoHeatmapAndCompare from "./CryptoHeatmapAndCompare";
@@ -81,7 +81,29 @@ function CardSpark({ pts }) {
   );
 }
 
+// The Pro Hub's three parts; only the open one is drawn (keeps the page light)
+const HUB_TABS = [
+  { id: "market", label: "Market", icon: BarChart2, note: "Moonshots, scanners, flows, charts" },
+  { id: "callouts", label: "Callouts", icon: Radio, note: "Live alpha calls from real trading" },
+  { id: "lab", label: "Chart Lab", icon: FlaskConical, note: "Search any coin, analyse its chart" },
+];
+const HUB_TAB_KEY = "pr_hub_tab";
+
 export default function HomeHubPage({ allCoins = [], onChart, onGoToTable }) {
+  const [hubTab, setHubTabState] = useState("market");
+  useEffect(() => {
+    try {
+      const q = new URLSearchParams(window.location.search).get("hub");
+      const saved = q || localStorage.getItem(HUB_TAB_KEY);
+      if (HUB_TABS.some((t) => t.id === saved)) setHubTabState(saved);
+    } catch {}
+  }, []);
+  const setHubTab = (id) => {
+    setHubTabState(id);
+    try {
+      localStorage.setItem(HUB_TAB_KEY, id);
+    } catch {}
+  };
   const [hubCoins, setHubCoins] = useState([]);
   const [poolFilter, setPoolFilter] = useState("hot");
 
@@ -189,12 +211,40 @@ export default function HomeHubPage({ allCoins = [], onChart, onGoToTable }) {
     <div className="space-y-3 text-xs">
       <HubTicker coins={mergedCoins} onChart={onChart} />
       <KingSpotlight allCoins={mergedCoins} onChart={onChart} />
-      <HubChartLab coins={mergedCoins} onChart={onChart} />
 
-      {/* Aligned 3/4 Pro Hub Terminal + 1/4 Live Alpha Callouts Column */}
-      <div className="grid grid-cols-1 lg:grid-cols-4 gap-3 items-stretch">
-        {/* LEFT 3/4 COLUMN */}
-        <div className="lg:col-span-3 flex flex-col justify-between space-y-3 min-w-0">
+      {/* Market · Callouts · Chart Lab */}
+      <div role="tablist" className="grid grid-cols-3 gap-1.5 p-1.5 bg-[#08130e] border border-emerald-900/60 rounded-2xl shadow-xl">
+        {HUB_TABS.map((t) => {
+          const on = hubTab === t.id;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={on}
+              onClick={() => setHubTab(t.id)}
+              className={`flex items-center justify-center sm:justify-start gap-2 rounded-xl px-2 sm:px-4 py-2.5 sm:py-3 transition ${on ? "bg-emerald-500 text-black shadow-lg shadow-emerald-500/20" : "text-emerald-200/75 hover:text-white hover:bg-emerald-500/10"}`}
+            >
+              <t.icon className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
+              <span className="text-left min-w-0">
+                <span className="block font-black text-xs sm:text-sm">{t.label}</span>
+                <span className={`hidden md:block text-[10.5px] font-bold truncate ${on ? "text-black/65" : "text-emerald-200/45"}`}>{t.note}</span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {hubTab === "lab" && <HubChartLab coins={mergedCoins} onChart={onChart} />}
+
+      {hubTab === "callouts" && (
+        <div className="flex h-[calc(100vh-140px)] min-h-[620px]">
+          <HubCallouts coins={mergedCoins} onChart={onChart} wide />
+        </div>
+      )}
+
+      {hubTab === "market" && (
+        <div className="flex flex-col space-y-3 min-w-0">
           {/* Solana Small-Cap Moonshots */}
           <div className="bg-[#08130e] border border-emerald-900/60 rounded-2xl p-3 space-y-2.5 shadow-xl">
             <div className="flex items-center justify-between gap-2">
@@ -318,9 +368,7 @@ export default function HomeHubPage({ allCoins = [], onChart, onGoToTable }) {
           <MarketPulse />
           <TradingViewScreener onChart={onChart} />
         </div>
-
-        <HubCallouts coins={mergedCoins} onChart={onChart} />
-      </div>
+      )}
     </div>
   );
 }
