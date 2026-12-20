@@ -11,7 +11,6 @@ import MarketPulse from "./MarketPulse";
 import TradingViewScreener from "./TradingViewScreener";
 import { formatExactPrice } from "./chartHelpers";
 import HubCallouts from "./HubCallouts";
-import HubTreemap from "./HubTreemap";
 import HubOrderFlow from "./HubOrderFlow";
 import HubLeaders from "./HubLeaders";
 import HubWhales from "./HubWhales";
@@ -354,7 +353,6 @@ export default function HomeHubPage({ allCoins = [], onChart, onGoToTable }) {
           </div>
 
           <MarketBreadth coins={mergedCoins} onChart={onChart} />
-          <HubTreemap coins={mergedCoins} onChart={onChart} />
           <HubOrderFlow coins={mergedCoins} />
           <HubScanners coins={mergedCoins} onChart={onChart} />
           <HubLeaders coins={mergedCoins} onChart={onChart} />
