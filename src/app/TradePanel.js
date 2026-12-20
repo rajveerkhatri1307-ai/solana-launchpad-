@@ -744,7 +744,7 @@ export default function TradePanel({ mint, symbol, priceUsd = 0 }) {
                 </span>
               </div>
               <div className="border-t border-emerald-900/60 my-1" />
-              <div className="flex justify-between"><span className="text-emerald-200/60">You pay</span><span className="font-mono text-white">{isBuy ? `${fmt(review.sol)} SOL` : `${fmt(review.coins)} ${symbol}`}</span></div>
+              <div className="flex justify-between"><span className="text-emerald-200/60">{isBuy ? "You pay" : "You sell"}</span><span className="font-mono text-white">{isBuy ? `${fmt(review.sol)} SOL` : `${fmt(review.coins)} ${symbol}`}</span></div>
               <div className="flex justify-between"><span className="text-emerald-200/60">You {review.kind === "limit" ? "get" : "receive about"}</span><span className="font-mono font-bold text-white">{isBuy ? `${fmt(review.coins)} ${symbol}` : `${fmt(review.sol)} SOL`}</span></div>
               {review.kind === "market" ? (
                 <>
