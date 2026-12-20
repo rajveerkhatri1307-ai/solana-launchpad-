@@ -6,6 +6,7 @@ import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { useWalletModal } from "@solana/wallet-adapter-react-ui";
 import { Check, Copy, Loader2, ShieldCheck, Wallet, AlertTriangle, X, Clock } from "lucide-react";
 import { SOL_MINT, getQuote, executeTrade, savedTrades, saveTrade, jupDecimals, sellRoute, NO_SELL_MSG } from "./jupiterSwap";
+import TradeSuccess from "./TradeSuccess";
 import { placeLimitOrder, cancelLimitOrder, openLimitOrders, MIN_ORDER_USD } from "./jupiterLimit";
 
 // Buy and sell any Solana coin from its page, laid out like an exchange order box: Buy/Sell,
@@ -121,6 +122,7 @@ function TradeBox({ mint, symbol, priceUsd = 0, solanaVersion = false, wrapped =
   const [step, setStep] = useState("");
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState(null); // { ok, text, signature }
+  const [success, setSuccess] = useState(null); // success screen after a trade
   const [trades, setTrades] = useState([]);
   const [orders, setOrders] = useState([]);
   const [tab, setTab] = useState("orders");
@@ -375,8 +377,9 @@ function TradeBox({ mint, symbol, priceUsd = 0, solanaVersion = false, wrapped =
     setReview(r);
   };
 
-  const finish = (text, signature) => {
+  const finish = (text, signature, screen) => {
     setResult({ ok: true, text, signature });
+    if (screen) setSuccess({ ...screen, signature });
     setReview(null);
     if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("pr:trade", { detail: { mint, side, signature } }));
     setTimeout(loadBalances, 1500);
@@ -419,7 +422,15 @@ function TradeBox({ mint, symbol, priceUsd = 0, solanaVersion = false, wrapped =
         const ab = q.via === "swap" ? "about " : "";
         saveTrade(owner, { mint, symbol, side, kind: "market", spent, got, signature: res.signature, t: Date.now() });
         setAmount("");
-        finish(side === "buy" ? `Bought ${ab}${fmt(got)} ${symbol} for ${fmt(spent)} SOL` : `Sold ${fmt(spent)} ${symbol} for ${ab}${fmt(got)} SOL`, res.signature);
+        finish(side === "buy" ? `Bought ${ab}${fmt(got)} ${symbol} for ${fmt(spent)} SOL` : `Sold ${fmt(spent)} ${symbol} for ${ab}${fmt(got)} SOL`, res.signature, {
+          side,
+          title: side === "buy" ? "Purchase successful!" : "Sale successful!",
+          subtitle: side === "buy" ? `${ab}${fmt(got)} ${symbol} are now in your wallet.` : `${ab}${fmt(got)} SOL is now in your wallet.`,
+          lines: side === "buy"
+            ? [["You paid", `${fmt(spent)} SOL`], ["You received", `${ab}${fmt(got)} ${symbol}`]]
+            : [["You sold", `${fmt(spent)} ${symbol}`], ["You received", `${ab}${fmt(got)} SOL`]],
+          note: "Confirmed on Solana. It also shows in your wallet's activity.",
+        });
       } else {
         const coinsRaw = toRaw(dec9(la) || lAmt, decimals);
         const solRaw = toRaw(dec9(lt), 9);
@@ -438,7 +449,13 @@ function TradeBox({ mint, symbol, priceUsd = 0, solanaVersion = false, wrapped =
         setLAmt("");
         setLTotal("");
         setTab("orders");
-        finish(`Limit ${side} placed: ${fmt(la)} ${symbol} at ${fmtP(lp)} SOL each. Jupiter fills it when the price gets there.`, signature);
+        finish(`Limit ${side} placed: ${fmt(la)} ${symbol} at ${fmtP(lp)} SOL each. Jupiter fills it when the price gets there.`, signature, {
+          side,
+          title: side === "buy" ? "Limit buy placed!" : "Limit sell placed!",
+          subtitle: "Jupiter fills it when the price gets there.",
+          lines: [["Amount", `${fmt(la)} ${symbol}`], ["Price", `${fmtP(lp)} SOL each`], ["Total", `${fmt(lt)} SOL`]],
+          note: "See or cancel it under Open orders.",
+        });
       }
     } catch (e) {
       fail(e);
@@ -709,6 +726,8 @@ function TradeBox({ mint, symbol, priceUsd = 0, solanaVersion = false, wrapped =
           )}
         </div>
       )}
+
+      <TradeSuccess data={success} onClose={() => setSuccess(null)} />
 
       {/* Open orders / My trades */}
       {wallet.publicKey && (

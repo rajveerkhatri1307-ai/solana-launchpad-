@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { useWalletModal } from "@solana/wallet-adapter-react-ui";
 import { AlertTriangle, Check, Clock, Loader2, ShieldCheck, Wallet, X, ArrowRightLeft } from "lucide-react";
+import TradeSuccess from "./TradeSuccess";
 import {
   ZERO,
   SOL_NATIVE,
@@ -94,6 +95,7 @@ export default function CrossChainPanel({ target, priceUsd = 0, heading = "" }) 
   const [agree, setAgree] = useState(false);
   const [busy, setBusy] = useState("");
   const [result, setResult] = useState(null);
+  const [success, setSuccess] = useState(null);
   const [transfers, setTransfers] = useState([]);
 
   useEffect(() => setTransfers(savedXTrades()), []);
@@ -344,6 +346,19 @@ export default function CrossChainPanel({ target, priceUsd = 0, heading = "" }) 
           : `Done: about ${fmt(fromUnits(rf.toAmount, to.dec))} ${to.sym} are in your wallet.`,
         hash,
       });
+      const got = `${rf.crossChain ? "≈" : "about "}${fmt(fromUnits(rf.toAmount, to.dec))} ${to.sym}`;
+      setSuccess({
+        side,
+        signature: hash,
+        title: rf.crossChain ? (side === "buy" ? "Purchase sent!" : "Sale sent!") : side === "buy" ? "Purchase successful!" : "Sale successful!",
+        subtitle: rf.crossChain ? `${got} is on its way to ${short(toAddress)}.` : `${got} is now in your wallet.`,
+        lines: [
+          ["You paid", `${fmt(fromUnits(inRaw, from.dec))} ${from.sym}`],
+          [rf.crossChain ? "You receive" : "You received", got],
+          ...(rf.crossChain ? [["Arrives in", `about ${mins(rf.seconds)}`], ["Route", rf.via]] : []),
+        ],
+        note: rf.crossChain ? "Track it under My cross-chain trades or in My wallet." : "It also shows in your wallet's activity.",
+      });
     } catch (e) {
       setResult({ ok: false, text: e?.leftover ? `${lifiPlain(e)} The approval you just gave for this trade is still open; cancel it below.` : lifiPlain(e) });
       setReview(null);
@@ -561,6 +576,8 @@ export default function CrossChainPanel({ target, priceUsd = 0, heading = "" }) 
           </div>
         </div>
       )}
+
+      <TradeSuccess data={success} onClose={() => setSuccess(null)} />
 
       {review && (
         <div className="fixed inset-0 z-[90] bg-black/70 flex items-end sm:items-center justify-center p-3" onClick={() => !busy && setReview(null)}>

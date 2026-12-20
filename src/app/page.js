@@ -149,6 +149,16 @@ export default function HomePage() {
     if (new URLSearchParams(window.location.search).get("mycoin")) setSection("portfolio");
   }, []);
 
+  // "My wallet" on a trade's success screen: close the coin page and open My Coins
+  useEffect(() => {
+    const go = (e) => {
+      closeAnalyzer();
+      setSection(e.detail || "portfolio");
+    };
+    window.addEventListener("pr:goto", go);
+    return () => window.removeEventListener("pr:goto", go);
+  }, [closeAnalyzer]);
+
   const saveList = (key, setter, fn) => {
     setter((prev) => {
       const next = fn(prev);

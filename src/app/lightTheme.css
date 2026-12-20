@@ -31,6 +31,7 @@ html.light .bg-black\/75 { background-color: rgba(15, 23, 42, 0.413); }
 html.light .bg-black\/80 { background-color: rgba(15, 23, 42, 0.44); }
 html.light .bg-black\/85 { background-color: rgba(255, 255, 255, 0.85); }
 html.light .bg-emerald-400 { background-color: rgb(34, 211, 238); }
+html.light .bg-emerald-400\/30 { background-color: rgba(34, 211, 238, 0.3); }
 html.light .bg-emerald-500 { background-color: rgb(6, 182, 212); }
 html.light .bg-emerald-500\/10 { background-color: rgba(6, 182, 212, 0.1); }
 html.light .bg-emerald-500\/12 { background-color: rgba(6, 182, 212, 0.12); }
