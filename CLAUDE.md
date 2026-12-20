@@ -40,7 +40,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   `from_token_address`/`to_token_address` (`gtTradePrice` in `sparkMath.js`), and skip `is_anomalous` trades.
   DexScreener's price/market cap/% change describe the pool's base token.
 - DexScreener `tokens/v1/solana/{mint}` returns ONE pool (often a minor one); use `token-pairs/v1` for every pool.
-  Charts and live prices use the coin's most-traded pool right now (`pickPool.js`: most trades in the last hour, then 24h volume; pools under $500 liquidity are skipped). When GeckoTerminal has no candles, the chart is built only from pump.fun's real trades; nothing is estimated. Binance charts only for the genuine mints in `BINANCE_SOLANA_MINTS`
+  Charts and live prices use the coin's most-traded pool right now (`pickPool.js`: most trades in the last hour, then 24h volume; pools under $500 liquidity are skipped; once a coin has a PumpSwap pool its curve pair counts only with trades in the last hour). When GeckoTerminal has no candles, the chart is built only from pump.fun's real trades; nothing is estimated. Binance charts only for the genuine mints in `BINANCE_SOLANA_MINTS`
   (`useChartHistory.js`), with `data-api.binance.vision` / `data-stream.binance.vision` as fallback everywhere (`binance.js`: `binanceJson`, `BINANCE_WS_HOSTS`), then the coin's DEX pools.
 - One live price per coin: the table's per-second quotes are shared through `liveQuotes.js` (`putQuotes`, `withLiveQuote`), so the ticker, King banner and Pro Hub show the same price and % as the table; the Coin Analyzer re-applies the latest live tick to loaded history, so the chart's last close equals the page price.
 - Price/gain verification: `/api/verify-prices` checks shown prices and 24h gains against DexScreener's most-traded pool
@@ -69,7 +69,8 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   frozen at the pre-graduation price, often ~10x the real price with a big fake "24h gain". `api/curveState.js` reads curve
   accounts on-chain (`complete` flag, reserves; 100 per RPC call): `/api/pumpfun-live` picks each coin's pair from every pair
   seen (`pickCand`: never a finished curve, then the `pickPool.js` rule) and looks up the real pools of finished coins, and both
-  coin-list routes run `applyCurveTruth` (finished-curve rows dropped, live SOL curves priced from their reserves with % changes
+  coin-list routes run `applyCurveTruth` (graduated coins re-priced from their most-traded real pool when the row came from a curve,
+  a pool under $500 or is >20% off it, up to 200 coins, pools cached 2 min in `poolsOf`; finished-curve rows with no real pool dropped, live SOL curves priced from their reserves with % changes
   re-based, and `gateByAge`: a window longer than the pool's life is null). `npm run verify:prices` flags >5% off a verified
   price and >20% off a single source.
 - Bonding-curve coins (DexScreener `dexId: "pumpfun"`, GeckoTerminal dex `pump-fun`) are reported with $0
@@ -109,7 +110,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 - On phones (<768px) the coin table scrolls sideways and shows every column; star + coin stay pinned (`.ctm` rules in
   `globals.css`, column widths by `data-col` on the header cells). Wider screens keep their breakpoint layout.
 - First paint of the table: `/api/pumpfun-exact` and `/api/pumpfun-live` answer from their last list at once and refresh in the
-  background (stale-while-revalidate, 15 s); the browser shows each Solana list as it arrives (`onEarly` in `fetchSolanaCoins`)
+  background (stale-while-revalidate, 15 s; a list older than 2 min waits up to 4 s for the fresh one); the browser shows each Solana list as it arrives (`onEarly` in `fetchSolanaCoins`)
   and a returning visitor first sees their last real list (`pr_coins_snap_v1`, at most 5 min old) until the fresh one lands.
 - Anything that depends on the browser's saved wallet (e.g. `WalletMultiButton`) renders after mount, or the page
   fails hydration.
@@ -229,7 +230,8 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   placement, not refunded on cancel; such orders go to `/execute` and, if Jupiter doesn't land them, are sent by the site (same signature).
   Jupiter's own fee option (`feeAccount`) needs a Jupiter referral token account of the coin received; a plain wallet there would
   make the order unfillable, so it isn't used.
-- Coin page Buy / Sell bar (`CoinAnalyzer.js`): fixed at the bottom, green #16c784 Buy and red #ea3943 Sell (inline colours so light
+- Coin page Buy / Sell bar (`CoinAnalyzer.js`): fixed at the bottom and only as wide as the trade column (full width on phones), plain "Buy" / "Sell"
+  (no coin name), green #16c784 Buy and red #ea3943 Sell (inline colours so light
   mode keeps them), shown when the coin can be traded (`useTradeCheck` or a cross-chain target). It switches the trade box's side
   (`sideReq`) and scrolls to it; the boxes have no Buy/Sell tabs of their own. Sell on real BTC opens the wrapped BTC box.
 

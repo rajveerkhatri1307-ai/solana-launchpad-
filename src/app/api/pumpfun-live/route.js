@@ -2,7 +2,7 @@ import { observePrices } from "../priceObs";
 import { NextResponse } from "next/server";
 import { isGenuine } from "../../coinQuality";
 import { betterPool } from "../../pickPool";
-import { finishedCurves, applyCurveTruth } from "../curveState";
+import { finishedCurves, applyCurveTruth, poolsOf } from "../curveState";
 
 export const dynamic = "force-dynamic";
 
@@ -229,7 +229,7 @@ async function freshList() {
   // the pre-graduation price, so those coins are priced from their real pool (looked up when not seen yet)
   finished = await finishedCurves([...cands].filter(([, l]) => l.some((c) => c.onCurve)).map(([m]) => m));
   const need = [...finished].filter((m) => !cands.get(m)?.some((c) => !c.onCurve)).slice(0, 25);
-  await Promise.allSettled(need.map(async (m) => (await poolsOf(dexBase, m)).filter((p) => p?.baseToken?.address === m).forEach(upsertPair)));
+  await Promise.allSettled(need.map(async (m) => (await poolsOf(m)).filter((p) => p?.baseToken?.address === m).forEach(upsertPair)));
 
   buildMap();
   const list = (await applyCurveTruth(Array.from(map.values()))).filter(isGenuine).sort(
@@ -250,22 +250,6 @@ async function freshList() {
 // finished: DexScreener/GeckoTerminal keep listing that dead curve at its last price before
 // graduation (often ~10x the real price, with a big "24h gain"), so it is never used then.
 // A pool that opened <24h ago, well after the coin, doesn't give the coin's 24h change.
-// Every pool of one coin (DexScreener token-pairs), cached 2 min
-const POOLS = new Map();
-async function poolsOf(dexBase, mint) {
-  const hit = POOLS.get(mint);
-  if (hit && Date.now() - hit.at < 120000) return hit.pairs;
-  let pairs = [];
-  try {
-    const r = await fetch(`${dexBase}/token-pairs/v1/solana/${mint}`, { cache: "no-store", signal: AbortSignal.timeout(8000) });
-    if (r.ok) pairs = (await r.json()) || [];
-  } catch {}
-  if (!Array.isArray(pairs)) pairs = [];
-  if (POOLS.size > 3000) POOLS.clear();
-  POOLS.set(mint, { at: Date.now(), pairs });
-  return pairs;
-}
-
 function pickCand(list, curveDone = false) {
   if (!list?.length) return null;
   const graduated = curveDone || list.some((c) => c.dexId === "pumpswap");
@@ -292,7 +276,8 @@ function pickCand(list, curveDone = false) {
 }
 
 // Stale-while-revalidate: visitors always get the last list at once; a refresh runs in the
-// background when it is older than 15 s (a refresh can take seconds when sources are slow)
+// background when it is older than 15 s (a refresh can take seconds when sources are slow); a list
+// older than 2 min waits up to 4 s for the fresh one
 const SWR = { body: null, ts: 0, inflight: null };
 function refreshList() {
   if (!SWR.inflight) {
@@ -316,7 +301,13 @@ function refreshList() {
 
 export async function GET() {
   if (SWR.body) {
-    if (Date.now() - SWR.ts > 15000) refreshList();
+    const age = Date.now() - SWR.ts;
+    if (age > 15000) {
+      const job = refreshList();
+      // after a quiet spell (no visitors for 2+ min) the kept list's prices are old: wait up to 4 s for
+      // the fresh one rather than show them
+      if (age > 120000) await Promise.race([job, new Promise((r) => setTimeout(r, 4000))]);
+    }
     return NextResponse.json(SWR.body);
   }
   await refreshList();

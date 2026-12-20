@@ -648,29 +648,28 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
       </main>
 
       {showBar && (
-        <div className="fixed bottom-0 inset-x-0 z-[60] bg-[#020604] border-t border-emerald-900/70 px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
-          <div className="max-w-[1600px] mx-auto flex items-center gap-2 sm:gap-3">
-            <div className="hidden sm:flex items-center gap-2 min-w-0 mr-auto">
-              <TokenLogo src={coin.info?.imageUrl} mint={addr} symbol={sym} sizeClass="w-7 h-7 rounded-lg text-[10px]" />
-              <span className="font-black text-white truncate">{sym}</span>
-              {price > 0 && <span className="font-mono text-sm text-emerald-100">{formatExactPrice(price)}</span>}
-            </div>
+        // Fixed to the bottom, but only as wide as the trade column (the right column on wide
+        // screens, the page column on narrower ones)
+        <div className="fixed bottom-0 inset-x-0 z-[60] pointer-events-none">
+          <div className="max-w-[1600px] mx-auto sm:px-5 xl:grid xl:grid-cols-[minmax(0,1fr)_380px] xl:gap-4">
+            <div className="xl:col-start-2 pointer-events-auto flex items-center gap-2 bg-[#020604] border-t sm:border sm:border-b-0 border-emerald-900/70 sm:rounded-t-xl px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
             <button
               type="button"
               onClick={() => pickSide("buy")}
               style={{ backgroundColor: "#16c784" }}
-              className={`flex-1 sm:flex-none sm:w-56 py-3 rounded-xl text-black text-sm font-black uppercase tracking-wide hover:brightness-110 active:scale-[0.98] transition ${sideReq.side === "buy" && sideReq.n ? "ring-2 ring-white/70" : ""}`}
+              className={`flex-1 py-3 rounded-xl text-black text-sm font-black uppercase tracking-wide hover:brightness-110 active:scale-[0.98] transition ${sideReq.side === "buy" && sideReq.n ? "ring-2 ring-white/70" : ""}`}
             >
-              Buy {sym}
+              Buy
             </button>
             <button
               type="button"
               onClick={() => pickSide("sell")}
               style={{ backgroundColor: "#ea3943" }}
-              className={`flex-1 sm:flex-none sm:w-56 py-3 rounded-xl text-white text-sm font-black uppercase tracking-wide hover:brightness-110 active:scale-[0.98] transition ${sideReq.side === "sell" ? "ring-2 ring-white/70" : ""}`}
+              className={`flex-1 py-3 rounded-xl text-white text-sm font-black uppercase tracking-wide hover:brightness-110 active:scale-[0.98] transition ${sideReq.side === "sell" ? "ring-2 ring-white/70" : ""}`}
             >
-              Sell {sym}
+              Sell
             </button>
+            </div>
           </div>
         </div>
       )}

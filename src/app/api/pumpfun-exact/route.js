@@ -261,7 +261,8 @@ async function freshList() {
 }
 
 // Stale-while-revalidate: visitors always get the last list at once; a refresh runs in the
-// background when it is older than 15 s (a refresh can take seconds when sources are slow)
+// background when it is older than 15 s (a refresh can take seconds when sources are slow); a list
+// older than 2 min waits up to 4 s for the fresh one
 const SWR = { body: null, ts: 0, inflight: null };
 function refreshList() {
   if (!SWR.inflight) {
@@ -285,7 +286,13 @@ function refreshList() {
 
 export async function GET() {
   if (SWR.body) {
-    if (Date.now() - SWR.ts > 15000) refreshList();
+    const age = Date.now() - SWR.ts;
+    if (age > 15000) {
+      const job = refreshList();
+      // after a quiet spell (no visitors for 2+ min) the kept list's prices are old: wait up to 4 s for
+      // the fresh one rather than show them
+      if (age > 120000) await Promise.race([job, new Promise((r) => setTimeout(r, 4000))]);
+    }
     return NextResponse.json(SWR.body);
   }
   await refreshList();

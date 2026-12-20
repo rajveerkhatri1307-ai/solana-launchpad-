@@ -18,12 +18,19 @@ export function betterPool(a, b) {
   return false;
 }
 
-// pairs: DexScreener pairs; mint: the coin (must be the pool's base token)
+const h1Trades = (p) => Number(p?.txns?.h1?.buys || 0) + Number(p?.txns?.h1?.sells || 0);
+
+// pairs: DexScreener pairs; mint: the coin (must be the pool's base token).
+// A pump.fun coin with a PumpSwap pool has graduated: DexScreener keeps listing its finished curve
+// (dexId "pumpfun") frozen at the pre-graduation price, with old 24h volume that can outrank the
+// real pool when neither traded in the last hour. Such a curve pair (no trades in the last hour) is skipped.
 export function pickTradingPool(pairs, mint, chainId = "solana") {
   let best = null;
+  const graduated = (pairs || []).some((p) => p?.dexId === "pumpswap" && (!mint || p.baseToken?.address === mint));
   for (const p of pairs || []) {
     if (!p?.pairAddress || (chainId && p.chainId !== chainId)) continue;
     if (mint && p.baseToken?.address !== mint) continue;
+    if (graduated && p.dexId === "pumpfun" && h1Trades(p) === 0) continue;
     if (!usablePool(p)) continue;
     if (!best || betterPool(p, best)) best = p;
   }

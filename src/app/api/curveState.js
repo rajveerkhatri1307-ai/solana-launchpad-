@@ -9,6 +9,23 @@
 import { PublicKey } from "@solana/web3.js";
 import { withRpc } from "./solanaRpc";
 import { getSolUsd } from "./solUsd";
+import { pickTradingPool } from "../pickPool";
+
+// Every pool of one coin (DexScreener token-pairs), cached 2 min
+const POOLS = new Map();
+export async function poolsOf(mint) {
+  const hit = POOLS.get(mint);
+  if (hit && Date.now() - hit.at < 120000) return hit.pairs;
+  let pairs = [];
+  try {
+    const r = await fetch(`https://${["api", "dexscreener", "com"].join(".")}/token-pairs/v1/solana/${mint}`, { cache: "no-store", signal: AbortSignal.timeout(8000) });
+    if (r.ok) pairs = (await r.json()) || [];
+  } catch {}
+  if (!Array.isArray(pairs)) pairs = hit?.pairs || [];
+  if (POOLS.size > 3000) POOLS.clear();
+  POOLS.set(mint, { at: Date.now(), pairs });
+  return pairs;
+}
 
 const PUMP_PROGRAM_ID = new PublicKey("6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P");
 const STATE = new Map(); // mint -> { at, complete, priceSol|null, supply, pda }
@@ -94,6 +111,44 @@ export async function applyCurveTruth(rows) {
   try {
     solUsd = Number(await getSolUsd()) || 0;
   } catch {}
+  // Graduated coins: the row is priced from the coin's most-traded real pool (pickPool.js rule), so a
+  // stale or empty pool a list picked up never sets the price. Up to 200 coins, 20 lookups at a time
+  // (each coin's pools are cached 2 min, shared by both coin-list routes).
+  const grads = rows
+    .filter((c) => st.get(c.baseToken?.address)?.complete)
+    .sort((a, b) => Number(b.marketCap || 0) - Number(a.marketCap || 0))
+    .map((c) => c.baseToken.address);
+  const real = new Map();
+  const todo = [...new Set(grads)].slice(0, 200);
+  for (let i = 0; i < todo.length; i += 20) {
+    await Promise.all(todo.slice(i, i + 20).map(async (m) => {
+      const p = pickTradingPool((await poolsOf(m)).filter((x) => x.dexId !== "pumpfun"), m);
+      if (p && Number(p.priceUsd) > 0) real.set(m, p);
+    }));
+  }
+  const fromPool = (c, p) => {
+    const t = (x) => (x == null ? NaN : typeof x === "number" ? (x < 1e12 ? x * 1000 : x) : Date.parse(x));
+    const opened = Number(p.pairCreatedAt || 0);
+    const first = Math.min(t(c.createdAt), opened || Infinity);
+    const age = Date.now() - opened;
+    // a pool opened well after the coin (at graduation) doesn't give the coin's change over a longer window
+    const late = opened > 0 && Number.isFinite(first) && opened - first > 10 * 60000;
+    const pc = p.priceChange || {};
+    const g = (k, ms) => (late && age < ms ? null : pc[k] ?? null);
+    return {
+      ...c,
+      dexId: p.dexId || c.dexId,
+      onCurve: false,
+      pairAddress: p.pairAddress,
+      priceUsd: Number(p.priceUsd),
+      priceChange: { m5: g("m5", 5 * 60000), h1: g("h1", 3600000), h6: g("h6", 6 * 3600000), h24: g("h24", 24 * 3600000) },
+      liquidity: { usd: p.liquidity?.usd ?? null },
+      volume: { ...(c.volume || {}), h24: p.volume?.h24 ?? c.volume?.h24 ?? null },
+      txns: p.txns || c.txns,
+      marketCap: Number(p.marketCap || p.fdv || 0) || c.marketCap,
+      createdAt: Number.isFinite(first) ? first : c.createdAt,
+    };
+  };
   const out = [];
   for (const c of rows) {
     const s = st.get(c.baseToken?.address);
@@ -104,7 +159,14 @@ export async function applyCurveTruth(rows) {
     // DexScreener's pair address for a pump.fun curve is the curve account itself
     const curveRow = c.onCurve || c.dexId === "pumpfun" || c.dexId === "pump-fun" || c.pairAddress === s.pda;
     if (s.complete) {
-      if (!curveRow) out.push(c); // a real pool's figures; a finished curve's frozen ones are dropped
+      const p = real.get(c.baseToken.address);
+      // The list's own figures are fresher (pools are cached 2 min): they stay unless they come from a
+      // finished curve, a pool under $500, or are >20% away from the coin's most-traded pool
+      const off = p ? Math.abs(Number(c.priceUsd) / Number(p.priceUsd) - 1) : 0;
+      const weak = c.pairAddress !== p?.pairAddress && Number(c.liquidity?.usd ?? 0) < 500;
+      if (p && (curveRow || weak || off > 0.2)) out.push(gateByAge(fromPool(c, p)));
+      else if (p) out.push(c);
+      else if (!curveRow) out.push(c); // a real pool's figures; a finished curve's frozen ones are dropped
       continue;
     }
     if (!(s.priceSol > 0) || !(solUsd > 0)) {
