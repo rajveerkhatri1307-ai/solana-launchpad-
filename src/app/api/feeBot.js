@@ -14,7 +14,7 @@
 //   - finally, SOL above a small reserve for network fees          -> treasury
 // Every transaction is simulated first; a failing one is skipped, never sent.
 import { Keypair, PublicKey, SystemProgram, Transaction, ComputeBudgetProgram } from "@solana/web3.js";
-import { NATIVE_MINT } from "@solana/spl-token";
+import { NATIVE_MINT, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import BN from "bn.js";
 import bs58 from "bs58";
 import { DynamicBondingCurveClient, deriveDammV2PoolAddress, DAMM_V2_MIGRATION_FEE_ADDRESS } from "@meteora-ag/dynamic-bonding-curve-sdk";
@@ -23,6 +23,10 @@ import { CpAmm, getTokenProgram, getUnClaimLpFee } from "@meteora-ag/cp-amm-sdk"
 const MAX_U64 = new BN("18446744073709551615");
 export const BOT_RESERVE_LAMPORTS = 20_000_000; // 0.02 SOL kept for network fees and token-account rent
 const MIN_CURVE_FEE = 2_000_000; // claim curve trading fees from 0.002 SOL (each claim costs ~0.00001)
+// The first claim on a coin also opens the treasury's token account for it (~0.002 SOL deposit, kept in the
+// treasury's own account; the 5% lands there later). Before graduation, wait for 0.01 SOL so a coin that
+// never graduates doesn't cost its own fees in deposits.
+const MIN_FIRST_CURVE_FEE = 10_000_000;
 const MIN_FINAL_FEE = 200_000; // after graduation the curve fee no longer grows: take what is left
 const MIN_POOL_FEE = 2_000_000; // pool trading fees from 0.002 SOL
 const MIN_SWEEP = 2_000_000; // forward to the treasury from 0.002 SOL
@@ -119,7 +123,13 @@ export async function runFeeBot({ connection, bot, treasury, send, configs, done
       const migrated = Number(st.isMigrated) === 1;
 
       // Curve trading fees, straight to the treasury
-      if (u(st.partnerQuoteFee) >= BigInt(migrated ? MIN_FINAL_FEE : MIN_CURVE_FEE)) {
+      let minFee = migrated ? MIN_FINAL_FEE : MIN_CURVE_FEE;
+      if (!migrated && u(st.partnerQuoteFee) >= BigInt(MIN_CURVE_FEE) && u(st.partnerQuoteFee) < BigInt(MIN_FIRST_CURVE_FEE)) {
+        const mintAcc = await connection.getAccountInfo(st.baseMint);
+        const ata = getAssociatedTokenAddressSync(st.baseMint, treasury, true, mintAcc?.owner);
+        if (!(await connection.getAccountInfo(ata))) minFee = MIN_FIRST_CURVE_FEE;
+      }
+      if (u(st.partnerQuoteFee) >= BigInt(minFee)) {
         await step(`Trading fees ${sol(u(st.partnerQuoteFee)).toFixed(4)} SOL`, coin, () =>
           client.partner.claimPartnerTradingFee({ pool, feeClaimer: me, payer: me, receiver: treasury, maxBaseAmount: new BN(0), maxQuoteAmount: MAX_U64 })
         );
