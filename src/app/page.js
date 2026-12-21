@@ -156,6 +156,7 @@ export default function HomePage() {
     const qs = new URLSearchParams(window.location.search);
     if (qs.get("mycoin")) setSection("portfolio");
     else if (qs.get("trade") || qs.get("hub") === "futures") setSection("trade");
+    else if (qs.get("hub")) setSection("home");
   }, []);
 
   // "My wallet" on a trade's success screen: close the coin page and open My Coins

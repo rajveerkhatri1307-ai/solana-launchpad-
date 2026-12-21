@@ -6,6 +6,7 @@ import TokenLogo from "./TokenLogo";
 import { formatExactPrice } from "./chartHelpers";
 import { isGenuine } from "./coinQuality";
 import { coinChain, chainLabel } from "./chains";
+import CommunityCalls from "./CommunityCalls";
 
 // Live callouts: each one names the real figures that triggered it, and tracks how the
 // price has moved since the call (price at call time is recorded in this browser).
@@ -221,7 +222,8 @@ export default function HubCallouts({ coins = [], onChart, wide = false }) {
     { id: "buys", label: "Buyers", icon: Zap },
     { id: "new", label: "New", icon: Sparkles },
     { id: "volume", label: "Volume", icon: Flame },
-    { id: "mine", label: "Mine", icon: User },
+    // On the Callouts tab people call coins on-chain in Community calls; older calls saved in this browser stay under "Mine"
+    ...(!wide || mine.length ? [{ id: "mine", label: "Mine", icon: User }] : []),
   ];
   const KIND_CLS = { buys: "text-emerald-300", momentum: "text-amber-300", new: "text-sky-300", volume: "text-orange-300", mine: "text-fuchsia-300" };
 
@@ -229,6 +231,7 @@ export default function HubCallouts({ coins = [], onChart, wide = false }) {
 
   return (
     <section className={`${wide ? "w-full" : "lg:col-span-1"} space-y-3`}>
+      {wide && <CommunityCalls onChart={onChart} />}
       <div className="flex items-end justify-between gap-2">
         <div className="min-w-0">
           <h2 className="inline-flex items-center gap-2 font-black text-lg sm:text-xl text-white">
@@ -236,7 +239,7 @@ export default function HubCallouts({ coins = [], onChart, wide = false }) {
               <span className="absolute inset-0 rounded-full bg-emerald-400 animate-ping opacity-60" />
               <span className="relative w-2.5 h-2.5 rounded-full bg-emerald-400" />
             </span>
-            Callouts
+            {wide ? "Signal callouts" : "Callouts"}
           </h2>
           <p className="text-[11.5px] text-emerald-100/50">Coins showing real signals right now, and how each did since it was called.</p>
         </div>
@@ -245,6 +248,7 @@ export default function HubCallouts({ coins = [], onChart, wide = false }) {
         </button>
       </div>
 
+      {!wide && (
       <form onSubmit={post} className="flex flex-col sm:flex-row gap-2 bg-[#08130e] border border-emerald-900/70 rounded-xl p-2">
         <input value={ca} onChange={(e) => setCa(e.target.value)} placeholder="Paste a token address to call it" className="sm:flex-[3] min-w-0 bg-[#040a07] border border-emerald-900/70 focus:border-emerald-400 rounded-lg px-3 py-2 text-xs text-white font-mono outline-none" />
         <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Why? (e.g. dev locked LP)" className="sm:flex-[2] min-w-0 bg-[#040a07] border border-emerald-900/70 focus:border-emerald-400 rounded-lg px-3 py-2 text-xs text-white outline-none" />
@@ -252,7 +256,8 @@ export default function HubCallouts({ coins = [], onChart, wide = false }) {
           <Send className="w-3.5 h-3.5" /> {posting ? "Checking…" : "Call coin"}
         </button>
       </form>
-      {err && <div className="text-xs text-red-300 -mt-1">{err}</div>}
+      )}
+      {!wide && err && <div className="text-xs text-red-300 -mt-1">{err}</div>}
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex gap-1.5 overflow-x-auto no-scrollbar max-w-full">

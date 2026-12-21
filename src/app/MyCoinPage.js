@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { ArrowLeft, Copy, Check, ExternalLink, GraduationCap, CheckCircle2, Gift, Share2, Link2, BarChart2, Rocket } from "lucide-react";
 import CoinLaunchDetails from "./CoinLaunchDetails";
 import SupplyBox from "./SupplyBox";
+import FirstBuyersKit from "./FirstBuyersKit";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { refLink, REF_SHARE_BPS } from "./referral";
 import { makeShareCard } from "./shareCard";
@@ -258,6 +259,10 @@ export default function MyCoinPage({ coin, cv, solUsd, held, isCreator, onBack, 
           </div>
           {claimMsg && <p className="text-[11px] text-emerald-200/80">{claimMsg}</p>}
         </div>
+      )}
+
+      {isCreator && !cv?.graduated && (
+        <FirstBuyersKit mint={mint} creator={cv?.creator || publicKey?.toBase58() || ""} symbol={coin.symbol} pageUrl={pageUrl} shareText={shareText} onShareCard={shareCard} onCopyLink={() => copy(pageUrl, "link")} />
       )}
 
       {/* Share */}

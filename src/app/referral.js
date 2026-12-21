@@ -28,6 +28,14 @@ function stored() {
   }
 }
 
+// Opening a community call: its caller becomes this visitor's referrer, unless one is already kept (first wins)
+export function offerRef(addr) {
+  try {
+    if (!valid(addr) || stored()) return;
+    localStorage.setItem(KEY, JSON.stringify({ addr, at: Date.now() }));
+  } catch {}
+}
+
 // Call once on page load: keeps the first ?ref= seen in the last 30 days
 export function captureRef() {
   try {

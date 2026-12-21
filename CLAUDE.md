@@ -272,6 +272,13 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   treasury; only to a wallet that already holds the rent minimum). Links: My wallet "Refer & earn", coin page Share, My Coins share kit.
 - `SupplyBox.js`: who owns a site coin's supply, from its config on-chain (`split` in `/api/curve?mint=`: `swapBaseAmount`,
   `migrationBaseThreshold`, locked vesting, the rest = treasury leftover). With $5,000 graduation: 58% curve, 32% pool, 5% + 5%.
+- Community calls (`CommunityCalls.js`, top of the Callouts tab; `/api/calls` + `api/callsStore.js`): a call is the caller's own transaction, a Memo
+  `createcrypto-call:v1:<mint>|<note>` plus a 0-lamport self-transfer carrying the read-only key `CALLS_REF` (no payment). The server reads them from
+  that key's on-chain history, counts one call per wallet per 6 h, records the price at call (Jupiter live price, else the GeckoTerminal 1-minute candle
+  close) and ranks callers (last 30 days, judged after 15 min, median move). Follows live in `pr_follow_v1`; alerts are browser notifications while the
+  site is open. Opening a call runs `offerRef(caller)` (referral.js: sets the referrer only when none is stored). `?hub=callouts&call=<mint>` prefills it.
+- `FirstBuyersKit.js` ("Get your first 10 buyers", creator's coin page before graduation): buyer count = top holders from `/api/analyzer` that are
+  on-curve wallets other than the creator; steps saved in `pr_first10_v1:<mint>`.
 - `shareCard.js`: a 1200x630 PNG (logo via `/api/logo-proxy`, real market cap and progress) for My Coins' share kit (WhatsApp, Telegram, X).
 - Coin links: `refLink(wallet, { coin })` gives `/c/<mint>?ref=` (`src/app/c/[mint]`): server tags (title, real price/market cap/24h, `opengraph-image.js`
   preview card from `c/coinInfo.js`: DexScreener's most-liquid own pool, else the coin's curve on-chain) for WhatsApp/Telegram/X previews; visitors are sent on to `/?coin=`.
