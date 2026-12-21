@@ -176,7 +176,11 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 - Signing matches the official SDK `@derivexyz/derive-ts` byte for byte (19 checks) and Derive's `public/withdraw_debug` hashes: keep
   `encodeTradeData`, `actionDigest`, the Action type order and the domain exactly as they are.
 - Orders: market = IOC at ask +3% / bid −3% (clamped to the ticker's minp/maxp band), limit = GTC; amount floored to `amount_step`, min
-  `minimum_amount`; `max_fee` per unit = 3 × index × taker rate + base fee / max(step, amount/20). Review screen with a risk tick for buys.
+  `minimum_amount`; `max_fee` per unit = 3 × index × taker rate + base fee / max(step, amount/20) + extra_fee / amount. Review screen with a risk tick for buys.
+- Site earnings (off until set): `NEXT_PUBLIC_DERIVE_REFERRAL` (API Broker referral code, default = the owner's Derive wallet address, case
+  sensitive; sent as `referral_code` on every order, Derive pays 10%+ of its net fees) and `NEXT_PUBLIC_DERIVE_FEE_PCT` (builder fee, % of the
+  premium at the signed price, max 5; sent as `extra_fee` in USDC, only with the referral code; paid every 4 weeks). Needs the Derive API
+  Broker application. `extra_fee` and `referral_code` are not signed, but `max_fee` must cover the extra fee.
 
 ## Futures (Hyperliquid)
 

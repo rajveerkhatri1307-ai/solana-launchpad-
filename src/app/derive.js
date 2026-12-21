@@ -27,6 +27,19 @@ export const ACTION_TYPEHASH = "0x4d7a9f27c403ff9c0f19bce61d76d82f9aa29f8d6d4b0c
 export const DV_MIN_DEPOSIT = 10; // Derive: smaller deposits are not credited to the account
 export const DV_WITHDRAW_FEE = 1; // USD, Derive's standard withdrawal fee
 const SCOPE_TRADE_OPTIONS = 6; // trade:orderbook:option
+
+// Site earnings on options (both off until set on Hostinger):
+// - NEXT_PUBLIC_DERIVE_REFERRAL: the site's Derive API Broker referral code (default code = the owner's Derive wallet address,
+//   case sensitive). Sent on every order: Derive pays the site 10%+ of its own fees, visitors pay nothing extra.
+// - NEXT_PUBLIC_DERIVE_FEE_PCT: builder fee in % of the option's premium (max 5), sent as `extra_fee` (total USDC per order,
+//   0.000001–1000). Only charged together with the referral code; paid to the site's Derive wallet every 4 weeks.
+export const DV_REFERRAL = String(process.env.NEXT_PUBLIC_DERIVE_REFERRAL || "").trim();
+const FEE_PCT_RAW = Number(process.env.NEXT_PUBLIC_DERIVE_FEE_PCT || 0);
+export const DV_FEE_PCT = DV_REFERRAL && FEE_PCT_RAW > 0 ? Math.min(FEE_PCT_RAW, 5) : 0;
+export function siteFeeUsd(premiumUsd) {
+  if (!(DV_FEE_PCT > 0) || !(premiumUsd > 0)) return 0;
+  return Math.min(1000, Math.max(0.000001, Math.round(premiumUsd * DV_FEE_PCT * 1e4) / 1e6));
+}
 const KEY_DAYS = 30;
 
 const coder = ethers.AbiCoder.defaultAbiCoder();
@@ -281,9 +294,11 @@ export async function placeOptionOrder({ owner, subaccountId, name, side, amount
   if (Number(t.minp) > 0) lp = Math.max(lp, tickRound(Number(t.minp), inst.tick_size, true));
   if (Number(t.maxp) > 0) lp = Math.min(lp, tickRound(Number(t.maxp), inst.tick_size, false));
   if (!(lp > 0)) throw new Error("No valid price for this option right now.");
+  // site builder fee (total USDC for this order, on the premium at the signed price); 0 when switched off
+  const extraFee = siteFeeUsd(lp * amt);
   // per-unit fee cap the signature allows (Derive rejects the order if its fee would be higher; it never charges more than its fee)
   const index = Math.max(Number(t.I) || 0, lp);
-  const maxFee = (3 * index * Number(inst.taker_fee_rate || 0.0003) + Number(inst.base_fee || 0) / Math.max(Number(inst.amount_step), amt / 20)).toFixed(6);
+  const maxFee = (3 * index * Number(inst.taker_fee_rate || 0.0003) + Number(inst.base_fee || 0) / Math.max(Number(inst.amount_step), amt / 20) + extraFee / amt).toFixed(6);
   const w = new ethers.Wallet(k.pk);
   const f = {
     subaccountId,
@@ -313,6 +328,8 @@ export async function placeOptionOrder({ owner, subaccountId, name, side, amount
       time_in_force: market ? "ioc" : "gtc",
       reduce_only: reduceOnly || undefined,
       label: "pumproyal",
+      referral_code: DV_REFERRAL || undefined,
+      extra_fee: extraFee > 0 ? extraFee.toFixed(6) : undefined,
     },
     await keyHeaders(owner, k)
   );

@@ -25,6 +25,8 @@ import {
   ticker,
   withdrawUsdc,
   dvPlain,
+  siteFeeUsd,
+  DV_FEE_PCT,
 } from "./derive";
 import { formatExactPrice } from "./chartHelpers";
 
@@ -386,7 +388,9 @@ function OrderTicket({ pick, spot, sym, ready, usdc, position, onDone, onError, 
   const min = Number(inst?.minimum_amount) || 0;
   const held = Number(position?.amount) || 0;
   const fee = inst && amt > 0 ? estFee(inst, spot || 0, ref || price || 0, amt) : 0;
-  const cost = (ref || 0) * amt;
+  const shown = market ? ref : Number(limit);
+  const siteFee = siteFeeUsd((market ? price : Number(limit)) * amt || 0); // charged on the signed price, as derive.js does
+  const cost = (ref || 0) * amt + siteFee;
   const problems = [];
   if (!ready) problems.push("Deposit USDC and tap Enable options trading first.");
   if (!(ref > 0) && market) problems.push(side === "buy" ? "Nobody is selling this option right now: use a limit order." : "Nobody is buying this option right now: use a limit order.");
@@ -456,7 +460,8 @@ function OrderTicket({ pick, spot, sym, ready, usdc, position, onDone, onError, 
       <div className="text-[11.5px] space-y-0.5">
         <p className="flex justify-between"><span className="text-emerald-200/60">{side === "buy" ? "Premium" : "You receive about"}</span><b className="font-mono text-white">{usd((market ? ref : Number(limit)) * amt || 0)}</b></p>
         <p className="flex justify-between"><span className="text-emerald-200/60">Derive fee (up to)</span><b className="font-mono text-white">{usd(fee)}</b></p>
-        {side === "buy" && <p className="flex justify-between"><span className="text-emerald-200/60">Most you can lose</span><b className="font-mono text-white">{usd(((market ? ref : Number(limit)) * amt || 0) + fee)}</b></p>}
+        {DV_FEE_PCT > 0 && <p className="flex justify-between"><span className="text-emerald-200/60">pump.royal fee ({DV_FEE_PCT}%)</span><b className="font-mono text-white">{usd(siteFee)}</b></p>}
+        {side === "buy" && <p className="flex justify-between"><span className="text-emerald-200/60">Most you can lose</span><b className="font-mono text-white">{usd((shown * amt || 0) + fee + siteFee)}</b></p>}
       </div>
       {problems.length > 0 && <p className="text-[11px] text-amber-200/90">{problems[0]}</p>}
       <button
@@ -475,6 +480,7 @@ function OrderTicket({ pick, spot, sym, ready, usdc, position, onDone, onError, 
             <p className="flex justify-between"><span className="text-emerald-200/60">Type</span><b className="text-white">{market ? `Market (worst price ${px(price)})` : `Limit at ${px(price)}`}</b></p>
             <p className="flex justify-between"><span className="text-emerald-200/60">{side === "buy" ? "Premium" : "Receive about"}</span><b className="text-white font-mono">{usd((market ? ref : price) * amt)}</b></p>
             <p className="flex justify-between"><span className="text-emerald-200/60">Derive fee (up to)</span><b className="text-white font-mono">{usd(fee)}</b></p>
+            {DV_FEE_PCT > 0 && <p className="flex justify-between"><span className="text-emerald-200/60">pump.royal fee ({DV_FEE_PCT}%, up to)</span><b className="text-white font-mono">{usd(siteFee)}</b></p>}
             <p className="flex justify-between"><span className="text-emerald-200/60">Expires</span><b className="text-white">{new Date(pick.expiry).toUTCString().slice(5, 22)} UTC</b></p>
           </div>
           {side === "buy" && (
