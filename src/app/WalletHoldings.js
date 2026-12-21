@@ -10,8 +10,10 @@ import { savedTrades } from "./jupiterSwap";
 import { savedXTrades } from "./lifi";
 
 // My wallet: every coin the connected Solana wallet holds right now (read from Solana, both token
-// programs), valued at Jupiter's live price, plus the trades made on this site. Coins bought here
-// land in the visitor's own wallet, so this is simply what the wallet holds.
+// programs), valued like an exchange portfolio: Jupiter's live price, else the coin's own on-chain
+// price if it was launched here (/api/curve), else DexScreener's most-liquid pool. Values in ₹ (live
+// USD/INR from open.er-api.com) and $, 24h change from the same sources, and profit/loss for coins
+// bought on this site (cost from the visitor's own saved trades). A figure no source gives shows "—".
 
 const SOL_MINT = "So11111111111111111111111111111111111111112";
 
@@ -23,6 +25,94 @@ const usd = (v) => {
   if (v >= 0.01) return `$${v.toFixed(3)}`;
   return "<$0.01";
 };
+const inr = (v) => {
+  if (!(v > 0)) return "—";
+  if (v >= 1e7) return `₹${(v / 1e7).toFixed(2)} Cr`;
+  if (v >= 1e5) return `₹${(v / 1e5).toFixed(2)} L`;
+  if (v >= 100) return `₹${Math.round(v).toLocaleString("en-IN")}`;
+  if (v >= 1) return `₹${v.toFixed(2)}`;
+  return "<₹1";
+};
+// Price of one coin: 4 significant digits, tiny prices as $0.0₅3926 (zero count in subscript)
+const each = (v) => {
+  if (!(v > 0)) return "—";
+  if (v >= 1) return `$${v.toLocaleString("en-US", { maximumFractionDigits: v >= 1000 ? 0 : 2 })}`;
+  const z = Math.floor(-Math.log10(v));
+  const digits = Math.round(v * 10 ** (z + 4)).toString().replace(/0+$/, "") || "0";
+  return z >= 4 ? `$0.0${String(z).split("").map((d) => "₀₁₂₃₄₅₆₇₈₉"[d]).join("")}${digits}` : `$${v.toPrecision(4)}`;
+};
+const pct = (p) => (Number.isFinite(p) ? `${p >= 0 ? "+" : ""}${p.toFixed(2)}%` : "—");
+const tone = (p) => (!Number.isFinite(p) || p === 0 ? "text-emerald-200/60" : p > 0 ? "text-emerald-400" : "text-red-400");
+
+// Live USD -> INR rate (open.er-api.com), kept 30 min. No rate -> $ only (never a made-up rate).
+let FX = { rate: 0, at: 0 };
+async function usdInr() {
+  if (FX.rate > 0 && Date.now() - FX.at < 30 * 60_000) return FX.rate;
+  try {
+    const d = await (await fetch("https://open.er-api.com/v6/latest/USD")).json();
+    const r = Number(d?.rates?.INR);
+    if (r > 0) FX = { rate: r, at: Date.now() };
+  } catch {}
+  return FX.rate;
+}
+
+// Coins Jupiter doesn't price yet: coins launched on this site (real on-chain curve/pool price from
+// /api/curve, x live SOL/USD), then DexScreener (most-liquid pool where the coin is the base token).
+async function fallbackPrices(mints) {
+  const out = {};
+  if (!mints.length) return out;
+  try {
+    const d = await (await fetch("/api/curve?all=1", { cache: "no-store" })).json();
+    const solUsd = Number(d?.solUsd) || 0;
+    for (const c of Array.isArray(d?.coins) ? d.coins : []) {
+      if (mints.includes(c.mint) && c.priceSol > 0 && solUsd > 0 && !c.graduated) out[c.mint] = { price: c.priceSol * solUsd, change: null, onSite: true };
+      else if (mints.includes(c.mint)) out[c.mint] = { ...(out[c.mint] || {}), onSite: true };
+    }
+    // Graduated coins launched here: their Meteora pool's live price
+    await Promise.all(
+      mints
+        .filter((m) => out[m]?.onSite && !(out[m]?.price > 0))
+        .slice(0, 10)
+        .map(async (m) => {
+          try {
+            const c = (await (await fetch(`/api/curve?mint=${m}`, { cache: "no-store" })).json())?.coin;
+            if (c?.priceSol > 0 && solUsd > 0) out[m] = { price: c.priceSol * solUsd, change: null, onSite: true };
+          } catch {}
+        })
+    );
+  } catch {}
+  const rest = mints.filter((m) => !(out[m]?.price > 0)).slice(0, 60);
+  for (let i = 0; i < rest.length; i += 30) {
+    try {
+      const pairs = await (await fetch(`https://api.dexscreener.com/tokens/v1/solana/${rest.slice(i, i + 30).join(",")}`)).json();
+      const best = {};
+      for (const p of Array.isArray(pairs) ? pairs : []) {
+        const m = p?.baseToken?.address;
+        if (!rest.includes(m) || !(Number(p.priceUsd) > 0)) continue;
+        if (!best[m] || (p.liquidity?.usd || 0) > (best[m].liquidity?.usd || 0)) best[m] = p;
+      }
+      for (const [m, p] of Object.entries(best)) {
+        const ch = Number(p.priceChange?.h24);
+        out[m] = { ...(out[m] || {}), price: Number(p.priceUsd), change: Number.isFinite(ch) ? ch : null, symbol: p.baseToken?.symbol, name: p.baseToken?.name, icon: p.info?.imageUrl };
+      }
+    } catch {}
+  }
+  return out;
+}
+
+// Cost of coins bought on this site, from the visitor's saved market trades that recorded the
+// SOL/USD price at the time (average cost; sells don't change it). Older trades without it are skipped.
+function costBasis(trades) {
+  const by = {};
+  for (const t of trades) {
+    if (t.kind !== "market" || t.side !== "buy" || !(t.solUsd > 0) || !(t.got > 0) || !(t.spent > 0)) continue;
+    const b = (by[t.mint] ||= { qty: 0, usd: 0 });
+    b.qty += Number(t.got);
+    b.usd += Number(t.spent) * Number(t.solUsd);
+  }
+  return by;
+}
+
 const amt = (n) => {
   const v = Number(n);
   if (!(v > 0)) return "0";
@@ -64,6 +154,7 @@ export default function WalletHoldings({ onChart }) {
   const [showSmall, setShowSmall] = useState(false);
   const [trades, setTrades] = useState([]);
   const [xtrades, setXtrades] = useState([]);
+  const [fx, setFx] = useState(FX.rate);
 
   const load = useCallback(async () => {
     if (!publicKey || !connection) return;
@@ -99,14 +190,32 @@ export default function WalletHoldings({ onChart }) {
         }
       }
       const mints = Object.keys(byMint);
-      const info = await tokenInfo([SOL_MINT, ...mints]);
-      setSol({ amount: solAmt, value: solAmt * (Number(info[SOL_MINT]?.usdPrice) || 0) });
+      const [info, rate] = await Promise.all([tokenInfo([SOL_MINT, ...mints]), usdInr()]);
+      if (rate > 0) setFx(rate);
+      const ch = (t) => {
+        const v = Number(t?.stats24h?.priceChange);
+        return Number.isFinite(v) ? v : null;
+      };
+      const extra = await fallbackPrices(mints.filter((m) => !(Number(info[m]?.usdPrice) > 0)));
+      setSol({ amount: solAmt, price: Number(info[SOL_MINT]?.usdPrice) || 0, value: solAmt * (Number(info[SOL_MINT]?.usdPrice) || 0), change: ch(info[SOL_MINT]) });
       setRows(
         mints
           .map((m) => {
             const t = info[m] || {};
-            const price = Number(t.usdPrice) || 0;
-            return { mint: m, amount: byMint[m], symbol: t.symbol || m.slice(0, 4), name: t.name || "", icon: t.icon || "", price, value: byMint[m] * price };
+            const x = extra[m] || {};
+            const jp = Number(t.usdPrice) || 0;
+            const price = jp > 0 ? jp : Number(x.price) || 0;
+            return {
+              mint: m,
+              amount: byMint[m],
+              symbol: t.symbol || x.symbol || m.slice(0, 4),
+              name: t.name || x.name || "",
+              icon: t.icon || x.icon || "",
+              price,
+              value: byMint[m] * price,
+              change: jp > 0 ? ch(t) : x.change ?? null,
+              onSite: !!x.onSite,
+            };
           })
           .sort((x, y) => y.value - x.value || y.amount - x.amount)
       );
@@ -149,6 +258,31 @@ export default function WalletHoldings({ onChart }) {
   const small = list.filter((r) => r.value < 0.01);
   const shown = showSmall ? list : big;
   const total = (sol?.value || 0) + list.reduce((s, r) => s + (r.value || 0), 0);
+  // 24h change of the whole wallet, from the coins whose source gives a 24h figure
+  let now24 = 0;
+  let then24 = 0;
+  for (const r of [...(sol ? [sol] : []), ...list]) {
+    if (!(r.value > 0) || !Number.isFinite(r.change) || r.change <= -100) continue;
+    now24 += r.value;
+    then24 += r.value / (1 + r.change / 100);
+  }
+  const ch24 = then24 > 0 ? now24 - then24 : null;
+  const ch24p = then24 > 0 ? (ch24 / then24) * 100 : null;
+  // Profit / loss on coins bought here (average cost x coins still held, capped at the amount bought)
+  const basis = costBasis(trades);
+  let inv = 0;
+  let cur = 0;
+  for (const r of list) {
+    const b = basis[r.mint];
+    if (!b || !(r.price > 0)) continue;
+    const q = Math.min(r.amount, b.qty);
+    r.avgCost = b.usd / b.qty;
+    r.pnlPct = (r.price / r.avgCost - 1) * 100;
+    inv += q * r.avgCost;
+    cur += q * r.price;
+  }
+  const money = (v) => (fx > 0 ? inr(v * fx) : usd(v));
+  const signed = (v) => (v >= 0 ? "+" : "−") + money(Math.abs(v)).replace("<", "");
 
   return (
     <div className="bg-[#08130e] border border-emerald-900/60 rounded-2xl p-4 space-y-3">
@@ -159,13 +293,31 @@ export default function WalletHoldings({ onChart }) {
             Coins in {publicKey.toBase58().slice(0, 4)}…{publicKey.toBase58().slice(-4)}, read live from Solana. Coins you buy here land in this wallet.
           </p>
         </div>
-        <div className="text-right shrink-0">
-          <p className="text-[10px] text-emerald-200/60">Total</p>
-          <p className="font-black text-white text-sm">{rows ? usd(total) : "…"}</p>
-        </div>
         <button type="button" onClick={load} disabled={loading} title="Refresh" className="p-2 rounded-xl bg-[#040a07] border border-emerald-800/70 text-emerald-300 shrink-0">
           <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
         </button>
+      </div>
+
+      <div className="rounded-xl bg-gradient-to-br from-emerald-500/15 to-black/40 border border-emerald-800/60 p-3.5">
+        <p className="text-[10px] font-bold text-emerald-200/70">Portfolio value</p>
+        <p className="font-black text-white text-2xl leading-tight">{rows ? money(total) : "…"}</p>
+        {rows && fx > 0 && <p className="text-[11px] text-emerald-200/60">{usd(total)} · $1 = ₹{fx.toFixed(2)}</p>}
+        {rows && (ch24 != null || inv > 0) && (
+          <div className="mt-2 grid grid-cols-2 gap-2 text-[11px]">
+            {ch24 != null && (
+              <div className="bg-black/30 rounded-lg px-2.5 py-1.5">
+                <p className="text-emerald-200/60">24h change</p>
+                <p className={`font-black ${tone(ch24p)}`}>{signed(ch24)} ({pct(ch24p)})</p>
+              </div>
+            )}
+            {inv > 0 && (
+              <div className="bg-black/30 rounded-lg px-2.5 py-1.5">
+                <p className="text-emerald-200/60">Bought here: invested {money(inv)}</p>
+                <p className={`font-black ${tone(cur - inv)}`}>P&amp;L {signed(cur - inv)} ({pct((cur / inv - 1) * 100)})</p>
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {err && <p className="text-[11px] text-amber-200">{err}</p>}
@@ -179,8 +331,10 @@ export default function WalletHoldings({ onChart }) {
               <p className="text-[10px] text-emerald-200/60">Solana</p>
             </div>
             <div className="text-right">
-              <p className="font-black text-white text-xs">{amt(sol.amount)} SOL</p>
-              <p className="text-[10px] text-emerald-200/60">{usd(sol.value)}</p>
+              <p className="font-black text-white text-xs">{money(sol.value)}</p>
+              <p className="text-[10px] text-emerald-200/60">
+                {amt(sol.amount)} SOL{fx > 0 ? ` · ${usd(sol.value)}` : ""} · <span className={tone(sol.change)}>{pct(sol.change)}</span>
+              </p>
             </div>
           </div>
         )}
@@ -188,12 +342,23 @@ export default function WalletHoldings({ onChart }) {
           <button key={r.mint} type="button" onClick={() => open(r)} className="w-full flex items-center gap-2.5 py-2 text-left hover:bg-emerald-950/30 rounded-lg">
             <TokenLogo src={r.icon} mint={r.mint} symbol={r.symbol} sizeClass="w-8 h-8 rounded-full text-xs" />
             <div className="min-w-0 flex-1">
-              <p className="font-black text-white text-xs truncate">{r.symbol}</p>
-              <p className="text-[10px] text-emerald-200/60 truncate">{r.name || `${r.mint.slice(0, 6)}…`}</p>
+              <p className="font-black text-white text-xs truncate">
+                {r.symbol}
+                {r.onSite && <span className="ml-1.5 text-[9px] font-black text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded px-1 py-px align-middle">Launched here</span>}
+              </p>
+              <p className="text-[10px] text-emerald-200/60 truncate">
+                {amt(r.amount)} {r.symbol}
+                {r.price > 0 ? ` · ${each(r.price)} each` : ""}
+              </p>
             </div>
-            <div className="text-right">
-              <p className="font-black text-white text-xs">{amt(r.amount)} {r.symbol}</p>
-              <p className="text-[10px] text-emerald-200/60">{r.price > 0 ? usd(r.value) : "No price yet"}</p>
+            <div className="text-right shrink-0">
+              <p className="font-black text-white text-xs">{r.price > 0 ? money(r.value) : "No price yet"}</p>
+              {r.price > 0 && (
+                <p className="text-[10px]">
+                  <span className={tone(r.change)}>{pct(r.change)}</span>
+                  {Number.isFinite(r.pnlPct) && <span className={`ml-1.5 ${tone(r.pnlPct)}`}>P&amp;L {pct(r.pnlPct)}</span>}
+                </p>
+              )}
             </div>
           </button>
         ))}

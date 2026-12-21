@@ -436,7 +436,7 @@ function TradeBox({ mint, symbol, priceUsd = 0, solanaVersion = false, wrapped =
         const spent = rawToUi(res.inAmount, side === "buy" ? 9 : decimals);
         const got = rawToUi(res.outAmount, side === "buy" ? decimals : 9);
         const ab = q.via === "swap" ? "about " : "";
-        saveTrade(owner, { mint, symbol, side, kind: "market", spent, got, signature: res.signature, t: Date.now() });
+        saveTrade(owner, { mint, symbol, side, kind: "market", spent, got, solUsd: px.sol || 0, signature: res.signature, t: Date.now() });
         setAmount("");
         finish(side === "buy" ? `Bought ${ab}${fmt(got)} ${symbol} for ${fmt(spent)} SOL` : `Sold ${fmt(spent)} ${symbol} for ${ab}${fmt(got)} SOL`, res.signature, {
           side,

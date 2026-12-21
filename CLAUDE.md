@@ -301,7 +301,9 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   `NEXT_PUBLIC_LIFI_INTEGRATOR` + `NEXT_PUBLIC_LIFI_FEE` (integrator registered on portal.li.fi with a fee wallet).
 - My Coins starts with My wallet (`WalletHoldings.js`): every token the connected Solana wallet holds (`/api/wallet-tokens?owner=`, read
   through `withRpc`, both token programs, cached 10 s; the browser's connection is the backup), priced by Jupiter `tokens/v2/search`
-  (max 400 coins), plus the trades made on this site (`pr_trades_v1:<wallet>`, `pr_xtrades_v1`). Coins sold to zero aren't listed.
+  (max 400 coins; coins Jupiter can't price yet: a coin launched here from `/api/curve` × SOL/USD, else DexScreener's most-liquid pool), plus the trades made on this site (`pr_trades_v1:<wallet>`, `pr_xtrades_v1`). Coins sold to zero aren't listed.
+  Shown like an exchange portfolio: total in ₹ (live USD/INR from open.er-api.com; no rate → $ only) and $, 24h change (Jupiter `stats24h.priceChange` / DexScreener h24), per-coin value and %, and P&L on coins bought here
+  (average cost from market buys that saved `solUsd`; older trades without it are skipped).
 - BTC, ETH, BNB… (exchange coins whose Solana token is wrapped): the real-coin cross-chain box comes first; the wrapped Solana
   version opens from a button under it, so nobody buys the wrapped one thinking it's the real coin.
 - After a trade, `TradeSuccess.js` shows a success screen (real figures from the trade; "My wallet" fires `pr:goto` → My Coins).
