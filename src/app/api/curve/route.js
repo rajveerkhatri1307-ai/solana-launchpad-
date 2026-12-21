@@ -6,6 +6,7 @@ import { CpAmm } from "@meteora-ag/cp-amm-sdk";
 import { withRpc } from "../solanaRpc";
 import { getSolUsd } from "../solUsd";
 import { TREASURY_ADDRESS } from "../../treasury";
+import { botKeypair, feeBotStatus, kickFeeBot } from "../feeBot";
 
 export const dynamic = "force-dynamic";
 
@@ -31,7 +32,8 @@ async function cached(key, ttl, fn) {
   return data;
 }
 
-// The config is the one whose fee claimer and leftover receiver are the treasury.
+// The config is the one whose leftover receiver (the 5% share) is the treasury and whose fee
+// claimer is the fee robot (FEE_BOT_SECRET) or, for settings made without the robot, the treasury.
 // CURVE_CONFIG (Hostinger env) pins it; otherwise it is found on-chain.
 async function findConfig() {
   const pinned = (process.env.CURVE_CONFIG || process.env.NEXT_PUBLIC_CURVE_CONFIG || "").trim();
@@ -43,8 +45,14 @@ async function findConfig() {
       const c = await client.state.getPoolConfig(new PublicKey(pinned));
       return c ? { address: pinned, account: c } : null;
     }
-    const list = await client.state.getPoolConfigsByOwner(new PublicKey(TREASURY_ADDRESS));
-    const mine = list.filter((c) => c.account.leftoverReceiver?.toBase58() === TREASURY_ADDRESS);
+    const bot = botKeypair();
+    const owners = [bot?.publicKey, new PublicKey(TREASURY_ADDRESS)].filter(Boolean);
+    let mine = [];
+    for (const owner of owners) {
+      const list = await client.state.getPoolConfigsByOwner(owner);
+      mine = list.filter((c) => c.account.leftoverReceiver?.toBase58() === TREASURY_ADDRESS);
+      if (mine.length) break; // the robot's settings win over old treasury-signed ones
+    }
     if (!mine.length) return null;
     // Oldest config wins, so a second one created by mistake never takes over
     return { address: mine[mine.length - 1].publicKey.toBase58(), account: mine[mine.length - 1].account, all: mine.map((c) => c.publicKey.toBase58()) };
@@ -102,14 +110,17 @@ export async function GET(req) {
   try {
     const found = await findConfig();
     const solUsd = await getSolUsd().catch(() => 0);
+    const feeBot = feeBotStatus();
     if (!found) {
-      return NextResponse.json({ config: null, treasury: TREASURY_ADDRESS, solUsd }, { headers: { "Cache-Control": "no-store" } });
+      return NextResponse.json({ config: null, treasury: TREASURY_ADDRESS, solUsd, feeBot }, { headers: { "Cache-Control": "no-store" } });
     }
+    kickFeeBot();
     const cfg = found.account;
     const config = {
       address: found.address,
       solToGraduate: num(cfg.migrationQuoteThreshold),
       launchFeeSol: num(cfg.creationFee ?? cfg.poolCreationFee ?? 0),
+      feeClaimer: cfg.feeClaimer?.toBase58?.() || null,
       others: found.all || [],
     };
 
@@ -155,7 +166,7 @@ export async function GET(req) {
       return NextResponse.json({ config, solUsd, coins: list }, { headers: { "Cache-Control": "no-store" } });
     }
 
-    return NextResponse.json({ config, solUsd, treasury: TREASURY_ADDRESS }, { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json({ config, solUsd, treasury: TREASURY_ADDRESS, feeBot }, { headers: { "Cache-Control": "no-store" } });
   } catch (err) {
     return NextResponse.json({ error: err?.message || "Could not read the bonding curve" }, { status: 502 });
   }

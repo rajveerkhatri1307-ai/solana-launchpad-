@@ -2,8 +2,10 @@
 
 // Treasury admin for pump.royal bonding-curve launches.
 //  1. Create the launch settings (Meteora Dynamic Bonding Curve config) once, signed by the treasury.
-//  2. Collect the treasury's money from every coin: trading fees, launch fees, graduation fees and
-//     the 5% share (after graduation). Every transaction is simulated before the wallet signs.
+//  2. The fee robot (api/feeBot.js, its own wallet from Hostinger env FEE_BOT_SECRET) is the settings'
+//     fee claimer and collects trading fees, launch fees, graduation fees, pool fees and the 5% share
+//     into the treasury every 2 hours. Manual buttons remain only for settings made without the robot.
+//     Every transaction is simulated before the wallet signs.
 import React, { useCallback, useEffect, useState } from "react";
 import { Keypair, PublicKey } from "@solana/web3.js";
 import { NATIVE_MINT } from "@solana/spl-token";
@@ -105,16 +107,32 @@ export default function AdminPage() {
 
   const client = () => new DynamicBondingCurveClient(connection, "confirmed");
 
+  const runRobot = async () => {
+    setBusy("Run robot");
+    try {
+      const r = await fetch("/api/fee-bot?run=1", { cache: "no-store" }).then((x) => x.json());
+      setMsg(r.note ? `ℹ️ ${r.note}` : `✅ Robot ran: ${r.last?.actions?.length || 0} collection(s)${r.last?.error ? ` · ${r.last.error}` : ""}`);
+      setTimeout(load, 1500);
+    } catch (e) {
+      setMsg(`❌ Robot: ${e?.message || e}`);
+    } finally {
+      setBusy("");
+    }
+  };
+
   const createConfig = async () => {
     const solUsd = Number(data?.solUsd);
     if (!(solUsd > 0)) return setMsg("❌ Live SOL price unavailable, try again in a minute.");
+    const robot = data?.feeBot?.ready ? data.feeBot.address : null;
+    if (!robot) return setMsg("❌ Set up the fee robot first (FEE_BOT_SECRET on Hostinger), so your earnings are collected automatically.");
+    if (robot === TREASURY_ADDRESS) return setMsg("❌ The fee robot must be a separate wallet, not the treasury.");
     const cfg = Keypair.generate();
     await run(
       "Create launch settings",
       () =>
         client().partner.createConfig({
           config: cfg.publicKey,
-          feeClaimer: new PublicKey(TREASURY_ADDRESS),
+          feeClaimer: new PublicKey(robot),
           leftoverReceiver: new PublicKey(TREASURY_ADDRESS),
           payer: publicKey,
           quoteMint: NATIVE_MINT,
@@ -168,6 +186,8 @@ export default function AdminPage() {
 
   if (!mounted) return null;
   const coins = data?.coins || [];
+  const bot = data?.feeBot;
+  const robotClaims = Boolean(data?.config?.feeClaimer && data.config.feeClaimer !== TREASURY_ADDRESS);
   const totals = coins.reduce(
     (a, c) => ({ fees: a.fees + (c.partnerFeeSol || 0), raised: a.raised + (c.solRaised || 0), grads: a.grads + (c.graduated ? 1 : 0) }),
     { fees: 0, raised: 0, grads: 0 }
@@ -227,8 +247,14 @@ export default function AdminPage() {
                 Not set up yet: coins can't be launched until the treasury creates the settings (one time, about 0.004 SOL).
                 The start and graduation market caps are fixed in SOL at today's price (${fmt(Number(data.solUsd), 2)}/SOL).
               </p>
+              {!bot?.ready && (
+                <p className="text-sm text-red-300">
+                  First set up the fee robot (Hostinger env FEE_BOT_SECRET, see below). The robot becomes the settings' fee
+                  collector, which can't be changed later.
+                </p>
+              )}
               <button
-                disabled={!isTreasury || !!busy}
+                disabled={!isTreasury || !!busy || !bot?.ready}
                 onClick={createConfig}
                 className="px-5 py-2.5 rounded-lg bg-emerald-500 text-black font-black disabled:opacity-40"
               >
@@ -237,6 +263,54 @@ export default function AdminPage() {
             </div>
           )}
         </section>
+
+        {data && !data.error && (
+          <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-5 space-y-2 text-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-bold text-lg">🤖 Fee robot</h2>
+              {bot?.ready && (
+                <button onClick={runRobot} disabled={!!busy} className="px-3 py-1.5 rounded-lg border border-white/15 bg-white/5 text-xs font-bold disabled:opacity-40">
+                  {busy === "Run robot" ? "Running…" : "Run now"}
+                </button>
+              )}
+            </div>
+            {!bot?.ready ? (
+              <p className="text-amber-300">
+                Not set up. Make a new wallet for the robot (not the treasury), put its private key in the Hostinger
+                environment variable FEE_BOT_SECRET, send it 0.03 SOL for network fees, and redeploy.
+              </p>
+            ) : (
+              <>
+                <p className="text-gray-300 break-all">
+                  Robot wallet {bot.address}
+                  {robotClaims || !data.config ? "" : " · these launch settings were made without the robot: collect with the buttons below"}
+                </p>
+                <p className="text-gray-400">
+                  Collects trading fees, launch fees, graduation fees, pool fees and your {TREASURY_SHARE_PCT}% share into the treasury every 2 hours.
+                  {bot.last?.botSol != null && ` Robot balance ${fmt(bot.last.botSol, 4)} SOL${bot.last.botSol < 0.017 ? " (low: send it 0.03 SOL)" : ""}.`}
+                </p>
+                <p className="text-gray-400">
+                  Last run: {bot.lastRunAt ? new Date(bot.lastRunAt).toLocaleString() : "not yet"}
+                  {bot.last?.error ? ` · ❌ ${bot.last.error}` : bot.last ? ` · ${bot.last.actions?.length || 0} collection(s)` : ""}
+                  {bot.forwardedSinceStart > 0 && ` · ${fmt(bot.forwardedSinceStart, 4)} SOL forwarded since the server started`}
+                </p>
+                {bot.last?.errors?.length > 0 && (
+                  <p className="text-amber-300 text-xs">{bot.last.errors.slice(0, 3).map((e) => `${e.label}: ${e.err}`).join(" · ")}</p>
+                )}
+                {bot.history?.length > 0 && (
+                  <ul className="text-xs text-gray-500 space-y-0.5">
+                    {bot.history.slice(0, 8).map((h, i) => (
+                      <li key={i}>
+                        {new Date(h.at).toLocaleString()} · {h.label}
+                        {h.coin ? ` · ${short(h.coin)}` : ""}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </>
+            )}
+          </section>
+        )}
 
         {data?.config && (
           <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-5 space-y-3">
@@ -276,12 +350,18 @@ export default function AdminPage() {
                       </td>
                       <td className="pr-3">{fmt(c.partnerFeeSol)}</td>
                       <td className="space-x-1 space-y-1">
-                        <Btn on={() => claimTrading(c.pool)} dis={!isTreasury || !!busy || !(c.partnerFeeSol > 0)}>Trading fees</Btn>
-                        <Btn on={() => claimLaunchFee(c.pool)} dis={!isTreasury || !!busy}>Launch fee</Btn>
+                        {robotClaims ? (
+                          <span className="text-gray-500">Fees: robot collects</span>
+                        ) : (
+                          <>
+                            <Btn on={() => claimTrading(c.pool)} dis={!isTreasury || !!busy || !(c.partnerFeeSol > 0)}>Trading fees</Btn>
+                            <Btn on={() => claimLaunchFee(c.pool)} dis={!isTreasury || !!busy}>Launch fee</Btn>
+                          </>
+                        )}
                         {c.graduated && (
                           <>
-                            <Btn on={() => claimGradFee(c.pool)} dis={!isTreasury || !!busy}>Graduation fee</Btn>
-                            {c.dammPool && <Btn on={() => claimPoolFees(c.dammPool)} dis={!isTreasury || !!busy}>Pool fees</Btn>}
+                            {!robotClaims && <Btn on={() => claimGradFee(c.pool)} dis={!isTreasury || !!busy}>Graduation fee</Btn>}
+                            {!robotClaims && c.dammPool && <Btn on={() => claimPoolFees(c.dammPool)} dis={!isTreasury || !!busy}>Pool fees</Btn>}
                             <Btn on={() => withdrawShare(c.pool)} dis={!publicKey || !!busy || c.treasuryShareWithdrawn}>
                               {c.treasuryShareWithdrawn ? `${TREASURY_SHARE_PCT}% withdrawn` : `Withdraw ${TREASURY_SHARE_PCT}%`}
                             </Btn>

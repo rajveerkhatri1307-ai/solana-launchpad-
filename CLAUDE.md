@@ -234,8 +234,14 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   withdrawable only after graduation), 5% locked for the creator (released at graduation, claimed on Jupiter Lock),
   1% trading fee split 50/50 treasury/creator (Meteora keeps 20%), 0.01 SOL launch fee (Meteora keeps 10%), 1%
   graduation fee, graduated pool LP 50/50 treasury/creator, permanently locked.
-- The treasury creates ONE config, once, on `/admin` (`src/app/admin/page.js`), which also claims the treasury's
-  trading fees, launch fees, graduation fees and 5% share per coin. `/api/curve` finds that config on-chain
+- The treasury creates ONE config, once, on `/admin` (`src/app/admin/page.js`). Its fee claimer is the fee robot
+  (`src/app/api/feeBot.js`): its own wallet, key only in Hostinger env `FEE_BOT_SECRET` (never the treasury's key; refused if it
+  is). Started by `instrumentation.js`, every 2 h (and caught up by `/api/curve` calls) it collects into the treasury: curve trading
+  fees and launch fees (paid straight to the treasury), and after graduation the graduation fee, the 5% share (`withdrawLeftover`) and
+  its locked DAMM v2 position's pool fees (`receiver` = treasury); graduates a coin Meteora's migrator left full for 30+ min; keeps
+  0.02 SOL and forwards the rest. Every transaction is simulated first. Status `/api/fee-bot` (`?run=1` at most every 15 min) on
+  `/admin`. Tested in LiteSVM against Meteora's real programs (15 checks). The fee claimer can't be changed after the config exists;
+  a leaked robot key would expose future fees, never the 5% or the liquidity. `/admin` won't create the config until the robot is set. `/api/curve` finds that config on-chain
   (fee claimer + leftover receiver = treasury; pin with env `CURVE_CONFIG` if more than one exists) and returns
   coin status (`?mint=`, `?creator=`, `?all=1`). Until the config exists the launch form says launches are being set up.
 - `CreateModal.js` launches with `createPoolWithFirstBuy` (minimum $1 first buy by the creator, `MIN_FIRST_BUY_USD`),
