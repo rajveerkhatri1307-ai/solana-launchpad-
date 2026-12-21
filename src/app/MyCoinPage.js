@@ -50,7 +50,7 @@ function LinkBtn({ href, children, primary }) {
   );
 }
 
-export default function MyCoinPage({ coin, cv, solUsd, held, isCreator, onBack, onChart, onClaimFees, onClaimPoolFees, claiming, claimMsg }) {
+export default function MyCoinPage({ coin, cv, solUsd, held, isCreator, onBack, onChart, onClaimFees, onClaimPoolFees, lock, onClaimLock, claiming, claimMsg }) {
   const [copied, setCopied] = useState("");
   const mint = coin.mint;
   const priceUsd = cv?.priceSol > 0 && solUsd > 0 ? cv.priceSol * solUsd : 0;
@@ -137,7 +137,7 @@ export default function MyCoinPage({ coin, cv, solUsd, held, isCreator, onBack, 
           </div>
           <p className="text-[11px] text-emerald-200/60">
             {cv.graduated
-              ? `The coin trades in its Meteora pool, in every Solana wallet and on Jupiter. ${CREATOR_SHARE_PCT}% of the supply was released to the creator's Jupiter Lock account.`
+              ? `The coin trades in its Meteora pool, in every Solana wallet and on Jupiter. ${CREATOR_SHARE_PCT}% of the supply was released to the creator, who claims it on this page.`
               : cv.readyToGraduate
               ? "Target reached: Meteora is moving the coin into its pool now."
               : `Graduates at a ~$${GRADUATION_MCAP_USD.toLocaleString("en-US")} market cap, when ${(cv.solToGraduate - cv.solRaised).toFixed(2)} more SOL of buying comes in.`}
@@ -178,9 +178,32 @@ export default function MyCoinPage({ coin, cv, solUsd, held, isCreator, onBack, 
             </div>
             <div className="bg-[#040a07] border border-emerald-900/60 rounded-xl p-3 space-y-2">
               <span className="text-[10px] text-emerald-200/55 block">Your free {CREATOR_SHARE_PCT}% of supply</span>
-              <b className="text-sm text-white">{cv.graduated ? "Released: claim on Jupiter Lock" : "Unlocks at graduation"}</b>
+              <b className="text-sm text-white">
+                {!cv.graduated
+                  ? "Unlocks at graduation"
+                  : !lock
+                    ? "Checking…"
+                    : lock.remaining > 0
+                      ? `${Math.round(lock.remaining).toLocaleString("en-US")} ready`
+                      : lock.claimed > 0
+                        ? "Claimed ✓"
+                        : "Being released…"}
+              </b>
               {cv.graduated ? (
-                <div className="text-[10px] text-emerald-200/60">Claim it in Jupiter Lock with this wallet.</div>
+                lock?.remaining > 0 ? (
+                  <button
+                    type="button"
+                    disabled={claiming}
+                    onClick={onClaimLock}
+                    className="w-full px-3 py-1.5 rounded-lg bg-yellow-400 hover:bg-yellow-300 text-black font-black text-[11px] disabled:opacity-40"
+                  >
+                    {claiming ? "Claiming..." : `Claim my ${CREATOR_SHARE_PCT}%`}
+                  </button>
+                ) : lock?.claimed > 0 ? (
+                  <div className="text-[10px] text-emerald-200/60">{Math.round(lock.claimed).toLocaleString("en-US")} tokens sent to your wallet.</div>
+                ) : (
+                  <div className="text-[10px] text-emerald-200/45">Your tokens are released into your lock right after graduation.</div>
+                )
               ) : (
                 <div className="text-[10px] text-emerald-200/45">{(cv.supply * CREATOR_SHARE_PCT / 100).toLocaleString("en-US")} tokens reserved for you</div>
               )}

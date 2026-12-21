@@ -11,6 +11,7 @@ import MyCoinPage, { meteoraLink } from "./MyCoinPage";
 import WalletHoldings from "./WalletHoldings";
 import { CREATOR_SHARE_PCT, GRADUATION_MCAP_USD } from "./curveSettings";
 import { buildClaimPoolFeeTxs } from "./poolFees";
+import { readCreatorLock, buildClaimCreatorLockTx } from "./creatorLock";
 
 // My Coins: every coin this browser launched, plus every coin the connected wallet launched on
 // pump.royal's bonding curve (read from the curve program). Shows real curve progress, the
@@ -51,6 +52,7 @@ export default function CreatedCoinsPage({ onOpenCreate, onChart }) {
   const [curve, setCurve] = useState({}); // mint -> /api/curve coin view
   const [claiming, setClaiming] = useState("");
   const [claimMsg, setClaimMsg] = useState({});
+  const [locks, setLocks] = useState({}); // mint -> the creator's 5% in Jupiter Lock (after graduation)
 
   const [coins, setCoins] = useState([]);
   const [status, setStatus] = useState({}); // mint -> /api/verify-pool result
@@ -233,6 +235,41 @@ export default function CreatedCoinsPage({ onOpenCreate, onChart }) {
     }
   };
 
+  // After graduation: read the creator's 5% held in Jupiter Lock
+  const loadLock = useCallback(
+    async (mint, pool) => {
+      try {
+        const l = await readCreatorLock(connection, pool, mint);
+        setLocks((m) => ({ ...m, [mint]: l }));
+      } catch {}
+    },
+    [connection]
+  );
+
+  // The creator's 5%: the same claim Jupiter Lock's own site sends, simulated first
+  const claimLock = async (c) => {
+    const cv = curve[c.mint];
+    if (!publicKey || !cv?.pool) return;
+    setClaiming(c.mint);
+    setClaimMsg((m) => ({ ...m, [c.mint]: "" }));
+    try {
+      const tx = await buildClaimCreatorLockTx(connection, cv.pool, c.mint, publicKey);
+      tx.feePayer = publicKey;
+      tx.recentBlockhash = (await connection.getLatestBlockhash("confirmed")).blockhash;
+      const sim = await connection.simulateTransaction(tx).catch(() => null);
+      if (sim?.value?.err) throw new Error("Solana rejected the claim in a test run, so nothing was sent. Is this the wallet that launched the coin?");
+      const sig = await sendTransaction(tx, connection);
+      await connection.confirmTransaction(sig, "confirmed");
+      const got = locks[c.mint]?.remaining || 0;
+      setClaimMsg((m) => ({ ...m, [c.mint]: `Claimed ${Math.round(got).toLocaleString("en-US")} ${c.symbol || "tokens"} to your wallet` }));
+      loadLock(c.mint, cv.pool);
+    } catch (err) {
+      setClaimMsg((m) => ({ ...m, [c.mint]: err?.message || "Claim failed" }));
+    } finally {
+      setClaiming("");
+    }
+  };
+
   // After graduation: the creator's locked half of the Meteora pool earns trading fees
   const claimPoolFees = async (c) => {
     const cv = curve[c.mint];
@@ -302,6 +339,11 @@ export default function CreatedCoinsPage({ onOpenCreate, onChart }) {
     };
   }, [openMint, coins]);
 
+  const openCv = openMint ? curve[openMint] : null;
+  useEffect(() => {
+    if (openMint && openCv?.graduated && openCv.pool) loadLock(openMint, openCv.pool);
+  }, [openMint, openCv?.graduated, openCv?.pool, loadLock]);
+
   if (openMint && isMint(openMint)) {
     const saved = coins.find((x) => x.mint === openMint) || { mint: openMint, name: "", symbol: "", logoUrl: "" };
     const pm = pageMeta[openMint] || {};
@@ -318,6 +360,8 @@ export default function CreatedCoinsPage({ onOpenCreate, onChart }) {
         onChart={onChart}
         onClaimFees={() => claimFees(c)}
         onClaimPoolFees={() => claimPoolFees(c)}
+        lock={locks[openMint]}
+        onClaimLock={() => claimLock(c)}
         claiming={claiming === openMint}
         claimMsg={claimMsg[openMint]}
       />

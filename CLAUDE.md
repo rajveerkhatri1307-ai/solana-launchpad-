@@ -231,7 +231,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   `dbcij3LWUppWqq96dh6gJWwBifmcGfLSB5D4DuSMaqN`). All rules live in `src/app/curveSettings.js`: 1B supply, 6 decimals,
   no mint authority, start ~$1,560 market cap, graduation (auto-migration to a DAMM v2 pool by Meteora's migrator) at
   ~$1,600 market cap (both converted to SOL when the config is created), 5% of supply to the treasury ("leftover",
-  withdrawable only after graduation), 5% locked for the creator (released at graduation, claimed on Jupiter Lock),
+  withdrawable only after graduation), 5% locked for the creator (released at graduation into a Jupiter Lock escrow; claimed with "Claim my 5%" on My Coins: `creatorLock.js`, Jupiter Lock's own `claim_v2`, tested in LiteSVM),
   1% trading fee split 50/50 treasury/creator (Meteora keeps 20%), 0.01 SOL launch fee (Meteora keeps 10%), 1%
   graduation fee, graduated pool LP 50/50 treasury/creator, permanently locked.
 - The treasury creates ONE config, once, on `/admin` (`src/app/admin/page.js`). Its fee claimer is the fee robot
