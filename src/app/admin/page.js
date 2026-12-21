@@ -244,9 +244,14 @@ export default function AdminPage() {
           ) : (
             <div className="space-y-2">
               <p className="text-sm text-amber-300">
-                Not set up yet: coins can't be launched until the treasury creates the settings (one time, about 0.004 SOL).
-                The start and graduation market caps are fixed in SOL at today's price (${fmt(Number(data.solUsd), 2)}/SOL).
+                Not set up yet. {bot?.ready
+                  ? "The fee robot creates the launch settings by itself, within about 2 minutes of holding 0.015 SOL or more (one time, about 0.004 SOL). Nothing to press."
+                  : "Once the fee robot is set up and funded, it creates the launch settings by itself (one time, about 0.004 SOL)."}{" "}
+                The start and graduation market caps are fixed in SOL at the live price then (now ${fmt(Number(data.solUsd), 2)}/SOL).
               </p>
+              {bot?.ready && bot?.last?.waitingForConfig && (
+                <p className="text-sm text-amber-200">Waiting: {bot.last.errors?.find((e) => /launch settings/i.test(e.label))?.err || "the robot is trying again every 2 minutes"}</p>
+              )}
               {!bot?.ready && (
                 <p className="text-sm text-red-300">
                   First set up the fee robot (Hostinger env FEE_BOT_SECRET, see below). The robot becomes the settings' fee
@@ -258,7 +263,7 @@ export default function AdminPage() {
                 onClick={createConfig}
                 className="px-5 py-2.5 rounded-lg bg-emerald-500 text-black font-black disabled:opacity-40"
               >
-                {busy === "Create launch settings" ? "Creating…" : "Create launch settings"}
+                {busy === "Create launch settings" ? "Creating…" : "Create them now with the treasury wallet (optional)"}
               </button>
             </div>
           )}

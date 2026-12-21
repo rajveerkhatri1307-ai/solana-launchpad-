@@ -12,6 +12,8 @@
 //   - after graduation: pool trading fees of its locked position   -> treasury
 //   - a coin full for 30+ min that Meteora's migrator hasn't graduated: graduates it
 //   - finally, SOL above a small reserve for network fees          -> treasury
+// It also sets itself up: registers pump.royal on Meteora as a launchpad, and creates the launch settings
+// (fee claimer = robot, 5% receiver = treasury) the first time it holds enough SOL and none exist.
 // Every transaction is simulated first; a failing one is skipped, never sent.
 import { Keypair, PublicKey, SystemProgram, Transaction, ComputeBudgetProgram } from "@solana/web3.js";
 import { NATIVE_MINT, getAssociatedTokenAddressSync } from "@solana/spl-token";
@@ -32,6 +34,8 @@ const MIN_POOL_FEE = 2_000_000; // pool trading fees from 0.002 SOL
 const MIN_SWEEP = 2_000_000; // forward to the treasury from 0.002 SOL
 const MIN_GRADUATE_LAMPORTS = 17_000_000; // graduating (fallback) pays ~0.014 SOL of account rent (measured)
 const STUCK_SECONDS = 30 * 60;
+// Creating the launch settings pays the config account's rent once (measured ~0.0088 SOL) plus network fees
+export const MIN_AUTO_CONFIG_LAMPORTS = 15_000_000;
 
 // The robot's wallet from FEE_BOT_SECRET: a base58 private key (Phantom "Export private key")
 // or a JSON array of 64 numbers (Solana CLI keypair file).
@@ -82,7 +86,7 @@ export function liveSender(connection, bot) {
 
 // One full run. `send(tx, extraSigners)` signs with the robot and sends (liveSender, or a test chain).
 // `done` remembers one-off claims already found finished, so they aren't re-simulated every run.
-export async function runFeeBot({ connection, bot, treasury, send, configs, done = new Set(), now = Math.floor(Date.now() / 1000), partner = null }) {
+export async function runFeeBot({ connection, bot, treasury, send, configs, done = new Set(), now = Math.floor(Date.now() / 1000), partner = null, autoConfig = null }) {
   const client = new DynamicBondingCurveClient(connection, "confirmed");
   const amm = new CpAmm(connection);
   const me = bot.publicKey;
@@ -123,6 +127,35 @@ export async function runFeeBot({ connection, bot, treasury, send, configs, done
   if (!cfgList) {
     const list = await client.state.getPoolConfigsByOwner(me);
     cfgList = list.filter((c) => c.account.leftoverReceiver?.equals(treasury)).map((c) => ({ address: c.publicKey, account: c.account }));
+  }
+
+  // No launch settings yet: create them (once). Read again first, and never when older settings exist
+  // (treasury-signed ones, or a pinned CURVE_CONFIG), so a flaky empty answer can't make a second set.
+  let configCreated = null;
+  let waitingForConfig = false;
+  if (!configs && !cfgList.length && autoConfig) {
+    const mine = (c) => c.account.leftoverReceiver?.equals(treasury);
+    const again = (await client.state.getPoolConfigsByOwner(me)).filter(mine);
+    const older = (await client.state.getPoolConfigsByOwner(treasury)).filter(mine);
+    if (again.length) {
+      cfgList = again.map((c) => ({ address: c.publicKey, account: c.account }));
+    } else if (!older.length && !autoConfig.pinned) {
+      const bal = await connection.getBalance(me);
+      if (bal < MIN_AUTO_CONFIG_LAMPORTS) {
+        waitingForConfig = true;
+        errors.push({ label: "Create the launch settings", coin: null, err: `The robot needs ${sol(MIN_AUTO_CONFIG_LAMPORTS)} SOL to create them (it holds ${sol(bal).toFixed(4)})` });
+      } else {
+        const cfgKp = Keypair.generate();
+        const ok = await step(
+          "Created the launch settings",
+          null,
+          () => client.partner.createConfig({ config: cfgKp.publicKey, feeClaimer: me, leftoverReceiver: treasury, payer: me, quoteMint: NATIVE_MINT, ...autoConfig.params() }),
+          [cfgKp]
+        );
+        if (ok) configCreated = cfgKp.publicKey.toBase58();
+        else waitingForConfig = true;
+      }
+    }
   }
   let pools = 0;
   for (const cfg of cfgList) {
@@ -234,7 +267,7 @@ export async function runFeeBot({ connection, bot, treasury, send, configs, done
     if (ok) forwarded = sol(extra);
   }
   const botSol = sol(await connection.getBalance(me));
-  return { pools, actions, errors, forwarded, botSol };
+  return { pools, configs: cfgList.length, actions, errors, forwarded, botSol, configCreated, waitingForConfig };
 }
 
 // ---- Server schedule (shared by instrumentation.js and the API routes through globalThis) ----
@@ -269,7 +302,16 @@ export async function runFeeBotOnce(reason = "schedule") {
     }
     const site = (process.env.SITE_URL || "https://fun-yellowgreen-deer-52.hostingersite.com").replace(/\/+$/, "");
     const partner = { name: "pump.royal", website: site, logo: `${site}/logo.png` };
-    const res = await withRpc((connection) => runFeeBot({ connection, bot, treasury, send: liveSender(connection, bot), done: S.done, partner }), { skip: ["publicnode"] });
+    const pinned = Boolean((process.env.CURVE_CONFIG || process.env.NEXT_PUBLIC_CURVE_CONFIG || "").trim());
+    let autoConfig = null;
+    if (!pinned) {
+      const [{ getSolUsd }, { buildCurveParams }] = await Promise.all([import("./solUsd"), import("../curveSettings")]);
+      const solUsd = Number(await getSolUsd().catch(() => 0));
+      // The start/graduation market caps are fixed in SOL at today's live price; no price, no settings
+      if (solUsd > 0) autoConfig = { params: () => buildCurveParams(solUsd), solUsd };
+    }
+    const res = await withRpc((connection) => runFeeBot({ connection, bot, treasury, send: liveSender(connection, bot), done: S.done, partner, autoConfig }), { skip: ["publicnode"] });
+    if (res.configCreated) globalThis.__prCurveConfigReset?.();
     S.totalSol += res.forwarded || 0;
     S.last = { at: Date.now(), reason, ...res };
     for (const a of res.actions) S.history.unshift({ at: Date.now(), ...a });
@@ -289,7 +331,8 @@ export function startFeeBot() {
   if (S.timer || !botKeypair()) return;
   S.timer = setTimeout(function tick() {
     runFeeBotOnce("schedule").finally(() => {
-      S.timer = setTimeout(tick, EVERY_MS);
+      // Until the launch settings exist, check every 2 minutes (so they appear soon after the robot is funded)
+      S.timer = setTimeout(tick, S.last?.waitingForConfig || S.last?.configs === 0 ? 2 * 60_000 : EVERY_MS);
       S.timer.unref?.();
     });
   }, 90_000);
@@ -298,6 +341,7 @@ export function startFeeBot() {
 
 // Called by /api/curve: if the server slept through a run, start one in the background.
 export function kickFeeBot() {
-  if (!botKeypair() || S.running) return;
-  if (Date.now() - S.lastRunAt > EVERY_MS + 10 * 60_000) runFeeBotOnce("catch-up").catch(() => {});
+  if (!botKeypair() || S.running || (!S.lastRunAt && S.timer)) return; // the first scheduled run is already coming
+  const gap = S.last?.waitingForConfig || S.last?.configs === 0 ? 2 * 60_000 : EVERY_MS + 10 * 60_000;
+  if (Date.now() - S.lastRunAt > gap) runFeeBotOnce("catch-up").catch(() => {});
 }

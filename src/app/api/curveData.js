@@ -61,6 +61,11 @@ export async function cached(key, ttl, fn) {
 // The config is the one whose leftover receiver (the 5% share) is the treasury and whose fee
 // claimer is the fee robot (FEE_BOT_SECRET) or, for settings made without the robot, the treasury.
 // CURVE_CONFIG (Hostinger env) pins it; otherwise it is found on-chain.
+// The fee robot calls this after creating the launch settings, so they're found at once
+globalThis.__prCurveConfigReset = () => {
+  CONFIG = { value: null, ts: 0 };
+};
+
 export async function findConfig() {
   const pinned = (process.env.CURVE_CONFIG || process.env.NEXT_PUBLIC_CURVE_CONFIG || "").trim();
   if (CONFIG.value && Date.now() - CONFIG.ts < 10 * 60_000) return CONFIG.value;

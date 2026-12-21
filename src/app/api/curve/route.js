@@ -27,10 +27,10 @@ export async function GET(req) {
     const found = await findConfig();
     const solUsd = await getSolUsd().catch(() => 0);
     const feeBot = feeBotStatus();
+    kickFeeBot(); // with no settings yet it checks every 2 min, so they're created soon after the robot is funded
     if (!found) {
       return NextResponse.json({ config: null, treasury: TREASURY_ADDRESS, solUsd, feeBot }, { headers: { "Cache-Control": "no-store" } });
     }
-    kickFeeBot();
     const cfg = found.account;
     const config = {
       address: found.address,

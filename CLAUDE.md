@@ -234,7 +234,8 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   withdrawable only after graduation), 5% locked for the creator (released at graduation into a Jupiter Lock escrow; claimed with "Claim my 5%" on My Coins: `creatorLock.js`, Jupiter Lock's own `claim_v2`, tested in LiteSVM),
   1% trading fee split 50/50 treasury/creator (Meteora keeps 20%), 0.01 SOL launch fee (Meteora keeps 10%), 1%
   graduation fee, graduated pool LP 50/50 treasury/creator, permanently locked.
-- The treasury creates ONE config, once, on `/admin` (`src/app/admin/page.js`). Its fee claimer is the fee robot
+- ONE config, created once by the fee robot itself (first run holding ≥0.015 SOL with no config found by two reads, none treasury-signed and no
+  `CURVE_CONFIG` pin; live SOL price; checks every 2 min until it exists); `/admin` (`src/app/admin/page.js`) can still create it with the treasury wallet. Its fee claimer is the fee robot
   (`src/app/api/feeBot.js`): its own wallet, key only in Hostinger env `FEE_BOT_SECRET` (never the treasury's key; refused if it
   is). Started by `instrumentation.js`, every 2 h (and caught up by `/api/curve` calls) it collects into the treasury: curve trading
   fees and launch fees (paid straight to the treasury), and after graduation the graduation fee, the 5% share (`withdrawLeftover`) and
