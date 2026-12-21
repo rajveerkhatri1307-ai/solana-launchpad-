@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Home, BarChart2, Wrench, Coins, Crown, ArrowLeftRight } from "lucide-react";
+import { Home, BarChart2, Wrench, Coins, Rocket, ArrowLeftRight } from "lucide-react";
 import NavWallet from "./NavWallet";
 import CreateCoinButton from "./CreateCoinButton";
 import ThemeToggle from "./ThemeToggle";
@@ -26,11 +26,11 @@ export default function Navbar({ section, setSection, onOpenCreate }) {
           className="flex items-center gap-2 text-left shrink-0"
         >
           <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-emerald-500/20 border border-emerald-400/50 flex items-center justify-center text-emerald-400">
-            <Crown className="w-4 h-4" />
+            <Rocket className="w-4 h-4" />
           </div>
           <div>
             <span className="font-black text-sm sm:text-base tracking-tight text-white block leading-none">
-              pump<span className="text-emerald-400">.royal</span>
+              Create<span className="text-emerald-400">Crypto</span>
             </span>
             <span className="text-[9px] font-bold tracking-widest text-emerald-300/60 uppercase">
               Solana Terminal

@@ -528,7 +528,7 @@ export default function CrossChainPanel({ target, priceUsd = 0, heading = "", si
         {(busy || (quoting && !facts && inRaw > 0n)) && <Loader2 className="w-4 h-4 animate-spin" />} {label}
       </button>
       <p className="mt-1.5 text-[9px] text-emerald-200/40 leading-snug flex gap-1">
-        <ShieldCheck className="w-3 h-3 shrink-0" /> From your own wallets; the site never holds funds. Every transaction is test-run before your wallet asks. LI.FI&apos;s 0.25% fee is included{SITE_FEE_ON ? " with pump.royal's fee" : ""}.
+        <ShieldCheck className="w-3 h-3 shrink-0" /> From your own wallets; the site never holds funds. Every transaction is test-run before your wallet asks. LI.FI&apos;s 0.25% fee is included{SITE_FEE_ON ? " with CreateCrypto's fee" : ""}.
       </p>
 
       {result && (

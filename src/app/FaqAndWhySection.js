@@ -57,7 +57,7 @@ const FAQS = [
   },
   {
     q: "What is graduation?",
-    a: "When buyers have put in about $1,600 worth of SOL (the exact SOL is fixed when the launch settings are created), the coin reaches about $5,000 market cap and Meteora automatically moves it into a normal Meteora DAMM v2 pool. That pool's liquidity is permanently locked, half for pump.royal and half for the creator, and it trades in every Solana wallet and on DexScreener.",
+    a: "When buyers have put in about $1,600 worth of SOL (the exact SOL is fixed when the launch settings are created), the coin reaches about $5,000 market cap and Meteora automatically moves it into a normal Meteora DAMM v2 pool. That pool's liquidity is permanently locked, half for CreateCrypto and half for the creator, and it trades in every Solana wallet and on DexScreener.",
   },
   {
     q: "What does the creator get?",
@@ -65,7 +65,7 @@ const FAQS = [
   },
   {
     q: "What are the fees for traders?",
-    a: "1% on each buy or sell, both on the curve and in the graduated pool. Meteora keeps 20% of that fee; the rest is split equally between the creator and pump.royal.",
+    a: "1% on each buy or sell, both on the curve and in the graduated pool. Meteora keeps 20% of that fee; the rest is split equally between the creator and CreateCrypto.",
   },
   {
     q: "Can a creator rug pull?",
@@ -92,7 +92,7 @@ const FAQS = [
     a: "Yes. Every chart, sparkline and price comes from Binance, GeckoTerminal, DexScreener, pump.fun or on-chain trades. If a coin has no real data yet, we show a loading or empty state instead of an estimate.",
   },
   {
-    q: "Does pump.royal ever hold my funds or private keys?",
+    q: "Does CreateCrypto ever hold my funds or private keys?",
     a: "Never. Every transaction is built in your browser, simulated before you sign, and signed in your own wallet. We can't move your funds.",
   },
 ];
@@ -102,11 +102,11 @@ export default function FaqAndWhySection() {
 
   return (
     <section className="space-y-4 pt-2 text-xs">
-      {/* Why Choose pump.royal */}
+      {/* Why Choose CreateCrypto */}
       <div className="bg-[#08130e] border border-emerald-900/60 rounded-2xl p-4 space-y-3">
         <div className="flex items-center justify-between">
           <h2 className="font-black text-sm text-white flex items-center gap-1.5">
-            <CheckCircle2 className="w-4 h-4 text-emerald-400" /> Why Choose pump.royal?
+            <CheckCircle2 className="w-4 h-4 text-emerald-400" /> Why Choose CreateCrypto?
           </h2>
           <span className="text-[10px] font-bold text-emerald-400">Launch · Trade · Earn</span>
         </div>

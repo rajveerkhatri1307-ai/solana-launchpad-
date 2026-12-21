@@ -4,7 +4,7 @@ import AmbientGlow from "./AmbientGlow";
 import WalletContextProvider from "./WalletContextProvider";
 
 export const metadata = {
-  title: "pump.royal | No-Code Solana Token Creator & Live DEX Terminal (0.01 SOL)",
+  title: "CreateCrypto | No-Code Solana Token Creator & Live DEX Terminal (0.01 SOL)",
   description:
     "Create your own Solana SPL token in 60 seconds with no coding for a flat 0.01 SOL fee. 100% self-custodial token minting, automatic mint & freeze authority revocation, live charts, and creator tools.",
   keywords: [
@@ -13,18 +13,18 @@ export const metadata = {
     "mint solana spl token",
     "create meme coin solana",
     "solana token generator",
-    "pump royal",
+    "create crypto",
     "solana launchpad",
   ],
   openGraph: {
-    title: "pump.royal — Create Your Own Solana Token in 60 Seconds",
+    title: "CreateCrypto — Create Your Own Solana Token in 60 Seconds",
     description:
       "Self-serve, non-custodial Solana SPL token generator for 0.01 SOL with real-time candlestick charts and creator utilities.",
     type: "website",
   },
   twitter: {
     card: "summary_large_image",
-    title: "pump.royal | No-Code Solana Token Creator (0.01 SOL)",
+    title: "CreateCrypto | No-Code Solana Token Creator (0.01 SOL)",
     description:
       "Launch your own 1,000,000,000 supply Solana SPL token in 60 seconds with automatic authority revocation.",
   },
@@ -39,7 +39,7 @@ export const viewport = {
 const SCHEMA_JSON = JSON.stringify({
   "@context": "https://schema.org",
   "@type": "WebApplication",
-  name: "pump.royal",
+  name: "CreateCrypto",
   applicationCategory: "FinanceApplication",
   operatingSystem: "Web",
   description:

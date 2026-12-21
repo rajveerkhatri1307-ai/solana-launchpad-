@@ -45,7 +45,7 @@ const pct = (o) => {
 const routeOf = (o) =>
   Array.from(new Set((o?.routePlan || []).map((r) => r?.swapInfo?.label).filter(Boolean))).join(" → ") || null;
 
-// pump.royal's own fee on every trade: 0.25%, always in SOL, sent straight to the treasury wallet
+// CreateCrypto's own fee on every trade: 0.25%, always in SOL, sent straight to the treasury wallet
 // by a plain SOL transfer inside the same transaction (one signature). Buys: 0.25% of the SOL paid.
 // Sells: 0.25% of the SOL the trade is guaranteed to return (its minimum), so never more than 0.25%.
 export const SITE_FEE_BPS = 25;

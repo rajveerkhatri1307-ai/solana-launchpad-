@@ -197,7 +197,7 @@ function VanityGenerator() {
   return (
     <ToolCard n={27} icon={KeyRound} iconCls="text-yellow-400" title="Vanity Wallet Generator" desc="Creates a wallet whose address starts or ends with your text. Generated in your browser only; the key is never sent anywhere.">
       <div className="grid grid-cols-[1fr_auto] gap-1.5">
-        <input value={text} onChange={(e) => setText(e.target.value.trim())} maxLength={5} placeholder="e.g. ROYAL" className="bg-[#040a07] border border-emerald-900/70 rounded-lg px-2.5 py-1.5 text-white font-mono outline-none" />
+        <input value={text} onChange={(e) => setText(e.target.value.trim())} maxLength={5} placeholder="e.g. MOON" className="bg-[#040a07] border border-emerald-900/70 rounded-lg px-2.5 py-1.5 text-white font-mono outline-none" />
         <select value={where} onChange={(e) => setWhere(e.target.value)} className="bg-[#040a07] border border-emerald-900/70 rounded-lg px-2 text-white">
           <option value="start">Starts with</option>
           <option value="end">Ends with</option>

@@ -15,14 +15,14 @@ export default function TokenCompare() {
   return (
     <div className="my-10 rounded-2xl bg-[#07150f] border border-emerald-800/60 p-6">
       <div className="flex items-center gap-2 text-emerald-400 font-black text-sm mb-4">
-        <Crown className="w-4 h-4 text-yellow-400" /> WHY CREATORS CHOOSE PUMP.ROYAL
+        <Crown className="w-4 h-4 text-yellow-400" /> WHY CREATORS CHOOSE CREATECRYPTO
       </div>
       <div className="overflow-x-auto">
         <table className="w-full text-left text-xs">
           <thead>
             <tr className="border-b border-emerald-900/60 text-emerald-200/60">
               <th className="py-2.5">Launchpad Feature</th>
-              <th className="py-2.5 text-emerald-400 font-black">pump.royal</th>
+              <th className="py-2.5 text-emerald-400 font-black">CreateCrypto</th>
               <th className="py-2.5">Bonding Curve Sites</th>
             </tr>
           </thead>

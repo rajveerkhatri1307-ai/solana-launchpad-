@@ -1,6 +1,6 @@
 // Public, machine-readable launchpad info for trading apps and trackers (Axiom, GMGN, Photon, Jupiter,
-// DexScreener, Birdeye…): every coin launched on pump.royal comes from the Meteora Dynamic Bonding Curve
-// config(s) below, so an integrator can tag them all as "pump.royal". CORS-open, cached 60 s.
+// DexScreener, Birdeye…): every coin launched on CreateCrypto comes from the Meteora Dynamic Bonding Curve
+// config(s) below, so an integrator can tag them all as "CreateCrypto". CORS-open, cached 60 s.
 import { NextResponse } from "next/server";
 import { PublicKey } from "@solana/web3.js";
 import { DynamicBondingCurveClient } from "@meteora-ag/dynamic-bonding-curve-sdk";
@@ -27,7 +27,7 @@ export async function OPTIONS() {
 export async function GET(req) {
   const base = site(req);
   const info = {
-    name: "pump.royal",
+    name: "CreateCrypto",
     website: base,
     logo: `${base}/logo.png`,
     chain: "solana",

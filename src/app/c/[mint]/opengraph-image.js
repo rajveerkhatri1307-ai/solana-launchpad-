@@ -6,7 +6,7 @@ export const runtime = "nodejs";
 export const revalidate = 60;
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
-export const alt = "Coin on pump.royal";
+export const alt = "Coin on CreateCrypto";
 
 // Plain digits only (the image font has no subscript numbers)
 function plainPrice(v) {
@@ -79,7 +79,7 @@ export default async function Image({ params }) {
           )}
         </div>
         <div style={{ display: "flex", marginTop: "auto", justifyContent: "space-between", alignItems: "center", fontSize: 30, color: "#a1a1aa" }}>
-          <div style={{ display: "flex", color: "#34d399", fontWeight: 800, fontSize: 36 }}>pump.royal</div>
+          <div style={{ display: "flex", color: "#34d399", fontWeight: 800, fontSize: 36 }}>CreateCrypto</div>
           <div style={{ display: "flex" }}>Live chart · Safety check · Buy / Sell</div>
         </div>
       </div>

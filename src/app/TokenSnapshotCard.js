@@ -4,7 +4,7 @@ import React, { useState } from "react";
 import { FileCheck, Copy, Check } from "lucide-react";
 
 export default function TokenSnapshotCard() {
-  const [name, setName] = useState("Royal Coin");
+  const [name, setName] = useState("Moon Coin");
   const [mint, setMint] = useState("");
   const [copied, setCopied] = useState(false);
 

@@ -1,7 +1,7 @@
-# pump.royal — Complete Master Architecture, Revenue & Operations Manual
+# CreateCrypto — Complete Master Architecture, Revenue & Operations Manual
 
 ## 1. Core Infrastructure & Ownership
-- **Brand Name:** `pump.royal`
+- **Brand Name:** `CreateCrypto`
 - **GitHub Repository:** `rajveerkhatri1307-ai/solana-launchpad-` (Branch: `main`)
 - **Hosting Platform:** Hostinger Cloud Next.js (`Node 22.x`, Auto-deployment enabled)
 - **Treasury Payout Wallet (Receives 100% of Platform SOL Fees):** `14jfSysw4Gds2Sznf7oP1AXLEC7ePJC79MG9gnGemAxj`

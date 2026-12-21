@@ -3,7 +3,7 @@
 // in api/ai-chat/route.js.
 
 export const QUICK_PROMPTS = [
-  "Why is pump.royal the best?",
+  "Why is CreateCrypto the best?",
   "How do I launch a coin?",
   "How much SOL do I need?",
   "Analyze SOL's chart",
@@ -22,7 +22,7 @@ export function getCopilotReply(rawInput, { solPrice = 0 } = {}) {
   const words = low.replace(/[^a-z0-9\s.]/g, " ").trim();
   if (/^(hi+|hello+|hey+|yo|hola|namaste|gm|good (morning|evening|afternoon)|sup|wassup|what'?s up)\b/.test(words) || /how (are|r) (you|u)|how you doing|how('?s| is) it going|kaise ho|kya haal/.test(low)) {
     return A(
-      "Hey! I'm doing great, thanks for asking. 👋 I'm here to help you with anything on pump.royal: launching a coin, setting up a Meteora pool, our creator tools, or checking a token. What would you like to do?",
+      "Hey! I'm doing great, thanks for asking. 👋 I'm here to help you with anything on CreateCrypto: launching a coin, setting up a Meteora pool, our creator tools, or checking a token. What would you like to do?",
       [{ section: "create", label: "Launch a Coin" }, { section: "tools", label: "See Tools" }]
     );
   }
@@ -30,7 +30,7 @@ export function getCopilotReply(rawInput, { solPrice = 0 } = {}) {
     return A("Anytime! Ask me whenever you need help with your coin, pool or tools.", []);
   }
   if (/(who are you|what are you|your name|kaun ho)/.test(low)) {
-    return A("I'm **Royal**, pump.royal's AI copilot. I help you launch Solana coins on a bonding curve, use the creator tools and check tokens for safety.", []);
+    return A("I'm **CreateCrypto AI**, CreateCrypto's copilot. I help you launch Solana coins on a bonding curve, use the creator tools and check tokens for safety.", []);
   }
   if (/[1-9A-HJ-NP-Za-km-z]{32,44}/.test(rawInput || "")) {
     return A(
@@ -40,19 +40,19 @@ export function getCopilotReply(rawInput, { solPrice = 0 } = {}) {
   }
   if (/(buy|sell|trade|swap|kharid|bech)/.test(low) && !/launch|create/.test(low)) {
     return A(
-      "Open any coin, tap the green **Buy** or red **Sell** bar at the bottom, and use its trade box, from your own wallet (the site never holds funds):\n- **Solana coins:** Buy/Sell through **Jupiter** (market or limit orders), 0.25% pump.royal fee (on limit orders it's paid when you place them)\n- **BTC, ETH, XRP, BNB, DOGE…:** their **Solana version** through Jupiter (backed 1:1, same price)\n- **Coins on Ethereum, Base, BNB Chain and 30+ other networks, and real BTC/ETH/BNB:** the **cross-chain box** (LI.FI): pay with SOL or the chain's own coin; LI.FI charges 0.25% plus pump.royal's 0.25%\nEvery trade shows a review screen first and is test-run before your wallet asks. Coins that can't be sold back have no trade box.",
+      "Open any coin, tap the green **Buy** or red **Sell** bar at the bottom, and use its trade box, from your own wallet (the site never holds funds):\n- **Solana coins:** Buy/Sell through **Jupiter** (market or limit orders), 0.25% CreateCrypto fee (on limit orders it's paid when you place them)\n- **BTC, ETH, XRP, BNB, DOGE…:** their **Solana version** through Jupiter (backed 1:1, same price)\n- **Coins on Ethereum, Base, BNB Chain and 30+ other networks, and real BTC/ETH/BNB:** the **cross-chain box** (LI.FI): pay with SOL or the chain's own coin; LI.FI charges 0.25% plus CreateCrypto's 0.25%\nEvery trade shows a review screen first and is test-run before your wallet asks. Coins that can't be sold back have no trade box.",
       []
     );
   }
   if (/(cost|price|how much|fee|sol (do|will)|budget|kitna)/.test(low)) {
     return A(
-      `**Launching a coin:** a first buy of at least **$1** in SOL (your own tokens) + **0.01 SOL** launch fee + ~0.016 SOL Solana rent ≈ **0.045 SOL**${usd(0.045)} total. No separate pool step: the coin trades on its bonding curve straight away.\nKeep about **0.06 SOL** in your wallet. Optional: Royal Verified badge +0.01 SOL, King of the Hill +1 SOL at launch (or 1 SOL later from the King of the Hill banner on the Market page or Pro Hub).`,
+      `**Launching a coin:** a first buy of at least **$1** in SOL (your own tokens) + **0.01 SOL** launch fee + ~0.016 SOL Solana rent ≈ **0.045 SOL**${usd(0.045)} total. No separate pool step: the coin trades on its bonding curve straight away.\nKeep about **0.06 SOL** in your wallet. Optional: Verified badge +0.01 SOL, King of the Hill +1 SOL at launch (or 1 SOL later from the King of the Hill banner on the Market page or Pro Hub).`,
       [{ section: "create", label: "Launch a Coin" }]
     );
   }
   if (/(meteora|pool|liquidity|lp|curve|graduat)/.test(low)) {
     return A(
-      "Every coin launches on a **Meteora bonding curve**:\n- Starts at about **$1,560** market cap and trades straight away\n- **Graduates at about $5,000** market cap (about 3x the start price, after about $1,600 of buying): Meteora moves it into a normal pool automatically, with liquidity **permanently locked**\n- 1% trading fee: **half goes to the creator** (claim it on My Coins)\n- Creator gets a free **5% of supply** at graduation; pump.royal 5%\n- Before graduation nobody can withdraw the SOL in the curve, so no rug pull",
+      "Every coin launches on a **Meteora bonding curve**:\n- Starts at about **$1,560** market cap and trades straight away\n- **Graduates at about $5,000** market cap (about 3x the start price, after about $1,600 of buying): Meteora moves it into a normal pool automatically, with liquidity **permanently locked**\n- 1% trading fee: **half goes to the creator** (claim it on My Coins)\n- Creator gets a free **5% of supply** at graduation; CreateCrypto 5%\n- Before graduation nobody can withdraw the SOL in the curve, so no rug pull",
       [{ section: "portfolio", label: "Open My Coins" }]
     );
   }
@@ -64,7 +64,7 @@ export function getCopilotReply(rawInput, { solPrice = 0 } = {}) {
   }
   if (/(best|why|better|compare|pump\.fun)/.test(low)) {
     return A(
-      "**Why pump.royal:**\n- **All-in-one:** launch on a Meteora bonding curve, chart it and run 100+ creator tools in one place\n- **Low cost:** about 0.045 SOL to launch with a $1 first buy\n- **Creators earn:** half of every trading fee + a free 5% at graduation\n- **Fast graduation:** at about $1,600 market cap, into a permanently locked pool\n- **Real data only:** pro charts down to 15-second candles",
+      "**Why CreateCrypto:**\n- **All-in-one:** launch on a Meteora bonding curve, chart it and run 100+ creator tools in one place\n- **Low cost:** about 0.045 SOL to launch with a $1 first buy\n- **Creators earn:** half of every trading fee + a free 5% at graduation\n- **Fast graduation:** at about $1,600 market cap, into a permanently locked pool\n- **Real data only:** pro charts down to 15-second candles",
       [{ section: "create", label: "Launch a Coin" }]
     );
   }
@@ -75,7 +75,7 @@ export function getCopilotReply(rawInput, { solPrice = 0 } = {}) {
     );
   }
   return A(
-    "I'm in offline mode right now, so I can only answer questions about pump.royal. Try asking how to launch a coin, what it costs, how the bonding curve works, or which tools you get.",
+    "I'm in offline mode right now, so I can only answer questions about CreateCrypto. Try asking how to launch a coin, what it costs, how the bonding curve works, or which tools you get.",
     [{ section: "create", label: "Launch a Coin" }]
   );
 }

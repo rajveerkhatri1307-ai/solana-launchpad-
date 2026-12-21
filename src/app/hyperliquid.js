@@ -325,7 +325,7 @@ export function plainHl(msg) {
   const m = String(msg || "");
   if (/insufficient margin|Insufficient margin/i.test(m)) return "Not enough margin: deposit more USDC or lower the size or leverage.";
   if (/does not exist/i.test(m)) return "Trading isn't enabled for this wallet yet (or this browser's key expired). Press Enable trading.";
-  if (/builder fee has not been approved|Builder fee/i.test(m)) return "The pump.royal fee approval is missing. Press Enable trading again.";
+  if (/builder fee has not been approved|Builder fee/i.test(m)) return "The CreateCrypto fee approval is missing. Press Enable trading again.";
   if (/MinTradeNtl|minimum value/i.test(m)) return `Orders must be worth at least $${MIN_ORDER_USD}.`;
   if (/could not immediately match|IocCancel/i.test(m)) return "The market moved past your price limit, so nothing was filled. Try again.";
   if (/reduce only/i.test(m)) return "That would open a new position instead of closing one.";

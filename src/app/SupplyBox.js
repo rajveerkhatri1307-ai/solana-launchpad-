@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { PieChart, CheckCircle2 } from "lucide-react";
 
-// "Who owns what" for coins launched on pump.royal: the split comes from the coin's own launch
+// "Who owns what" for coins launched on CreateCrypto: the split comes from the coin's own launch
 // settings on-chain (/api/curve?mint=): tokens sold on the curve, tokens added to the Meteora pool
 // at graduation, the creator's locked share and the platform's share. Coins launched elsewhere
 // show nothing. Pass `coin` (an /api/curve coin) to skip the fetch.
@@ -39,7 +39,7 @@ export default function SupplyBox({ mint, coin: given = null, className = "" }) 
     { k: "curve", label: "Buyers (bonding curve)", n: s.curve, color: "#10b981", note: grad ? "Sold to buyers before graduation" : `Sold to buyers as they buy · ${Math.round((coin.progress || 0) * 100)}% of the way to graduation` },
     { k: "pool", label: "Meteora pool", n: s.pool, color: "#38bdf8", note: grad ? "In the pool with the SOL raised; liquidity locked forever" : "Added to the pool with the SOL raised at graduation; liquidity locked forever" },
     { k: "creator", label: "Creator", n: s.creator, color: "#f59e0b", note: grad ? "Released to the creator at graduation" : "Locked until graduation" },
-    { k: "platform", label: "pump.royal (platform)", n: s.platform, color: "#a78bfa", note: grad ? "Released to the platform at graduation" : "Can't be touched before graduation" },
+    { k: "platform", label: "CreateCrypto (platform)", n: s.platform, color: "#a78bfa", note: grad ? "Released to the platform at graduation" : "Can't be touched before graduation" },
   ].filter((r) => r.n > 0);
 
   return (

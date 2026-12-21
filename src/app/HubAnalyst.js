@@ -447,7 +447,7 @@ export default function HubAnalyst() {
             </div>
           </div>
           <div className="min-w-0">
-            <p className="text-[10.5px] font-black tracking-[0.2em] text-emerald-300/80 uppercase">Royal AI Analyst</p>
+            <p className="text-[10.5px] font-black tracking-[0.2em] text-emerald-300/80 uppercase">CreateCrypto AI Analyst</p>
             <h2 className="text-lg sm:text-2xl font-black text-white leading-tight">Years of real market data, read in seconds</h2>
             <p className="text-[11.5px] sm:text-[13px] text-emerald-100/70 mt-1 max-w-3xl">
               Pick a coin. The analyst reads every daily and weekly candle Binance has, plus 4h and 1h candles, the live order book and the latest trades. It finds where price really turned and traded most,

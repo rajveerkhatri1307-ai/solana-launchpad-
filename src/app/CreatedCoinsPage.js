@@ -15,7 +15,7 @@ import { buildClaimCreatorLockTx } from "./creatorLock";
 import { readCreatorEarnings, buildCreatorClaims } from "./creatorClaims";
 
 // My Coins: every coin this browser launched, plus every coin the connected wallet launched on
-// pump.royal's bonding curve (read from the curve program). Shows real curve progress, the
+// CreateCrypto's bonding curve (read from the curve program). Shows real curve progress, the
 // creator's unclaimed trading fees (claimable here), graduation, and full details.
 
 const STORE = "pumproyal_created_coins";

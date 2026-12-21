@@ -1,6 +1,6 @@
 "use client";
 
-// A 1200x630 share picture for a coin launched on pump.royal (logo, name, ticker, real market cap,
+// A 1200x630 share picture for a coin launched on CreateCrypto (logo, name, ticker, real market cap,
 // progress to graduation and the link), drawn in the browser. Returns a PNG File or null.
 // The logo goes through /api/logo-proxy so the canvas isn't blocked by other sites.
 
@@ -101,7 +101,7 @@ export async function makeShareCard({ mint, name, symbol, logoUrl, mcapUsd, prog
     g.fillRect(0, H - 90, W, 90);
     g.fillStyle = "#03140c";
     g.font = "900 38px system-ui, sans-serif";
-    g.fillText("Trade it on pump.royal", 80, H - 32);
+    g.fillText("Trade it on CreateCrypto", 80, H - 32);
     g.font = "700 26px system-ui, sans-serif";
     const host = (() => {
       try {
@@ -113,7 +113,7 @@ export async function makeShareCard({ mint, name, symbol, logoUrl, mcapUsd, prog
     g.fillText(host, W - 80 - g.measureText(host).width, H - 36);
 
     const blob = await new Promise((r) => c.toBlob(r, "image/png"));
-    return blob ? new File([blob], `${String(symbol || "coin").replace(/[^a-z0-9]/gi, "")}-pumproyal.png`, { type: "image/png" }) : null;
+    return blob ? new File([blob], `${String(symbol || "coin").replace(/[^a-z0-9]/gi, "")}-createcrypto.png`, { type: "image/png" }) : null;
   } catch {
     return null;
   }

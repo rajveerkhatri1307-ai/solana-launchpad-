@@ -1,4 +1,7 @@
-# pump.royal
+# CreateCrypto (formerly pump.royal)
+
+Brand name in all visible text is CreateCrypto (domain createcrypto.in). Internal keys keep the old `pumproyal` prefix
+(localStorage keys, temp files, the King of the Hill memo `pumproyal-throne:`, agent labels): don't rename them, they hold users' data and on-chain history.
 
 All-in-one Solana token creation, Meteora liquidity provisioning and real-time trading
 terminal. Next.js 14 (App Router, `src/app/`), React 18, Tailwind, `@solana/web3.js`,
@@ -272,7 +275,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 - `shareCard.js`: a 1200x630 PNG (logo via `/api/logo-proxy`, real market cap and progress) for My Coins' share kit (WhatsApp, Telegram, X).
 - Coin links: `refLink(wallet, { coin })` gives `/c/<mint>?ref=` (`src/app/c/[mint]`): server tags (title, real price/market cap/24h, `opengraph-image.js`
   preview card from `c/coinInfo.js`: DexScreener's most-liquid own pool, else the coin's curve on-chain) for WhatsApp/Telegram/X previews; visitors are sent on to `/?coin=`.
-- Getting listed elsewhere: the fee robot registers pump.royal once as a Meteora partner (`createPartnerMetadata`: name, website, `/logo.png`, tied to the
+- Getting listed elsewhere: the fee robot registers CreateCrypto once as a Meteora partner (`createPartnerMetadata`: name, website, `/logo.png`, tied to the
   fee claimer) so trading apps can label the coins; coin metadata JSON carries `website`, `createdOn`, socials and `showName`; `/launchpad` (page) and
   `/api/launchpad` (CORS-open JSON: program, config(s), fee claimer, every coin with pools and links) are for integrators (Axiom, GMGN, Photon, Jupiter, DexScreener).
 - Telegram launch alerts (`api/launchAlerts.js`, started by `instrumentation.js`): every minute, new coins and graduations on the site's config

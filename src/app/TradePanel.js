@@ -470,7 +470,7 @@ function TradeBox({ mint, symbol, priceUsd = 0, solanaVersion = false, wrapped =
           side,
           title: side === "buy" ? "Limit buy placed!" : "Limit sell placed!",
           subtitle: "Jupiter fills it when the price gets there.",
-          lines: [["Amount", `${fmt(la)} ${symbol}`], ["Price", `${fmtP(lp)} SOL each`], ["Total", `${fmt(lt)} SOL`], ...(siteFeeLamports > 0n ? [["pump.royal fee", `${fmt(Number(siteFeeLamports) / 1e9)} SOL`]] : [])],
+          lines: [["Amount", `${fmt(la)} ${symbol}`], ["Price", `${fmtP(lp)} SOL each`], ["Total", `${fmt(lt)} SOL`], ...(siteFeeLamports > 0n ? [["CreateCrypto fee", `${fmt(Number(siteFeeLamports) / 1e9)} SOL`]] : [])],
           note: "See or cancel it under Open orders.",
         });
       }
@@ -789,7 +789,7 @@ function TradeBox({ mint, symbol, priceUsd = 0, solanaVersion = false, wrapped =
 
       <p className="mt-3 flex items-start gap-1.5 text-[10px] text-emerald-200/50">
         <ShieldCheck className="w-3.5 h-3.5 shrink-0 text-emerald-400/70" />
-        Every order is reviewed, re-priced and checked before your wallet signs. Coins go straight to your wallet; pump.royal never holds your funds.
+        Every order is reviewed, re-priced and checked before your wallet signs. Coins go straight to your wallet; CreateCrypto never holds your funds.
       </p>
 
       {/* Review (layer 1) */}
@@ -837,7 +837,7 @@ function TradeBox({ mint, symbol, priceUsd = 0, solanaVersion = false, wrapped =
                 <>
                   <div className="flex justify-between"><span className="text-emerald-200/60">At least</span><span className="font-mono text-emerald-100">{fmt(review.minOut)} {isBuy ? symbol : "SOL"}</span></div>
                   {review.impact != null && <div className="flex justify-between"><span className="text-emerald-200/60">Price impact</span><span className={`font-mono ${review.impact > 5 ? "text-red-400 font-black" : review.impact > 1 ? "text-amber-300" : "text-emerald-300"}`}>{review.impact < 0.01 ? "<0.01" : review.impact.toFixed(2)}%</span></div>}
-                  {review.siteFee > 0 && <div className="flex justify-between"><span className="text-emerald-200/60">pump.royal fee (0.25%)</span><span className="font-mono text-emerald-100">{fmt(review.siteFee)} SOL</span></div>}
+                  {review.siteFee > 0 && <div className="flex justify-between"><span className="text-emerald-200/60">CreateCrypto fee (0.25%)</span><span className="font-mono text-emerald-100">{fmt(review.siteFee)} SOL</span></div>}
                   {review.jupFeeBps > 0 && <div className="flex justify-between"><span className="text-emerald-200/60">Jupiter fee</span><span className="font-mono text-emerald-100">{(review.jupFeeBps / 100).toFixed(2)}%</span></div>}
                   {review.route && <div className="flex justify-between gap-2"><span className="text-emerald-200/60">Route</span><span className="text-emerald-100 truncate">{review.route}</span></div>}
                 </>
@@ -845,14 +845,14 @@ function TradeBox({ mint, symbol, priceUsd = 0, solanaVersion = false, wrapped =
                 <>
                   <div className="flex justify-between"><span className="text-emerald-200/60">Order value</span><span className="font-mono text-emerald-100">{usd(review.sol * px.sol)}</span></div>
                   <div className="flex justify-between"><span className="text-emerald-200/60">Expires</span><span className="text-emerald-100">{review.expiry ? `in ${review.expiry} day${review.expiry > 1 ? "s" : ""}` : "Never (cancel any time)"}</span></div>
-                  <div className="flex justify-between"><span className="text-emerald-200/60">pump.royal fee (0.25%)</span><span className="font-mono text-emerald-100">{fmt(review.siteFee)} SOL, paid now</span></div>
+                  <div className="flex justify-between"><span className="text-emerald-200/60">CreateCrypto fee (0.25%)</span><span className="font-mono text-emerald-100">{fmt(review.siteFee)} SOL, paid now</span></div>
                   <div className="flex justify-between"><span className="text-emerald-200/60">Jupiter fee</span><span className="text-emerald-100">0.1% when it fills</span></div>
                 </>
               )}
             </div>
             {review.kind === "limit" && (
               <p className="mt-2 text-[10px] text-emerald-200/60">
-                Your {isBuy ? "SOL" : symbol} is held in Jupiter's on-chain limit-order program until the order fills or you cancel it. It fills only at your price or better. pump.royal&apos;s 0.25% is paid in SOL when you place the order and isn&apos;t refunded if you cancel it.
+                Your {isBuy ? "SOL" : symbol} is held in Jupiter's on-chain limit-order program until the order fills or you cancel it. It fills only at your price or better. CreateCrypto&apos;s 0.25% is paid in SOL when you place the order and isn&apos;t refunded if you cancel it.
               </p>
             )}
             {review.warns.length > 0 && (

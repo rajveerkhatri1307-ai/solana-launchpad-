@@ -14,7 +14,7 @@ const FILE = path.join(os.tmpdir(), "pumproyal-coin-ages-v4.json");
 const RETRY_UNKNOWN_MS = 6 * 3600 * 1000;
 const CG_STEP_MS = 2500; // CoinGecko: one coin every 2.5 s (pauses a minute when it says slow down)
 const PAPRIKA_STEP_MS = 250; // CoinPaprika: up to 4 coins a second
-const UA = { "User-Agent": "Mozilla/5.0 (compatible; pumproyal/1.0)", Accept: "application/json" };
+const UA = { "User-Agent": "Mozilla/5.0 (compatible; createcrypto/1.0)", Accept: "application/json" };
 
 const S = (globalThis.__coinAges ||= { ages: {}, loaded: false, queue: [], running: false, cgQueue: [], cgRunning: false, meta: {}, paprika: null, paprikaTs: 0, cgPauseUntil: 0 });
 

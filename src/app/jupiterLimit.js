@@ -9,7 +9,7 @@ import { Buffer } from "buffer";
 // program; Jupiter fills it when the market reaches the price (with 0 slippage) and the coins or
 // SOL arrive in the visitor's wallet. Jupiter charges 0.1% when an order fills. Orders need to
 // be worth at least $5 (Jupiter's minimum). The wallet signs both placing and cancelling.
-// pump.royal's 0.25% is a SOL transfer to the treasury added to the order transaction itself
+// CreateCrypto's 0.25% is a SOL transfer to the treasury added to the order transaction itself
 // (buys: 0.25% of the SOL put in; sells: 0.25% of the SOL asked for), paid when the order is
 // placed. Jupiter's own fee option can't be used: it pays the fee in the coin received, into a
 // Jupiter referral token account that has to exist for every coin.

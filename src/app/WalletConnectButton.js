@@ -10,7 +10,7 @@ export default function WalletConnectButton() {
   const { publicKey, disconnect, connecting, wallets, select, connect } = useWallet();
   const [open, setOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
-  const [siteOrigin, setSiteOrigin] = useState("https://pump.royal");
+  const [siteOrigin, setSiteOrigin] = useState("https://CreateCrypto");
   const [copiedUrl, setCopiedUrl] = useState(false);
   const autoTriedRef = useRef(false);
 
@@ -128,7 +128,7 @@ export default function WalletConnectButton() {
               <button type="button" onClick={() => setOpen(false)} className="p-1 text-gray-400 hover:text-white"><X className="w-5 h-5" /></button>
             </div>
             <div className="p-4 space-y-2.5">
-              <p className="text-[11px] text-emerald-200/70">Choose an eligible wallet to connect with <b className="text-white">pump.royal</b>:</p>
+              <p className="text-[11px] text-emerald-200/70">Choose an eligible wallet to connect with <b className="text-white">CreateCrypto</b>:</p>
               <div className="space-y-2">
                 {ELIGIBLE_WALLETS.map((w) => {
                   const installed = (wallets || new Array()).some((ad) => ad.adapter.name.toLowerCase() === w.adapterName.toLowerCase() && ad.readyState === "Installed");

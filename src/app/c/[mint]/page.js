@@ -21,20 +21,20 @@ export async function generateMetadata({ params, searchParams }) {
   const chain = String(searchParams?.chain || "solana");
   const base = siteBase();
   const c = await coinInfo(mint, chain).catch(() => null);
-  const name = c ? `${c.name} ($${c.symbol})` : "A coin on pump.royal";
+  const name = c ? `${c.name} ($${c.symbol})` : "A coin on CreateCrypto";
   const bits = [];
   if (c?.priceUsd > 0) bits.push(`Price ${priceText(c.priceUsd)}`);
   if (c?.mcapUsd > 0) bits.push(`Market cap ${money(c.mcapUsd)}`);
   if (c?.change24 != null) bits.push(`24h ${c.change24 >= 0 ? "+" : ""}${c.change24.toFixed(1)}%`);
   if (c?.progress != null && c.progress < 1) bits.push(`${Math.round(c.progress * 100)}% to graduation`);
-  const description = `${bits.join(" · ")}${bits.length ? ". " : ""}Live chart, safety check and buy/sell on pump.royal.`;
-  const title = `${name} | pump.royal`;
+  const description = `${bits.join(" · ")}${bits.length ? ". " : ""}Live chart, safety check and buy/sell on CreateCrypto.`;
+  const title = `${name} | CreateCrypto`;
   return {
     metadataBase: new URL(base),
     title,
     description,
     alternates: { canonical: `/c/${mint}` },
-    openGraph: { title, description, url: `/c/${mint}`, siteName: "pump.royal", type: "website" },
+    openGraph: { title, description, url: `/c/${mint}`, siteName: "CreateCrypto", type: "website" },
     twitter: { card: "summary_large_image", title, description },
   };
 }
@@ -48,7 +48,7 @@ export default function CoinLink({ params, searchParams }) {
   return (
     <main style={{ minHeight: "60vh", display: "flex", alignItems: "center", justifyContent: "center", color: "#a1a1aa", fontSize: 14 }}>
       <OpenCoin target={target} />
-      <a href={target} style={{ color: "#34d399" }}>Opening the coin on pump.royal…</a>
+      <a href={target} style={{ color: "#34d399" }}>Opening the coin on CreateCrypto…</a>
     </main>
   );
 }

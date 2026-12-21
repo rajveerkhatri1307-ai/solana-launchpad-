@@ -56,7 +56,7 @@ export default function PromotedSpotlight() {
             </span>
           ) : (
             <span className="text-emerald-100/90 font-semibold">
-              Want massive eyes on your new coin? Pin your token at the top of <b>pump.royal</b>!
+              Want massive eyes on your new coin? Pin your token at the top of <b>CreateCrypto</b>!
             </span>
           )}
         </div>

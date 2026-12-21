@@ -5,7 +5,7 @@ import { Wand2 } from "lucide-react";
 
 export default function AutoLogoButton({ symbol, name, onGenerated }) {
   const generateLogo = () => {
-    const tag = (symbol || name || "ROYAL").slice(0, 6).toUpperCase();
+    const tag = (symbol || name || "COIN").slice(0, 6).toUpperCase();
     const canvas = document.createElement("canvas");
     canvas.width = 512;
     canvas.height = 512;

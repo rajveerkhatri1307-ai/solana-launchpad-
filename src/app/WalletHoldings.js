@@ -376,12 +376,12 @@ export default function WalletHoldings({ onChart }) {
       {/* Refer & earn: links carry this wallet; referred trades pay it part of the site fee */}
       {(() => {
         const link = refLink(publicKey.toBase58());
-        const msg = encodeURIComponent(`Launch and trade Solana coins on pump.royal: ${link}`);
+        const msg = encodeURIComponent(`Launch and trade Solana coins on CreateCrypto: ${link}`);
         return (
           <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 p-3">
             <p className="font-black text-amber-200 text-xs">Refer & earn {(REF_SHARE_BPS / 100).toFixed(2)}% of their trades</p>
             <p className="text-[10px] text-amber-100/70 mt-0.5">
-              Share your link. For 30 days after someone opens it, {(REF_SHARE_BPS / 100).toFixed(2)}% of every trade they make in pump.royal's Buy/Sell box is sent
+              Share your link. For 30 days after someone opens it, {(REF_SHARE_BPS / 100).toFixed(2)}% of every trade they make in CreateCrypto's Buy/Sell box is sent
               straight to this wallet, inside their trade. Nothing to claim.
             </p>
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
@@ -397,7 +397,7 @@ export default function WalletHoldings({ onChart }) {
                 {refCopied ? "Copied" : "Copy my link"}
               </button>
               <a href={`https://wa.me/?text=${msg}`} target="_blank" rel="noreferrer" className="px-2.5 py-1.5 rounded-lg bg-[#25D366] text-black font-black text-[11px]">WhatsApp</a>
-              <a href={`https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent("Launch and trade Solana coins on pump.royal")}`} target="_blank" rel="noreferrer" className="px-2.5 py-1.5 rounded-lg bg-[#229ED9] text-white font-black text-[11px]">Telegram</a>
+              <a href={`https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent("Launch and trade Solana coins on CreateCrypto")}`} target="_blank" rel="noreferrer" className="px-2.5 py-1.5 rounded-lg bg-[#229ED9] text-white font-black text-[11px]">Telegram</a>
               <span className="text-[10px] text-amber-100/50 font-mono truncate max-w-full">{link}</span>
             </div>
           </div>
@@ -406,7 +406,7 @@ export default function WalletHoldings({ onChart }) {
 
       {(trades.length > 0 || xtrades.length > 0) && (
         <div className="pt-1">
-          <p className="text-[10px] font-black text-emerald-200/60 mb-1">My trades on pump.royal</p>
+          <p className="text-[10px] font-black text-emerald-200/60 mb-1">My trades on CreateCrypto</p>
           <div className="space-y-1 max-h-56 overflow-y-auto">
             {trades.slice(0, 20).map((t) => (
               <div key={t.signature || t.t} className="flex items-center justify-between gap-2 text-[11px] bg-black/30 rounded-md px-2 py-1.5">

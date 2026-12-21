@@ -118,7 +118,7 @@ export default function ConnectWalletButton() {
             </div>
 
             <p className="text-[11px] text-emerald-100/70">
-              Choose an eligible wallet to connect with <b className="text-white">pump.royal</b>:
+              Choose an eligible wallet to connect with <b className="text-white">CreateCrypto</b>:
             </p>
 
             <div className="space-y-2 max-h-[65vh] overflow-y-auto pr-0.5">

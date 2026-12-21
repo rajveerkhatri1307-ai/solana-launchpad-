@@ -1,11 +1,11 @@
 export default function sitemap() {
   return [
     {
-      url: "https://pumproyal.fun",
+      url: "https://createcrypto.in",
       lastModified: new Date(),
       changeFrequency: "hourly",
       priority: 1,
     },
-    { url: "https://pumproyal.fun/launchpad", lastModified: new Date(), changeFrequency: "daily", priority: 0.6 },
+    { url: "https://createcrypto.in/launchpad", lastModified: new Date(), changeFrequency: "daily", priority: 0.6 },
   ];
 }

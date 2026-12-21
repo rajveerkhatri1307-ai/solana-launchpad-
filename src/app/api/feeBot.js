@@ -1,4 +1,4 @@
-// Fee robot: collects the treasury's earnings from every coin launched on pump.royal and sends
+// Fee robot: collects the treasury's earnings from every coin launched on CreateCrypto and sends
 // them to the treasury wallet, with no button presses.
 //
 // The robot is its own small wallet (key in Hostinger env FEE_BOT_SECRET, never in the code and
@@ -12,7 +12,7 @@
 //   - after graduation: pool trading fees of its locked position   -> treasury
 //   - a coin full for 30+ min that Meteora's migrator hasn't graduated: graduates it
 //   - finally, SOL above a small reserve for network fees          -> treasury
-// It also sets itself up: registers pump.royal on Meteora as a launchpad, and creates the launch settings
+// It also sets itself up: registers CreateCrypto on Meteora as a launchpad, and creates the launch settings
 // (fee claimer = robot, 5% receiver = treasury) the first time it holds enough SOL and none exist.
 // Every transaction is simulated first; a failing one is skipped, never sent.
 import { Keypair, PublicKey, SystemProgram, Transaction, ComputeBudgetProgram } from "@solana/web3.js";
@@ -110,7 +110,7 @@ export async function runFeeBot({ connection, bot, treasury, send, configs, done
     return false;
   };
 
-  // Registers pump.royal as a launchpad on Meteora's program, once: a "partner metadata" account (name,
+  // Registers CreateCrypto as a launchpad on Meteora's program, once: a "partner metadata" account (name,
   // website, logo) tied to the fee claimer. Trading apps read it to show which launchpad a coin came from.
   if (partner && !done.has("partner-metadata")) {
     let has = null;
@@ -118,7 +118,7 @@ export async function runFeeBot({ connection, bot, treasury, send, configs, done
       has = await client.state.getPartnerMetadata(me);
     } catch {}
     const exists = Array.isArray(has) ? has.length > 0 : Boolean(has);
-    if (exists || (await step("Registered pump.royal as a launchpad", null, () => client.partner.createPartnerMetadata({ ...partner, feeClaimer: me, payer: me })))) {
+    if (exists || (await step("Registered CreateCrypto as a launchpad", null, () => client.partner.createPartnerMetadata({ ...partner, feeClaimer: me, payer: me })))) {
       done.add("partner-metadata");
     }
   }
@@ -301,7 +301,7 @@ export async function runFeeBotOnce(reason = "schedule") {
       return S.last;
     }
     const site = (process.env.SITE_URL || "https://fun-yellowgreen-deer-52.hostingersite.com").replace(/\/+$/, "");
-    const partner = { name: "pump.royal", website: site, logo: `${site}/logo.png` };
+    const partner = { name: "CreateCrypto", website: site, logo: `${site}/logo.png` };
     const pinned = Boolean((process.env.CURVE_CONFIG || process.env.NEXT_PUBLIC_CURVE_CONFIG || "").trim());
     let autoConfig = null;
     if (!pinned) {

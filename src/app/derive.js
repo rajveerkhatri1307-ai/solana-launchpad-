@@ -221,7 +221,7 @@ export async function enableTrading(provider, owner) {
       signature_expiry_sec: f.expirySec,
       protocol_scopes: ["trade:orderbook:option"],
       offchain_scopes: ["account_info"],
-      label: "pump.royal options",
+      label: "CreateCrypto options",
     },
     headers
   );

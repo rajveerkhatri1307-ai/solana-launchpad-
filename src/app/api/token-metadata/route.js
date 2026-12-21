@@ -66,7 +66,7 @@ export async function POST(request) {
     const telegram = httpUrl(body?.telegram);
 
     // Standard Metaplex fields plus the ones trading apps read (pump.fun-style top-level socials,
-    // createdOn = the launchpad), so names, logos, links and "launched on pump.royal" show up elsewhere.
+    // createdOn = the launchpad), so names, logos, links and "launched on CreateCrypto" show up elsewhere.
     const host = request.headers.get("x-forwarded-host") || request.headers.get("host") || "";
     const site = (process.env.SITE_URL || (host && !/^(localhost|127\.|0\.0\.0\.0)/.test(host) ? `https://${host}` : "https://fun-yellowgreen-deer-52.hostingersite.com")).replace(/\/+$/, "");
     const metadata = {

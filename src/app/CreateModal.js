@@ -200,7 +200,7 @@ export default function CreateModal({ onClose, onOpenMyCoins }) {
         body: JSON.stringify({
           name: cleanName,
           symbol: cleanSym,
-          description: description.trim() || `${cleanName} ($${cleanSym}) launched on pump.royal`,
+          description: description.trim() || `${cleanName} ($${cleanSym}) launched on CreateCrypto`,
           image: effectiveLogo,
           website: website.trim(),
           twitter: twitter.trim(),
@@ -227,7 +227,7 @@ export default function CreateModal({ onClose, onOpenMyCoins }) {
       const mintPubkey = mintKeypair.publicKey;
       const client = new DynamicBondingCurveClient(connection, "confirmed");
       // One transaction: the curve program creates the coin (name, logo, 1B supply, no mint
-      // authority, 5% reserved for pump.royal, 5% locked for the creator), charges the 0.01 SOL
+      // authority, 5% reserved for CreateCrypto, 5% locked for the creator), charges the 0.01 SOL
       // launch fee, and makes the creator's first buy (at least $1).
       const tx = await client.creator.createPoolWithFirstBuy({
         createPoolParam: {
@@ -337,7 +337,7 @@ export default function CreateModal({ onClose, onOpenMyCoins }) {
       } catch {}
       setCreatedMint(mintPubkey.toBase58());
       setTxSig(signature);
-      setLaunchInfo({ buySol: buyLamports / LAMPORTS_PER_SOL, buyUsd, extras: [royalVerified && "Royal Verified badge", kingOfHill && "King of the Hill (24h)"].filter(Boolean) });
+      setLaunchInfo({ buySol: buyLamports / LAMPORTS_PER_SOL, buyUsd, extras: [royalVerified && "Verified badge", kingOfHill && "King of the Hill (24h)"].filter(Boolean) });
       setStatusMsg("");
     } catch (err) {
       setErrorMsg(err?.message || "Transaction failed or rejected.");
@@ -369,7 +369,7 @@ export default function CreateModal({ onClose, onOpenMyCoins }) {
             <div>
               <h3 className="text-xl font-black text-white">Coin launched successfully!</h3>
               <p className="text-xs text-emerald-200/75 mt-1">
-                ${symbol.trim().toUpperCase()} is live on Solana and trading on its bonding curve right now, in Phantom, Trust and on pump.royal.
+                ${symbol.trim().toUpperCase()} is live on Solana and trading on its bonding curve right now, in Phantom, Trust and on CreateCrypto.
               </p>
             </div>
             <div className="bg-black/30 rounded-xl p-3 text-left text-[12px] space-y-1.5">
@@ -596,7 +596,7 @@ export default function CreateModal({ onClose, onOpenMyCoins }) {
               </div>
             </div>
 
-            {/* How every pump.royal coin launches (fixed settings on Meteora's bonding curve) */}
+            {/* How every CreateCrypto coin launches (fixed settings on Meteora's bonding curve) */}
             <div className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-3 space-y-2">
               <div className="text-[10px] font-bold uppercase text-emerald-200/75">How your coin launches</div>
               <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[11px] text-emerald-100/90">
@@ -608,7 +608,7 @@ export default function CreateModal({ onClose, onOpenMyCoins }) {
                 <div>Your fee share: <b className="text-white">{CREATOR_FEE_SPLIT_PCT}%</b> of trading fees</div>
               </div>
               <div className="text-[10px] text-emerald-200/55">
-                {TREASURY_SHARE_PCT}% of supply is reserved for pump.royal and released at graduation. Trading fee {TRADE_FEE_PCT}%.
+                {TREASURY_SHARE_PCT}% of supply is reserved for CreateCrypto and released at graduation. Trading fee {TRADE_FEE_PCT}%.
               </div>
             </div>
 
@@ -650,7 +650,7 @@ export default function CreateModal({ onClose, onOpenMyCoins }) {
               </div>
             </div>
 
-            {/* Optional Growth Boosts: Royal Verified Badge (+0.01 SOL) & King of the Hill (+1 SOL) */}
+            {/* Optional Growth Boosts: Verified Badge (+0.01 SOL) & King of the Hill (+1 SOL) */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <button
                 type="button"
@@ -664,7 +664,7 @@ export default function CreateModal({ onClose, onOpenMyCoins }) {
                 <div className="flex items-center gap-2">
                   <BadgeCheck className={`w-4 h-4 shrink-0 ${royalVerified ? "text-emerald-400" : "text-emerald-200/40"}`} />
                   <div>
-                    <div className="text-[11px] font-black">Royal Verified Badge</div>
+                    <div className="text-[11px] font-black">Verified Badge</div>
                     <div className="text-[9px] text-emerald-200/60">Optional • Top trust checkmark</div>
                   </div>
                 </div>

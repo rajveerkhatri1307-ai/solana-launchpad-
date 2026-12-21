@@ -1,6 +1,6 @@
 {
-  "name": "pump.royal — Solana SPL Token Creator & Market Terminal",
-  "short_name": "pump.royal",
+  "name": "CreateCrypto — Solana SPL Token Creator & Market Terminal",
+  "short_name": "CreateCrypto",
   "description": "Non-custodial Solana SPL token creator with instant authority revocation and live DexScreener market analytics.",
   "start_url": "/",
   "display": "standalone",

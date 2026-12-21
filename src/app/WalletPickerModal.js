@@ -176,7 +176,7 @@ export default function WalletPickerModal({ open, onClose }) {
             </span>
             <div>
               <h2 className="text-white font-black text-base leading-tight">Connect a wallet</h2>
-              <p className="text-[11px] text-emerald-200/60">Choose how you want to connect to pump.royal</p>
+              <p className="text-[11px] text-emerald-200/60">Choose how you want to connect to CreateCrypto</p>
             </div>
           </div>
           {ready.length + others.length > 6 && (
@@ -336,7 +336,7 @@ export default function WalletPickerModal({ open, onClose }) {
           <p className="flex items-start gap-2 text-[10px] text-emerald-200/50 leading-relaxed">
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-px" />
             <span>
-              pump.royal never sees your seed phrase or private key. Every transaction is shown in your wallet for you to approve.
+              CreateCrypto never sees your seed phrase or private key. Every transaction is shown in your wallet for you to approve.
               {!hasInstalled && !isMobile && (
                 <>
                   {" "}New to Solana?{" "}

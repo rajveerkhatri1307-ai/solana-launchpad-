@@ -1,4 +1,4 @@
-// pump.royal launch settings on Meteora's Dynamic Bonding Curve (one config, created once by
+// CreateCrypto launch settings on Meteora's Dynamic Bonding Curve (one config, created once by
 // the treasury on /admin). Every coin launched on the site follows these rules:
 //  - 1B supply, 6 decimals, no mint authority (the curve program mints everything once)
 //  - starts at a ~$1,560 market cap and graduates to a Meteora DAMM v2 pool at ~$5,000

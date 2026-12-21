@@ -272,7 +272,7 @@ export default function ProUtilityTools() {
               <img src={qrUrl} alt="QR code" className="w-28 h-28 rounded-lg bg-white" />
               <div className="space-y-1.5 min-w-0">
                 <p className="text-[10px] text-emerald-200/60 break-all">{qrText.slice(0, 120)}</p>
-                <a href={qrUrl} download="pumproyal-qr.png" className="inline-flex items-center gap-1 bg-emerald-500 hover:bg-emerald-400 text-black font-black text-[11px] px-2.5 py-1 rounded-lg">
+                <a href={qrUrl} download="createcrypto-qr.png" className="inline-flex items-center gap-1 bg-emerald-500 hover:bg-emerald-400 text-black font-black text-[11px] px-2.5 py-1 rounded-lg">
                   <Download className="w-3 h-3" /> Download PNG
                 </a>
               </div>

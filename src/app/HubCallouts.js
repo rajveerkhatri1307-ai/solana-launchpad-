@@ -159,7 +159,7 @@ export default function HubCallouts({ coins = [], onChart, wide = false }) {
       if (notified.current.has(a) || sig[0].score < 70) continue;
       notified.current.add(a);
       try {
-        new Notification(`$${coin.baseToken.symbol} called on pump.royal`, { body: sig[0].text, tag: a });
+        new Notification(`$${coin.baseToken.symbol} called on CreateCrypto`, { body: sig[0].text, tag: a });
       } catch {}
     }
   }, [auto, notify]);

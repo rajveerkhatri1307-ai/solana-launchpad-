@@ -6,7 +6,7 @@ import { CheckCircle2, XCircle, HelpCircle, ExternalLink, Users, BarChart2, Refr
 import AnalyzerChart from "./AnalyzerChart";
 import { useChartHistory } from "./useChartHistory";
 
-// Everything about a coin made on pump.royal, from real sources only: on-chain mint and pool
+// Everything about a coin made on CreateCrypto, from real sources only: on-chain mint and pool
 // (/api/verify-pool), holders and metadata (/api/analyzer), a live Jupiter buy quote (what
 // Phantom, Trust and Solflare use to swap) and real candles. Used on My Coins and after a pool
 // is created.

@@ -1,4 +1,4 @@
-// Royal AI Analyst engine: reads a coin's full Binance history, live order book and latest trades,
+// CreateCrypto AI Analyst engine: reads a coin's full Binance history, live order book and latest trades,
 // and turns them into a buy/sell plan. Every figure comes from that real data; nothing is invented.
 // History is used honestly: "what followed similar setups" is a real count with its sample size,
 // not a promise of what happens next.

@@ -8,7 +8,7 @@ import { QUICK_PROMPTS, getCopilotReply } from "./aiKnowledge";
 const STORE_KEY = "pumproyal_copilot_chat_v2";
 const GREETING = {
   role: "assistant",
-  text: "Hey, I'm **Royal**, your pump.royal copilot. I can walk you through launching a coin, setting up a Meteora pool, picking the right tools, or check any token live. What are you working on?",
+  text: "Hey, I'm **CreateCrypto AI**, your copilot. I can walk you through launching a coin, setting up a Meteora pool, picking the right tools, or check any token live. What are you working on?",
 };
 
 // ---------- tiny, safe markdown renderer (bold, italics, code, links, lists) ----------
@@ -557,7 +557,7 @@ export default function LaunchCopilot({ onOpenCreate, onNavigate, onOpenChart, s
         className="fixed bottom-16 md:bottom-4 right-4 z-40 inline-flex items-center gap-2 bg-emerald-500 hover:bg-emerald-400 text-black font-black text-xs px-4 py-2.5 rounded-full shadow-xl shadow-emerald-500/30 transition hover:scale-105"
       >
         <Bot className="w-4 h-4" />
-        <span>Ask Royal AI</span>
+        <span>Ask CreateCrypto AI</span>
         <span className="w-2 h-2 rounded-full bg-black/70 animate-pulse" />
       </button>
     );
@@ -579,7 +579,7 @@ export default function LaunchCopilot({ onOpenCreate, onNavigate, onOpenChart, s
             <span className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-[#040a07] ${live ? "bg-emerald-400" : "bg-yellow-400"}`} />
           </div>
           <div>
-            <p className="font-black text-white text-[13px] leading-none">Royal AI</p>
+            <p className="font-black text-white text-[13px] leading-none">CreateCrypto AI</p>
             <p className="text-[9.5px] text-emerald-300/70 mt-0.5">{live ? `Live AI${provider ? ` · ${provider}` : ""} · checks real on-chain data` : "Offline answers · live AI unavailable"}</p>
           </div>
         </div>

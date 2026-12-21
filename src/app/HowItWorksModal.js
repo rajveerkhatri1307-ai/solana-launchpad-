@@ -29,7 +29,7 @@ export default function HowItWorksModal({ open, onClose, onOpenCreate }) {
       <div onClick={(e) => e.stopPropagation()} className="bg-[#08130e] border border-emerald-500/50 rounded-2xl w-full max-w-lg p-5 space-y-4 shadow-2xl text-xs">
         <div className="flex items-center justify-between border-b border-emerald-900/60 pb-3">
           <h3 className="font-black text-sm text-white flex items-center gap-1.5">
-            <Rocket className="w-4 h-4 text-emerald-400" /> How pump.royal Works
+            <Rocket className="w-4 h-4 text-emerald-400" /> How CreateCrypto Works
           </h3>
           <button type="button" onClick={onClose} className="text-gray-400 hover:text-white p-1">
             <X className="w-5 h-5" />

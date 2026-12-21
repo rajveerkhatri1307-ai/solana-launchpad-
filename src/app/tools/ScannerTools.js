@@ -154,7 +154,7 @@ export default function ScannerTools() {
 
         <ToolCard n={14} icon={Link2} title="Share Links Kit" desc="Ready-to-post links for the token on Solscan, DexScreener, Birdeye and Jupiter.">
           {[
-            ["pump.royal chart", `${typeof window !== "undefined" ? window.location.origin : ""}/?coin=${cleanCa}`],
+            ["CreateCrypto chart", `${typeof window !== "undefined" ? window.location.origin : ""}/?coin=${cleanCa}`],
             ["Solscan", `https://solscan.io/token/${cleanCa}`],
             ["DexScreener", `https://dexscreener.com/solana/${cleanCa}`],
             ["Birdeye", `https://birdeye.so/token/${cleanCa}?chain=solana`],

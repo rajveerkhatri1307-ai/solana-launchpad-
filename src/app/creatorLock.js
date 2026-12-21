@@ -1,4 +1,4 @@
-// The creator's 5% of a coin launched on pump.royal. At graduation Meteora's program moves it into a
+// The creator's 5% of a coin launched on CreateCrypto. At graduation Meteora's program moves it into a
 // Jupiter Lock escrow (program LocpQgucEQHbqNABEYvBvwoxCPsSbG91A1QaQhQQqjn) whose recipient is the
 // coin's creator; our settings release all of it one second after graduation. These helpers read
 // that escrow and build the same claim lock.jup.ag sends (claim_v2), so creators claim on our site.

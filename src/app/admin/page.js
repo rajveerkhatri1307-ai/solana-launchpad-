@@ -1,6 +1,6 @@
 "use client";
 
-// Treasury admin for pump.royal bonding-curve launches.
+// Treasury admin for CreateCrypto bonding-curve launches.
 //  1. Create the launch settings (Meteora Dynamic Bonding Curve config) once, signed by the treasury.
 //  2. The fee robot (api/feeBot.js, its own wallet from Hostinger env FEE_BOT_SECRET) is the settings'
 //     fee claimer and collects trading fees, launch fees, graduation fees, pool fees and the 5% share
@@ -198,7 +198,7 @@ export default function AdminPage() {
       <div className="max-w-5xl mx-auto space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-black">pump.royal · Treasury admin</h1>
+            <h1 className="text-2xl font-black">CreateCrypto · Treasury admin</h1>
             <p className="text-xs text-gray-400">Treasury {TREASURY_ADDRESS}</p>
           </div>
           <button
@@ -425,7 +425,7 @@ function LaunchAlertsBox() {
       ) : (
         <p className="text-white/60 text-xs">
           Off. To turn it on: make a Telegram channel, create a bot with @BotFather, add the bot to the channel as an admin, then set
-          TELEGRAM_BOT_TOKEN and TELEGRAM_CHANNEL (e.g. @pumproyal_launches) in Hostinger and redeploy.
+          TELEGRAM_BOT_TOKEN and TELEGRAM_CHANNEL (e.g. @createcrypto_launches) in Hostinger and redeploy.
         </p>
       )}
     </section>

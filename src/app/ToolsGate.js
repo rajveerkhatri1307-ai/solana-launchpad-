@@ -84,7 +84,7 @@ export default function ToolsGate({ children, nav = null }) {
         new TransactionInstruction({
           programId: MEMO_PROGRAM,
           keys: [{ pubkey: wallet.publicKey, isSigner: true, isWritable: false }],
-          data: new TextEncoder().encode(`pump.royal tools pass ${activePlan.id}`),
+          data: new TextEncoder().encode(`CreateCrypto tools pass ${activePlan.id}`),
         })
       );
       const [sig] = await sendAll(connection, wallet, [tx], setStatus);

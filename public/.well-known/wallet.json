@@ -1,8 +1,8 @@
 {
-  "name": "pump.royal",
+  "name": "CreateCrypto",
   "description": "Non-custodial Solana SPL Token Creator with 0.01 SOL flat fee, free Mint & Freeze authority revocation, and instant Meteora liquidity tools.",
-  "url": "https://pumproyal.fun",
+  "url": "https://createcrypto.in",
   "icons": [
-    "https://pumproyal.fun"
+    "https://createcrypto.in"
   ]
 }  

@@ -4,7 +4,7 @@ import React, { useState } from "react";
 import { Share2, Copy, Check } from "lucide-react";
 
 export default function TrendingHashtags() {
-  const [ticker, setTicker] = useState("ROYAL");
+  const [ticker, setTicker] = useState("MOON");
   const [mint, setMint] = useState("");
   const [copied, setCopied] = useState(false);
 
@@ -16,7 +16,7 @@ export default function TrendingHashtags() {
         <Share2 className="w-4 h-4" /> 1-CLICK VIRAL X / TELEGRAM LAUNCH ANNOUNCEMENT
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mb-3">
-        <input value={ticker} onChange={(e) => setTicker(e.target.value.toUpperCase())} placeholder="Your Ticker (e.g. ROYAL)" className="bg-[#040a07] border border-emerald-900/70 rounded-xl px-4 py-2 text-white outline-none" />
+        <input value={ticker} onChange={(e) => setTicker(e.target.value.toUpperCase())} placeholder="Your Ticker (e.g. MOON)" className="bg-[#040a07] border border-emerald-900/70 rounded-xl px-4 py-2 text-white outline-none" />
         <input value={mint} onChange={(e) => setMint(e.target.value)} placeholder="Your Token Mint Address..." className="bg-[#040a07] border border-emerald-900/70 rounded-xl px-4 py-2 text-white outline-none" />
       </div>
       <pre className="bg-[#040a07] border border-emerald-900/60 rounded-xl p-3 text-emerald-100/85 whitespace-pre-wrap mb-3">{postText}</pre>

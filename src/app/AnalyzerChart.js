@@ -525,7 +525,7 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
       ctx.fillStyle = light ? "#155e75" : "#a7f3d0";
       ctx.font = `bold ${Math.round(14 * (base.width / (mainEl.current?.clientWidth || base.width)))}px ui-monospace, monospace`;
       const tfTxt = TF_LABEL[intervalSec] || `${intervalSec}s`;
-      ctx.fillText(`${title || "Chart"} · ${tfTxt} · ${fmtVal(last.close)} · ${new Date().toLocaleString()} · pump.royal`, 12, Math.round(head * 0.68));
+      ctx.fillText(`${title || "Chart"} · ${tfTxt} · ${fmtVal(last.close)} · ${new Date().toLocaleString()} · CreateCrypto`, 12, Math.round(head * 0.68));
       const a = document.createElement("a");
       a.download = `${(title || "chart").replace(/[^\w$-]+/g, "_")}-${tfTxt}.png`;
       a.href = out.toDataURL("image/png");

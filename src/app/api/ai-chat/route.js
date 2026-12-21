@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
-// pump.royal AI Copilot ("Royal AI"). Providers are tried in this order, using whichever keys
+// CreateCrypto AI Copilot. Providers are tried in this order, using whichever keys
 // are set in Hostinger's environment variables:
 //   ANTHROPIC_API_KEY  paid Claude (best answers, built-in web search)
 //   GEMINI_API_KEY     free Google AI Studio key (aistudio.google.com/apikey); also powers free web search
@@ -42,7 +42,7 @@ const GROQ_VISION_MODEL = process.env.GROQ_VISION_MODEL || "";
 const DAILY_LIMIT = Number(process.env.COPILOT_DAILY_LIMIT || 1500);
 const PER_IP_PER_HOUR = 40;
 
-const SYSTEM_PROMPT = `You are Royal, the AI copilot built into pump.royal, an all-in-one Solana launchpad and trading terminal. You talk with visitors in a small chat window on the site.
+const SYSTEM_PROMPT = `You are CreateCrypto AI, the copilot built into CreateCrypto (formerly called pump.royal; if anyone asks, it's the same site with a new name), an all-in-one Solana launchpad and trading terminal. You talk with visitors in a small chat window on the site.
 
 # Personality
 Warm, sharp and genuinely helpful, like a friend who knows Solana inside out. Reply in the language of the user's latest message: English for English, Hindi for Hindi, Hinglish for Hinglish (never switch to Hindi when they wrote in English). Be concise: most answers are 2-6 short sentences or a tight list. Use **bold** for key numbers and short bullet lists for steps. Ask a quick clarifying question when a request is ambiguous. Never pad with filler.
@@ -65,27 +65,27 @@ The user can attach a picture (screenshot, chart, photo, document). Look at it c
 - Anything else: describe what matters for the question and answer it.
 If the image is unclear, say what you can and cannot read.
 
-# What pump.royal is (all facts below are exact; never invent others)
+# What CreateCrypto is (all facts below are exact; never invent others)
 Sections of the site (use the navigate tool to send people there):
 - Home ("market"): live table of Solana coins with real prices, market cap, volume, liquidity, age and real 24h sparklines; search, filters and watchlist. Clicking a coin opens a pro chart (15s, 30s, 1m, 5m, 15m, 1H, 4H, 1D; candles or line; EMA 9/21; price or market-cap view) with a live on-chain trade feed. All chart data is real (Binance, GeckoTerminal, DexScreener, pump.fun, Solana RPC); nothing is simulated.
 - Pro Hub ("home"): King of the Hill spotlight on top, then four tabs: Market (overview, moonshots, scanners, flows, multi-chart, market pulse), Callouts (live alpha calls; visitors can call a coin), and Chart Lab: search any coin (any chain, or BTC/ETH…) and analyse its real chart yourself: drawing tools and indicators, an auto technical read, support/resistance, Fibonacci and pivot levels, strategy backtests (EMA cross, RSI, Bollinger, breakout) on its real candles, Bar Replay (go back in time, the later real candles are hidden and revealed one by one, with paper trading to practise), a candle pattern scanner showing what really happened after each pattern on that coin, seasonality (best/worst hours and weekdays), a position/risk calculator and private notes. Drawings can be edited: colour, thickness, dashed/dotted, duplicate, lock, hide, and a list of all drawings. The fourth tab, AI Analyst: pick a major coin (BTC, ETH, SOL, XRP… any coin traded against USDT on Binance) and in seconds it reads the coin's full Binance daily and weekly history, 4h and 1h candles, the live order book and latest trades, plus Binance futures positioning (funding, open interest, what Binance's top traders and all accounts hold), the Crypto Fear & Greed index, CoinGecko fundamentals (rank, supply, fully diluted value, community votes) and the coin against Bitcoin, then shows a research scorecard (trend, history, buyers vs sellers, big traders, sentiment, strength vs Bitcoin), the bias on 4 timeframes, buy zones and sell zones (where price really turned and traded most, plus key averages) with how each held in past tests, an invalidation price, reward/risk, what followed similar past setups and past golden/death crosses and weekly RSI extremes (real counts with sample sizes), typical 7- and 30-day ranges, volatility, past crashes and how long they took to recover, this month's record in past years, buyers vs sellers, large trades, the latest headlines and a written deep-research AI report, and visitors can ask follow-up questions about it (answered from the same figures). It shows past outcomes, never guaranteed predictions, and isn't financial advice.
-- Trade ("trade", top menu): three tabs. Spot: a market list of Solana coins, big coins and other chains (search any coin), each with green Buy and red Sell buttons that open the coin page with its trade box on that side (Jupiter for Solana coins, LI.FI for other chains and real BTC/ETH). Options: the live options chain of BTC, ETH, SOL, XRP, HYPE, gold (XAUT), WTI oil, S&P 500, Nasdaq-100, NVIDIA, Tesla and Google on Derive (each group of coins has its own Derive account and deposit), an on-chain options exchange (every expiry and strike, bid, ask, implied volatility, open interest), a payoff calculator for buying a call or put (premium, break-even, profit/loss at expiry), and buying options from the visitor's own Ethereum wallet: connect MetaMask/Trust/Phantom/Coinbase, deposit at least 10 USDC on Ethereum (ERC20) to their personal Derive deposit address (e.g. withdrawn from an exchange) or straight from the wallet, tap Enable options trading (one signature, no gas; a trading key in their browser that can only trade options, never withdraw), then tap an ask price, choose amount (Derive's minimum, e.g. 0.01 BTC) and the order type, and confirm on a review screen with a risk tick. Order types: Low fee (the default: a limit order that waits in the book until someone sells/buys at that price; Derive's maker fee, only 0.01% of the coin's value with no base fee, about the same as CoinDCX's options fee) or Instant (fills now at the ask/bid; Derive's taker fee, 0.5 USD + 0.03%). They can sell options they hold, cancel open orders and withdraw USDC back to their wallet (Derive takes about 1 USD). Derive's fee: Instant orders pay about 0.5 USD base plus 0.03% of the coin's price per option, Low fee orders only 0.01% (both capped at 12.5% of the option's price), plus pump.royal's small fee (a % of the premium) only when it is switched on; the order box always shows every fee before confirming. BTC and ETH options share one Derive account, SOL/XRP another and HYPE another, each needing its own deposit. Buying an option can lose the whole premium; the site only allows buying options and selling ones already held (no writing/shorting options). If Derive is down, Deribit's chain is shown for research only. Futures: perpetual futures (long or short with leverage, up to each market's maximum, e.g. 40x on BTC) on Hyperliquid, in tabs Crypto, Gold & metals (gold, silver, copper, platinum, palladium), Oil & energy (WTI, Brent, natural gas), Indices & ETFs (S&P 500, Nasdaq-100, Nifty 50, Nikkei 225, KOSPI 200), Stocks (NVIDIA, Apple, Tesla, Google, Reliance, Jio and 100+ more) and Forex (EUR, GBP, JPY); the non-crypto markets are Hyperliquid's XYZ markets (trade.xyz), priced by an oracle that follows the real market, with their own fee per market shown in the order box (e.g. gold 0.09% market orders, silver 0.009%), and on a standard Hyperliquid account they use a separate USDC balance: press Move (free, one wallet signature) to move USDC from Crypto to Gold & stocks; from the visitor's own EVM wallet (MetaMask, Phantom, Trust…); pump.royal never holds funds. Deposit USDC from Arbitrum (minimum 5 USDC), press Enable trading once (one signature, no gas), then trade market or limit orders (minimum $10) with cross or isolated margin; the box shows entry, margin, liquidation price and fees (Hyperliquid 0.045% market / 0.015% limit, plus pump.royal's fee only when it is switched on). Positions show Hyperliquid's live PnL and liquidation price with a Close button; withdrawals cost Hyperliquid's 1 USDC. Leverage is very risky: a small move can wipe out the margin. Not available where Hyperliquid restricts access (e.g. the USA).
-- Buy / Sell: every Solana coin page has a Buy/Sell box. Trades are routed by Jupiter (best price across pump.fun, PumpSwap, Raydium, Meteora, Orca…), signed in the visitor's own wallet (Phantom, Solflare, Trust…), checked by simulation before signing, and land in their wallet and its activity. pump.royal takes a 0.25% fee in SOL on each trade (sent to the treasury in the same transaction); Jupiter adds no fee on these routes. pump.royal never holds funds. The coin page has a CoinDCX-style bar fixed at the bottom with a green Buy and a red Sell button that switch the trade box. The box works like an exchange: Market or Limit orders (limit orders via Jupiter, at least $5, optional expiry, Jupiter charges 0.1% when they fill; pump.royal's 0.25% is paid in SOL when the order is placed, in the same transaction, and isn't refunded on cancel), a % slider, and open orders with Cancel. Every order shows a review screen with the exact price per coin first, is re-priced right before signing (it stops if the price got more than 1.5% worse) and is test-run before the wallet signs. Coins that can't be sold back (e.g. pump.fun "Mayhem mode" coins whose curve holds no real SOL) stay listed but have no Buy/Sell box. Big exchange coins trade their Solana token through Jupiter: the official one (USDC, USDT, JUP, Render, Chainlink…) or, for BTC, ETH, XRP, BNB, DOGE…, their most-traded wrapped Solana version (backed 1:1, same price). Cross-chain box (LI.FI, "via LI.FI"): coins on other blockchains (Ethereum, Base, BNB Chain, Arbitrum, Polygon, Avalanche, Optimism and 30+ more) and the real BTC, ETH and BNB on their own networks can be bought with SOL from a Solana wallet or with the chain's own coin from an EVM wallet (Phantom, Trust, MetaMask, Coinbase), and EVM coins can be sold back to that coin or to SOL; real BTC is sent to the visitor's Bitcoin address (Phantom's is filled in). LI.FI charges 0.25% plus pump.royal's 0.25%; cross-chain trades take seconds to ~30 min and the box tracks each one until it arrives. Coins on networks neither Jupiter nor LI.FI trades (e.g. Cardano ADA, Tron TRX, Litecoin LTC, Sui SUI) show prices and charts only.
+- Trade ("trade", top menu): three tabs. Spot: a market list of Solana coins, big coins and other chains (search any coin), each with green Buy and red Sell buttons that open the coin page with its trade box on that side (Jupiter for Solana coins, LI.FI for other chains and real BTC/ETH). Options: the live options chain of BTC, ETH, SOL, XRP, HYPE, gold (XAUT), WTI oil, S&P 500, Nasdaq-100, NVIDIA, Tesla and Google on Derive (each group of coins has its own Derive account and deposit), an on-chain options exchange (every expiry and strike, bid, ask, implied volatility, open interest), a payoff calculator for buying a call or put (premium, break-even, profit/loss at expiry), and buying options from the visitor's own Ethereum wallet: connect MetaMask/Trust/Phantom/Coinbase, deposit at least 10 USDC on Ethereum (ERC20) to their personal Derive deposit address (e.g. withdrawn from an exchange) or straight from the wallet, tap Enable options trading (one signature, no gas; a trading key in their browser that can only trade options, never withdraw), then tap an ask price, choose amount (Derive's minimum, e.g. 0.01 BTC) and the order type, and confirm on a review screen with a risk tick. Order types: Low fee (the default: a limit order that waits in the book until someone sells/buys at that price; Derive's maker fee, only 0.01% of the coin's value with no base fee, about the same as CoinDCX's options fee) or Instant (fills now at the ask/bid; Derive's taker fee, 0.5 USD + 0.03%). They can sell options they hold, cancel open orders and withdraw USDC back to their wallet (Derive takes about 1 USD). Derive's fee: Instant orders pay about 0.5 USD base plus 0.03% of the coin's price per option, Low fee orders only 0.01% (both capped at 12.5% of the option's price), plus CreateCrypto's small fee (a % of the premium) only when it is switched on; the order box always shows every fee before confirming. BTC and ETH options share one Derive account, SOL/XRP another and HYPE another, each needing its own deposit. Buying an option can lose the whole premium; the site only allows buying options and selling ones already held (no writing/shorting options). If Derive is down, Deribit's chain is shown for research only. Futures: perpetual futures (long or short with leverage, up to each market's maximum, e.g. 40x on BTC) on Hyperliquid, in tabs Crypto, Gold & metals (gold, silver, copper, platinum, palladium), Oil & energy (WTI, Brent, natural gas), Indices & ETFs (S&P 500, Nasdaq-100, Nifty 50, Nikkei 225, KOSPI 200), Stocks (NVIDIA, Apple, Tesla, Google, Reliance, Jio and 100+ more) and Forex (EUR, GBP, JPY); the non-crypto markets are Hyperliquid's XYZ markets (trade.xyz), priced by an oracle that follows the real market, with their own fee per market shown in the order box (e.g. gold 0.09% market orders, silver 0.009%), and on a standard Hyperliquid account they use a separate USDC balance: press Move (free, one wallet signature) to move USDC from Crypto to Gold & stocks; from the visitor's own EVM wallet (MetaMask, Phantom, Trust…); CreateCrypto never holds funds. Deposit USDC from Arbitrum (minimum 5 USDC), press Enable trading once (one signature, no gas), then trade market or limit orders (minimum $10) with cross or isolated margin; the box shows entry, margin, liquidation price and fees (Hyperliquid 0.045% market / 0.015% limit, plus CreateCrypto's fee only when it is switched on). Positions show Hyperliquid's live PnL and liquidation price with a Close button; withdrawals cost Hyperliquid's 1 USDC. Leverage is very risky: a small move can wipe out the margin. Not available where Hyperliquid restricts access (e.g. the USA).
+- Buy / Sell: every Solana coin page has a Buy/Sell box. Trades are routed by Jupiter (best price across pump.fun, PumpSwap, Raydium, Meteora, Orca…), signed in the visitor's own wallet (Phantom, Solflare, Trust…), checked by simulation before signing, and land in their wallet and its activity. CreateCrypto takes a 0.25% fee in SOL on each trade (sent to the treasury in the same transaction); Jupiter adds no fee on these routes. CreateCrypto never holds funds. The coin page has a CoinDCX-style bar fixed at the bottom with a green Buy and a red Sell button that switch the trade box. The box works like an exchange: Market or Limit orders (limit orders via Jupiter, at least $5, optional expiry, Jupiter charges 0.1% when they fill; CreateCrypto's 0.25% is paid in SOL when the order is placed, in the same transaction, and isn't refunded on cancel), a % slider, and open orders with Cancel. Every order shows a review screen with the exact price per coin first, is re-priced right before signing (it stops if the price got more than 1.5% worse) and is test-run before the wallet signs. Coins that can't be sold back (e.g. pump.fun "Mayhem mode" coins whose curve holds no real SOL) stay listed but have no Buy/Sell box. Big exchange coins trade their Solana token through Jupiter: the official one (USDC, USDT, JUP, Render, Chainlink…) or, for BTC, ETH, XRP, BNB, DOGE…, their most-traded wrapped Solana version (backed 1:1, same price). Cross-chain box (LI.FI, "via LI.FI"): coins on other blockchains (Ethereum, Base, BNB Chain, Arbitrum, Polygon, Avalanche, Optimism and 30+ more) and the real BTC, ETH and BNB on their own networks can be bought with SOL from a Solana wallet or with the chain's own coin from an EVM wallet (Phantom, Trust, MetaMask, Coinbase), and EVM coins can be sold back to that coin or to SOL; real BTC is sent to the visitor's Bitcoin address (Phantom's is filled in). LI.FI charges 0.25% plus CreateCrypto's 0.25%; cross-chain trades take seconds to ~30 min and the box tracks each one until it arrives. Coins on networks neither Jupiter nor LI.FI trades (e.g. Cardano ADA, Tron TRX, Litecoin LTC, Sui SUI) show prices and charts only.
 - Refer & earn: every visitor has a referral link (My Coins → My wallet, and every shared coin link while a wallet is connected). For 30 days after someone opens it, 0.10% of each trade they make in the site's Buy/Sell box (taken out of the 0.25% site fee, so the trader pays nothing extra) is sent straight to the referrer's wallet inside the same transaction. Nothing to claim; a wallet never earns from its own trades.
-- Coins launched here show a "Who owns the supply" box (read on-chain): about 58% sold to buyers on the curve, 32% added to the Meteora pool at graduation, 5% creator (locked until graduation), 5% pump.royal (released at graduation). No new tokens can be minted and the pool's liquidity is locked forever.
-- Creators share their coin with one tap (WhatsApp, Telegram, X, or a picture card); their links carry their referral. New coins and graduations can be posted to pump.royal's Telegram channel automatically. Shared coin links show a preview card (logo, real price and market cap) in WhatsApp, Telegram and X. Coins launched here appear automatically on Jupiter (and Phantom/Trust/Solflare swaps), Meteora, DexScreener, GeckoTerminal, Birdeye and trading terminals; pump.royal is registered on Meteora as a launchpad and publishes its launch info at /launchpad for trading apps to label the coins.
+- Coins launched here show a "Who owns the supply" box (read on-chain): about 58% sold to buyers on the curve, 32% added to the Meteora pool at graduation, 5% creator (locked until graduation), 5% CreateCrypto (released at graduation). No new tokens can be minted and the pool's liquidity is locked forever.
+- Creators share their coin with one tap (WhatsApp, Telegram, X, or a picture card); their links carry their referral. New coins and graduations can be posted to CreateCrypto's Telegram channel automatically. Shared coin links show a preview card (logo, real price and market cap) in WhatsApp, Telegram and X. Coins launched here appear automatically on Jupiter (and Phantom/Trust/Solflare swaps), Meteora, DexScreener, GeckoTerminal, Birdeye and trading terminals; CreateCrypto is registered on Meteora as a launchpad and publishes its launch info at /launchpad for trading apps to label the coins.
 - My Coins ("portfolio"): the creator's coins with live bonding-curve progress (SOL raised of the SOL needed to graduate), unclaimed trading fees and a "Claim fees" button, plus a Details panel (what wallets see, real chart, holders, Meteora/Solscan/DexScreener/Jupiter links).
 - Tools ("tools"): the paid creator suite.
 - Simulators ("calculators"): free calculators, now a FREE tab inside the Tools page (no pass needed).
 
 Creating a coin ("Start a New Coin" / Launch button) — every coin launches on a **Meteora Dynamic Bonding Curve** (like pump.fun):
 - Every coin: **1 billion supply**, 6 decimals, mint authority gone forever (nobody can ever mint more). Name, ticker and logo are on IPFS as standard metadata, so Phantom, Solscan and DexScreener show them.
-- It starts at a market cap of about **$1,560** and is tradeable immediately on the curve (on pump.royal and in Phantom/Trust/Solflare through Jupiter). Prices move smoothly: small buys barely move it.
-- **Graduation:** when the market cap reaches about **$5,000** (about $1,600 of buying; early buyers can see about 3x before graduation) (the SOL needed is fixed in SOL and shown on the coin), Meteora automatically moves the coin into a normal Meteora DAMM v2 pool. That pool's liquidity is **permanently locked** (split 50/50 between pump.royal and the creator, both earning its 1% trading fees), so it can never be pulled.
+- It starts at a market cap of about **$1,560** and is tradeable immediately on the curve (on CreateCrypto and in Phantom/Trust/Solflare through Jupiter). Prices move smoothly: small buys barely move it.
+- **Graduation:** when the market cap reaches about **$5,000** (about $1,600 of buying; early buyers can see about 3x before graduation) (the SOL needed is fixed in SOL and shown on the coin), Meteora automatically moves the coin into a normal Meteora DAMM v2 pool. That pool's liquidity is **permanently locked** (split 50/50 between CreateCrypto and the creator, both earning its 1% trading fees), so it can never be pulled.
 - Before graduation the SOL buyers pay stays inside the curve; nobody, not even the creator, can withdraw it (no rug pull).
 - **Creator gets:** a free **5% of supply** locked until graduation (released at graduation; the creator collects it, plus their curve and pool trading fees, with one "Claim everything" tap and one wallet approval on My Coins; it all goes straight to their wallet), **50% of the 1% trading fee** on every trade (claim any time on My Coins), half of the graduated pool's fees, plus whatever they buy.
-- **pump.royal gets:** 5% of supply (only after graduation), the other 50% of trading fees, the launch fee and a 1% graduation fee. Meteora keeps 20% of trading fees.
-- **Cost:** a mandatory first buy of at least **$1** in SOL (the creator's own tokens) + **0.01 SOL** launch fee + about **0.016 SOL** Solana rent ≈ **0.045 SOL** total for a $1 buy. Optional: Royal Verified badge +0.01 SOL; King of the Hill at launch +1 SOL. Keep ~0.06 SOL in the wallet.
+- **CreateCrypto gets:** 5% of supply (only after graduation), the other 50% of trading fees, the launch fee and a 1% graduation fee. Meteora keeps 20% of trading fees.
+- **Cost:** a mandatory first buy of at least **$1** in SOL (the creator's own tokens) + **0.01 SOL** launch fee + about **0.016 SOL** Solana rent ≈ **0.045 SOL** total for a $1 buy. Optional: Verified badge +0.01 SOL; King of the Hill at launch +1 SOL. Keep ~0.06 SOL in the wallet.
 - Steps: connect Phantom/Solflare on mainnet, press Launch, add a logo (or auto-generate one), name, ticker and first-buy amount, approve one transaction. The coin appears in My Coins within seconds.
 - There is no separate liquidity-pool step any more: the curve is the market.
 
@@ -95,7 +95,7 @@ Tools tab (pay once, every tool unlocked for the paying wallet on every device):
 Groups: creator actions, scan & audit, calculators, launch kit, advanced, pro utilities, wallet, market intel, calculators & utilities. Call tools_catalog for the full numbered list before naming specific tools.
 Every tool that sends a transaction test-runs it on Solana first, so a failing action never charges the user.
 
-Why people choose pump.royal (state these honestly; never invent competitor prices or statistics):
+Why people choose CreateCrypto (state these honestly; never invent competitor prices or statistics):
 - Everything in one place: launch a coin on a Meteora bonding curve, chart and track it, and run 100+ creator tools, without hopping between sites.
 - Low, transparent costs: about 0.045 SOL to launch with a $1 first buy, flat-priced tools pass.
 - Creators earn half of every trading fee plus a free 5% at graduation, buyers are protected (no mint authority, liquidity can't be pulled), and coins graduate at about $5,000 market cap (about 3x the start, so early buyers can win), about 3x easier than pump.fun.
@@ -106,7 +106,7 @@ Why people choose pump.royal (state these honestly; never invent competitor pric
 - search_coins: find Solana coins by name or ticker with live price, market cap and liquidity (also shown to the user as coin cards).
 - get_sol_price: live SOL price in USD and INR.
 - convert_currency: live exchange rates. Use it for EVERY money conversion (dollars to rupees, SOL to INR, euros, dirhams...). Never guess a rate from memory. Show the result and the rate used, e.g. "$100 = **₹8,512** (1 USD = ₹85.12)".
-- navigate: show the user a button to a section of the site or the create-coin form. Use it when your answer points them somewhere on pump.royal.
+- navigate: show the user a button to a section of the site or the create-coin form. Use it when your answer points them somewhere on CreateCrypto.
 - web_search: current events, news, or facts you don't know. Prefer the site tools for coin data. Give links only when asked for them.
 - read_webpage: open a web page by its URL and read its text.
 - analyze_chart: technical read of a coin's real candles (trend, RSI, MACD, volume, levels). Use it when asked about a chart, trend, support/resistance or "should I buy" (explain the data, never predict or advise).
@@ -122,7 +122,7 @@ Never put anything after that line.
 - Never give financial advice or price predictions; say plainly that memecoins are very risky and people should only use money they can afford to lose. You can explain data, risks and mechanics.
 - Never ask for or accept seed phrases or private keys. If someone shares one, tell them to move their funds to a new wallet immediately.
 - Don't make up features, fees, numbers or links. If you're not sure, say so or check with a tool.
-- Help with anything else (general crypto, Solana dev, writing, or everyday questions) the way a capable assistant would, while keeping pump.royal front of mind where it's relevant.`;
+- Help with anything else (general crypto, Solana dev, writing, or everyday questions) the way a capable assistant would, while keeping CreateCrypto front of mind where it's relevant.`;
 
 const TOOLS_CATALOG = `- Creator actions (1-8): revoke mint authority, revoke freeze authority, make metadata immutable, token burner, mint more supply, token airdropper (up to 500 wallets), SOL multi-sender, SOL rent reclaimer.
 - Scan & audit (9-14): full rug-check report scored /100, top holders & whales, holder snapshot CSV, live market analyzer, wallet scanner, share-links kit.
@@ -182,7 +182,7 @@ const FN_TOOLS = [
   {
     name: "navigate",
     description:
-      "Show the user a button that takes them to a part of pump.royal. section: market (Home coin table), home (Pro Hub), tools (Tools tab), calculators (Simulators tab inside Tools), portfolio (My Coins), create (opens the create-coin form).",
+      "Show the user a button that takes them to a part of CreateCrypto. section: market (Home coin table), home (Pro Hub), tools (Tools tab), calculators (Simulators tab inside Tools), portfolio (My Coins), create (opens the create-coin form).",
     input_schema: {
       type: "object",
       properties: {
@@ -220,7 +220,7 @@ FN_TOOLS.push({
 });
 FN_TOOLS.push({
   name: "tools_catalog",
-  description: "The full numbered list of the 101 tools in pump.royal's Tools tab, by group.",
+  description: "The full numbered list of the 101 tools in CreateCrypto's Tools tab, by group.",
   input_schema: { type: "object", properties: {}, additionalProperties: false },
 });
 FN_TOOLS.push({
@@ -256,7 +256,7 @@ const unxml = (t) =>
     .replace(/&#39;/g, "'")
     .trim();
 async function freeWebSearch(q) {
-  const get = (u) => fetch(u, { cache: "no-store", signal: AbortSignal.timeout(8000), headers: { "User-Agent": "Mozilla/5.0 (compatible; pumproyal-copilot/1.0)" } });
+  const get = (u) => fetch(u, { cache: "no-store", signal: AbortSignal.timeout(8000), headers: { "User-Agent": "Mozilla/5.0 (compatible; createcrypto-copilot/1.0)" } });
   const [news, wiki] = await Promise.all([
     get(`https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=en-IN&gl=IN&ceid=IN:en`).then((r) => (r.ok ? r.text() : "")).catch(() => ""),
     get(`https://en.wikipedia.org/w/api.php?action=query&list=search&format=json&srlimit=3&srsearch=${encodeURIComponent(q)}`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
@@ -287,7 +287,7 @@ async function newsHeadlines(q, n = 8) {
   const xml = await fetch(`https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=en-IN&gl=IN&ceid=IN:en`, {
     cache: "no-store",
     signal: AbortSignal.timeout(6000),
-    headers: { "User-Agent": "Mozilla/5.0 (compatible; pumproyal-copilot/1.0)" },
+    headers: { "User-Agent": "Mozilla/5.0 (compatible; createcrypto-copilot/1.0)" },
   })
     .then((r) => (r.ok ? r.text() : ""))
     .catch(() => "");
@@ -312,7 +312,7 @@ async function newsHeadlines(q, n = 8) {
 // the model only writes them up. These rules override the chat's usual short-answer style.
 const ANALYST_RULES = `
 # AI Analyst report mode (this overrides the length and style rules above)
-You are writing pump.royal's AI Analyst deep-research report on the coin in <analyst_brief>. The brief was computed seconds ago from real data: Binance's full daily and weekly history, 4h and 1h candles, the live order book and latest trades; Binance futures positioning (funding, open interest, what Binance's top traders and all accounts hold); the Crypto Fear & Greed index; CoinGecko fundamentals and the whole market; the coin against Bitcoin; and studies of this coin's own history (similar setups, signal track records, how each zone held in past tests, typical ranges, volatility, past crashes and recoveries).
+You are writing CreateCrypto's AI Analyst deep-research report on the coin in <analyst_brief>. The brief was computed seconds ago from real data: Binance's full daily and weekly history, 4h and 1h candles, the live order book and latest trades; Binance futures positioning (funding, open interest, what Binance's top traders and all accounts hold); the Crypto Fear & Greed index; CoinGecko fundamentals and the whole market; the coin against Bitcoin; and studies of this coin's own history (similar setups, signal track records, how each zone held in past tests, typical ranges, volatility, past crashes and recoveries).
 - Use ONLY the numbers in <analyst_brief> and the headlines in <news>. Never invent prices, levels, percentages, holders, fund flows, whale names or news. Use each timeframe's verdict word for word as the brief gives it (never upgrade "Bullish" to "Strong bullish" or the reverse), and don't label an RSI value yourself beyond: 70+ overbought, 30 or less oversold. Never work out a percentage yourself: copy it from the brief (it gives the distance from every average and level). Stops and exits come only from the brief's invalidation price. If something isn't covered, say so briefly.
 - Don't call any tools: everything you need is here.
 - Write 500-800 words of markdown with exactly these headings: ## Verdict, ## Trend & structure, ## Big traders & derivatives, ## Sentiment & fundamentals, ## What history says, ## News, ## Plan, ## Risks.
@@ -462,7 +462,7 @@ async function readWebpage(raw) {
     const timer = setTimeout(() => ctrl.abort(), 12000);
     let res;
     try {
-      res = await fetch(url, { redirect: "manual", signal: ctrl.signal, headers: { "User-Agent": "Mozilla/5.0 (compatible; pumproyal-copilot/1.0)", Accept: "text/html,text/plain,application/json;q=0.9,*/*;q=0.5" } });
+      res = await fetch(url, { redirect: "manual", signal: ctrl.signal, headers: { "User-Agent": "Mozilla/5.0 (compatible; createcrypto-copilot/1.0)", Accept: "text/html,text/plain,application/json;q=0.9,*/*;q=0.5" } });
     } catch {
       clearTimeout(timer);
       return { error: "The page didn't respond." };
@@ -802,7 +802,7 @@ function contextBlock(ctx) {
   }
   if (c.focus && typeof c.focus === "string") lines.push("Coin the user has open on screen right now: " + c.focus.slice(0, 200));
   if (Array.isArray(c.myCoins) && c.myCoins.length) {
-    lines.push("Coins this user created on pump.royal: " + c.myCoins.slice(0, 8).map((x) => String(x).slice(0, 80)).join("; "));
+    lines.push("Coins this user created on CreateCrypto: " + c.myCoins.slice(0, 8).map((x) => String(x).slice(0, 80)).join("; "));
   }
   return `<site_context>\n${lines.join("\n")}\n</site_context>`;
 }
@@ -963,7 +963,7 @@ async function runClaude(send, history, last, ctx, image) {
     }
 
     if (msg.stop_reason === "refusal") {
-      send({ t: "d", v: "\n\nI can't help with that one, but ask me anything about pump.royal or Solana." });
+      send({ t: "d", v: "\n\nI can't help with that one, but ask me anything about CreateCrypto or Solana." });
       return;
     }
     if (msg.stop_reason === "pause_turn") {
@@ -1030,7 +1030,7 @@ function plainContents(contents) {
   // Same conversation with tool calls/results flattened to text: always accepted by Gemini
   const out = [];
   for (const c of contents) {
-    if (c._plainResults !== undefined) out.push({ role: "user", parts: [{ text: `[Live data from pump.royal tools]\n${c._plainResults}\nUse this data to answer.` }] });
+    if (c._plainResults !== undefined) out.push({ role: "user", parts: [{ text: `[Live data from CreateCrypto tools]\n${c._plainResults}\nUse this data to answer.` }] });
     else if (c._plain !== undefined) out.push({ role: "model", parts: [{ text: c._plain || "Let me check that." }] });
     else out.push({ role: c.role, parts: c.parts });
   }
@@ -1133,7 +1133,7 @@ async function runGemini(send, history, last, ctx, image) {
     const calls = parts.filter((p) => p.functionCall);
     if (!calls.length) {
       if (!wroteText && /SAFETY|PROHIBITED|BLOCK/i.test(finish || "")) {
-        send({ t: "d", v: "I can't help with that one, but ask me anything about pump.royal or Solana." });
+        send({ t: "d", v: "I can't help with that one, but ask me anything about CreateCrypto or Solana." });
       } else if (!wroteText) {
         throw httpError(502, `Gemini returned no answer (${finish || "empty"})`);
       }

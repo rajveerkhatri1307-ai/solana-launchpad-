@@ -88,7 +88,7 @@ export default function TradeSpot({ coins = [], onChart }) {
       <div className="flex items-start gap-2 text-[11px] text-emerald-100/60 px-1">
         <ShieldCheck className="w-3.5 h-3.5 text-emerald-300 shrink-0 mt-0.5" />
         <span>
-          Spot trades run from your own wallet: Solana coins through Jupiter (pump.royal fee 0.25%), other chains and real BTC/ETH through LI.FI.
+          Spot trades run from your own wallet: Solana coins through Jupiter (CreateCrypto fee 0.25%), other chains and real BTC/ETH through LI.FI.
           Every trade is test-run before your wallet signs, and you see the exact price first.
         </span>
       </div>

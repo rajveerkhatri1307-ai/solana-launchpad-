@@ -466,7 +466,7 @@ export default function HubFutures() {
         <ShieldAlert className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
         <span>
           Futures with leverage are high risk: a small move against you can wipe out your whole margin. Trades run on Hyperliquid from your own wallet;
-          pump.royal never holds your funds. Not available where Hyperliquid restricts access (e.g. the USA). Not financial advice.
+          CreateCrypto never holds your funds. Not available where Hyperliquid restricts access (e.g. the USA). Not financial advice.
         </span>
       </div>
 
@@ -670,7 +670,7 @@ export default function HubFutures() {
                   <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-2.5 space-y-1.5">
                     <p className="text-[11.5px] text-emerald-100/80">
                       One-time setup: your wallet approves a trading key kept in this browser (it can place and cancel orders, never withdraw)
-                      {ready.feeOn ? ` and pump.royal's ${HL_FEE_PCT}% fee` : ""}. {ready.feeOn ? "Two signatures, no gas." : "One signature, no gas."}
+                      {ready.feeOn ? ` and CreateCrypto's ${HL_FEE_PCT}% fee` : ""}. {ready.feeOn ? "Two signatures, no gas." : "One signature, no gas."}
                     </p>
                     <button type="button" disabled={busy === "enable"} onClick={enable} className="w-full inline-flex items-center justify-center gap-1.5 bg-emerald-500 hover:bg-emerald-400 text-black rounded-lg py-2 text-xs font-black disabled:opacity-50">
                       {busy === "enable" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Zap className="w-3.5 h-3.5" />} Enable trading
@@ -792,7 +792,7 @@ export default function HubFutures() {
             <li>Leverage multiplies both gains and losses. At the liquidation price your margin is gone.</li>
             <li>Funding is paid every hour between longs and shorts (shown above).</li>
             <li>
-              Fees: Hyperliquid {+(HL_TAKER_PCT * (market?.feeMult || 1)).toFixed(4)}% (market) / {+(HL_MAKER_PCT * (market?.feeMult || 1)).toFixed(4)}% (limit) for this market{HL_FEE_ON ? ` + pump.royal ${HL_FEE_PCT}%` : ""} of the position size, per trade.
+              Fees: Hyperliquid {+(HL_TAKER_PCT * (market?.feeMult || 1)).toFixed(4)}% (market) / {+(HL_MAKER_PCT * (market?.feeMult || 1)).toFixed(4)}% (limit) for this market{HL_FEE_ON ? ` + CreateCrypto ${HL_FEE_PCT}%` : ""} of the position size, per trade.
             </li>
             <li>Gold, silver, oil, indices, stocks and forex are Hyperliquid's XYZ markets (run by trade.xyz): prices follow the real market through an oracle, and some trade only with isolated margin. Outside the real market's hours their price can move less or gap.</li>
           </ul>

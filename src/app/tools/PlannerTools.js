@@ -104,9 +104,9 @@ export default function PlannerTools() {
           <p className="text-[10px] text-emerald-200/50">Uses the supply and % from tool 17.</p>
         </ToolCard>
 
-        <ToolCard n={21} icon={DollarSign} title="Total Launch Budget" desc="SOL to launch a coin on pump.royal's bonding curve.">
+        <ToolCard n={21} icon={DollarSign} title="Total Launch Budget" desc="SOL to launch a coin on CreateCrypto's bonding curve.">
           <div className="flex flex-wrap gap-3 text-[11px]">
-            <label className="inline-flex items-center gap-1"><input type="checkbox" checked={verified} onChange={(e) => setVerified(e.target.checked)} /> Royal Verified (+0.01)</label>
+            <label className="inline-flex items-center gap-1"><input type="checkbox" checked={verified} onChange={(e) => setVerified(e.target.checked)} /> Verified badge (+0.01)</label>
             <label className="inline-flex items-center gap-1">First buy $<input className="w-16 bg-black/40 border border-white/10 rounded px-1" value={firstBuy} onChange={(e) => setFirstBuy(e.target.value)} /> (min $1)</label>
           </div>
           <div className="bg-[#040a07] rounded-lg p-2 text-[11px] space-y-0.5">

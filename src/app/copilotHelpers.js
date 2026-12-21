@@ -1,5 +1,5 @@
 export const PROMPTS = [
-  "Why is pump.royal best?",
+  "Why is CreateCrypto best?",
   "Generate viral coin + tweet",
   "How does 0.01 SOL launch work?",
   "Explain all free tools",
@@ -21,10 +21,10 @@ export function smartFallback(q) {
       { n: "Quantum Pepe", t: "$QPEPE", l: "Next-gen Solana frog with 100% revoked authorities & instant wallet ownership." },
     ];
     const x = list.at(Math.floor(Math.random() * list.length));
-    return `✨ Viral Coin Idea:\n• Name: ${x.n} (${x.t})\n• Story: ${x.l}\n• Tweet: "Just launched ${x.t} (${x.n}) on @pumproyal — 1B supply, Mint & Freeze 100% revoked! 🚀"`;
+    return `✨ Viral Coin Idea:\n• Name: ${x.n} (${x.t})\n• Story: ${x.l}\n• Tweet: "Just launched ${x.t} (${x.n}) on @createcrypto — 1B supply, Mint & Freeze 100% revoked! 🚀"`;
   }
   if (low.includes("best") || low.includes("why")) {
-    return "🏆 Why pump.royal Beats Everyone:\n• Just 0.01 SOL flat fee (10x–30x cheaper than competitors)\n• 100% of 1B supply goes straight to YOUR wallet (no bonding-curve sniper bots)\n• Free Mint & Freeze revoke + permanent IPFS logo + pro market charts";
+    return "🏆 Why CreateCrypto Beats Everyone:\n• Just 0.01 SOL flat fee (10x–30x cheaper than competitors)\n• 100% of 1B supply goes straight to YOUR wallet (no bonding-curve sniper bots)\n• Free Mint & Freeze revoke + permanent IPFS logo + pro market charts";
   }
-  return `💡 Here is how pump.royal helps with "${q}":\n• Mint your own 1B-supply Solana coin in 10s for 0.01 SOL\n• Manage your tokens in 'My Coins' & use free Burn, Airdrop, Safety Scanner & SOL Rent Reclaimer tools\n• Claim the 24-hour 'King of the Hill' spotlight for 0.25 SOL`;
+  return `💡 Here is how CreateCrypto helps with "${q}":\n• Mint your own 1B-supply Solana coin in 10s for 0.01 SOL\n• Manage your tokens in 'My Coins' & use free Burn, Airdrop, Safety Scanner & SOL Rent Reclaimer tools\n• Claim the 24-hour 'King of the Hill' spotlight for 0.25 SOL`;
 }

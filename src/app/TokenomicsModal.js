@@ -4,8 +4,8 @@ import React, { useState } from "react";
 import { X, PieChart, Copy, Check, Rocket } from "lucide-react";
 
 export default function TokenomicsModal({ open, onClose, onOpenCreate }) {
-  const [name, setName] = useState("Royal Coin");
-  const [ticker, setTicker] = useState("ROYAL");
+  const [name, setName] = useState("Moon Coin");
+  const [ticker, setTicker] = useState("MOON");
   const [lpPct, setLpPct] = useState(90);
   const [airdropPct, setAirdropPct] = useState(5);
   const [copied, setCopied] = useState(false);
@@ -23,7 +23,7 @@ export default function TokenomicsModal({ open, onClose, onOpenCreate }) {
     `• Community Airdrop (${airdropPct}%): ${fmt(airdropPct)}\n` +
     `• Ecosystem & Marketing (${teamPct}%): ${fmt(teamPct)}\n` +
     `• Security: Mint & Freeze Authorities 100% Revoked\n` +
-    `• Minted on pump.royal`;
+    `• Minted on CreateCrypto`;
 
   const copySheet = () => {
     navigator.clipboard.writeText(summaryText);

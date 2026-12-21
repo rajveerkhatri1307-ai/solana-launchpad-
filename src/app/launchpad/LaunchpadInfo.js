@@ -17,16 +17,16 @@ export default function LaunchpadInfo() {
   return (
     <main className="max-w-4xl mx-auto px-4 py-10 text-sm text-zinc-200">
       <div className="flex items-center gap-3 mb-2">
-        <img src="/logo.png" alt="pump.royal" width={44} height={44} className="rounded-xl" />
-        <h1 className="text-2xl font-bold text-white">pump.royal launchpad</h1>
+        <img src="/logo.png" alt="CreateCrypto" width={44} height={44} className="rounded-xl" />
+        <h1 className="text-2xl font-bold text-white">CreateCrypto launchpad</h1>
       </div>
       <p className="text-zinc-400 mb-6">
-        Every coin launched on pump.royal is a Meteora Dynamic Bonding Curve pool created with the config below, and graduates
+        Every coin launched on CreateCrypto is a Meteora Dynamic Bonding Curve pool created with the config below, and graduates
         to a Meteora DAMM v2 pool. Trading apps and trackers can use these addresses (or the JSON feed) to label the coins as
-        pump.royal.
+        CreateCrypto.
       </p>
       <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-4 mb-6">
-        <Row k="Name" v="pump.royal" />
+        <Row k="Name" v="CreateCrypto" />
         <Row k="Website" v={d?.website} />
         <Row k="Logo" v={d?.logo} />
         <Row k="Mechanism" v="Meteora Dynamic Bonding Curve → DAMM v2" />

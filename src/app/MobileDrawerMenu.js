@@ -22,7 +22,7 @@ export default function MobileDrawerMenu({ onOpenCreate, onOpenBurn, setSection 
           <div className="w-72 bg-[#07150f] border-l border-emerald-800/60 p-5 flex flex-col justify-between h-full">
             <div className="space-y-3 text-xs">
               <div className="flex items-center justify-between border-b border-emerald-900/60 pb-3">
-                <span className="font-black text-emerald-400 text-sm">pump.royal Menu</span>
+                <span className="font-black text-emerald-400 text-sm">CreateCrypto Menu</span>
                 <button onClick={() => setOpen(false)} className="text-gray-400"><X className="w-5 h-5" /></button>
               </div>
               <button onClick={() => { setOpen(false); onOpenCreate(); }} className="w-full flex items-center gap-2 bg-emerald-500 text-black font-black p-3 rounded-xl">

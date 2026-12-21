@@ -9,7 +9,7 @@ import { refLink, REF_SHARE_BPS } from "./referral";
 import { makeShareCard } from "./shareCard";
 import { CREATOR_SHARE_PCT, GRADUATION_MCAP_USD } from "./curveSettings";
 
-// A full page for one coin launched on pump.royal (My Coins → ?mycoin=<mint>). Every figure is
+// A full page for one coin launched on CreateCrypto (My Coins → ?mycoin=<mint>). Every figure is
 // read on-chain (/api/curve: curve or graduated-pool price, SOL behind it, fees) or from the
 // coin's real trades; nothing is estimated.
 
@@ -76,7 +76,7 @@ export default function MyCoinPage({ coin, cv, solUsd, held, isCreator, onBack, 
     setTimeout(() => setCopied(""), 1500);
   };
 
-  const shareText = `${coin.name || "My coin"} ($${coin.symbol || ""}) is live on pump.royal${mcapUsd > 0 ? ` at a ${mcapUsd >= 1000 ? `$${(mcapUsd / 1000).toFixed(1)}K` : `$${Math.round(mcapUsd)}`} market cap` : ""}. Buy it here:`;
+  const shareText = `${coin.name || "My coin"} ($${coin.symbol || ""}) is live on CreateCrypto${mcapUsd > 0 ? ` at a ${mcapUsd >= 1000 ? `$${(mcapUsd / 1000).toFixed(1)}K` : `$${Math.round(mcapUsd)}`} market cap` : ""}. Buy it here:`;
   const enc = encodeURIComponent;
   const shareCard = async () => {
     setCard("Making picture…");
@@ -292,7 +292,7 @@ export default function MyCoinPage({ coin, cv, solUsd, held, isCreator, onBack, 
         </button>
         {publicKey && (
           <p className="w-full text-[10px] text-emerald-200/60">
-            Your links carry your wallet: you get {(REF_SHARE_BPS / 100).toFixed(2)}% of every trade people make in pump.royal's Buy/Sell box for 30 days after they open your link, sent straight to your wallet.
+            Your links carry your wallet: you get {(REF_SHARE_BPS / 100).toFixed(2)}% of every trade people make in CreateCrypto's Buy/Sell box for 30 days after they open your link, sent straight to your wallet.
           </p>
         )}
       </div>

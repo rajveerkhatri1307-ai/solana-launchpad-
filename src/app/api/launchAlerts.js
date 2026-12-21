@@ -1,8 +1,8 @@
-// Launch alerts: posts every coin launched on pump.royal, and every graduation, to a Telegram
+// Launch alerts: posts every coin launched on CreateCrypto, and every graduation, to a Telegram
 // channel the moment it happens, so traders who follow the channel can buy early.
 // Needs two Hostinger env vars: TELEGRAM_BOT_TOKEN (from @BotFather) and TELEGRAM_CHANNEL
 // (@channelname, or the channel's -100… id; the bot must be an admin of the channel).
-// Optional SITE_URL (e.g. https://pumproyal.in) for the links. Everything posted is read on-chain.
+// Optional SITE_URL (e.g. https://createcrypto.in) for the links. Everything posted is read on-chain.
 
 import os from "os";
 import path from "path";
@@ -59,7 +59,7 @@ async function tg(method, body) {
 // One post: photo (the coin's logo) with a caption, else plain text
 async function post(coin, caption) {
   const chat_id = process.env.TELEGRAM_CHANNEL;
-  const reply_markup = { inline_keyboard: [[{ text: "Buy on pump.royal", url: `${site()}/c/${coin.mint}` }]] };
+  const reply_markup = { inline_keyboard: [[{ text: "Buy on CreateCrypto", url: `${site()}/c/${coin.mint}` }]] };
   if (/^https:\/\//.test(coin.image || "")) {
     try {
       return await tg("sendPhoto", { chat_id, photo: coin.image, caption, parse_mode: "HTML", reply_markup });
@@ -105,7 +105,7 @@ export async function runLaunchAlerts() {
     for (const c of fresh) {
       const mcap = c.mcapSol * solUsd;
       const caption =
-        `🚀 <b>New coin on pump.royal</b>\n\n<b>${esc(c.name || c.symbol)}</b> ($${esc(c.symbol)})\n` +
+        `🚀 <b>New coin on CreateCrypto</b>\n\n<b>${esc(c.name || c.symbol)}</b> ($${esc(c.symbol)})\n` +
         (mcap > 0 ? `Market cap: ${usd(mcap)}\n` : "") +
         (c.solToGraduate > 0 ? `Graduates after ${c.solToGraduate.toFixed(1)} SOL of buying (${Math.round((c.progress || 0) * 100)}% done)\n` : "") +
         `CA: <code>${c.mint}</code>`;

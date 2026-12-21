@@ -40,7 +40,7 @@ const CG_IDS = {
 
 async function json(url, ms = 8000) {
   try {
-    const r = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(ms), headers: { "User-Agent": "Mozilla/5.0 (compatible; pumproyal-analyst/1.0)", Accept: "application/json" } });
+    const r = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(ms), headers: { "User-Agent": "Mozilla/5.0 (compatible; createcrypto-analyst/1.0)", Accept: "application/json" } });
     if (!r.ok) return null;
     return await r.json();
   } catch {

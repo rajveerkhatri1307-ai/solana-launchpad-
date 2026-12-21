@@ -60,7 +60,7 @@ export default function TradingViewScreener({ onChart }) {
   return (
     <div className="bg-[#08130e] border border-emerald-900/60 rounded-2xl overflow-hidden shadow-xl text-xs">
       <div className="px-3.5 py-2.5 bg-[#050d0a] border-b border-emerald-900/60 flex items-center justify-between">
-        <span className="font-black text-white">pump.royal Global Crypto Market Screener</span>
+        <span className="font-black text-white">CreateCrypto Global Crypto Market Screener</span>
         <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-400">
           <ShieldCheck className="w-3.5 h-3.5" /> 100% Verified Prices • Click Any Coin for Full Chart
         </span>

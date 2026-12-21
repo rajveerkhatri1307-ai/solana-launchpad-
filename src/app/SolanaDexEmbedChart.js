@@ -150,7 +150,7 @@ export default function SolanaDexEmbedChart() {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="inline-flex items-center gap-1 font-black text-xs text-emerald-400 mr-1">
-            <CandlestickChart className="w-4 h-4" /> pump.royal Pro Solana Chart ({sel.label}):
+            <CandlestickChart className="w-4 h-4" /> CreateCrypto Pro Solana Chart ({sel.label}):
           </span>
           {FEATURED_POOLS.map((item) => (
             <button

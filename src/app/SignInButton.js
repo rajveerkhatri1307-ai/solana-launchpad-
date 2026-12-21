@@ -25,7 +25,7 @@ export default function SignInButton() {
     setSigning(true);
     try {
       const msg = new TextEncoder().encode(
-        `Sign in to pump.royal\nWallet: ${addr}\nTimestamp: ${new Date().toISOString()}`
+        `Sign in to CreateCrypto\nWallet: ${addr}\nTimestamp: ${new Date().toISOString()}`
       );
       await signMessage(msg);
       localStorage.setItem("pump_royal_verified_wallet", addr);

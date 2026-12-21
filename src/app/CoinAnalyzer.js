@@ -406,7 +406,7 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
   const share = () => {
     // A connected wallet's shared links pay it part of the site fee on the trades they bring
     const url = typeof window !== "undefined" ? refLink(sharer?.toBase58(), otherChain ? { coin: addr, chain } : { coin: addr }) : "";
-    const text = `$${sym} on pump.royal: ${formatExactPrice(price)} (${pct(changes[3].v)} 24h)`;
+    const text = `$${sym} on CreateCrypto: ${formatExactPrice(price)} (${pct(changes[3].v)} 24h)`;
     if (navigator.share) navigator.share({ title: name, text, url }).catch(() => {});
     else copy(`${text} ${url}`, "share");
   };
