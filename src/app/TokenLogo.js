@@ -157,19 +157,20 @@ export default function TokenLogo({ src, mint = "", symbol = "SP", sizeClass = "
       ? `/api/logo-proxy?mint=${encodeURIComponent(cleanMint)}&url=${encodeURIComponent(primarySrc || fetchedLogo || "")}`
       : "";
 
+  // Images load straight from the coin's own image host or a public CDN first. The site's
+  // resizing proxy is only a fallback: one proxy request per logo (180+ on a page) made Hostinger
+  // answer "429 Too Many Requests" to the visitor, which also blocked the charts' data and the
+  // page itself on refresh.
+  const isIpfs = (u) => /\/ipfs\/|ipfs\.io|mypinata|nftstorage|w3s\.link|cf-ipfs/i.test(u || "");
   const fallbacks = Array.from(
     new Set(
       [
-        // Small resized copy first (a few KB); the originals below only if it fails
-        proxyUrl,
-        primarySrc,
-        ipfsMirror !== primarySrc ? ipfsMirror : "",
-        fetchedLogo && fetchedLogo !== primarySrc
-          ? `/api/logo-proxy?mint=${encodeURIComponent(cleanMint)}&url=${encodeURIComponent(fetchedLogo)}`
-          : "",
-        fetchedLogo,
+        primarySrc && !isIpfs(primarySrc) ? primarySrc : "",
+        fetchedLogo && !isIpfs(fetchedLogo) ? fetchedLogo : "",
         isSolanaMint ? `${dexCdn}/ds-data/tokens/solana/${cleanMint}.png` : "",
-        isSolanaMint ? `${dexCdn}/ds-data/tokens/solana/${cleanMint}.webp` : "",
+        ipfsMirror || "",
+        fetchedLogo ? rewriteIpfsUrl(fetchedLogo) : "",
+        proxyUrl,
         isSolanaMint ? `${pumpImgCdn}/token/${cleanMint}` : "",
         symUpper ? `${bnbOrigin}/static/assets/logos/${symUpper}.png` : "",
         symLower ? `${coincapOrigin}/assets/icons/${symLower}@2x.png` : "",
@@ -213,6 +214,7 @@ export default function TokenLogo({ src, mint = "", symbol = "SP", sizeClass = "
     <img
       src={currentUrl}
       alt={symbol}
+      loading="lazy"
       decoding="async"
       onError={() => setIdx((prev) => prev + 1)}
       className={`${sizeClass} object-cover border border-emerald-500/30 shrink-0 bg-[#040a07]`}
