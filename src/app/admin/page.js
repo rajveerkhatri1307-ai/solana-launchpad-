@@ -283,8 +283,11 @@ export default function AdminPage() {
             </div>
             {!bot?.ready ? (
               <p className="text-amber-300">
-                Not set up. Make a new wallet for the robot (not the treasury), put its private key in the Hostinger
-                environment variable FEE_BOT_SECRET, send it 0.03 SOL for network fees, and redeploy.
+                {bot?.keyProblem === "seed-phrase"
+                  ? "FEE_BOT_SECRET holds a recovery phrase (12/24 words). Put the robot account's private key there instead (Phantom: Settings → Manage accounts → the robot account → Show private key), then redeploy."
+                  : bot?.keyProblem === "unreadable"
+                  ? "FEE_BOT_SECRET reached the site but isn't a valid private key. Copy the robot account's whole private key again (no spaces, no quotes), save it and redeploy."
+                  : "Not set up: the site can't see FEE_BOT_SECRET. Make a new wallet for the robot (not the treasury), put its private key in the Hostinger environment variable FEE_BOT_SECRET, send it 0.03 SOL for network fees, and redeploy."}
               </p>
             ) : (
               <>

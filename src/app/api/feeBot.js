@@ -276,8 +276,11 @@ const S = (globalThis.__prFeeBot ||= { running: false, lastRunAt: 0, last: null,
 
 export function feeBotStatus() {
   const bot = botKeypair();
+  const raw = String(process.env.FEE_BOT_SECRET || "").trim();
   return {
     ready: Boolean(bot),
+    // Why it isn't ready (never the key itself): no variable reached the server, or its value isn't a private key
+    keyProblem: bot ? null : !raw ? "missing" : raw.split(/\s+/).length >= 12 ? "seed-phrase" : "unreadable",
     address: bot ? bot.publicKey.toBase58() : null,
     running: S.running,
     lastRunAt: S.lastRunAt || null,
