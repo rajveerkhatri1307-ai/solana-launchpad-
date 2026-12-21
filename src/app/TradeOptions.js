@@ -176,7 +176,7 @@ export default function TradeOptions() {
           <button
             type="button"
             disabled={!(r.ask > 0)}
-            onClick={() => setPick({ type, strike: r.strike, ask: r.ask, bid: r.bid, expiry: r.expiry, sym, name: r.name, side: "buy", minp: r.minp, maxp: r.maxp })}
+            onClick={() => setPick({ type, strike: r.strike, ask: r.ask, bid: r.bid, expiry: r.expiry, sym, name: r.name, side: "buy", minp: r.minp, maxp: r.maxp, mark: r.mark })}
             className={`font-mono px-1.5 py-0.5 rounded disabled:opacity-40 ${tradable ? "bg-emerald-500/10 hover:bg-emerald-500/25 border border-emerald-500/30" : "hover:bg-emerald-500/15"}`}
             style={{ color: SHORT }}
             title={tradable ? "Buy this option" : "See the payoff of buying this option"}

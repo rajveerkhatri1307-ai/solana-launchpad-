@@ -175,7 +175,8 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   `account_info`; can't withdraw). The key signs orders and login headers; withdrawals are signed by the wallet (Derive ~1 USD fee).
 - Signing matches the official SDK `@derivexyz/derive-ts` byte for byte (19 checks) and Derive's `public/withdraw_debug` hashes: keep
   `encodeTradeData`, `actionDigest`, the Action type order and the domain exactly as they are.
-- Orders: market = IOC at ask +3% / bid −3% (clamped to the ticker's minp/maxp band), limit = GTC; amount floored to `amount_step`, min
+- Orders: "Low fee" (the default) = limit `post_only` + `reject_post_only` (Derive's maker fee: 0.01% × notional, no $0.5 base fee, like
+  CoinDCX's options fee), pre-filled one tick inside the spread; "Instant" = market IOC at ask +3% / bid −3% (clamped to the ticker's minp/maxp band, taker fee); amount floored to `amount_step`, min
   `minimum_amount`; `max_fee` per unit = 3 × index × taker rate + base fee / max(step, amount/20) + extra_fee / amount. Review screen with a risk tick for buys.
 - Site earnings (off until set): `NEXT_PUBLIC_DERIVE_REFERRAL` (API Broker referral code, default = the owner's Derive wallet address, case
   sensitive; sent as `referral_code` on every order, Derive pays 10%+ of its net fees) and `NEXT_PUBLIC_DERIVE_FEE_PCT` (builder fee, % of the

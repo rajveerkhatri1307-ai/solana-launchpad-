@@ -73,7 +73,7 @@ export default function OptionsTrade({ sym, pick, onClearPick, spot }) {
       const t = await ticker(name);
       const p = name.split("-");
       const d = p[1] || "";
-      setPosPick({ name, side: "sell", bid: Number(t.b) || 0, ask: Number(t.a) || 0, minp: Number(t.minp) || 0, maxp: Number(t.maxp) || 0, expiry: Date.UTC(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8), 8) });
+      setPosPick({ name, side: "sell", bid: Number(t.b) || 0, ask: Number(t.a) || 0, minp: Number(t.minp) || 0, maxp: Number(t.maxp) || 0, mark: Number(t.M) || 0, expiry: Date.UTC(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8), 8) });
     } catch (e) {
       setMsg({ ok: false, text: dvPlain(e) });
     }
@@ -360,7 +360,7 @@ function OrderTicket({ pick, spot, sym, ready, usdc, position, onDone, onError, 
   const side = pick.side === "sell" ? "sell" : "buy";
   const [inst, setInst] = useState(null);
   const [amount, setAmount] = useState("");
-  const [market, setMarket] = useState(true);
+  const [market, setMarket] = useState(false); // default: low-fee limit order that waits in the book (Derive's maker fee)
   const [limit, setLimit] = useState("");
   const [review, setReview] = useState(false);
   const [tick, setTick] = useState(false);
@@ -377,6 +377,12 @@ function OrderTicket({ pick, spot, sym, ready, usdc, position, onDone, onError, 
         setInst(i);
         const held = Number(position?.amount) || 0;
         setAmount(String(side === "sell" && held > 0 ? held : Number(i.minimum_amount)));
+        // best price that still waits in the book: one tick inside the spread, else the best bid (buy) / ask (sell)
+        const t = Number(i.tick_size) || 0.01, b = Number(pick.bid) || 0, a = Number(pick.ask) || 0;
+        const dec = Math.max(0, Math.ceil(-Math.log10(t) - 1e-9));
+        let lp = side === "buy" ? (b > 0 ? (a > 0 && b + t < a ? b + t : b) : 0) : a > 0 ? (b > 0 && a - t > b ? a - t : a) : 0;
+        if (!(lp > 0)) lp = Number(pick.mark) || 0;
+        if (lp > 0) setLimit(String(Number(lp.toFixed(Math.min(12, dec)))));
       })
       .catch(() => {});
   }, [pick.name]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -387,7 +393,10 @@ function OrderTicket({ pick, spot, sym, ready, usdc, position, onDone, onError, 
   const amt = inst ? roundAmount(Number(amount) || 0, inst.amount_step) : 0;
   const min = Number(inst?.minimum_amount) || 0;
   const held = Number(position?.amount) || 0;
-  const fee = inst && amt > 0 ? estFee(inst, spot || 0, ref || price || 0, amt) : 0;
+  const fee = inst && amt > 0 ? estFee(inst, spot || 0, (market ? ref : Number(limit)) || ref || 0, amt, !market) : 0;
+  const feeInstant = inst && amt > 0 ? estFee(inst, spot || 0, ref || 0, amt, false) : 0;
+  const feeLow = inst && amt > 0 ? estFee(inst, spot || 0, Number(limit) || ref || 0, amt, true) : 0;
+  const crosses = !market && Number(limit) > 0 && (side === "buy" ? pick.ask > 0 && Number(limit) >= pick.ask : pick.bid > 0 && Number(limit) <= pick.bid);
   const shown = market ? ref : Number(limit);
   const siteFee = siteFeeUsd((market ? price : Number(limit)) * amt || 0); // charged on the signed price, as derive.js does
   const cost = (ref || 0) * amt + siteFee;
@@ -398,11 +407,12 @@ function OrderTicket({ pick, spot, sym, ready, usdc, position, onDone, onError, 
   if (side === "sell" && amt > held + 1e-12) problems.push(`You hold ${held}. You can only sell options you own here.`);
   if (side === "buy" && ready && cost + fee > usdc) problems.push(`Not enough USDC: about ${usd(cost + fee)} needed, ${usd(usdc)} in your account.`);
   if (!market && !(Number(limit) > 0)) problems.push("Enter a limit price.");
+  if (crosses) problems.push(`At this price it would fill instantly at the higher fee. Set it ${side === "buy" ? `below the ask ${px(pick.ask)}` : `above the bid ${px(pick.bid)}`}, or use Instant.`);
 
   const place = async () => {
     setBusy(true);
     try {
-      const r = await placeOptionOrder({ owner: wallet.user, subaccountId: subId, name: pick.name, side, amount: amt, limitPrice: price, market, reduceOnly: side === "sell" });
+      const r = await placeOptionOrder({ owner: wallet.user, subaccountId: subId, name: pick.name, side, amount: amt, limitPrice: price, market, postOnly: !market, reduceOnly: side === "sell" });
       const o = r?.order || r;
       const filled = Number(o?.filled_amount || 0);
       onDone(
@@ -410,7 +420,7 @@ function OrderTicket({ pick, spot, sym, ready, usdc, position, onDone, onError, 
           ? filled > 0
             ? `${side === "buy" ? "Bought" : "Sold"} ${filled} ${pick.name} at ${px(Number(o.average_price))}.`
             : "Nothing filled at that price (no buyer/seller close enough). Try a limit order."
-          : `Limit order placed: ${side} ${amt} ${pick.name} at ${px(price)}.`
+          : `Low-fee order placed: ${side} ${amt} ${pick.name} at ${px(price)}. It fills when someone ${side === "buy" ? "sells" : "buys"} at your price; cancel it any time.`
       );
       onClose && onClose();
     } catch (e) {
@@ -431,13 +441,16 @@ function OrderTicket({ pick, spot, sym, ready, usdc, position, onDone, onError, 
           <X className="w-4 h-4" />
         </button>
       </div>
-      <div className="flex gap-1">
+      <div className="grid grid-cols-2 gap-1.5">
         {[
-          [true, "Market"],
-          [false, "Limit"],
-        ].map(([v, l]) => (
-          <button key={l} type="button" onClick={() => setMarket(v)} className={`px-3 py-1 rounded-lg text-[11px] font-black ${market === v ? "bg-white text-black" : "border border-emerald-900 text-emerald-200/70"}`}>
-            {l}
+          [false, "Low fee", "waits for a " + (side === "buy" ? "seller" : "buyer"), feeLow],
+          [true, "Instant", "fills now", feeInstant],
+        ].map(([v, l, sub, f]) => (
+          <button key={l} type="button" onClick={() => setMarket(v)} className={`px-2 py-1.5 rounded-lg text-left ${market === v ? "bg-white text-black" : "border border-emerald-900 text-emerald-200/70"}`}>
+            <span className="block text-[11.5px] font-black">
+              {l} · fee {inst && amt > 0 ? usd(f) : "…"}
+            </span>
+            <span className="block text-[10px] opacity-70">{sub}</span>
           </button>
         ))}
       </div>
@@ -448,7 +461,7 @@ function OrderTicket({ pick, spot, sym, ready, usdc, position, onDone, onError, 
           <span className="text-[10px] text-emerald-200/45">min {min || "…"}</span>
         </label>
         <label className="space-y-1">
-          <span className="text-[10px] uppercase font-bold text-emerald-200/50">{market ? `${side === "buy" ? "Ask" : "Bid"} now` : "Limit price (USD)"}</span>
+          <span className="text-[10px] uppercase font-bold text-emerald-200/50">{market ? `${side === "buy" ? "Ask" : "Bid"} now` : "Your price (USD)"}</span>
           {market ? (
             <p className="bg-[#040a07] border border-emerald-900 rounded-lg px-2 py-1.5 font-mono text-white">{px(ref)}</p>
           ) : (
@@ -477,7 +490,7 @@ function OrderTicket({ pick, spot, sym, ready, usdc, position, onDone, onError, 
         <Modal title="Review your options order" onClose={() => setReview(false)}>
           <div className="text-[12px] space-y-1">
             <p className="flex justify-between"><span className="text-emerald-200/60">Order</span><b className="text-white">{side === "buy" ? "Buy" : "Sell"} {amt} × {pick.name}</b></p>
-            <p className="flex justify-between"><span className="text-emerald-200/60">Type</span><b className="text-white">{market ? `Market (worst price ${px(price)})` : `Limit at ${px(price)}`}</b></p>
+            <p className="flex justify-between"><span className="text-emerald-200/60">Type</span><b className="text-white">{market ? `Instant (worst price ${px(price)})` : `Low fee, waits at ${px(price)}`}</b></p>
             <p className="flex justify-between"><span className="text-emerald-200/60">{side === "buy" ? "Premium" : "Receive about"}</span><b className="text-white font-mono">{usd((market ? ref : price) * amt)}</b></p>
             <p className="flex justify-between"><span className="text-emerald-200/60">Derive fee (up to)</span><b className="text-white font-mono">{usd(fee)}</b></p>
             {DV_FEE_PCT > 0 && <p className="flex justify-between"><span className="text-emerald-200/60">pump.royal fee ({DV_FEE_PCT}%, up to)</span><b className="text-white font-mono">{usd(siteFee)}</b></p>}

@@ -276,15 +276,17 @@ const tickRound = (v, tick, up) => {
 export const roundAmount = stepFloor;
 export const roundPrice = tickRound;
 
-// Fee Derive charges a taker: base fee + taker rate × index (capped at a share of the option's price)
-export function estFee(inst, index, price, amount) {
-  const rate = Number(inst.taker_fee_rate) || 0.0003, base = Number(inst.base_fee) || 0, cap = Number(inst.mark_price_fee_rate_cap) || 0.125;
+// Derive's option fees: a taker (fills now) pays base fee + min(taker rate × index, 12.5% × price) per option;
+// a maker (a limit order that waits in the book and gets filled) pays only min(maker rate × index, 12.5% × price): no base fee.
+export function estFee(inst, index, price, amount, maker = false) {
+  const rate = maker ? Number(inst.maker_fee_rate) || 0.0001 : Number(inst.taker_fee_rate) || 0.0003;
+  const base = maker ? 0 : Number(inst.base_fee) || 0, cap = Number(inst.mark_price_fee_rate_cap) || 0.125;
   const per = Math.min(rate * index, cap * price);
   return base + per * amount;
 }
 
 // Signed order. `market` crosses the book now (worst price = limitPrice); otherwise it rests until filled or cancelled.
-export async function placeOptionOrder({ owner, subaccountId, name, side, amount, limitPrice, market, reduceOnly }) {
+export async function placeOptionOrder({ owner, subaccountId, name, side, amount, limitPrice, market, postOnly, reduceOnly }) {
   const k = savedKey(owner);
   if (!k) throw new Error("Tap Enable options trading first.");
   const [inst, t] = await Promise.all([instrument(name), ticker(name)]);
@@ -325,7 +327,8 @@ export async function placeOptionOrder({ owner, subaccountId, name, side, amount
       signature,
       signature_expiry_sec: f.expirySec,
       order_type: market ? "market" : "limit",
-      time_in_force: market ? "ioc" : "gtc",
+      time_in_force: market ? "ioc" : postOnly ? "post_only" : "gtc",
+      reject_post_only: !market && postOnly ? true : undefined, // never let a low-fee order turn into a taker fill
       reduce_only: reduceOnly || undefined,
       label: "pumproyal",
       referral_code: DV_REFERRAL || undefined,
