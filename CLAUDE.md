@@ -158,9 +158,25 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 - `TradePage.js`: three tabs (Spot, Futures, Options; saved as `pr_trade_tab`, link `?trade=`), only the open one drawn.
 - Spot (`TradeSpot.js`): market list (Solana coins by 24h volume and `isGenuine`, big coins by market cap, other chains; search via
   `useCoinSearch` from `HubChartLab.js`). Buy / Sell open the coin page with `tradeSide`, which switches its trade box to that side.
-- Options (`TradeOptions.js` + `/api/options-chain?sym=`): Deribit public options market for BTC/ETH (coin-settled, converted to USD with the
-  underlying price) and SOL/XRP/HYPE (USDC-settled), cached 20 s; calls/puts by expiry and strike, payoff calculator for buying one option.
-  Research only: no options orders from the wallet yet.
+- Options (`TradeOptions.js`): the chain comes from Derive (`/api/derive-chain?sym=`, cached 8 s: `public/get_all_live_instruments` +
+  `public/get_tickers` per expiry), falling back to Deribit (`/api/options-chain`, read-only) when Derive doesn't answer; calls/puts by expiry
+  and strike, payoff calculator for buying one option.
+
+## Options orders (Derive)
+
+- `OptionsTrade.js` + `derive.js`: buy options (and sell ones held, reduce-only) on Derive v3 (on-chain, settles on Ethereum) from the visitor's
+  own EVM wallet; the site never holds funds and adds no fee. Derive blocks browser calls from other sites, so every call goes through
+  `/api/derive` (a plain relay of whitelisted methods; nothing is signed there; public market data cached briefly).
+- Accounts: subaccounts under a margin manager; `managerFor(sym)` picks the standard-margin manager listing `<SYM>-OPTION` (BTC+ETH share one,
+  SOL/XRP/… another, HYPE another). Deposit (min 10 USDC on Ethereum): the wallet's deposit address (`public/register_deposit_address`, swept in
+  ~2 min; for exchange withdrawals) or approve + `depositToNewSubaccount`/`deposit` on the ActionManager. The account exists only after a deposit.
+- "Enable options trading": the wallet signs a set_session_key Action (eth_signTypedData_v4, domain Matching/1.0/chainId 1) and a login
+  (personal_sign of the ms timestamp) to register a browser key (`pr_dv_key_v1:<wallet>`, 30 days, scope `trade:orderbook:option` +
+  `account_info`; can't withdraw). The key signs orders and login headers; withdrawals are signed by the wallet (Derive ~1 USD fee).
+- Signing matches the official SDK `@derivexyz/derive-ts` byte for byte (19 checks) and Derive's `public/withdraw_debug` hashes: keep
+  `encodeTradeData`, `actionDigest`, the Action type order and the domain exactly as they are.
+- Orders: market = IOC at ask +3% / bid −3% (clamped to the ticker's minp/maxp band), limit = GTC; amount floored to `amount_step`, min
+  `minimum_amount`; `max_fee` per unit = 3 × index × taker rate + base fee / max(step, amount/20). Review screen with a risk tick for buys.
 
 ## Futures (Hyperliquid)
 

@@ -3,9 +3,11 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Info, Loader2, X } from "lucide-react";
 import { formatExactPrice } from "./chartHelpers";
+import OptionsTrade from "./OptionsTrade";
 
-// Options: the real options chain of BTC, ETH, SOL, XRP and HYPE (Deribit's live market, via /api/options-chain)
-// and a payoff calculator for buying a call or a put. Every figure is the market's own.
+// Options: the live options chain of BTC, ETH, SOL, XRP and HYPE on Derive (/api/derive-chain, the prices a
+// visitor can trade from their own wallet via OptionsTrade.js), with Deribit's market (/api/options-chain) as a
+// read-only fallback when Derive doesn't answer. Payoff calculator for buying a call or a put. Every figure is the market's own.
 const COINS = ["BTC", "ETH", "SOL", "XRP", "HYPE"];
 const LONG = "#16c784", SHORT = "#ea3943";
 const px = (v) =>
@@ -124,19 +126,18 @@ export default function TradeOptions() {
     setErr("");
     setExpiry(0);
     setPick(null);
+    const get = (u) => fetch(u).then((r) => r.json()).then((d) => (d?.rows?.length ? d : Promise.reject(new Error("empty"))));
     const run = () =>
-      fetch(`/api/options-chain?sym=${sym}`)
-        .then((r) => r.json())
+      get(`/api/derive-chain?sym=${sym}`)
+        .catch(() => get(`/api/options-chain?sym=${sym}`).then((d) => ({ ...d, source: "deribit" })))
         .then((d) => {
           if (dead) return;
-          if (d?.rows?.length) {
-            setData(d);
-            setErr("");
-          } else setErr("The options market isn't answering right now. Retrying…");
+          setData(d);
+          setErr("");
         })
         .catch(() => !dead && setErr("The options market isn't answering right now. Retrying…"));
     run();
-    const id = setInterval(() => document.visibilityState === "visible" && run(), 20000);
+    const id = setInterval(() => document.visibilityState === "visible" && run(), 10000);
     return () => {
       dead = true;
       clearInterval(id);
@@ -164,6 +165,7 @@ export default function TradeOptions() {
   }, [data, exp, all, spot]);
   const atm = strikes.reduce((best, s) => (!best || Math.abs(s.strike - spot) < Math.abs(best.strike - spot) ? s : best), null);
 
+  const tradable = data?.source === "derive";
   const cell = (r, type) =>
     r ? (
       <>
@@ -174,10 +176,10 @@ export default function TradeOptions() {
           <button
             type="button"
             disabled={!(r.ask > 0)}
-            onClick={() => setPick({ type, strike: r.strike, ask: r.ask, expiry: r.expiry, sym })}
-            className="font-mono px-1.5 py-0.5 rounded hover:bg-emerald-500/15 disabled:opacity-40"
+            onClick={() => setPick({ type, strike: r.strike, ask: r.ask, bid: r.bid, expiry: r.expiry, sym, name: r.name, side: "buy", minp: r.minp, maxp: r.maxp })}
+            className={`font-mono px-1.5 py-0.5 rounded disabled:opacity-40 ${tradable ? "bg-emerald-500/10 hover:bg-emerald-500/25 border border-emerald-500/30" : "hover:bg-emerald-500/15"}`}
             style={{ color: SHORT }}
-            title="See the payoff of buying this option"
+            title={tradable ? "Buy this option" : "See the payoff of buying this option"}
           >
             {px(r.ask)}
           </button>
@@ -192,9 +194,17 @@ export default function TradeOptions() {
       <div className="flex items-start gap-2 bg-sky-500/10 border border-sky-400/30 rounded-xl px-3 py-2 text-[11.5px] text-sky-100/90">
         <Info className="w-4 h-4 text-sky-300 shrink-0 mt-0.5" />
         <span>
-          Live options market of the biggest crypto options exchange (Deribit): every strike, bid, ask, implied volatility and open interest. Tap an ask price
-          to see exactly what buying that call or put pays at expiry. Ordering options from your own wallet on this page is coming next; this tab is for
-          research and planning today. Options can expire worthless: you can lose the whole premium.
+          {tradable ? (
+            <>
+              Live options market on Derive, an on-chain options exchange: every strike, bid, ask, implied volatility and open interest. Tap an ask price to see
+              what buying that call or put pays at expiry, and buy it from your own wallet. Your USDC stays in your own Derive account; this site never holds it.
+            </>
+          ) : (
+            <>
+              Derive isn&apos;t answering, so this is Deribit&apos;s market (the biggest crypto options exchange) for research only: buying is back once Derive answers.
+            </>
+          )}{" "}
+          Options can expire worthless: you can lose the whole premium.
         </span>
       </div>
 
@@ -219,6 +229,8 @@ export default function TradeOptions() {
       </div>
 
       {pick && spot > 0 && <Payoff pick={pick} spot={spot} onClose={() => setPick(null)} />}
+
+      {tradable && <OptionsTrade sym={sym} spot={spot} pick={pick?.name ? pick : null} onClearPick={() => setPick(null)} />}
 
       <div className="bg-[#08130e] border border-emerald-900/70 rounded-2xl overflow-x-auto">
         {!data ? (
@@ -265,7 +277,9 @@ export default function TradeOptions() {
         )}
         {data && (
           <div className="flex items-center justify-between gap-2 px-3 py-2 text-[10.5px] text-emerald-200/50">
-            <span>Prices per 1 {sym}, in USD · refreshed every 20 s · highlighted row = closest to today&apos;s price</span>
+            <span>
+              Prices per 1 {sym}, in USD · {tradable ? "Derive" : "Deribit"} · refreshed every 10 s · highlighted row = closest to today&apos;s price
+            </span>
             <button type="button" onClick={() => setAll((v) => !v)} className="font-black text-emerald-300 hover:text-white">
               {all ? "Only strikes near the price" : "Show all strikes"}
             </button>
