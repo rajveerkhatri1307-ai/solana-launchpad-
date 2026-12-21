@@ -47,7 +47,9 @@ export function currentRef(wallet) {
 // A link to the site (or a coin page) that pays `wallet` for the trades it brings
 export function refLink(wallet, params = {}) {
   if (typeof window === "undefined") return "";
-  const q = new URLSearchParams({ ...params, ...(wallet ? { ref: String(wallet) } : {}) });
+  // A coin link goes through /c/<coin>, whose tags give WhatsApp/Telegram/X a preview card (logo, price, market cap)
+  const { coin, ...rest } = params;
+  const q = new URLSearchParams({ ...rest, ...(wallet ? { ref: String(wallet) } : {}) });
   const s = q.toString();
-  return `${window.location.origin}/${s ? `?${s}` : ""}`;
+  return `${window.location.origin}/${coin ? `c/${encodeURIComponent(coin)}` : ""}${s ? `?${s}` : ""}`;
 }

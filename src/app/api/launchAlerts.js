@@ -59,7 +59,7 @@ async function tg(method, body) {
 // One post: photo (the coin's logo) with a caption, else plain text
 async function post(coin, caption) {
   const chat_id = process.env.TELEGRAM_CHANNEL;
-  const reply_markup = { inline_keyboard: [[{ text: "Buy on pump.royal", url: `${site()}/?coin=${coin.mint}` }]] };
+  const reply_markup = { inline_keyboard: [[{ text: "Buy on pump.royal", url: `${site()}/c/${coin.mint}` }]] };
   if (/^https:\/\//.test(coin.image || "")) {
     try {
       return await tg("sendPhoto", { chat_id, photo: coin.image, caption, parse_mode: "HTML", reply_markup });

@@ -82,7 +82,7 @@ export function liveSender(connection, bot) {
 
 // One full run. `send(tx, extraSigners)` signs with the robot and sends (liveSender, or a test chain).
 // `done` remembers one-off claims already found finished, so they aren't re-simulated every run.
-export async function runFeeBot({ connection, bot, treasury, send, configs, done = new Set(), now = Math.floor(Date.now() / 1000) }) {
+export async function runFeeBot({ connection, bot, treasury, send, configs, done = new Set(), now = Math.floor(Date.now() / 1000), partner = null }) {
   const client = new DynamicBondingCurveClient(connection, "confirmed");
   const amm = new CpAmm(connection);
   const me = bot.publicKey;
@@ -105,6 +105,19 @@ export async function runFeeBot({ connection, bot, treasury, send, configs, done
     }
     return false;
   };
+
+  // Registers pump.royal as a launchpad on Meteora's program, once: a "partner metadata" account (name,
+  // website, logo) tied to the fee claimer. Trading apps read it to show which launchpad a coin came from.
+  if (partner && !done.has("partner-metadata")) {
+    let has = null;
+    try {
+      has = await client.state.getPartnerMetadata(me);
+    } catch {}
+    const exists = Array.isArray(has) ? has.length > 0 : Boolean(has);
+    if (exists || (await step("Registered pump.royal as a launchpad", null, () => client.partner.createPartnerMetadata({ ...partner, feeClaimer: me, payer: me })))) {
+      done.add("partner-metadata");
+    }
+  }
 
   let cfgList = configs;
   if (!cfgList) {
@@ -254,7 +267,9 @@ export async function runFeeBotOnce(reason = "schedule") {
       S.last = { at: Date.now(), reason, error: "FEE_BOT_SECRET is the treasury's own key. Use a separate robot wallet." };
       return S.last;
     }
-    const res = await withRpc((connection) => runFeeBot({ connection, bot, treasury, send: liveSender(connection, bot), done: S.done }), { skip: ["publicnode"] });
+    const site = (process.env.SITE_URL || "https://fun-yellowgreen-deer-52.hostingersite.com").replace(/\/+$/, "");
+    const partner = { name: "pump.royal", website: site, logo: `${site}/logo.png` };
+    const res = await withRpc((connection) => runFeeBot({ connection, bot, treasury, send: liveSender(connection, bot), done: S.done, partner }), { skip: ["publicnode"] });
     S.totalSol += res.forwarded || 0;
     S.last = { at: Date.now(), reason, ...res };
     for (const a of res.actions) S.history.unshift({ at: Date.now(), ...a });

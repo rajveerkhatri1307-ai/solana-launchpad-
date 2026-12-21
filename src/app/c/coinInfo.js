@@ -1,0 +1,77 @@
+// Real figures for a shared coin link (/c/<mint>): the coin's most-liquid DexScreener pool, else (coins
+// launched here that DexScreener hasn't listed yet) its on-chain bonding curve and Metaplex name/logo.
+// Nothing is estimated: a missing figure is left out of the preview.
+import { PublicKey } from "@solana/web3.js";
+import { DynamicBondingCurveClient } from "@meteora-ag/dynamic-bonding-curve-sdk";
+import { withRpc } from "../api/solanaRpc";
+import { getSolUsd } from "../api/solUsd";
+import { addMeta, findConfig, poolView } from "../api/curveData";
+
+const isAddr = (s) => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(String(s || "")) || /^0x[0-9a-fA-F]{40}$/.test(String(s || ""));
+
+export async function coinInfo(mint, chain = "solana") {
+  if (!isAddr(mint)) return null;
+  const ch = /^[a-z0-9-]{2,30}$/.test(chain || "") ? chain : "solana";
+  try {
+    const get = async (u) => {
+      const r = await fetch(u, { next: { revalidate: 60 }, signal: AbortSignal.timeout(5000) });
+      return r.ok ? r.json() : null;
+    };
+    let pairs = await get(`https://api.dexscreener.com/token-pairs/v1/${ch}/${mint}`);
+    // token-pairs answers [] for a few big coins; the older endpoint still lists them
+    if (!Array.isArray(pairs) || !pairs.length) pairs = (await get(`https://api.dexscreener.com/latest/dex/tokens/${mint}`))?.pairs || [];
+    pairs = pairs.filter((p) => !p.chainId || p.chainId === ch);
+    const own = (Array.isArray(pairs) ? pairs : []).filter((p) => p?.baseToken?.address === mint && Number(p.priceUsd) > 0);
+    own.sort((a, b) => (b.liquidity?.usd || 0) - (a.liquidity?.usd || 0));
+    const p = own[0];
+    if (p) {
+      return {
+        name: p.baseToken.name,
+        symbol: p.baseToken.symbol,
+        image: p.info?.imageUrl || "",
+        priceUsd: Number(p.priceUsd),
+        mcapUsd: Number(p.marketCap || p.fdv) || 0,
+        change24: Number.isFinite(Number(p.priceChange?.h24)) ? Number(p.priceChange.h24) : null,
+      };
+    }
+  } catch {}
+  if (ch !== "solana") return null;
+  try {
+    const found = await findConfig();
+    if (!found) return null;
+    const [solUsd, view] = await Promise.all([
+      getSolUsd().catch(() => 0),
+      withRpc(async (connection) => {
+        const client = new DynamicBondingCurveClient(connection, "confirmed");
+        const pool = await client.state.getPoolByBaseMint(new PublicKey(mint));
+        if (!pool) return null;
+        const [v] = await addMeta(connection, [poolView(pool, found.account)]);
+        return v;
+      }, { skip: ["publicnode"] }),
+    ]);
+    if (!view?.symbol) return null;
+    return {
+      name: view.name || view.symbol,
+      symbol: view.symbol,
+      image: view.image || "",
+      priceUsd: solUsd > 0 ? view.priceSol * solUsd : 0,
+      mcapUsd: solUsd > 0 ? view.mcapSol * solUsd : 0,
+      change24: null,
+      progress: view.graduated ? 1 : view.progress,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export const money = (v) => (v >= 1e9 ? `$${(v / 1e9).toFixed(2)}B` : v >= 1e6 ? `$${(v / 1e6).toFixed(2)}M` : v >= 1e3 ? `$${(v / 1e3).toFixed(1)}K` : `$${Math.round(v)}`);
+
+// 4 significant digits, tiny prices as $0.0₅3926
+export function priceText(v) {
+  if (!(v > 0)) return "";
+  if (v >= 1) return `$${v.toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
+  const z = Math.floor(-Math.log10(v));
+  if (z < 4) return `$${v.toPrecision(4)}`;
+  const sub = String(z).split("").map((d) => "₀₁₂₃₄₅₆₇₈₉"[d]).join("");
+  return `$0.0${sub}${Math.round(v * 10 ** (z + 4)).toString().replace(/0+$/, "")}`;
+}

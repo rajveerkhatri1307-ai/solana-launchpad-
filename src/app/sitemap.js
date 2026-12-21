@@ -6,5 +6,6 @@ export default function sitemap() {
       changeFrequency: "hourly",
       priority: 1,
     },
+    { url: "https://pumproyal.fun/launchpad", lastModified: new Date(), changeFrequency: "daily", priority: 0.6 },
   ];
 }

@@ -269,6 +269,11 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 - `SupplyBox.js`: who owns a site coin's supply, from its config on-chain (`split` in `/api/curve?mint=`: `swapBaseAmount`,
   `migrationBaseThreshold`, locked vesting, the rest = treasury leftover). With $5,000 graduation: 58% curve, 32% pool, 5% + 5%.
 - `shareCard.js`: a 1200x630 PNG (logo via `/api/logo-proxy`, real market cap and progress) for My Coins' share kit (WhatsApp, Telegram, X).
+- Coin links: `refLink(wallet, { coin })` gives `/c/<mint>?ref=` (`src/app/c/[mint]`): server tags (title, real price/market cap/24h, `opengraph-image.js`
+  preview card from `c/coinInfo.js`: DexScreener's most-liquid own pool, else the coin's curve on-chain) for WhatsApp/Telegram/X previews; visitors are sent on to `/?coin=`.
+- Getting listed elsewhere: the fee robot registers pump.royal once as a Meteora partner (`createPartnerMetadata`: name, website, `/logo.png`, tied to the
+  fee claimer) so trading apps can label the coins; coin metadata JSON carries `website`, `createdOn`, socials and `showName`; `/launchpad` (page) and
+  `/api/launchpad` (CORS-open JSON: program, config(s), fee claimer, every coin with pools and links) are for integrators (Axiom, GMGN, Photon, Jupiter, DexScreener).
 - Telegram launch alerts (`api/launchAlerts.js`, started by `instrumentation.js`): every minute, new coins and graduations on the site's config
   are posted to `TELEGRAM_CHANNEL` by `TELEGRAM_BOT_TOKEN` (first run only remembers existing coins; seen list in a temp file). Status
   `/api/launch-alerts`, shown on `/admin`. Optional `SITE_URL` for links. `api/curveData.js` holds the config/coin readers shared with `/api/curve`.
