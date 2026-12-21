@@ -11,7 +11,8 @@ import MyCoinPage, { meteoraLink } from "./MyCoinPage";
 import WalletHoldings from "./WalletHoldings";
 import { CREATOR_SHARE_PCT, GRADUATION_MCAP_USD } from "./curveSettings";
 import { buildClaimPoolFeeTxs } from "./poolFees";
-import { readCreatorLock, buildClaimCreatorLockTx } from "./creatorLock";
+import { buildClaimCreatorLockTx } from "./creatorLock";
+import { readCreatorEarnings, buildCreatorClaims } from "./creatorClaims";
 
 // My Coins: every coin this browser launched, plus every coin the connected wallet launched on
 // pump.royal's bonding curve (read from the curve program). Shows real curve progress, the
@@ -48,11 +49,11 @@ const usd = (n) => {
 
 export default function CreatedCoinsPage({ onOpenCreate, onChart }) {
   const { connection } = useConnection();
-  const { publicKey, sendTransaction } = useWallet();
+  const { publicKey, sendTransaction, signAllTransactions } = useWallet();
   const [curve, setCurve] = useState({}); // mint -> /api/curve coin view
   const [claiming, setClaiming] = useState("");
   const [claimMsg, setClaimMsg] = useState({});
-  const [locks, setLocks] = useState({}); // mint -> the creator's 5% in Jupiter Lock (after graduation)
+  const [earn, setEarn] = useState({}); // mint -> { curveSol, poolSol, lockTokens, lockClaimed } for the connected creator
 
   const [coins, setCoins] = useState([]);
   const [status, setStatus] = useState({}); // mint -> /api/verify-pool result
@@ -228,6 +229,7 @@ export default function CreatedCoinsPage({ onOpenCreate, onChart }) {
       await connection.confirmTransaction(sig, "confirmed");
       setClaimMsg((m) => ({ ...m, [c.mint]: `Claimed ${cv.creatorFeeSol.toFixed(4)} SOL` }));
       checkCoin(c.mint);
+      loadEarnings(c.mint, cv);
     } catch (err) {
       setClaimMsg((m) => ({ ...m, [c.mint]: err?.message || "Claim failed" }));
     } finally {
@@ -235,16 +237,62 @@ export default function CreatedCoinsPage({ onOpenCreate, onChart }) {
     }
   };
 
-  // After graduation: read the creator's 5% held in Jupiter Lock
-  const loadLock = useCallback(
-    async (mint, pool) => {
+  // Everything the connected creator can collect from a coin, read on-chain
+  const loadEarnings = useCallback(
+    async (mint, cv) => {
+      if (!publicKey || !cv?.pool) return;
       try {
-        const l = await readCreatorLock(connection, pool, mint);
-        setLocks((m) => ({ ...m, [mint]: l }));
+        const e = await readCreatorEarnings(connection, { pool: cv.pool, dammPool: cv.dammPool, mint, owner: publicKey, graduated: cv.graduated });
+        setEarn((m) => ({ ...m, [mint]: e }));
       } catch {}
     },
-    [connection]
+    [connection, publicKey]
   );
+
+  // "Claim everything": every claim worth sending, signed with one wallet approval, sent one by one
+  const claimAll = async (c) => {
+    const cv = curve[c.mint];
+    if (!publicKey || !cv?.pool) return;
+    setClaiming(c.mint);
+    setClaimMsg((m) => ({ ...m, [c.mint]: "" }));
+    try {
+      const args = { pool: cv.pool, dammPool: cv.dammPool, mint: c.mint, owner: publicKey, graduated: cv.graduated };
+      const e = await readCreatorEarnings(connection, args);
+      const claims = await buildCreatorClaims(connection, args, e);
+      if (!claims.length) throw new Error("Nothing to claim right now.");
+      const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash("confirmed");
+      const ok = [];
+      for (const cl of claims) {
+        cl.tx.feePayer = publicKey;
+        cl.tx.recentBlockhash = blockhash;
+        const sim = await connection.simulateTransaction(cl.tx).catch(() => null);
+        if (!sim?.value?.err) ok.push(cl);
+      }
+      if (!ok.length) throw new Error("Solana rejected the claims in a test run, so nothing was sent. Is this the wallet that launched the coin?");
+      const done = [];
+      if (signAllTransactions) {
+        const signed = await signAllTransactions(ok.map((cl) => cl.tx));
+        for (let i = 0; i < signed.length; i++) {
+          const sig = await connection.sendRawTransaction(signed[i].serialize(), { skipPreflight: true, maxRetries: 3 });
+          const res = await connection.confirmTransaction({ signature: sig, blockhash, lastValidBlockHeight }, "confirmed");
+          if (!res.value.err) done.push(ok[i].label);
+        }
+      } else {
+        for (const cl of ok) {
+          const sig = await sendTransaction(cl.tx, connection);
+          await connection.confirmTransaction(sig, "confirmed");
+          done.push(cl.label);
+        }
+      }
+      setClaimMsg((m) => ({ ...m, [c.mint]: done.length ? `Claimed to your wallet: ${done.join(" + ")}` : "Nothing was claimed." }));
+      checkCoin(c.mint);
+      loadEarnings(c.mint, cv);
+    } catch (err) {
+      setClaimMsg((m) => ({ ...m, [c.mint]: err?.message || "Claim failed" }));
+    } finally {
+      setClaiming("");
+    }
+  };
 
   // The creator's 5%: the same claim Jupiter Lock's own site sends, simulated first
   const claimLock = async (c) => {
@@ -260,9 +308,9 @@ export default function CreatedCoinsPage({ onOpenCreate, onChart }) {
       if (sim?.value?.err) throw new Error("Solana rejected the claim in a test run, so nothing was sent. Is this the wallet that launched the coin?");
       const sig = await sendTransaction(tx, connection);
       await connection.confirmTransaction(sig, "confirmed");
-      const got = locks[c.mint]?.remaining || 0;
+      const got = earn[c.mint]?.lockTokens || 0;
       setClaimMsg((m) => ({ ...m, [c.mint]: `Claimed ${Math.round(got).toLocaleString("en-US")} ${c.symbol || "tokens"} to your wallet` }));
-      loadLock(c.mint, cv.pool);
+      loadEarnings(c.mint, cv);
     } catch (err) {
       setClaimMsg((m) => ({ ...m, [c.mint]: err?.message || "Claim failed" }));
     } finally {
@@ -288,6 +336,7 @@ export default function CreatedCoinsPage({ onOpenCreate, onChart }) {
         await connection.confirmTransaction(sig, "confirmed");
       }
       setClaimMsg((m) => ({ ...m, [c.mint]: "Pool fees claimed to your wallet" }));
+      loadEarnings(c.mint, cv);
     } catch (err) {
       setClaimMsg((m) => ({ ...m, [c.mint]: err?.message || "Claim failed" }));
     } finally {
@@ -339,10 +388,22 @@ export default function CreatedCoinsPage({ onOpenCreate, onChart }) {
     };
   }, [openMint, coins]);
 
-  const openCv = openMint ? curve[openMint] : null;
+  // Read the creator's earnings for every coin this wallet launched (list reminder + coin page)
+  const creatorKey = coins
+    .map((c) => curve[c.mint])
+    .filter((cv) => cv && publicKey && cv.creator === publicKey.toBase58())
+    .map((cv) => `${cv.mint}:${cv.graduated ? 1 : 0}`)
+    .join(",");
   useEffect(() => {
-    if (openMint && openCv?.graduated && openCv.pool) loadLock(openMint, openCv.pool);
-  }, [openMint, openCv?.graduated, openCv?.pool, loadLock]);
+    const mints = new Set(creatorKey ? creatorKey.split(",").map((k) => k.split(":")[0]) : []);
+    if (openMint && curve[openMint] && publicKey && curve[openMint].creator === publicKey.toBase58()) mints.add(openMint);
+    for (const m of mints) loadEarnings(m, curve[m]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [creatorKey, openMint, curve[openMint]?.creator, loadEarnings]);
+  const waiting = Object.entries(earn).reduce(
+    (a, [, e]) => ({ sol: a.sol + (e.curveSol || 0) + (e.poolSol || 0), shares: a.shares + (e.lockTokens > 0 ? 1 : 0) }),
+    { sol: 0, shares: 0 }
+  );
 
   if (openMint && isMint(openMint)) {
     const saved = coins.find((x) => x.mint === openMint) || { mint: openMint, name: "", symbol: "", logoUrl: "" };
@@ -360,8 +421,9 @@ export default function CreatedCoinsPage({ onOpenCreate, onChart }) {
         onChart={onChart}
         onClaimFees={() => claimFees(c)}
         onClaimPoolFees={() => claimPoolFees(c)}
-        lock={locks[openMint]}
+        earnings={earn[openMint]}
         onClaimLock={() => claimLock(c)}
+        onClaimAll={() => claimAll(c)}
         claiming={claiming === openMint}
         claimMsg={claimMsg[openMint]}
       />
@@ -399,6 +461,21 @@ export default function CreatedCoinsPage({ onOpenCreate, onChart }) {
           </button>
         </div>
       </div>
+
+      {(waiting.sol >= 0.0001 || waiting.shares > 0) && (
+        <div className="bg-yellow-500/10 border border-yellow-500/40 rounded-2xl p-3 flex items-center gap-2 text-[12px] text-yellow-100">
+          <Gift className="w-4 h-4 text-yellow-400 shrink-0" />
+          <span>
+            You have <b className="font-mono text-white">{waiting.sol.toFixed(4)} SOL</b> in creator fees
+            {waiting.shares > 0 && (
+              <>
+                {" "}and your {CREATOR_SHARE_PCT}% on <b className="text-white">{waiting.shares}</b> coin{waiting.shares > 1 ? "s" : ""}
+              </>
+            )}{" "}
+            to claim. Tap <b>Claim everything</b> on a coin below.
+          </span>
+        </div>
+      )}
 
       {coins.length === 0 ? (
         <div className="bg-[#08130e] border border-emerald-900/60 rounded-2xl p-10 text-center space-y-3">
@@ -547,31 +624,25 @@ export default function CreatedCoinsPage({ onOpenCreate, onChart }) {
                     {isCreator && (
                       <div className="flex flex-wrap items-center gap-2 pt-1">
                         <span className="text-[11px] text-emerald-100">
-                          Your unclaimed trading fees: <b className="font-mono text-white">{cv.creatorFeeSol.toFixed(4)} SOL</b>
+                          Waiting for you:{" "}
+                          <b className="font-mono text-white">
+                            {((earn[c.mint]?.curveSol ?? cv.creatorFeeSol) + (earn[c.mint]?.poolSol || 0)).toFixed(4)} SOL
+                          </b>
+                          {earn[c.mint]?.lockTokens > 0 && (
+                            <b className="text-yellow-300"> + your {CREATOR_SHARE_PCT}% ({Math.round(earn[c.mint].lockTokens).toLocaleString("en-US")} tokens)</b>
+                          )}
                         </span>
                         <button
                           type="button"
-                          disabled={claiming === c.mint || !(cv.creatorFeeSol > 0)}
-                          onClick={() => claimFees(c)}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-black font-black text-[11px] disabled:opacity-40"
+                          disabled={
+                            claiming === c.mint ||
+                            !((earn[c.mint]?.curveSol ?? cv.creatorFeeSol) > 0 || earn[c.mint]?.poolSol > 0 || earn[c.mint]?.lockTokens > 0)
+                          }
+                          onClick={() => claimAll(c)}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-yellow-400 hover:bg-yellow-300 text-black font-black text-[11px] disabled:opacity-40"
                         >
-                          <Gift className="w-3.5 h-3.5" /> {claiming === c.mint ? "Claiming..." : "Claim fees"}
+                          <Gift className="w-3.5 h-3.5" /> {claiming === c.mint ? "Claiming..." : "Claim everything"}
                         </button>
-                        {cv.graduated && cv.dammPool && (
-                          <button
-                            type="button"
-                            disabled={claiming === c.mint}
-                            onClick={() => claimPoolFees(c)}
-                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-emerald-500/60 text-emerald-200 font-black text-[11px] disabled:opacity-40"
-                          >
-                            Claim pool fees
-                          </button>
-                        )}
-                        {cv.graduated && (
-                          <span className="text-[11px] font-bold text-emerald-300">
-                            Your {CREATOR_SHARE_PCT}% is released: claim it in Jupiter Lock
-                          </span>
-                        )}
                         {claimMsg[c.mint] && <span className="text-[10px] text-emerald-200/70">{claimMsg[c.mint]}</span>}
                       </div>
                     )}

@@ -239,6 +239,7 @@ html.light .text-white\/85 { color: rgba(15, 23, 42, 0.85); }
 html.light .text-white\/90 { color: rgba(15, 23, 42, 0.9); }
 html.light .text-yellow-100 { color: rgb(113, 63, 18); }
 html.light .text-yellow-100\/55 { color: rgba(113, 63, 18, 0.55); }
+html.light .text-yellow-100\/60 { color: rgba(113, 63, 18, 0.6); }
 html.light .text-yellow-100\/80 { color: rgba(113, 63, 18, 0.8); }
 html.light .text-yellow-100\/90 { color: rgba(113, 63, 18, 0.9); }
 html.light .text-yellow-200 { color: rgb(133, 77, 14); }

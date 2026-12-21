@@ -50,7 +50,11 @@ function LinkBtn({ href, children, primary }) {
   );
 }
 
-export default function MyCoinPage({ coin, cv, solUsd, held, isCreator, onBack, onChart, onClaimFees, onClaimPoolFees, lock, onClaimLock, claiming, claimMsg }) {
+export default function MyCoinPage({ coin, cv, solUsd, held, isCreator, onBack, onChart, onClaimFees, onClaimPoolFees, earnings, onClaimLock, onClaimAll, claiming, claimMsg }) {
+  const lock = earnings && cv?.graduated ? { remaining: earnings.lockTokens, claimed: earnings.lockClaimed } : null;
+  const curveFee = earnings ? earnings.curveSol : cv?.creatorFeeSol || 0;
+  const poolFee = earnings?.poolSol || 0;
+  const anything = curveFee > 0 || poolFee > 0 || lock?.remaining > 0;
   const [copied, setCopied] = useState("");
   const mint = coin.mint;
   const priceUsd = cv?.priceSol > 0 && solUsd > 0 ? cv.priceSol * solUsd : 0;
@@ -151,13 +155,28 @@ export default function MyCoinPage({ coin, cv, solUsd, held, isCreator, onBack, 
           <span className="font-black text-white flex items-center gap-1.5">
             <Gift className="w-4 h-4 text-yellow-400" /> Your earnings as creator
           </span>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-yellow-500/10 border border-yellow-500/40 rounded-xl p-3">
+            <span className="text-[12px] text-yellow-100">
+              Waiting for you: <b className="font-mono text-white">{(curveFee + poolFee).toFixed(4)} SOL</b>
+              {lock?.remaining > 0 && <b className="text-yellow-300"> + {Math.round(lock.remaining).toLocaleString("en-US")} tokens</b>}
+              <span className="block text-[10px] text-yellow-100/60">One tap, one wallet approval. Everything goes straight to your wallet.</span>
+            </span>
+            <button
+              type="button"
+              disabled={claiming || !anything}
+              onClick={onClaimAll}
+              className="px-5 py-2.5 rounded-xl bg-yellow-400 hover:bg-yellow-300 text-black font-black text-[12px] disabled:opacity-40 shrink-0"
+            >
+              {claiming ? "Claiming..." : anything ? "Claim everything" : "Nothing to claim yet"}
+            </button>
+          </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             <div className="bg-[#040a07] border border-emerald-900/60 rounded-xl p-3 space-y-2">
               <span className="text-[10px] text-emerald-200/55 block">Unclaimed curve trading fees</span>
-              <b className="text-sm font-mono text-white">{cv.creatorFeeSol.toFixed(4)} SOL</b>
+              <b className="text-sm font-mono text-white">{curveFee.toFixed(4)} SOL</b>
               <button
                 type="button"
-                disabled={claiming || !(cv.creatorFeeSol > 0)}
+                disabled={claiming || !(curveFee > 0)}
                 onClick={onClaimFees}
                 className="w-full px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-black font-black text-[11px] disabled:opacity-40"
               >
@@ -166,10 +185,10 @@ export default function MyCoinPage({ coin, cv, solUsd, held, isCreator, onBack, 
             </div>
             <div className="bg-[#040a07] border border-emerald-900/60 rounded-xl p-3 space-y-2">
               <span className="text-[10px] text-emerald-200/55 block">Pool trading fees (after graduation)</span>
-              <b className="text-sm text-white">{cv.graduated ? "Earning on every trade" : "Starts at graduation"}</b>
+              <b className="text-sm font-mono text-white">{cv.graduated ? `${poolFee.toFixed(4)} SOL` : "Starts at graduation"}</b>
               <button
                 type="button"
-                disabled={claiming || !(cv.graduated && cv.dammPool)}
+                disabled={claiming || !(cv.graduated && cv.dammPool && poolFee > 0)}
                 onClick={onClaimPoolFees}
                 className="w-full px-3 py-1.5 rounded-lg border border-emerald-500/60 text-emerald-200 font-black text-[11px] disabled:opacity-40"
               >

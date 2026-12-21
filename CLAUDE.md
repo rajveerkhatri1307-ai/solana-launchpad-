@@ -251,7 +251,10 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   "Open coin page" shows `MyCoinPage.js` (link `?mycoin=<mint>`; a new launch opens it): on-chain price, market cap and
   SOL in the curve/pool from `/api/curve?mint=` (`priceSol`, `mcapSol`, `liquiditySol`), the creator's fee and pool-fee
   claims, View on Meteora (`app.meteora.ag/dammv2/<pool>` after graduation; the curve pool on Solscan before), Jupiter,
-  sharing, and `CoinLaunchDetails.js` (wallet checklist, real chart, holders).
+  sharing, and `CoinLaunchDetails.js` (wallet checklist, real chart, holders). "Claim everything" (`creatorClaims.js`:
+  `readCreatorEarnings` + `buildCreatorClaims`) claims the creator's curve fees, pool fees and 5% lock as separate
+  transactions signed with one `signAllTransactions` approval (each simulated first); My Coins shows a reminder of what is waiting.
+  Creator claims always need the creator's own signature, so they can't be automatic without custody (by design).
 - After graduation the DAMM v2 pool (`dammPool` in `/api/curve`) has two permanently locked positions, treasury and
   creator; `src/app/poolFees.js` (`@meteora-ag/cp-amm-sdk`) builds their "Claim pool fees" transactions (`/admin` and
   My Coins). The whole life cycle (settings, launch, buys, every claim, graduation, 5% withdrawal and sale, pool fees)
