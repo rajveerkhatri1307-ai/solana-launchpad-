@@ -279,6 +279,11 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   site is open. Opening a call runs `offerRef(caller)` (referral.js: sets the referrer only when none is stored). `?hub=callouts&call=<mint>` prefills it.
 - `FirstBuyersKit.js` ("Get your first 10 buyers", creator's coin page before graduation): buyer count = top holders from `/api/analyzer` that are
   on-curve wallets other than the creator; steps saved in `pr_first10_v1:<mint>`.
+- Add money with UPI: `onmeta.js` + `BuyWithUpi.js` (one window, mounted in `WalletContextProvider.js`; `openUpi({ amountInr })` opens it). Onmeta's v1
+  widget (`platform.onmeta.in/onmeta-sdk.js`, `new onMetaWidget({...}).init()`, `.on("ORDER_COMPLETED_EVENTS")`) with the connected wallet's address,
+  `fiatType: "inr"`, Solana `chainId` "101" ("102" staging), `tokenSymbol: "SOL"`, `paymentMethod: "INR_UPI"`. Off until `NEXT_PUBLIC_ONMETA_API_KEY`
+  (optional `NEXT_PUBLIC_ONMETA_ENV=staging`); SOL must be enabled in Onmeta's dashboard. Buttons: wallet menu, My wallet, trade box (not enough SOL),
+  launch form (not enough SOL). The wallet picker no longer recommends paying with UPI inside wallets (Indian banks often block it).
 - `shareCard.js`: a 1200x630 PNG (logo via `/api/logo-proxy`, real market cap and progress) for My Coins' share kit (WhatsApp, Telegram, X).
 - Coin links: `refLink(wallet, { coin })` gives `/c/<mint>?ref=` (`src/app/c/[mint]`): server tags (title, real price/market cap/24h, `opengraph-image.js`
   preview card from `c/coinInfo.js`: DexScreener's most-liquid own pool, else the coin's curve on-chain) for WhatsApp/Telegram/X previews; visitors are sent on to `/?coin=`.

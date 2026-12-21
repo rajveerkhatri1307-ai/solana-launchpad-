@@ -18,6 +18,7 @@ import {
 } from "@solana/wallet-adapter-wallets";
 import { clusterApiUrl } from "@solana/web3.js";
 import "./walletAdapter.css";
+import BuyWithUpi from "./BuyWithUpi";
 import WalletPickerModal from "./WalletPickerModal";
 
 // Wallets that support Wallet Standard (Phantom, Solflare, Backpack, OKX, Magic Eden, Glow,
@@ -53,6 +54,7 @@ export default function WalletContextProvider({ children }) {
         <WalletModalContext.Provider value={modal}>
           {children}
           <WalletPickerModal open={visible} onClose={close} />
+          <BuyWithUpi />
         </WalletModalContext.Provider>
       </WalletProvider>
     </ConnectionProvider>

@@ -77,7 +77,7 @@ const FAQS = [
   },
   {
     q: "Which wallets can I use, and how do I get SOL?",
-    a: "Phantom, Solflare, Trust Wallet, Backpack and other Solana wallets. In India, you can buy SOL with UPI in wallets such as Trust Wallet, or on an exchange, then send it to your wallet.",
+    a: "Phantom, Solflare, Trust Wallet, Backpack and other Solana wallets. In India, connect your wallet and tap Add money with UPI (Onmeta: pay with UPI or IMPS, the SOL goes straight to your wallet), or buy SOL on an Indian exchange and send it to your wallet.",
   },
   {
     q: "What is King of the Hill?",

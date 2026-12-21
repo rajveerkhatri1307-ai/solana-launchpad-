@@ -3,7 +3,8 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { useWalletModal } from "@solana/wallet-adapter-react-ui";
-import { Wallet, Copy, Check, LogOut, RefreshCw, Coins, ExternalLink } from "lucide-react";
+import { Wallet, Copy, Check, LogOut, RefreshCw, Coins, ExternalLink, IndianRupee } from "lucide-react";
+import { UPI_ON, openUpi } from "./onmeta";
 
 // Navbar wallet button. Not connected: "Select Wallet". Connected: the wallet's own icon
 // (Phantom, Solflare, ...) instead of the address; the menu shows the address, copy, My Coins,
@@ -90,6 +91,7 @@ export default function NavWallet({ onMyCoins }) {
               },
               keep: true,
             },
+            ...(UPI_ON ? [{ icon: IndianRupee, label: "Add money with UPI", run: () => openUpi() }] : []),
             { icon: Coins, label: "My Coins", run: () => onMyCoins && onMyCoins() },
             { icon: RefreshCw, label: "Change wallet", run: () => setVisible(true) },
             { icon: LogOut, label: "Disconnect", run: () => disconnect().catch(() => {}), danger: true },

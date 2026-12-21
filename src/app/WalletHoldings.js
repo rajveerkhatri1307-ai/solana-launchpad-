@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { Wallet, RefreshCw, ArrowUpRight, ArrowDownRight, Clock } from "lucide-react";
+import { UpiButton } from "./BuyWithUpi";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { useWalletModal } from "@solana/wallet-adapter-react-ui";
 import { TOKEN_PROGRAM_ID, TOKEN_2022_PROGRAM_ID } from "@solana/spl-token";
@@ -236,7 +237,13 @@ export default function WalletHoldings({ onChart }) {
     if (!publicKey) return;
     load();
     const id = setInterval(() => document.visibilityState === "visible" && load(), 30000);
-    return () => clearInterval(id);
+    // After a UPI purchase, read the wallet again a few times while the SOL arrives
+    const later = () => [20_000, 60_000, 180_000].forEach((ms) => setTimeout(load, ms));
+    window.addEventListener("pr:wallet-refresh", later);
+    return () => {
+      clearInterval(id);
+      window.removeEventListener("pr:wallet-refresh", later);
+    };
   }, [publicKey, load]);
 
   const open = (r) => onChart?.({ baseToken: { address: r.mint, symbol: r.symbol, name: r.name || r.symbol }, pairAddress: "", priceUsd: r.price || 0 });
@@ -295,9 +302,12 @@ export default function WalletHoldings({ onChart }) {
             Coins in {publicKey.toBase58().slice(0, 4)}…{publicKey.toBase58().slice(-4)}, read live from Solana. Coins you buy here land in this wallet.
           </p>
         </div>
-        <button type="button" onClick={load} disabled={loading} title="Refresh" className="p-2 rounded-xl bg-[#040a07] border border-emerald-800/70 text-emerald-300 shrink-0">
-          <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
-        </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <UpiButton compact label="Add ₹ with UPI" />
+          <button type="button" onClick={load} disabled={loading} title="Refresh" className="p-2 rounded-xl bg-[#040a07] border border-emerald-800/70 text-emerald-300 shrink-0">
+            <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
+          </button>
+        </div>
       </div>
 
       <div className="rounded-xl bg-gradient-to-br from-emerald-500/15 to-black/40 border border-emerald-800/60 p-3.5">

@@ -6,6 +6,7 @@ import { PublicKey, LAMPORTS_PER_SOL } from "@solana/web3.js";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { useWalletModal } from "@solana/wallet-adapter-react-ui";
 import { Check, Copy, Loader2, ShieldCheck, Wallet, AlertTriangle, X, Clock } from "lucide-react";
+import { UpiButton } from "./BuyWithUpi";
 import { SOL_MINT, getQuote, executeTrade, savedTrades, saveTrade, jupDecimals, sellRoute, NO_SELL_MSG, SITE_FEE_BPS } from "./jupiterSwap";
 import TradeSuccess from "./TradeSuccess";
 import { placeLimitOrder, cancelLimitOrder, openLimitOrders, MIN_ORDER_USD } from "./jupiterLimit";
@@ -715,6 +716,12 @@ function TradeBox({ mint, symbol, priceUsd = 0, solanaVersion = false, wrapped =
         {busy && !review ? <Loader2 className="w-4 h-4 animate-spin" /> : !wallet.publicKey ? <Wallet className="w-4 h-4" /> : null}
         {btnLabel}
       </button>
+      {wallet.publicKey && isBuy && (kind === "market" ? mktTooMuch : limTooMuch) && (
+        <div className="mt-2 flex items-center justify-between gap-2 text-[11px] text-emerald-200/70">
+          <span>Top up your wallet with rupees:</span>
+          <UpiButton compact />
+        </div>
+      )}
 
       {result && (
         <div className={`mt-2.5 rounded-xl p-2.5 text-[11px] border ${result.ok ? "bg-emerald-500/10 border-emerald-500/50 text-emerald-100" : "bg-red-500/10 border-red-500/50 text-red-200"}`}>

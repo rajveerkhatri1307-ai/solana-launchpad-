@@ -4,18 +4,22 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { WalletReadyState } from "@solana/wallet-adapter-base";
-import { X, Search, ShieldCheck, Download, Smartphone, ChevronRight, Crown, Star, Zap, Loader2 } from "lucide-react";
+import { X, Search, ShieldCheck, Download, Smartphone, ChevronRight, Crown, Star, Zap, Loader2, IndianRupee } from "lucide-react";
+import { UPI_ON as upiOn } from "./onmeta";
 
 // Popular Solana wallets. Installed ones appear automatically (Wallet Standard or adapters);
 // the rest are offered as install links so visitors can see every option.
 const CATALOG = [
   { name: "Phantom", url: "https://phantom.com/download", color: "#ab9ff2", tag: "Most popular" },
   { name: "Solflare", url: "https://solflare.com/download", color: "#fc7227", tag: "Popular" },
+  { name: "Trust", url: "https://trustwallet.com/download", color: "#0500ff", tag: "Popular" },
   { name: "Backpack", url: "https://backpack.app/downloads", color: "#e33e3f" },
   { name: "OKX Wallet", url: "https://www.okx.com/web3", color: "#111111" },
   { name: "Coinbase Wallet", url: "https://www.coinbase.com/wallet/downloads", color: "#0052ff" },
   { name: "Magic Eden", url: "https://wallet.magiceden.io", color: "#e42575" },
   { name: "Binance Wallet", url: "https://www.binance.com/en/web3wallet", color: "#f0b90b" },
+  { name: "Bitget Wallet", url: "https://web3.bitget.com/en/wallet-download", color: "#00f0ff" },
+  { name: "Zengo", url: "https://zengo.com", color: "#1f2a44" },
   { name: "Glow", url: "https://glow.app", color: "#a855f7" },
   { name: "Exodus", url: "https://www.exodus.com/download", color: "#6b4cff" },
   { name: "Ledger", url: "https://www.ledger.com/ledger-live", color: "#333333" },
@@ -26,14 +30,8 @@ const CATALOG = [
   { name: "MathWallet", url: "https://mathwallet.org", color: "#000000" },
 ];
 
-// Recommended for India: wallets where you can buy crypto inside the app and pay with UPI
-// (Google Pay, PhonePe, Paytm or any UPI app) through their payment partners. KYC needed.
-const RECOMMENDED = [
-  { name: "Trust", url: "https://trustwallet.com/download", guide: "https://trustwallet.com/blog/announcements/local-payment-methods", color: "#0500ff", note: "Buy crypto in the app with UPI or IMPS" },
-  { name: "Bitget Wallet", url: "https://web3.bitget.com/en/wallet-download", guide: "https://web3.bitget.com/en/academy/how-to-buy-usdt-in-india", color: "#00f0ff", note: "Buy crypto in the app with UPI" },
-  { name: "Zengo", url: "https://zengo.com", guide: "https://zengo.com/buy/solana-sol/buy-sol-with-upi/", color: "#1f2a44", note: "Buy SOL in the app with UPI" },
-];
-const UPI_WALLETS = new Set(RECOMMENDED.map((r) => r.name.toLowerCase().replace(/[^a-z0-9]/g, "").replace(/wallet$/, "")));
+const UPI_WALLETS = new Set(); // UPI payments now run through Onmeta on the site (BuyWithUpi.js), not inside wallets
+const RECOMMENDED = [];
 
 const norm = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "").replace(/wallet$/, "");
 
@@ -208,48 +206,11 @@ export default function WalletPickerModal({ open, onClose }) {
             </button>
           )}
           {err && <p className="text-[11px] text-red-300 bg-red-500/10 border border-red-500/30 rounded-xl px-3 py-2">{err}</p>}
-          {/* recommended: pay with UPI */}
-          {recShown.length > 0 && (
-            <section>
-              <p className="text-[10px] font-black tracking-widest text-orange-300 uppercase mb-1 flex items-center gap-1">
-                <Star className="w-3 h-3 fill-orange-300" /> Recommended · Pay with UPI
-              </p>
-              <div className="flex flex-wrap items-center gap-1 mb-2">
-                {["Google Pay", "PhonePe", "Paytm", "Any UPI app"].map((u) => (
-                  <span key={u} className="text-[9px] font-bold text-orange-100/80 bg-orange-500/10 border border-orange-400/25 rounded-full px-2 py-0.5">
-                    {u}
-                  </span>
-                ))}
-              </div>
-              <div className="space-y-1">
-                {recShown.map((w) => (
-                  <div key={w.name} className="flex items-center gap-2.5 rounded-xl px-2.5 py-2 border border-orange-400/30 bg-gradient-to-r from-orange-500/[0.10] to-emerald-500/[0.06]">
-                    <Avatar icon={w.icon} name={w.name} color={w.color} />
-                    <span className="flex-1 min-w-0">
-                      <span className="flex items-center gap-1.5 text-white font-bold text-sm">
-                        {w.name}
-                        <span className="text-[8px] font-black text-orange-200 bg-orange-500/20 border border-orange-400/40 rounded px-1">UPI</span>
-                      </span>
-                      <a href={w.guide} target="_blank" rel="noreferrer" className="block text-[10px] text-orange-100/60 hover:text-orange-100 truncate">
-                        {w.note} · how-to
-                      </a>
-                    </span>
-                    {w.ready ? (
-                      <button type="button" onClick={() => pick(w.adapterName)} className="shrink-0 text-[11px] font-black text-black bg-emerald-400 hover:bg-emerald-300 rounded-lg px-3 py-1.5">
-                        {connecting && pending === w.adapterName ? "Connecting..." : "Connect"}
-                      </button>
-                    ) : (
-                      <a href={w.url} target="_blank" rel="noreferrer" className="shrink-0 inline-flex items-center gap-1 text-[11px] font-black text-black bg-orange-300 hover:bg-orange-200 rounded-lg px-3 py-1.5">
-                        <Download className="w-3 h-3" /> Get
-                      </a>
-                    )}
-                  </div>
-                ))}
-              </div>
-              <p className="text-[9px] text-emerald-100/40 mt-1.5 leading-relaxed">Payments run through the wallet's partners and need KYC. Some banks limit UPI payments for crypto.</p>
-            </section>
+          {upiOn && !q && (
+            <p className="flex items-center gap-1.5 text-[10.5px] font-bold text-orange-100/85 bg-orange-500/10 border border-orange-400/30 rounded-xl px-3 py-2">
+              <IndianRupee className="w-3.5 h-3.5 text-orange-300 shrink-0" /> No SOL yet? After connecting, tap <b className="text-white">Add money with UPI</b> to buy SOL with Google Pay, PhonePe or Paytm.
+            </p>
           )}
-
           {/* ready wallets */}
           {readyShown.length > 0 && (
             <section>

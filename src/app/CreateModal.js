@@ -1,5 +1,6 @@
 "use client";
 
+import { UpiButton } from "./BuyWithUpi";
 import CopyText from "./CopyText";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import LiveCoinPreview from "./LiveCoinPreview";
@@ -694,7 +695,8 @@ export default function CreateModal({ onClose, onOpenMyCoins }) {
             {errorMsg && (
               <div className="bg-red-500/15 border border-red-500/40 text-red-300 text-xs p-2.5 rounded-lg flex items-center gap-2">
                 <AlertTriangle className="w-4 h-4 shrink-0" />
-                <span>{errorMsg}</span>
+                <span className="flex-1">{errorMsg}</span>
+                {/^Not enough SOL/.test(errorMsg) && <UpiButton compact />}
               </div>
             )}
 
