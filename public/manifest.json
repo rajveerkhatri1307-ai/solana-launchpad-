@@ -1,16 +1,26 @@
 {
-  "name": "CreateCrypto — Solana SPL Token Creator & Market Terminal",
+  "id": "/",
+  "name": "CreateCrypto: Create & Trade Crypto",
   "short_name": "CreateCrypto",
-  "description": "Non-custodial Solana SPL token creator with instant authority revocation and live DexScreener market analytics.",
-  "start_url": "/",
+  "description": "Create your own Solana coin in a minute, then find, chart and trade crypto from your own wallet. India's all-in-one crypto launchpad.",
+  "start_url": "/?source=app",
+  "scope": "/",
   "display": "standalone",
+  "orientation": "portrait",
   "background_color": "#040a07",
-  "theme_color": "#10b981",
+  "theme_color": "#040a07",
+  "categories": ["finance"],
+  "lang": "en-IN",
   "icons": [
-    {
-      "src": "/icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml"
-    }
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ],
+  "shortcuts": [
+    { "name": "Create a coin", "short_name": "Create", "url": "/?create=1", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Pro Hub", "short_name": "Pro Hub", "url": "/?hub=market", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Trade", "short_name": "Trade", "url": "/?trade=spot", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] },
+    { "name": "My Coins", "short_name": "My Coins", "url": "/?go=portfolio", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] }
   ]
-} 
+}

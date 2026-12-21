@@ -157,6 +157,9 @@ export default function HomePage() {
     if (qs.get("mycoin")) setSection("portfolio");
     else if (qs.get("trade") || qs.get("hub") === "futures") setSection("trade");
     else if (qs.get("hub")) setSection("home");
+    else if (["portfolio", "tools", "market", "home", "trade"].includes(qs.get("go"))) setSection(qs.get("go"));
+    // App shortcut "Create a coin" (and any ?create=1 link) opens the launch form
+    if (qs.get("create") === "1") setShowCreate(true);
   }, []);
 
   // "My wallet" on a trade's success screen: close the coin page and open My Coins

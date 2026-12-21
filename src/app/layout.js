@@ -4,6 +4,9 @@ import AmbientGlow from "./AmbientGlow";
 import WalletContextProvider from "./WalletContextProvider";
 
 export const metadata = {
+  manifest: "/manifest.json",
+  icons: { icon: [{ url: "/icon-192.png", sizes: "192x192", type: "image/png" }, { url: "/icon.svg", type: "image/svg+xml" }], apple: "/icon-192.png" },
+  appleWebApp: { capable: true, title: "CreateCrypto", statusBarStyle: "black-translucent" },
   title: "CreateCrypto | No-Code Solana Token Creator & Live DEX Terminal (0.01 SOL)",
   description:
     "Create your own Solana SPL token in 60 seconds with no coding for a flat 0.01 SOL fee. 100% self-custodial token minting, automatic mint & freeze authority revocation, live charts, and creator tools.",
@@ -59,6 +62,12 @@ export default function RootLayout({ children }) {
         <script
           dangerouslySetInnerHTML={{
             __html: `try{if(localStorage.getItem("pr_theme")==="light"){var d=document.documentElement;d.classList.add("light");d.style.colorScheme="light"}}catch(e){}`,
+          }}
+        />
+        {/* App mode: the offline screen when there is no internet (pages and data are never served from a cache) */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `if("serviceWorker"in navigator){addEventListener("load",function(){navigator.serviceWorker.register("/sw.js").catch(function(){})})}`,
           }}
         />
         <script
