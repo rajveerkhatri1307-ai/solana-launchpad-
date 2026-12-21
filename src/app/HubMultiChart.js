@@ -47,7 +47,7 @@ const CACHE = "pr_hubmc_v1:";
 const readCache = (k) => {
   try {
     const j = JSON.parse(localStorage.getItem(CACHE + k) || "null");
-    return j && Date.now() - j.t < 6 * 3600e3 && Array.isArray(j.c) ? j.c : null;
+    return j && Date.now() - j.t < 10 * 60e3 && Array.isArray(j.c) ? j.c : null;
   } catch {
     return null;
   }
@@ -136,7 +136,7 @@ export default function HubMultiChart({ coins = [], onChart }) {
 
   useEffect(() => {
     let dead = false;
-    // The last real candles of each chart show at once (kept 6 h in this browser)
+    // The last real candles of each chart (from the last 10 minutes) show at once; fresh ones replace them
     for (const addr of slotsRef.current) {
       const key = `${addr}:${tf}`;
       const hit = !dataRef.current[key]?.length && readCache(key);

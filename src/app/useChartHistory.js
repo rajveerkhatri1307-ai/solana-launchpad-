@@ -78,7 +78,7 @@ export async function fetchBinanceSecondKlines(pair, bucketSec) {
 }
 
 // Each coin's last real candles, kept in this browser so reopening a chart draws at once while
-// fresh candles load (at most 20 coin/timeframes, dropped after 6 hours).
+// fresh candles load (at most 20 coin/timeframes, only shown when saved in the last 10 minutes).
 const CANDLE_STORE = "pr_cndl_v1:";
 function readCandleCache(key) {
   try {
@@ -170,10 +170,10 @@ export function useChartHistory({
       const hit = readCandleCache(showKey);
       if (hit) {
         const clean = normalizeRealCandles(hit.c);
-        if (clean.length) {
-          // a recent copy keeps its rank; an older one can be replaced by any fresh real series
-          const rank = Date.now() - hit.t < 30 * 60e3 ? hit.rank || 1 : 1;
-          shownRef.current[showKey] = rank * 100000;
+        // only a copy from the last 10 minutes is shown while fresh candles load, and any fresh
+        // real series replaces it (a refresh always ends on new data, never on the saved copy)
+        if (clean.length && Date.now() - hit.t < 10 * 60e3) {
+          shownRef.current[showKey] = 0;
           if (typeof setEffectiveTf === "function") setEffectiveTf(hit.tf || tf);
           setCandles(clean);
           setLoadingChart(false);

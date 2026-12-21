@@ -74,8 +74,21 @@ function shape(d) {
   return d;
 }
 
+// Chart Lab drawings ("lab:" keys) last for this visit only: a page refresh starts every lab chart clean.
+const VISIT = new Map();
+const visitOnly = (key) => String(key).startsWith("lab:");
+if (typeof window !== "undefined") {
+  try {
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(STORE + "lab:")) localStorage.removeItem(k); // drawings saved by older versions
+    }
+  } catch {}
+}
+
 function load(key) {
   if (!key || typeof window === "undefined") return [];
+  if (visitOnly(key)) return VISIT.get(key) || [];
   try {
     const v = JSON.parse(localStorage.getItem(STORE + key) || "[]");
     return Array.isArray(v) ? v.filter((d) => d && d.type && Array.isArray(d.pts)) : [];
@@ -141,6 +154,11 @@ export function useDrawings(storageKey) {
   const save = useCallback(
     (list) => {
       if (!storageKey) return;
+      if (visitOnly(storageKey)) {
+        if (list.length) VISIT.set(storageKey, list.slice(-MAX_DRAWINGS));
+        else VISIT.delete(storageKey);
+        return;
+      }
       try {
         if (list.length) localStorage.setItem(STORE + storageKey, JSON.stringify(list.slice(-MAX_DRAWINGS)));
         else localStorage.removeItem(STORE + storageKey);
