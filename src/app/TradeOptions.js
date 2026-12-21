@@ -5,10 +5,14 @@ import { Info, Loader2, X } from "lucide-react";
 import { formatExactPrice } from "./chartHelpers";
 import OptionsTrade from "./OptionsTrade";
 
-// Options: the live options chain of BTC, ETH, SOL, XRP and HYPE on Derive (/api/derive-chain, the prices a
+// Options: the live options chain of BTC, ETH, SOL, XRP, HYPE, gold, oil, S&P 500, Nasdaq-100 and US stocks on Derive (/api/derive-chain, the prices a
 // visitor can trade from their own wallet via OptionsTrade.js), with Deribit's market (/api/options-chain) as a
 // read-only fallback when Derive doesn't answer. Payoff calculator for buying a call or a put. Every figure is the market's own.
-const COINS = ["BTC", "ETH", "SOL", "XRP", "HYPE"];
+const COINS = [
+  ["BTC", "BTC"], ["ETH", "ETH"], ["SOL", "SOL"], ["XRP", "XRP"], ["HYPE", "HYPE"],
+  ["XAUT", "Gold"], ["WTI", "Oil (WTI)"], ["US500", "S&P 500"], ["US100", "Nasdaq-100"], ["NVDA", "NVIDIA"], ["TSLA", "Tesla"], ["GOOGL", "Google"],
+];
+const SYM_NAME = Object.fromEntries(COINS);
 const LONG = "#16c784", SHORT = "#ea3943";
 const px = (v) =>
   !(v > 0) ? "—" : v >= 1 ? `$${v.toLocaleString(undefined, { minimumFractionDigits: v >= 1000 && Number.isInteger(v) ? 0 : 2, maximumFractionDigits: 2 })}` : formatExactPrice(v);
@@ -129,7 +133,7 @@ export default function TradeOptions() {
     const get = (u) => fetch(u).then((r) => r.json()).then((d) => (d?.rows?.length ? d : Promise.reject(new Error("empty"))));
     const run = () =>
       get(`/api/derive-chain?sym=${sym}`)
-        .catch(() => get(`/api/options-chain?sym=${sym}`).then((d) => ({ ...d, source: "deribit" })))
+        .catch((e) => (["BTC", "ETH", "SOL", "XRP", "HYPE"].includes(sym) ? get(`/api/options-chain?sym=${sym}`).then((d) => ({ ...d, source: "deribit" })) : Promise.reject(e)))
         .then((d) => {
           if (dead) return;
           setData(d);
@@ -210,13 +214,13 @@ export default function TradeOptions() {
 
       <div className="bg-[#08130e] border border-emerald-900/70 rounded-2xl p-3 space-y-2.5">
         <div className="flex flex-wrap items-center gap-2">
-          {COINS.map((c) => (
+          {COINS.map(([c, label]) => (
             <button key={c} type="button" onClick={() => setSym(c)} className={`px-3 py-1.5 rounded-lg text-xs font-black ${sym === c ? "bg-emerald-500 text-black" : "text-emerald-200/70 border border-emerald-900/70 hover:text-white"}`}>
-              {c}
+              {label}
             </button>
           ))}
           <span className="ml-auto text-xs text-emerald-200/60">
-            {sym} now <b className="text-white font-mono">{px(spot)}</b>
+            {SYM_NAME[sym] !== sym ? `${SYM_NAME[sym]} (${sym})` : sym} now <b className="text-white font-mono">{px(spot)}</b>
           </span>
         </div>
         <div className="flex gap-1 overflow-x-auto no-scrollbar">

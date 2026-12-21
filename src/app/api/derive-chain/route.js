@@ -5,7 +5,8 @@
 export const dynamic = "force-dynamic";
 
 const API = "https://api.derive.xyz/v3";
-const COINS = new Set(["BTC", "ETH", "SOL", "XRP", "HYPE"]);
+// Crypto plus Derive's real-world-asset options: gold (XAUT, Tether Gold = 1 oz), WTI oil, S&P 500, Nasdaq-100 and US stocks
+const COINS = new Set(["BTC", "ETH", "SOL", "XRP", "HYPE", "XAUT", "WTI", "US500", "US100", "NVDA", "TSLA", "GOOGL"]);
 const cache = new Map();
 const inflight = new Map();
 let live = { at: 0, names: [] };

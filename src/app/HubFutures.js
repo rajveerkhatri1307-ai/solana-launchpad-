@@ -7,7 +7,7 @@ import { formatExactPrice } from "./chartHelpers";
 import { evmWallets, evmConnect, ensureChain } from "./lifi";
 import {
   HL_WS, HL_FEE_ON, HL_FEE_PCT, HL_TAKER_PCT, HL_MAKER_PCT, HL_INTERVALS, MIN_DEPOSIT, MIN_ORDER_USD, ARB_CHAIN,
-  hlMarkets, hlCandles, hlBook, hlAccount, hlOpenOrders, savedAgent, forgetAgent, agentActive, enableAgent,
+  hlMarkets, hlCandles, hlBook, hlWalletView, moveUsdc, HL_GROUPS, XYZ_DEX, savedAgent, forgetAgent, agentActive, enableAgent,
   builderReady, builderApproved, approveBuilder, withdrawUsdc, setLeverage, placeOrder, marketPrice, cancelOrder,
   estLiqPrice, arbUsdcBalance, depositTx, roundSz, plainHl,
 } from "./hyperliquid";
@@ -19,6 +19,10 @@ const usd = (n, d = 2) => (n == null || !Number.isFinite(n) ? "—" : Math.abs(n
 const pct = (v, d = 2) => (v == null || !Number.isFinite(v) ? "—" : `${v >= 0 ? "+" : ""}${v.toFixed(d)}%`);
 const px = (v) => (v > 0 ? formatExactPrice(v) : "—");
 const WALLET_KEY = "pr_hl_wallet_v1";
+const tk = (c) => String(c || "").replace(/^[^:]+:/, ""); // "xyz:GOLD" → "GOLD"
+const GROUP_LABEL = Object.fromEntries(HL_GROUPS);
+const GROUP_FIRST = { crypto: "BTC", metals: "xyz:GOLD", energy: "xyz:CL", indices: "xyz:SP500" }; // otherwise the busiest
+const POOL_LABEL = { "": "Crypto", [XYZ_DEX]: "Gold & stocks", spot: "Spot" };
 
 function useHlCandles(coin, interval) {
   const [candles, setCandles] = useState([]);
@@ -99,8 +103,9 @@ export default function HubFutures() {
   // wallet + account
   const [wallets, setWallets] = useState([]);
   const [wallet, setWallet] = useState(null); // { name, provider, user }
-  const [acct, setAcct] = useState(null);
-  const [orders, setOrders] = useState([]);
+  const [acct, setAcct] = useState(null); // hlWalletView: both market groups
+  const [group, setGroup] = useState("crypto");
+  const [moveFrom, setMoveFrom] = useState("");
   const [ready, setReady] = useState({ agent: false, feeOn: false, feeOk: false, checked: false });
   const [busy, setBusy] = useState("");
   const [msg, setMsg] = useState(null); // { ok, text }
@@ -179,9 +184,8 @@ export default function HubFutures() {
 
   const refreshAccount = useCallback(async () => {
     if (!wallet) return;
-    const [a, o] = await Promise.all([hlAccount(wallet.user).catch(() => null), hlOpenOrders(wallet.user).catch(() => null)]);
-    if (a) setAcct(a);
-    if (Array.isArray(o)) setOrders(o);
+    const v = await hlWalletView(wallet.user).catch(() => null);
+    if (v) setAcct(v);
   }, [wallet]);
 
   useEffect(() => {
@@ -213,18 +217,23 @@ export default function HubFutures() {
   const disconnect = () => {
     setWallet(null);
     setAcct(null);
-    setOrders([]);
     setReady({ agent: false, feeOn: false, feeOk: false, checked: false });
     try {
       localStorage.removeItem(WALLET_KEY);
     } catch {}
   };
 
-  const equity = Number(acct?.marginSummary?.accountValue || 0);
-  const withdrawable = Number(acct?.withdrawable || 0);
-  const marginUsed = Number(acct?.marginSummary?.totalMarginUsed || 0);
-  const positions = (acct?.assetPositions || []).map((p) => p.position).filter((p) => p && Number(p.szi) !== 0);
-  const hasFunds = equity >= 1; // Hyperliquid refuses actions from accounts that never deposited; dust (<$1) counts as empty
+  const equity = acct ? acct.equity : 0;
+  const withdrawable = acct ? acct.withdrawable : 0;
+  const marginUsed = acct ? acct.marginUsed : 0;
+  const positions = acct?.positions || [];
+  const orders = acct?.orders || [];
+  // Standard accounts keep a separate USDC balance per market group; unified accounts share one.
+  const split = Boolean(acct && !acct.unified);
+  const freeHere = acct && market ? acct.freeFor(market.dex) : 0;
+  const otherDex = market?.dex ? "" : XYZ_DEX;
+  const freeOther = split ? acct.groups[otherDex]?.free || 0 : 0;
+  const hasFunds = equity >= 1 || (acct?.spotUsdc || 0) >= 1; // Hyperliquid refuses actions from accounts that never deposited; dust (<$1) counts as empty
   const tradeReady = ready.agent && (!ready.feeOn || ready.feeOk);
 
   const enable = async () => {
@@ -259,16 +268,24 @@ export default function HubFutures() {
   const realNotional = sizeCoin * entry;
   const margin = lev > 0 ? realNotional / lev : 0;
   const liq = market ? estLiqPrice({ price: entry, isLong, leverage: lev, maxLeverage: market.maxLeverage }) : null;
-  const feeRate = (kind === "market" ? HL_TAKER_PCT : HL_MAKER_PCT) + (ready.feeOn && ready.feeOk ? HL_FEE_PCT : 0);
+  const hlRate = (kind === "market" ? HL_TAKER_PCT : HL_MAKER_PCT) * (market?.feeMult || 1);
+  const feeRate = hlRate + (ready.feeOn && ready.feeOk ? HL_FEE_PCT : 0);
   const fees = (realNotional * feeRate) / 100;
-  const buyingPower = withdrawable * lev;
-  const sizeErr =
-    !notional ? "" : realNotional < MIN_ORDER_USD ? `Minimum order is $${MIN_ORDER_USD}.` : wallet && hasFunds && margin > withdrawable + 1e-9 ? "Not enough margin: lower the size or raise leverage, or deposit more." : "";
+  const buyingPower = freeHere * lev;
+  const sizeErr = !notional
+    ? ""
+    : realNotional < MIN_ORDER_USD
+      ? `Minimum order is $${MIN_ORDER_USD}.`
+      : wallet && hasFunds && margin > freeHere + 1e-9
+        ? split && freeOther > 0
+          ? `Not enough USDC in your ${POOL_LABEL[market?.dex || ""]} balance: move some there first (Move button above).`
+          : "Not enough margin: lower the size or raise leverage, or deposit more."
+        : "";
   const canSubmit = wallet && hasFunds && tradeReady && market && entry > 0 && sizeCoin > 0 && !sizeErr && !busy;
 
   const openReview = () => {
     setAgree(false);
-    setReview({ coin, isLong, kind, entry, sizeCoin, notional: realNotional, margin, lev, cross, liq, fees, feeRate });
+    setReview({ coin, name: market?.name || "", isLong, kind, entry, sizeCoin, notional: realNotional, margin, lev, cross, liq, fees, feeRate });
   };
 
   const submit = async () => {
@@ -284,7 +301,7 @@ export default function HubFutures() {
       const price = review.kind === "market" ? marketPrice(mid || review.entry, review.isLong, 2) : review.entry;
       const st = await placeOrder(wallet.user, { market, isBuy: review.isLong, size: review.sizeCoin, price, tif: review.kind === "market" ? "Ioc" : "Gtc", withFee: ready.feeOn && ready.feeOk });
       const text = st.filled
-        ? `${review.isLong ? "Long" : "Short"} opened: ${st.filled.totalSz} ${coin} at ${px(Number(st.filled.avgPx))}.`
+        ? `${review.isLong ? "Long" : "Short"} opened: ${st.filled.totalSz} ${tk(coin)} at ${px(Number(st.filled.avgPx))}.`
         : st.resting
           ? `Limit order placed at ${px(review.entry)}. It fills if the price gets there.`
           : "Order sent.";
@@ -306,13 +323,13 @@ export default function HubFutures() {
     const m = markets.find((x) => x.coin === p.coin);
     if (!m || !wallet) return;
     const szi = Number(p.szi);
-    if (!window.confirm(`Close your ${szi > 0 ? "long" : "short"} ${Math.abs(szi)} ${p.coin} at the market price?`)) return;
+    if (!window.confirm(`Close your ${szi > 0 ? "long" : "short"} ${Math.abs(szi)} ${tk(p.coin)} at the market price?`)) return;
     setBusy(`close:${p.coin}`);
     setMsg(null);
     try {
       const isBuy = szi < 0;
       const st = await placeOrder(wallet.user, { market: m, isBuy, size: Math.abs(szi), price: marketPrice(m.mid || m.mark, isBuy, 3), reduceOnly: true, tif: "Ioc", withFee: ready.feeOn && ready.feeOk });
-      setMsg({ ok: true, text: st.filled ? `Closed ${st.filled.totalSz} ${p.coin} at ${px(Number(st.filled.avgPx))}.` : "Close order sent." });
+      setMsg({ ok: true, text: st.filled ? `Closed ${st.filled.totalSz} ${tk(p.coin)} at ${px(Number(st.filled.avgPx))}.` : "Close order sent." });
       refreshAccount();
     } catch (e) {
       setMsg({ ok: false, text: plainHl(e?.message) });
@@ -389,10 +406,54 @@ export default function HubFutures() {
     }
   };
 
+  // Move USDC between the crypto and gold & stocks balances (standard accounts only). One wallet signature, no gas.
+  const moveTo = moveFrom === "" ? XYZ_DEX : moveFrom === XYZ_DEX ? "" : market?.dex || "";
+  const moveMax = !acct ? 0 : moveFrom === "spot" ? acct.spotUsdc : acct.groups[moveFrom]?.free || 0;
+  const doMove = async () => {
+    const a = Math.floor((Number(amt) || 0) * 100) / 100;
+    if (!(a > 0)) return setMsg({ ok: false, text: "Enter how much USDC to move." });
+    if (a > moveMax + 1e-9) return setMsg({ ok: false, text: `You can move up to ${moveMax.toFixed(2)} USDC from ${POOL_LABEL[moveFrom]}.` });
+    setBusy("move");
+    setMsg(null);
+    try {
+      await moveUsdc(wallet.provider, wallet.user, moveFrom, moveTo, a);
+      setMsg({ ok: true, text: `Moved ${a} USDC from ${POOL_LABEL[moveFrom]} to ${POOL_LABEL[moveTo]}.` });
+      setMoneyBox("");
+      setAmt("");
+      refreshAccount();
+    } catch (e) {
+      setMsg({ ok: false, text: plainHl(e?.message) });
+    } finally {
+      setBusy("");
+    }
+  };
+  const openMove = (from) => {
+    setMoveFrom(from);
+    setMoneyBox("move");
+    setAmt("");
+  };
+
+  const pickMarket = (m) => {
+    setCoin(m.coin);
+    setGroup(m.group);
+    setPick(false);
+    setQ("");
+    setLimitPx("");
+  };
+  // close the market list on a tap outside it
+  const pickRef = useRef(null);
+  useEffect(() => {
+    if (!pick) return;
+    const off = (e) => pickRef.current && !pickRef.current.contains(e.target) && !e.target.closest?.("[data-group-tab]") && setPick(false);
+    document.addEventListener("pointerdown", off);
+    return () => document.removeEventListener("pointerdown", off);
+  }, [pick]);
+  const groupsShown = useMemo(() => HL_GROUPS.filter(([g]) => markets.some((m) => m.group === g)), [markets]);
+
   const list = useMemo(() => {
     const s = q.trim().toUpperCase();
-    return (s ? markets.filter((m) => m.coin.toUpperCase().includes(s)) : markets).slice(0, 80);
-  }, [markets, q]);
+    return (s ? markets.filter((m) => m.ticker.toUpperCase().includes(s) || m.name.toUpperCase().includes(s)) : markets.filter((m) => m.group === group)).slice(0, 120);
+  }, [markets, q, group]);
 
   const asks = (book?.levels?.[1] || []).slice(0, 9).reverse();
   const bids = (book?.levels?.[0] || []).slice(0, 9);
@@ -409,32 +470,60 @@ export default function HubFutures() {
         </span>
       </div>
 
+      {/* market groups, like an exchange's top tabs */}
+      {groupsShown.length > 1 && (
+        <div className="flex gap-1 overflow-x-auto no-scrollbar">
+          {groupsShown.map(([g, label]) => (
+            <button
+              key={g}
+              type="button"
+              data-group-tab=""
+              onClick={() => {
+                const best = markets.find((m) => m.coin === GROUP_FIRST[g]) || markets.find((m) => m.group === g);
+                if (best && market?.group !== g) pickMarket(best);
+                setGroup(g);
+                setPick(true);
+              }}
+              className={`shrink-0 px-3 py-1.5 rounded-xl text-xs font-black ${market?.group === g ? "bg-emerald-500 text-black" : "bg-[#08130e] text-emerald-200/75 border border-emerald-900/70 hover:text-white"}`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+
       {/* market header */}
       <div className="bg-[#08130e] border border-emerald-900/70 rounded-2xl p-3 flex flex-col lg:flex-row lg:items-center gap-3">
-        <div className="relative">
+        <div className="relative" ref={pickRef}>
           <button type="button" onClick={() => setPick((v) => !v)} className="flex items-center gap-2 bg-[#040a07] border border-emerald-900/70 hover:border-emerald-400/60 rounded-xl px-3 py-2">
-            <span className="font-black text-white text-lg">{coin}-USD</span>
+            <span className="font-black text-white text-lg">{tk(coin)}-USD</span>
+            {market?.name ? <span className="text-xs font-bold text-emerald-200/60 hidden sm:inline">{market.name}</span> : null}
             <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300">{market ? `${market.maxLeverage}×` : "PERP"}</span>
             <Search className="w-4 h-4 text-emerald-300" />
           </button>
           {pick && (
             <div className="absolute z-30 mt-1 w-[min(92vw,420px)] bg-[#040a07] border border-emerald-500/40 rounded-xl shadow-2xl p-2">
-              <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search markets (BTC, SOL, HYPE…)" className="w-full bg-[#08130e] border border-emerald-900/70 focus:border-emerald-400 rounded-lg px-3 py-2 text-xs text-white outline-none mb-1.5" />
+              <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search (BTC, GOLD, SILVER, NVDA, NIFTY…)" className="w-full bg-[#08130e] border border-emerald-900/70 focus:border-emerald-400 rounded-lg px-3 py-2 text-xs text-white outline-none mb-1.5" />
+              {!q && (
+                <div className="flex gap-1 overflow-x-auto pb-1.5 mb-1 no-scrollbar">
+                  {groupsShown.map(([g, label]) => (
+                    <button key={g} type="button" onClick={() => setGroup(g)} className={`shrink-0 px-2 py-1 rounded-md text-[11px] font-black ${group === g ? "bg-emerald-500 text-black" : "text-emerald-200/70 border border-emerald-900/70"}`}>
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
               <div className="max-h-80 overflow-y-auto">
                 {list.map((m) => (
                   <button
                     key={m.coin}
                     type="button"
-                    onClick={() => {
-                      setCoin(m.coin);
-                      setPick(false);
-                      setQ("");
-                      setLimitPx("");
-                    }}
+                    onClick={() => pickMarket(m)}
                     className={`w-full grid grid-cols-[1fr_auto_auto] gap-3 items-center px-2 py-1.5 rounded-lg text-left text-xs hover:bg-emerald-500/10 ${m.coin === coin ? "bg-emerald-500/10" : ""}`}
                   >
-                    <span className="font-black text-white">
-                      {m.coin} <span className="text-emerald-200/45 font-bold">{m.maxLeverage}×</span>
+                    <span className="font-black text-white truncate">
+                      {m.ticker} <span className="text-emerald-200/45 font-bold">{m.maxLeverage}×</span>
+                      {m.name ? <span className="block text-[10px] font-bold text-emerald-200/45 truncate">{m.name}</span> : null}
                     </span>
                     <span className="font-mono text-white/85">{px(m.mark)}</span>
                     <span className={`font-black w-16 text-right ${m.chg24 >= 0 ? "text-emerald-400" : "text-red-400"}`}>{pct(m.chg24)}</span>
@@ -470,7 +559,7 @@ export default function HubFutures() {
                 </button>
               ))}
             </div>
-            <AnalyzerChart candles={candles} loading={loading} intervalSec={HL_INTERVALS[interval]} storageKey={`lab:hl:${coin}`} title={`${coin}-USD · Hyperliquid`} emptyText="Loading Hyperliquid candles…" />
+            <AnalyzerChart candles={candles} loading={loading} intervalSec={HL_INTERVALS[interval]} storageKey={`lab:hl:${coin}`} title={`${tk(coin)}-USD${market?.name ? ` (${market.name})` : ""} · Hyperliquid`} emptyText="Loading Hyperliquid candles…" />
           </div>
 
         </div>
@@ -507,23 +596,66 @@ export default function HubFutures() {
                 </div>
                 <div className="grid grid-cols-3 gap-2">
                   <Stat label="Equity" value={usd(equity)} />
-                  <Stat label="Available" value={usd(withdrawable)} />
+                  <Stat label="Available" value={usd(freeHere)} sub={split ? `${POOL_LABEL[market?.dex || ""]} balance` : undefined} />
                   <Stat label="Margin used" value={usd(marginUsed)} />
                 </div>
-                <div className="grid grid-cols-2 gap-1.5">
+                {split && (acct.groups[""].value > 0 || acct.groups[XYZ_DEX].value > 0 || acct.spotUsdc >= 0.01) && (
+                  <p className="text-[10.5px] text-emerald-100/55">
+                    Crypto {usd(acct.groups[""].value)} · Gold & stocks {usd(acct.groups[XYZ_DEX].value)}
+                    {acct.spotUsdc >= 0.01 ? ` · Spot ${usd(acct.spotUsdc)}` : ""}
+                  </p>
+                )}
+                {split && market && freeHere < 1 && (freeOther >= 1 || acct.spotUsdc >= 1) && (
+                  <div className="bg-sky-500/10 border border-sky-400/30 rounded-xl p-2 text-[11px] text-sky-100/85 space-y-1.5">
+                    <p>
+                      {market.dex ? "Gold, oil, index, stock and forex markets" : "Crypto markets"} use their own USDC balance on Hyperliquid. Move some USDC there: one
+                      wallet signature, no gas, no fee.
+                    </p>
+                    <button type="button" onClick={() => openMove(freeOther >= 1 ? otherDex : "spot")} className="w-full rounded-lg bg-sky-400 text-black py-1.5 font-black">
+                      Move USDC to {POOL_LABEL[market.dex || ""]}
+                    </button>
+                  </div>
+                )}
+                <div className={`grid ${split ? "grid-cols-3" : "grid-cols-2"} gap-1.5`}>
                   <button type="button" onClick={() => { setMoneyBox(moneyBox === "deposit" ? "" : "deposit"); setAmt(""); }} className="inline-flex items-center justify-center gap-1 bg-emerald-500/15 border border-emerald-500/40 rounded-lg py-1.5 text-xs font-black text-emerald-200">
                     <ArrowDownToLine className="w-3.5 h-3.5" /> Deposit
                   </button>
                   <button type="button" disabled={!hasFunds} onClick={() => { setMoneyBox(moneyBox === "withdraw" ? "" : "withdraw"); setAmt(""); }} className="inline-flex items-center justify-center gap-1 bg-[#040a07] border border-emerald-900/70 rounded-lg py-1.5 text-xs font-black text-emerald-200 disabled:opacity-40">
                     <ArrowUpFromLine className="w-3.5 h-3.5" /> Withdraw
                   </button>
+                  {split && (
+                    <button type="button" disabled={!hasFunds} onClick={() => (moneyBox === "move" ? setMoneyBox("") : openMove(acct.groups[otherDex]?.free >= 0.01 ? otherDex : market?.dex || ""))} className="inline-flex items-center justify-center gap-1 bg-[#040a07] border border-emerald-900/70 rounded-lg py-1.5 text-xs font-black text-emerald-200 disabled:opacity-40">
+                      Move
+                    </button>
+                  )}
                 </div>
-                {moneyBox && (
+                {moneyBox === "move" && split && (
+                  <div className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-2.5 space-y-1.5">
+                    <div className="flex gap-1 flex-wrap">
+                      {[["", "Crypto → Gold & stocks"], [XYZ_DEX, "Gold & stocks → Crypto"], ...(acct.spotUsdc >= 0.01 ? [["spot", `Spot → ${POOL_LABEL[market?.dex || ""]}`]] : [])].map(([f, label]) => (
+                        <button key={f || "main"} type="button" onClick={() => { setMoveFrom(f); setAmt(""); }} className={`px-2 py-1 rounded-md text-[10.5px] font-black ${moveFrom === f ? "bg-emerald-500 text-black" : "text-emerald-200/70 border border-emerald-900/70"}`}>
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                    <p className="text-[11px] text-emerald-100/60">
+                      Moves USDC inside your Hyperliquid account from {POOL_LABEL[moveFrom]} to {POOL_LABEL[moveTo]}. Free, one wallet signature. Available: {moveMax.toFixed(2)} USDC.
+                    </p>
+                    <div className="flex gap-1.5">
+                      <input value={amt} onChange={(e) => setAmt(e.target.value.replace(/[^0-9.]/g, ""))} inputMode="decimal" placeholder="USDC" className="flex-1 min-w-0 bg-[#08130e] border border-emerald-900/70 rounded-lg px-2 py-1.5 text-xs text-white outline-none" />
+                      <button type="button" onClick={() => setAmt(String(Math.floor(moveMax * 100) / 100))} className="px-2 text-[11px] font-black text-emerald-300">Max</button>
+                      <button type="button" disabled={Boolean(busy)} onClick={doMove} className="px-3 rounded-lg bg-emerald-500 text-black text-xs font-black disabled:opacity-50">
+                        {busy === "move" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : "Move"}
+                      </button>
+                    </div>
+                  </div>
+                )}
+                {(moneyBox === "deposit" || moneyBox === "withdraw") && (
                   <div className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-2.5 space-y-1.5">
                     <p className="text-[11px] text-emerald-100/60">
                       {moneyBox === "deposit"
-                        ? `Sends USDC from your wallet on Arbitrum to Hyperliquid (minimum ${MIN_DEPOSIT} USDC; smaller deposits are lost). Your wallet: ${arbBal == null ? "checking…" : `${arbBal.toFixed(2)} USDC`}.`
-                        : `Sends USDC from Hyperliquid to this wallet on Arbitrum. Hyperliquid charges 1 USDC. Available: ${withdrawable.toFixed(2)} USDC.`}
+                        ? `Sends USDC from your wallet on Arbitrum to Hyperliquid (minimum ${MIN_DEPOSIT} USDC; smaller deposits are lost). It lands in your Crypto balance${split ? "; use Move to trade gold or stocks with it" : ""}. Your wallet: ${arbBal == null ? "checking…" : `${arbBal.toFixed(2)} USDC`}.`
+                        : `Sends USDC from Hyperliquid to this wallet on Arbitrum. Hyperliquid charges 1 USDC. Available: ${withdrawable.toFixed(2)} USDC${split ? " (from your Crypto balance; move USDC back from Gold & stocks first if needed)" : ""}.`}
                     </p>
                     <div className="flex gap-1.5">
                       <input value={amt} onChange={(e) => setAmt(e.target.value.replace(/[^0-9.]/g, ""))} inputMode="decimal" placeholder="USDC" className="flex-1 min-w-0 bg-[#08130e] border border-emerald-900/70 rounded-lg px-2 py-1.5 text-xs text-white outline-none" />
@@ -598,7 +730,7 @@ export default function HubFutures() {
             </div>
             <div className="text-[11.5px] space-y-1 bg-[#040a07] border border-emerald-900/60 rounded-lg p-2">
               <div className="flex justify-between"><span className="text-emerald-200/55">{kind === "market" ? "Est. entry" : "Entry"}</span><b className="font-mono text-white">{px(entry)}</b></div>
-              <div className="flex justify-between"><span className="text-emerald-200/55">Size</span><b className="font-mono text-white">{sizeCoin ? `${sizeCoin} ${coin}` : "—"}</b></div>
+              <div className="flex justify-between"><span className="text-emerald-200/55">Size</span><b className="font-mono text-white">{sizeCoin ? `${sizeCoin} ${tk(coin)}` : "—"}</b></div>
               <div className="flex justify-between"><span className="text-emerald-200/55">Margin</span><b className="font-mono text-white">{margin ? usd(margin) : "—"}</b></div>
               <div className="flex justify-between">
                 <span className="text-emerald-200/55">{cross ? "Liq. price (if isolated)" : "Liquidation price"}</span>
@@ -614,7 +746,7 @@ export default function HubFutures() {
               className="w-full py-2.5 rounded-xl text-sm font-black text-white disabled:opacity-40"
               style={{ background: sideColor }}
             >
-              {!wallet ? "Connect a wallet to trade" : !hasFunds ? "Deposit USDC to trade" : !tradeReady ? "Enable trading first" : `${isLong ? "Long" : "Short"} ${coin}`}
+              {!wallet ? "Connect a wallet to trade" : !hasFunds ? "Deposit USDC to trade" : !tradeReady ? "Enable trading first" : `${isLong ? "Long" : "Short"} ${tk(coin)}`}
             </button>
             {msg && (
               <div className={`flex items-start gap-1.5 text-[11.5px] rounded-lg px-2.5 py-2 ${msg.ok ? "bg-emerald-500/10 text-emerald-200" : "bg-red-500/10 text-red-200"}`}>
@@ -630,7 +762,7 @@ export default function HubFutures() {
           <p className="font-black text-white text-sm mb-2">Order book</p>
           <div className="grid grid-cols-3 text-[10px] font-bold text-emerald-200/45 mb-1">
             <span>Price</span>
-            <span className="text-right">Size ({coin})</span>
+            <span className="text-right">Size ({tk(coin)})</span>
             <span className="text-right">Total</span>
           </div>
           {asks.map((l, i) => (
@@ -660,8 +792,9 @@ export default function HubFutures() {
             <li>Leverage multiplies both gains and losses. At the liquidation price your margin is gone.</li>
             <li>Funding is paid every hour between longs and shorts (shown above).</li>
             <li>
-              Fees: Hyperliquid {HL_TAKER_PCT}% (market) / {HL_MAKER_PCT}% (limit){HL_FEE_ON ? ` + pump.royal ${HL_FEE_PCT}%` : ""} of the position size, per trade.
+              Fees: Hyperliquid {+(HL_TAKER_PCT * (market?.feeMult || 1)).toFixed(4)}% (market) / {+(HL_MAKER_PCT * (market?.feeMult || 1)).toFixed(4)}% (limit) for this market{HL_FEE_ON ? ` + pump.royal ${HL_FEE_PCT}%` : ""} of the position size, per trade.
             </li>
+            <li>Gold, silver, oil, indices, stocks and forex are Hyperliquid's XYZ markets (run by trade.xyz): prices follow the real market through an oracle, and some trade only with isolated margin. Outside the real market's hours their price can move less or gap.</li>
           </ul>
         </div>
       </div>
@@ -685,7 +818,7 @@ export default function HubFutures() {
                   return (
                     <tr key={p.coin} className="border-t border-emerald-950">
                       <td className="py-1.5 font-black text-white">
-                        {p.coin} <span style={{ color: long ? LONG : SHORT }}>{long ? "Long" : "Short"} {p.leverage?.value}×</span>
+                        {tk(p.coin)} <span style={{ color: long ? LONG : SHORT }}>{long ? "Long" : "Short"} {p.leverage?.value}×</span>
                         <span className="text-emerald-200/40 font-bold"> {p.leverage?.type === "cross" ? "cross" : "isolated"}</span>
                       </td>
                       <td className="font-mono text-white/85">{Math.abs(szi)} <span className="text-white/45">({usd(Number(p.positionValue))})</span></td>
@@ -717,7 +850,7 @@ export default function HubFutures() {
                 <tbody>
                   {orders.map((o) => (
                     <tr key={o.oid} className="border-t border-emerald-950">
-                      <td className="py-1.5 font-black text-white">{o.coin}</td>
+                      <td className="py-1.5 font-black text-white">{tk(o.coin)}</td>
                       <td style={{ color: o.side === "B" ? LONG : SHORT }} className="font-black">{o.side === "B" ? "Buy" : "Sell"}{o.reduceOnly ? " · close" : ""}</td>
                       <td className="font-mono text-white/85">{px(Number(o.limitPx))}</td>
                       <td className="font-mono text-white/85">{o.sz}</td>
@@ -758,10 +891,10 @@ export default function HubFutures() {
             </div>
             <div className="text-xs space-y-1.5">
               {[
-                ["Market", `${review.coin}-USD perpetual (Hyperliquid)`],
+                ["Market", `${tk(review.coin)}-USD perpetual (Hyperliquid${review.name ? `, ${review.name}` : ""})`],
                 ["Direction", review.isLong ? "Long (profit if price rises)" : "Short (profit if price falls)"],
                 ["Order", review.kind === "market" ? "Market (fills now, max 2% from the mid price)" : `Limit at ${px(review.entry)}`],
-                ["Size", `${review.sizeCoin} ${review.coin} ≈ ${usd(review.notional)}`],
+                ["Size", `${review.sizeCoin} ${tk(review.coin)} ≈ ${usd(review.notional)}`],
                 ["Leverage", `${review.lev}× ${review.cross ? "cross" : "isolated"}`],
                 ["Margin", usd(review.margin)],
                 [review.cross ? "Liq. price (if isolated)" : "Liquidation price", review.liq ? px(review.liq) : "—"],

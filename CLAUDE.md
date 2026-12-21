@@ -158,7 +158,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 - `TradePage.js`: three tabs (Spot, Futures, Options; saved as `pr_trade_tab`, link `?trade=`), only the open one drawn.
 - Spot (`TradeSpot.js`): market list (Solana coins by 24h volume and `isGenuine`, big coins by market cap, other chains; search via
   `useCoinSearch` from `HubChartLab.js`). Buy / Sell open the coin page with `tradeSide`, which switches its trade box to that side.
-- Options (`TradeOptions.js`): the chain comes from Derive (`/api/derive-chain?sym=`, cached 8 s: `public/get_all_live_instruments` +
+- Options (`TradeOptions.js`): BTC, ETH, SOL, XRP, HYPE plus gold (XAUT), WTI oil, S&P 500, Nasdaq-100, NVDA, TSLA, GOOGL; the chain comes from Derive (`/api/derive-chain?sym=`, cached 8 s: `public/get_all_live_instruments` +
   `public/get_tickers` per expiry), falling back to Deribit (`/api/options-chain`, read-only) when Derive doesn't answer; calls/puts by expiry
   and strike, payoff calculator for buying one option.
 
@@ -185,6 +185,11 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 
 ## Futures (Hyperliquid)
 
+- Market groups (`HL_GROUPS` in `hyperliquid.js`): Crypto (main dex) plus gold & metals, oil & energy, indices & ETFs, stocks and forex from the
+  HIP-3 dex `xyz` (trade.xyz). Coins are named `xyz:GOLD`; asset id = 100000 + perp_dex_index × 10000 + index (xyz = 110000+, from `perpDexs`;
+  checked against the Python SDK). Fee per market = base × deployer scale (×2 at scale 1) × 0.1 in growth mode (`feeMult`, Hyperliquid's formula).
+  `hlWalletView` reads both dexes, the spot state and `userAbstraction`: unified/portfolio accounts use one USDC balance (spot state); standard
+  accounts keep a balance per dex, moved with the wallet-signed `sendAsset` (`moveUsdc`, Move button; signature matches the SDK byte for byte).
 - Trade → Futures (`HubFutures.js`, loaded only when opened) + `hyperliquid.js`: perpetuals on Hyperliquid from the visitor's own EVM wallet
   (EIP-6963 via `lifi.js`); the site never holds funds. Everything shown is Hyperliquid's own: markets (`metaAndAssetCtxs`), candles
   (`candleSnapshot` + the `candle` WebSocket, polled every 10 s if blocked), order book, funding, open interest, positions and their `liquidationPx`.

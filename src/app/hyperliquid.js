@@ -46,16 +46,72 @@ export async function hlInfo(body, timeoutMs = 10000) {
   return r.json();
 }
 
-// Every listed perp with its live figures, busiest first
-export async function hlMarkets() {
-  const [meta, ctxs] = await hlInfo({ type: "metaAndAssetCtxs" });
+// ---- Market groups: crypto (Hyperliquid's own perps) + gold, oil, indices, stocks, forex (the "xyz" HIP-3 dex by trade.xyz) ----
+export const XYZ_DEX = "xyz";
+export const HL_GROUPS = [
+  ["crypto", "Crypto"],
+  ["metals", "Gold & metals"],
+  ["energy", "Oil & energy"],
+  ["indices", "Indices & ETFs"],
+  ["stocks", "Stocks"],
+  ["fx", "Forex"],
+];
+const METALS = new Set(["GOLD", "SILVER", "COPPER", "PLATINUM", "PALLADIUM", "ALUMINIUM"]);
+const ENERGY = new Set(["CL", "BRENTOIL", "NATGAS", "HO", "URNM", "XLE"]);
+const FX = new Set(["JPY", "EUR", "GBP", "KRW"]);
+const INDICES = new Set(["XYZ100", "SP500", "JP225", "KR200", "NIFTY", "EWY", "EWJ", "EWZ", "EWT", "SMH", "MAGS", "XBI", "KRE", "TLT", "TQQQ", "SOXL", "SOXS", "KORU"]);
+const XYZ_NAMES = {
+  GOLD: "Gold", SILVER: "Silver", COPPER: "Copper", PLATINUM: "Platinum", PALLADIUM: "Palladium",
+  CL: "WTI crude oil", BRENTOIL: "Brent crude oil", NATGAS: "Natural gas", HO: "Heating oil",
+  XYZ100: "Nasdaq-100", SP500: "S&P 500", JP225: "Nikkei 225", KR200: "KOSPI 200", NIFTY: "Nifty 50",
+  JPY: "US dollar in yen", EUR: "Euro in US dollars", GBP: "Pound in US dollars",
+};
+function groupOf(dex, ticker) {
+  if (!dex) return "crypto";
+  if (METALS.has(ticker)) return "metals";
+  if (ENERGY.has(ticker)) return "energy";
+  if (FX.has(ticker)) return "fx";
+  if (INDICES.has(ticker)) return "indices";
+  return "stocks";
+}
+
+// Asset ids: main dex = index in meta; builder dex = 100000 + perp_dex_index * 10000 + index (Hyperliquid's "Asset IDs" doc)
+let dexIdx = null;
+async function dexOffset(dex) {
+  if (!dex) return 0;
+  if (!dexIdx) {
+    const list = await hlInfo({ type: "perpDexs" });
+    const m = {};
+    (Array.isArray(list) ? list : []).forEach((d, i) => d?.name && (m[d.name] = 100000 + i * 10000));
+    dexIdx = m;
+  }
+  if (!dexIdx[dex]) throw new Error("Hyperliquid didn't list this market group.");
+  return dexIdx[dex];
+}
+
+// Hyperliquid's fee formula for builder-deployed perps: deployer scale s → ×(s+1) below 1, else ×2s; growth mode ×0.1
+function feeMultOf(u, dex) {
+  if (!dex) return 1;
+  const s = Number(u.deployerFeeScale);
+  const sc = Number.isFinite(s) ? (s < 1 ? s + 1 : s * 2) : 2;
+  return sc * (u.growthMode === "enabled" ? 0.1 : 1);
+}
+
+async function dexMarkets(dex) {
+  const [[meta, ctxs], off] = await Promise.all([hlInfo(dex ? { type: "metaAndAssetCtxs", dex } : { type: "metaAndAssetCtxs" }), dexOffset(dex)]);
   return (meta?.universe || [])
     .map((u, i) => {
       const c = ctxs?.[i] || {};
       const mark = Number(c.markPx), prev = Number(c.prevDayPx);
+      const ticker = dex ? String(u.name).replace(/^[^:]+:/, "") : u.name;
       return {
         coin: u.name,
-        asset: i,
+        dex,
+        ticker,
+        name: dex ? XYZ_NAMES[ticker] || "" : "",
+        group: groupOf(dex, ticker),
+        feeMult: feeMultOf(u, dex),
+        asset: off + i,
         szDecimals: u.szDecimals,
         maxLeverage: u.maxLeverage,
         onlyIsolated: Boolean(u.onlyIsolated || u.marginMode === "strictIsolated" || u.marginMode === "noCross"),
@@ -70,8 +126,14 @@ export async function hlMarkets() {
         vol24: Number(c.dayNtlVlm),
       };
     })
-    .filter((m) => !m.delisted && m.mark > 0)
-    .sort((a, b) => b.vol24 - a.vol24);
+    .filter((m) => !m.delisted && m.mark > 0);
+}
+
+// Every listed perp with its live figures, busiest first. If the gold/stocks group doesn't answer, crypto still loads.
+export async function hlMarkets() {
+  const [main, xyz] = await Promise.allSettled([dexMarkets(""), dexMarkets(XYZ_DEX)]);
+  if (main.status !== "fulfilled") throw main.reason;
+  return [...main.value, ...(xyz.status === "fulfilled" ? xyz.value : [])].sort((a, b) => b.vol24 - a.vol24);
 }
 
 export const HL_INTERVALS = { "1m": 60, "5m": 300, "15m": 900, "1h": 3600, "4h": 14400, "1d": 86400 };
@@ -85,8 +147,64 @@ export async function hlCandles(coin, interval = "15m", bars = 500) {
 }
 
 export const hlBook = (coin) => hlInfo({ type: "l2Book", coin }, 6000);
-export const hlAccount = (user) => hlInfo({ type: "clearinghouseState", user });
-export const hlOpenOrders = (user) => hlInfo({ type: "frontendOpenOrders", user });
+export const hlAccount = (user, dex = "") => hlInfo(dex ? { type: "clearinghouseState", user, dex } : { type: "clearinghouseState", user });
+export const hlOpenOrders = (user, dex = "") => hlInfo(dex ? { type: "frontendOpenOrders", user, dex } : { type: "frontendOpenOrders", user });
+export const hlSpotState = (user) => hlInfo({ type: "spotClearinghouseState", user });
+export const hlAbstraction = (user) => hlInfo({ type: "userAbstraction", user });
+// "unifiedAccount" / "portfolioMargin": one USDC balance (shown in the spot state) backs every market.
+// Anything else ("disabled", "default", none): each group (crypto / gold & stocks) has its own USDC balance.
+export const isUnified = (mode) => mode === "unifiedAccount" || mode === "portfolioMargin";
+
+// Everything the Futures tab shows about a wallet, across both market groups
+export async function hlWalletView(user) {
+  const [mode, main, xyz, spot, oMain, oXyz] = await Promise.all([
+    hlAbstraction(user).catch(() => null),
+    hlAccount(user).catch(() => null),
+    hlAccount(user, XYZ_DEX).catch(() => null),
+    hlSpotState(user).catch(() => null),
+    hlOpenOrders(user).catch(() => null),
+    hlOpenOrders(user, XYZ_DEX).catch(() => null),
+  ]);
+  if (!main && !spot) return null;
+  const unified = isUnified(mode);
+  const usdcSpot = (spot?.balances || []).find((b) => b.coin === "USDC");
+  const spotTotal = Number(usdcSpot?.total || 0), spotHold = Number(usdcSpot?.hold || 0);
+  const posOf = (st, dex) =>
+    (st?.assetPositions || [])
+      .map((p) => p.position)
+      .filter((p) => p && Number(p.szi) !== 0)
+      .map((p) => ({ ...p, coin: dex && !String(p.coin).includes(":") ? `${dex}:${p.coin}` : p.coin }));
+  const positions = [...posOf(main, ""), ...posOf(xyz, XYZ_DEX)];
+  const upnl = positions.reduce((t, p) => t + Number(p.unrealizedPnl || 0), 0);
+  const av = (st) => Number(st?.marginSummary?.accountValue || 0);
+  const wd = (st) => Number(st?.withdrawable || 0);
+  const used = (st) => Number(st?.marginSummary?.totalMarginUsed || 0);
+  const view = {
+    mode: mode || "disabled",
+    unified,
+    positions,
+    orders: [...(Array.isArray(oMain) ? oMain : []), ...(Array.isArray(oXyz) ? oXyz : [])],
+    spotUsdc: spotTotal,
+    // per group: value and what's free for new orders
+    groups: {
+      "": { value: av(main), free: wd(main), used: used(main) },
+      [XYZ_DEX]: { value: av(xyz), free: wd(xyz), used: used(xyz) },
+    },
+  };
+  if (unified) {
+    const free = Math.max(0, spotTotal - spotHold);
+    view.equity = spotTotal + upnl;
+    view.marginUsed = spotHold;
+    view.freeFor = () => free;
+    view.withdrawable = free;
+  } else {
+    view.equity = av(main) + av(xyz);
+    view.marginUsed = used(main) + used(xyz);
+    view.freeFor = (dex) => (dex ? wd(xyz) : wd(main));
+    view.withdrawable = wd(main); // withdrawals leave from the crypto group's balance
+  }
+  return view;
+}
 export const hlFills = (user) => hlInfo({ type: "userFills", user });
 export const hlMaxBuilderFee = (user, builder) => hlInfo({ type: "maxBuilderFee", user, builder });
 export const hlAgents = (user) => hlInfo({ type: "extraAgents", user });
@@ -145,6 +263,16 @@ const USER_TYPES = {
     { name: "hyperliquidChain", type: "string" },
     { name: "maxFeeRate", type: "string" },
     { name: "builder", type: "address" },
+    { name: "nonce", type: "uint64" },
+  ],
+  "HyperliquidTransaction:SendAsset": [
+    { name: "hyperliquidChain", type: "string" },
+    { name: "destination", type: "string" },
+    { name: "sourceDex", type: "string" },
+    { name: "destinationDex", type: "string" },
+    { name: "token", type: "string" },
+    { name: "amount", type: "string" },
+    { name: "fromSubAccount", type: "string" },
     { name: "nonce", type: "uint64" },
   ],
   "HyperliquidTransaction:Withdraw": [
@@ -280,6 +408,26 @@ export async function withdrawUsdc(provider, user, amount) {
   const nonce = Date.now();
   const action = { type: "withdraw3", hyperliquidChain: "Mainnet", signatureChainId: await chainHex(provider), destination: user, amount: floatToWire(amount), time: nonce };
   const signature = await walletSign(provider, user, "HyperliquidTransaction:Withdraw", action);
+  return hlExchange(action, signature, nonce);
+}
+
+// Move USDC between the crypto group ("") and the gold & stocks group ("xyz"), or from spot ("spot"). Wallet-signed.
+export const USDC_TOKEN = "USDC:0x6d1e7cde53ba9467b783cb7c530ce054";
+export async function moveUsdc(provider, user, fromDex, toDex, amount) {
+  const nonce = Date.now();
+  const action = {
+    type: "sendAsset",
+    hyperliquidChain: "Mainnet",
+    signatureChainId: await chainHex(provider),
+    destination: user,
+    sourceDex: fromDex,
+    destinationDex: toDex,
+    token: USDC_TOKEN,
+    amount: floatToWire(Math.floor(amount * 1e6) / 1e6),
+    fromSubAccount: "",
+    nonce,
+  };
+  const signature = await walletSign(provider, user, "HyperliquidTransaction:SendAsset", action);
   return hlExchange(action, signature, nonce);
 }
 
