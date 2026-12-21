@@ -1,12 +1,13 @@
 "use client";
 
 import React from "react";
-import { Home, BarChart2, Wrench, Coins } from "lucide-react";
+import { Home, BarChart2, Wrench, Coins, ArrowLeftRight } from "lucide-react";
 import CreateCoinButton from "./CreateCoinButton";
 
 export default function MobileBottomNav({ section, setSection, onOpenCreate }) {
   const items = [
     { id: "market", label: "Home", icon: Home },
+    { id: "trade", label: "Trade", icon: ArrowLeftRight },
     { id: "home", label: "Pro Hub", icon: BarChart2 },
     { id: "create", label: "Create", action: onOpenCreate },
     { id: "tools", label: "Tools", icon: Wrench },

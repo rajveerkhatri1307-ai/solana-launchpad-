@@ -9,6 +9,7 @@ import LiveTicker from "./LiveTicker";
 import { withLiveQuote, useLiveQuotesVersion } from "./liveQuotes";
 import HeroBanner from "./HeroBanner";
 import HomeHubPage from "./HomeHubPage";
+import TradePage from "./TradePage";
 import MarketTerminal from "./MarketTerminal";
 import ToolsTab from "./ToolsTab";
 import CreatedCoinsPage from "./CreatedCoinsPage";
@@ -146,7 +147,9 @@ export default function HomePage() {
 
   // A link to a coin's own page (?mycoin=<mint>) opens My Coins
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).get("mycoin")) setSection("portfolio");
+    const qs = new URLSearchParams(window.location.search);
+    if (qs.get("mycoin")) setSection("portfolio");
+    else if (qs.get("trade") || qs.get("hub") === "futures") setSection("trade");
   }, []);
 
   // "My wallet" on a trade's success screen: close the coin page and open My Coins
@@ -349,6 +352,8 @@ export default function HomePage() {
             onGoToTable={() => setSection("market")}
           />
         )}
+
+        {section === "trade" && <TradePage allCoins={allCoins} onChart={setChartCoin} />}
 
         {(section === "tools" || section === "calculators") && <ToolsTab initialCat={section === "calculators" ? "sims" : "onchain"} />}
         {(section === "portfolio" || section === "pool") && (

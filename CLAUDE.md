@@ -123,7 +123,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 
 ## Pro Hub
 
-- `HomeHubPage.js`: ticker and King banner, then five tabs (`HUB_TABS`: Market, Callouts, Chart Lab, AI Analyst, Futures; saved as `pr_hub_tab`, link `?hub=`), only the open one
+- `HomeHubPage.js`: ticker and King banner, then four tabs (`HUB_TABS`: Market, Callouts, Chart Lab, AI Analyst; saved as `pr_hub_tab`, link `?hub=`), only the open one
   drawn. Callouts get the whole page there (`HubCallouts wide`: a board of coin cards like pump.fun's, big logo, name, market cap, the signals, price since call; 1-3 columns, grows as the visitor scrolls, no auto-scroll). Market: moonshot/pair cards with real 24h sparklines (`/api/sparklines`), `MarketBreadth.js` (shares and
   money totals only, never coin counts), `HubMultiChart.js` (four `MiniCandleChart`s of real pool candles, fixed ~8px candle spacing anchored right like the coin page's chart: the busiest
   real trading coins, no stablecoins or wrapped BTC/ETH/SOL, one per ticker; all four load at once from `/api/chart-candles` and GeckoTerminal
@@ -153,9 +153,18 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   headlines (`analysisNews`, no new news fetch); `ANALYST_FOLLOWUP_RULES` answers from the same brief. The AI's final `>> q1 | q2` line is
   shown as tappable question chips (`splitFollow`), never as text.
 
+## Trade (top menu, section "trade")
+
+- `TradePage.js`: three tabs (Spot, Futures, Options; saved as `pr_trade_tab`, link `?trade=`), only the open one drawn.
+- Spot (`TradeSpot.js`): market list (Solana coins by 24h volume and `isGenuine`, big coins by market cap, other chains; search via
+  `useCoinSearch` from `HubChartLab.js`). Buy / Sell open the coin page with `tradeSide`, which switches its trade box to that side.
+- Options (`TradeOptions.js` + `/api/options-chain?sym=`): Deribit public options market for BTC/ETH (coin-settled, converted to USD with the
+  underlying price) and SOL/XRP/HYPE (USDC-settled), cached 20 s; calls/puts by expiry and strike, payoff calculator for buying one option.
+  Research only: no options orders from the wallet yet.
+
 ## Futures (Hyperliquid)
 
-- Pro Hub tab Futures (`HubFutures.js`, loaded only when opened) + `hyperliquid.js`: perpetuals on Hyperliquid from the visitor's own EVM wallet
+- Trade → Futures (`HubFutures.js`, loaded only when opened) + `hyperliquid.js`: perpetuals on Hyperliquid from the visitor's own EVM wallet
   (EIP-6963 via `lifi.js`); the site never holds funds. Everything shown is Hyperliquid's own: markets (`metaAndAssetCtxs`), candles
   (`candleSnapshot` + the `candle` WebSocket, polled every 10 s if blocked), order book, funding, open interest, positions and their `liquidationPx`.
 - Deposit: Arbitrum USDC transfer to Hyperliquid's bridge (min 5 USDC, test-run with `eth_estimateGas`); withdraw: `withdraw3` (Hyperliquid takes 1 USDC).

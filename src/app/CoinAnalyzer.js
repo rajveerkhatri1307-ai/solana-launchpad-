@@ -191,6 +191,16 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
       el?.scrollIntoView({ behavior: "smooth", block: "start" });
     }, 60);
   };
+  // Opened from Trade → Spot's Buy / Sell buttons: switch to that side once the trade box is ready
+  const sideFromList = useRef("");
+  useEffect(() => {
+    const want = coin?.tradeSide;
+    if (!showBar || !want || sideFromList.current === `${addr}:${want}`) return;
+    sideFromList.current = `${addr}:${want}`;
+    const t = setTimeout(() => pickSide(want), 400);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showBar, addr, coin?.tradeSide]);
   const [wide, setWide] = useState(false); // the side column sits next to the chart
   useEffect(() => {
     const mq = window.matchMedia("(min-width: 1280px)");

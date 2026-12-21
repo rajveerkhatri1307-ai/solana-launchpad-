@@ -98,7 +98,7 @@ function seasonality(c, by) {
 }
 
 // ---------- search ----------
-function useCoinSearch(q, coins) {
+export function useCoinSearch(q, coins) {
   const [remote, setRemote] = useState({ q: "", list: [] });
   const [busy, setBusy] = useState(false);
   useEffect(() => {
