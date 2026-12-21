@@ -7,7 +7,7 @@ import { useTheme, cyanize } from "./theme";
 // The site's real launch terms (keep in step with the fees in the code and the Copilot facts)
 const FACTS = [
   { icon: Sparkles, label: "Launch a coin", value: "≈0.045 SOL", note: "0.01 SOL fee + rent + $1 first buy", tint: "rgba(52,211,153,0.55)" },
-  { icon: Droplets, label: "Graduates at", value: "~$1,600", note: "into a locked Meteora pool", tint: "rgba(56,189,248,0.55)" },
+  { icon: Droplets, label: "Graduates at", value: "~$5,000", note: "into a locked Meteora pool", tint: "rgba(56,189,248,0.55)" },
   { icon: PieChart, label: "Creator earns", value: "50% fees", note: "+ free 5% at graduation", tint: "rgba(167,139,250,0.55)" },
   { icon: Crown, label: "King of the Hill", value: "1 SOL", note: "#1 banner for 24 hours", tint: "rgba(250,204,21,0.6)" },
 ];
@@ -106,7 +106,7 @@ export default function HeroBanner({ onOpenCreate }) {
 
             <p className="text-[11px] sm:text-xs 2xl:text-sm text-emerald-100/75 leading-relaxed max-w-2xl mx-auto lg:mx-0">
               Launch a 1,000,000,000 supply coin on a Meteora bonding curve in 60 seconds for about <b className="text-white">0.045 SOL</b>. It trades
-              instantly, graduates at ~$1,600 market cap into a locked pool, and you earn half of every trading fee.
+              instantly, graduates at ~$5,000 market cap into a locked pool, and you earn half of every trading fee.
             </p>
 
             <div className="pt-1 flex flex-wrap items-center justify-center lg:justify-start gap-3">

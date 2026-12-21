@@ -8,6 +8,7 @@ import { TOKEN_PROGRAM_ID, TOKEN_2022_PROGRAM_ID } from "@solana/spl-token";
 import TokenLogo from "./TokenLogo";
 import { savedTrades } from "./jupiterSwap";
 import { savedXTrades } from "./lifi";
+import { refLink, REF_SHARE_BPS } from "./referral";
 
 // My wallet: every coin the connected Solana wallet holds right now (read from Solana, both token
 // programs), valued like an exchange portfolio: Jupiter's live price, else the coin's own on-chain
@@ -155,6 +156,7 @@ export default function WalletHoldings({ onChart }) {
   const [trades, setTrades] = useState([]);
   const [xtrades, setXtrades] = useState([]);
   const [fx, setFx] = useState(FX.rate);
+  const [refCopied, setRefCopied] = useState(false);
 
   const load = useCallback(async () => {
     if (!publicKey || !connection) return;
@@ -370,6 +372,37 @@ export default function WalletHoldings({ onChart }) {
           {showSmall ? "Hide small balances" : `Show ${small.length} small balance${small.length > 1 ? "s" : ""} (under $0.01)`}
         </button>
       )}
+
+      {/* Refer & earn: links carry this wallet; referred trades pay it part of the site fee */}
+      {(() => {
+        const link = refLink(publicKey.toBase58());
+        const msg = encodeURIComponent(`Launch and trade Solana coins on pump.royal: ${link}`);
+        return (
+          <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 p-3">
+            <p className="font-black text-amber-200 text-xs">Refer & earn {(REF_SHARE_BPS / 100).toFixed(2)}% of their trades</p>
+            <p className="text-[10px] text-amber-100/70 mt-0.5">
+              Share your link. For 30 days after someone opens it, {(REF_SHARE_BPS / 100).toFixed(2)}% of every trade they make in pump.royal's Buy/Sell box is sent
+              straight to this wallet, inside their trade. Nothing to claim.
+            </p>
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard?.writeText(link);
+                  setRefCopied(true);
+                  setTimeout(() => setRefCopied(false), 1500);
+                }}
+                className="px-2.5 py-1.5 rounded-lg bg-amber-400 text-black font-black text-[11px]"
+              >
+                {refCopied ? "Copied" : "Copy my link"}
+              </button>
+              <a href={`https://wa.me/?text=${msg}`} target="_blank" rel="noreferrer" className="px-2.5 py-1.5 rounded-lg bg-[#25D366] text-black font-black text-[11px]">WhatsApp</a>
+              <a href={`https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent("Launch and trade Solana coins on pump.royal")}`} target="_blank" rel="noreferrer" className="px-2.5 py-1.5 rounded-lg bg-[#229ED9] text-white font-black text-[11px]">Telegram</a>
+              <span className="text-[10px] text-amber-100/50 font-mono truncate max-w-full">{link}</span>
+            </div>
+          </div>
+        );
+      })()}
 
       {(trades.length > 0 || xtrades.length > 0) && (
         <div className="pt-1">

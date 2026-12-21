@@ -21,7 +21,7 @@ const WHY_CARDS = [
   },
   {
     title: "Fast Graduation",
-    desc: "Coins graduate at about $1,600 market cap into a real Meteora pool, tradable in Phantom, Trust, Jupiter and on DexScreener.",
+    desc: "Coins graduate at about $5,000 market cap into a real Meteora pool, tradable in Phantom, Trust, Jupiter and on DexScreener.",
     icon: GraduationCap,
   },
   {
@@ -57,7 +57,7 @@ const FAQS = [
   },
   {
     q: "What is graduation?",
-    a: "When buyers have put in about 13 SOL, the coin reaches about $1,600 market cap and Meteora automatically moves it into a normal Meteora DAMM v2 pool. That pool's liquidity is permanently locked, half for pump.royal and half for the creator, and it trades in every Solana wallet and on DexScreener.",
+    a: "When buyers have put in about $1,600 worth of SOL (the exact SOL is fixed when the launch settings are created), the coin reaches about $5,000 market cap and Meteora automatically moves it into a normal Meteora DAMM v2 pool. That pool's liquidity is permanently locked, half for pump.royal and half for the creator, and it trades in every Solana wallet and on DexScreener.",
   },
   {
     q: "What does the creator get?",

@@ -1,5 +1,8 @@
 "use client";
 
+import SupplyBox from "./SupplyBox";
+import { refLink } from "./referral";
+import { useWallet } from "@solana/wallet-adapter-react";
 import CopyText from "./CopyText";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import TradePanel, { useTradeCheck } from "./TradePanel";
@@ -100,6 +103,7 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
   const [intel, setIntel] = useState(null);
   const [intelLoading, setIntelLoading] = useState(false);
 
+  const { publicKey: sharer } = useWallet();
   const addr = coin?.baseToken?.address || "";
   const sym = (coin?.baseToken?.symbol || "TOKEN").toUpperCase();
   const name = coin?.baseToken?.name || sym;
@@ -400,7 +404,8 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
     setTimeout(() => setCopied(""), 1600);
   };
   const share = () => {
-    const url = typeof window !== "undefined" ? `${window.location.origin}/?coin=${addr}${otherChain ? `&chain=${chain}` : ""}` : "";
+    // A connected wallet's shared links pay it part of the site fee on the trades they bring
+    const url = typeof window !== "undefined" ? refLink(sharer?.toBase58(), otherChain ? { coin: addr, chain } : { coin: addr }) : "";
     const text = `$${sym} on pump.royal: ${formatExactPrice(price)} (${pct(changes[3].v)} 24h)`;
     if (navigator.share) navigator.share({ title: name, text, url }).catch(() => {});
     else copy(`${text} ${url}`, "share");
@@ -609,6 +614,8 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
               )}
             </Card>
             )}
+
+            {isSolana && <SupplyBox mint={addr} />}
 
             {isSolana && (!intel || safety?.holders?.length > 0) && (
               <Card icon={Users} title="Top holders" right={safety?.supply ? <span className="text-[9px] text-emerald-200/40 font-mono">supply {Number(safety.supply).toLocaleString(undefined, { maximumFractionDigits: 0 })}</span> : null}>

@@ -3,6 +3,10 @@
 import React, { useState } from "react";
 import { ArrowLeft, Copy, Check, ExternalLink, GraduationCap, CheckCircle2, Gift, Share2, Link2, BarChart2, Rocket } from "lucide-react";
 import CoinLaunchDetails from "./CoinLaunchDetails";
+import SupplyBox from "./SupplyBox";
+import { useWallet } from "@solana/wallet-adapter-react";
+import { refLink, REF_SHARE_BPS } from "./referral";
+import { makeShareCard } from "./shareCard";
 import { CREATOR_SHARE_PCT, GRADUATION_MCAP_USD } from "./curveSettings";
 
 // A full page for one coin launched on pump.royal (My Coins → ?mycoin=<mint>). Every figure is
@@ -61,7 +65,10 @@ export default function MyCoinPage({ coin, cv, solUsd, held, isCreator, onBack, 
   const mcapUsd = cv?.mcapSol > 0 && solUsd > 0 ? cv.mcapSol * solUsd : 0;
   const mtr = meteoraLink(cv);
   const launched = cv?.launchedAt ? new Date(cv.launchedAt * 1000) : null;
-  const pageUrl = typeof window !== "undefined" ? `${window.location.origin}/?coin=${mint}` : "";
+  const { publicKey } = useWallet();
+  // Shared links carry the sharer's wallet: they earn part of the site fee on trades they bring
+  const pageUrl = typeof window !== "undefined" ? refLink(publicKey?.toBase58(), { coin: mint }) : "";
+  const [card, setCard] = useState("");
 
   const copy = (text, key) => {
     navigator.clipboard?.writeText(text);
@@ -69,7 +76,28 @@ export default function MyCoinPage({ coin, cv, solUsd, held, isCreator, onBack, 
     setTimeout(() => setCopied(""), 1500);
   };
 
-  const shareText = `${coin.name || "My coin"} ($${coin.symbol || ""}) is live on pump.royal`;
+  const shareText = `${coin.name || "My coin"} ($${coin.symbol || ""}) is live on pump.royal${mcapUsd > 0 ? ` at a ${mcapUsd >= 1000 ? `$${(mcapUsd / 1000).toFixed(1)}K` : `$${Math.round(mcapUsd)}`} market cap` : ""}. Buy it here:`;
+  const enc = encodeURIComponent;
+  const shareCard = async () => {
+    setCard("Making picture…");
+    const file = await makeShareCard({ mint, name: coin.name, symbol: coin.symbol, logoUrl: coin.logoUrl, mcapUsd, progress: cv?.progress, graduated: cv?.graduated, link: pageUrl });
+    if (!file) return setCard("Couldn't make the picture");
+    try {
+      if (navigator.canShare?.({ files: [file] })) {
+        await navigator.share({ files: [file], text: `${shareText} ${pageUrl}` });
+        return setCard("");
+      }
+    } catch {
+      return setCard("");
+    }
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(file);
+    a.download = file.name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    setCard("Picture saved");
+    setTimeout(() => setCard(""), 2500);
+  };
 
   return (
     <div className="space-y-3 text-xs">
@@ -237,8 +265,20 @@ export default function MyCoinPage({ coin, cv, solUsd, held, isCreator, onBack, 
         <span className="font-black text-white flex items-center gap-1.5 mr-1">
           <Share2 className="w-4 h-4 text-emerald-400" /> Share
         </span>
+        <a href={`https://wa.me/?text=${enc(`${shareText} ${pageUrl}`)}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#25D366] text-black font-black text-[11px]">
+          WhatsApp
+        </a>
+        <a href={`https://t.me/share/url?url=${enc(pageUrl)}&text=${enc(shareText)}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#229ED9] text-white font-black text-[11px]">
+          Telegram
+        </a>
+        <a href={`https://x.com/intent/post?text=${enc(shareText)}&url=${enc(pageUrl)}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white text-black font-black text-[11px]">
+          X
+        </a>
+        <button type="button" onClick={shareCard} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-500 text-black font-black text-[11px]">
+          {card || "Share picture"}
+        </button>
         <button type="button" onClick={() => copy(pageUrl, "link")} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#040a07] border border-emerald-800 text-emerald-300 font-bold text-[11px]">
-          {copied === "link" ? <Check className="w-3 h-3" /> : <Link2 className="w-3 h-3" />} {copied === "link" ? "Copied" : "Copy chart link"}
+          {copied === "link" ? <Check className="w-3 h-3" /> : <Link2 className="w-3 h-3" />} {copied === "link" ? "Copied" : "Copy link"}
         </button>
         <button
           type="button"
@@ -250,7 +290,14 @@ export default function MyCoinPage({ coin, cv, solUsd, held, isCreator, onBack, 
         <button type="button" onClick={() => copy(mint, "ca")} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#040a07] border border-emerald-800 text-emerald-300 font-bold text-[11px]">
           {copied === "ca" ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />} {copied === "ca" ? "Copied" : "Copy contract address"}
         </button>
+        {publicKey && (
+          <p className="w-full text-[10px] text-emerald-200/60">
+            Your links carry your wallet: you get {(REF_SHARE_BPS / 100).toFixed(2)}% of every trade people make in pump.royal's Buy/Sell box for 30 days after they open your link, sent straight to your wallet.
+          </p>
+        )}
       </div>
+
+      <SupplyBox mint={mint} coin={cv?.split ? cv : null} />
 
       {/* Chart, wallet checklist, holders */}
       <CoinLaunchDetails mint={mint} name={coin.name} symbol={coin.symbol} logoUrl={coin.logoUrl} onOpenAnalyzer={onChart} curvePool={cv?.pool || ""} dammPool={cv?.dammPool || ""} graduated={Boolean(cv?.graduated)} hideLinks />

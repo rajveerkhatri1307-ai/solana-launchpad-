@@ -264,6 +264,8 @@ export default function AdminPage() {
           )}
         </section>
 
+        <LaunchAlertsBox />
+
         {data && !data.error && (
           <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-5 space-y-2 text-sm">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -396,5 +398,31 @@ function Btn({ on, dis, children }) {
     >
       {children}
     </button>
+  );
+}
+
+// Telegram launch alerts: posts every new coin and graduation to your channel
+function LaunchAlertsBox() {
+  const [st, setSt] = React.useState(null);
+  React.useEffect(() => {
+    fetch("/api/launch-alerts", { cache: "no-store" }).then((r) => r.json()).then(setSt).catch(() => setSt({ ready: false }));
+  }, []);
+  if (!st) return null;
+  return (
+    <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-5 space-y-1.5 text-sm">
+      <h2 className="font-bold text-lg">📣 Telegram launch alerts</h2>
+      {st.ready ? (
+        <>
+          <p className="text-emerald-300">On: posting every new coin and graduation to {st.channel}.</p>
+          <p className="text-white/60 text-xs">Posted so far: {st.posted || 0}{st.lastRunAt ? ` · last check ${new Date(st.lastRunAt).toLocaleTimeString()}` : ""}</p>
+          {st.errors?.length > 0 && <p className="text-amber-300 text-xs">Last problem: {st.errors[st.errors.length - 1]}</p>}
+        </>
+      ) : (
+        <p className="text-white/60 text-xs">
+          Off. To turn it on: make a Telegram channel, create a bot with @BotFather, add the bot to the channel as an admin, then set
+          TELEGRAM_BOT_TOKEN and TELEGRAM_CHANNEL (e.g. @pumproyal_launches) in Hostinger and redeploy.
+        </p>
+      )}
+    </section>
   );
 }

@@ -1,0 +1,53 @@
+"use client";
+
+import { PublicKey } from "@solana/web3.js";
+
+// Referral rewards: a visitor who opens a link with ?ref=<Solana wallet> is remembered for 30 days
+// (first link wins). On their trades in the site's Buy/Sell box, REF_SHARE_BPS of the 0.25% site fee
+// goes straight to that wallet as a SOL transfer in the same transaction (no custody, no claim).
+// A wallet never earns from its own trades.
+
+const KEY = "pr_ref_v1";
+const DAYS = 30;
+export const REF_SHARE_BPS = 10; // 0.10% of each trade, out of the 0.25% site fee
+
+const valid = (a) => {
+  try {
+    return /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(a) && PublicKey.isOnCurve(new PublicKey(a).toBytes());
+  } catch {
+    return false;
+  }
+};
+
+function stored() {
+  try {
+    const v = JSON.parse(localStorage.getItem(KEY) || "null");
+    return v?.addr && Date.now() - v.at < DAYS * 86400000 ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+// Call once on page load: keeps the first ?ref= seen in the last 30 days
+export function captureRef() {
+  try {
+    const ref = new URLSearchParams(window.location.search).get("ref") || "";
+    if (!valid(ref) || stored()) return;
+    localStorage.setItem(KEY, JSON.stringify({ addr: ref, at: Date.now() }));
+  } catch {}
+}
+
+// The wallet that referred this visitor, unless it's the visitor's own wallet
+export function currentRef(wallet) {
+  const v = stored();
+  if (!v || !valid(v.addr)) return null;
+  return v.addr === String(wallet || "") ? null : v.addr;
+}
+
+// A link to the site (or a coin page) that pays `wallet` for the trades it brings
+export function refLink(wallet, params = {}) {
+  if (typeof window === "undefined") return "";
+  const q = new URLSearchParams({ ...params, ...(wallet ? { ref: String(wallet) } : {}) });
+  const s = q.toString();
+  return `${window.location.origin}/${s ? `?${s}` : ""}`;
+}

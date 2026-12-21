@@ -19,6 +19,7 @@ import CreateModal from "./CreateModal";
 import CoinAnalyzer from "./CoinAnalyzer";
 import { startBrowserDiscovery } from "./browserDiscovery";
 import LaunchCopilot from "./LaunchCopilot";
+import { captureRef } from "./referral";
 
 const COIN_SNAP_KEY = "pr_coins_snap_v1";
 function saveCoinSnapshot(list) {
@@ -59,6 +60,11 @@ export default function HomePage() {
         window.history.replaceState(null, "", window.location.pathname);
       }
     }
+  }, []);
+
+  // Referral links (?ref=<wallet>): remembered 30 days, pays that wallet part of the site fee
+  useEffect(() => {
+    captureRef();
   }, []);
 
   useEffect(() => {

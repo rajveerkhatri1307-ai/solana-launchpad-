@@ -230,7 +230,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 - **Launches use Meteora's Dynamic Bonding Curve** (`@meteora-ag/dynamic-bonding-curve-sdk`, program
   `dbcij3LWUppWqq96dh6gJWwBifmcGfLSB5D4DuSMaqN`). All rules live in `src/app/curveSettings.js`: 1B supply, 6 decimals,
   no mint authority, start ~$1,560 market cap, graduation (auto-migration to a DAMM v2 pool by Meteora's migrator) at
-  ~$1,600 market cap (both converted to SOL when the config is created), 5% of supply to the treasury ("leftover",
+  ~$5,000 market cap (both converted to SOL when the config is created), 5% of supply to the treasury ("leftover",
   withdrawable only after graduation), 5% locked for the creator (released at graduation into a Jupiter Lock escrow; claimed with "Claim my 5%" on My Coins: `creatorLock.js`, Jupiter Lock's own `claim_v2`, tested in LiteSVM),
   1% trading fee split 50/50 treasury/creator (Meteora keeps 20%), 0.01 SOL launch fee (Meteora keeps 10%), 1%
   graduation fee, graduated pool LP 50/50 treasury/creator, permanently locked.
@@ -260,6 +260,18 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   creator; `src/app/poolFees.js` (`@meteora-ag/cp-amm-sdk`) builds their "Claim pool fees" transactions (`/admin` and
   My Coins). The whole life cycle (settings, launch, buys, every claim, graduation, 5% withdrawal and sale, pool fees)
   was tested against Meteora's real programs in a local Solana (LiteSVM).
+
+## Growth (referrals, sharing, alerts)
+
+- Referrals (`referral.js`): `?ref=<wallet>` is kept 30 days (first link wins, `pr_ref_v1`). In the Swap API route, `REF_SHARE_BPS` (10) of the
+  0.25% site fee goes to that wallet as a second SOL transfer in the same transaction (`buildWithFee`; never the trader's own wallet or the
+  treasury; only to a wallet that already holds the rent minimum). Links: My wallet "Refer & earn", coin page Share, My Coins share kit.
+- `SupplyBox.js`: who owns a site coin's supply, from its config on-chain (`split` in `/api/curve?mint=`: `swapBaseAmount`,
+  `migrationBaseThreshold`, locked vesting, the rest = treasury leftover). With $5,000 graduation: 58% curve, 32% pool, 5% + 5%.
+- `shareCard.js`: a 1200x630 PNG (logo via `/api/logo-proxy`, real market cap and progress) for My Coins' share kit (WhatsApp, Telegram, X).
+- Telegram launch alerts (`api/launchAlerts.js`, started by `instrumentation.js`): every minute, new coins and graduations on the site's config
+  are posted to `TELEGRAM_CHANNEL` by `TELEGRAM_BOT_TOKEN` (first run only remembers existing coins; seen list in a temp file). Status
+  `/api/launch-alerts`, shown on `/admin`. Optional `SITE_URL` for links. `api/curveData.js` holds the config/coin readers shared with `/api/curve`.
 
 ## Tools tab (paid)
 

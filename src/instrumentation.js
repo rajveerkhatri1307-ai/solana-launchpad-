@@ -8,5 +8,10 @@ export async function register() {
       const { startFeeBot } = await import("./app/api/feeBot");
       startFeeBot();
     }
+    // Launch alerts: every new coin and graduation to a Telegram channel (only when it's set up)
+    if (process.env.TELEGRAM_BOT_TOKEN && process.env.TELEGRAM_CHANNEL) {
+      const { startLaunchAlerts } = await import("./app/api/launchAlerts");
+      startLaunchAlerts();
+    }
   }
 }

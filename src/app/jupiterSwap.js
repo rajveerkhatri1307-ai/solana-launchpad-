@@ -1,5 +1,6 @@
 "use client";
 
+import { REF_SHARE_BPS } from "./referral";
 import { ComputeBudgetProgram, PublicKey, SystemProgram, TransactionInstruction, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
 import { getTreasuryPubkey } from "./treasury";
 import { Buffer } from "buffer";
@@ -92,7 +93,21 @@ export async function siteFeeFor(connection, lamports) {
   return fee > 0n && (await feeAllowed(connection, fee)) ? fee : 0n;
 }
 
-async function buildWithFee({ quote, taker, feeLamports, connection }) {
+// A referrer's share of the site fee is sent only to a wallet that already exists on-chain (a
+// transfer below the rent minimum to an empty account would make the whole trade fail).
+const REF_OK = new Map(); // wallet -> { ok, at }
+async function refAllowed(connection, addr) {
+  const c = REF_OK.get(addr);
+  if (c && Date.now() - c.at < 10 * 60_000) return c.ok;
+  let ok = false;
+  try {
+    ok = BigInt(await connection.getBalance(new PublicKey(addr), "confirmed")) >= RENT_MIN;
+  } catch {}
+  REF_OK.set(addr, { ok, at: Date.now() });
+  return ok;
+}
+
+async function buildWithFee({ quote, taker, feeLamports, refLamports = 0n, referrer = null, connection }) {
   const s = await jpost("/swap/v1/swap-instructions", {
     quoteResponse: quote,
     userPublicKey: taker,
@@ -110,7 +125,11 @@ async function buildWithFee({ quote, taker, feeLamports, connection }) {
     ...(s.cleanupInstruction ? [ix(s.cleanupInstruction)] : []),
     ...(s.otherInstructions || []).map(ix),
   ];
-  if (feeLamports > 0n) list.push(SystemProgram.transfer({ fromPubkey: user, toPubkey: getTreasuryPubkey(), lamports: feeLamports }));
+  if (feeLamports > 0n) {
+    const toRef = referrer && refLamports > 0n && refLamports < feeLamports ? refLamports : 0n;
+    list.push(SystemProgram.transfer({ fromPubkey: user, toPubkey: getTreasuryPubkey(), lamports: feeLamports - toRef }));
+    if (toRef > 0n) list.push(SystemProgram.transfer({ fromPubkey: user, toPubkey: new PublicKey(referrer), lamports: toRef }));
+  }
   const alts = (
     await Promise.all((s.addressLookupTableAddresses || []).map((a) => connection.getAddressLookupTable(new PublicKey(a)).then((r) => r.value)))
   ).filter(Boolean);
@@ -149,7 +168,7 @@ export async function sellRoute(mint, coinsRaw) {
 
 // A price for `amount` (smallest units) of inputMint, the site fee included. With `taker` (the
 // wallet) and `connection`, also builds the transaction for that wallet to sign.
-export async function getQuote({ inputMint, outputMint, amount, taker, connection }) {
+export async function getQuote({ inputMint, outputMint, amount, taker, connection, referrer = null }) {
   const buying = inputMint === SOL_MINT;
   const total = BigInt(amount);
   const buyFee = buying ? siteFee(total) : 0n;
@@ -180,9 +199,16 @@ export async function getQuote({ inputMint, outputMint, amount, taker, connectio
     if (canSell === "no" && taker) throw new Error(NO_SELL_MSG);
     let transaction = null;
     let fee = feeLamports;
+    let refFee = 0n;
+    let refTo = null;
     if (taker && connection) {
       if (fee > 0n && !(await feeAllowed(connection, fee))) fee = 0n;
-      transaction = (await buildWithFee({ quote, taker, feeLamports: fee, connection })).tx;
+      // The referrer's part of the 0.25% (never the trader's own wallet or the treasury)
+      if (fee > 0n && referrer && referrer !== taker && referrer !== getTreasuryPubkey().toBase58() && (await refAllowed(connection, referrer))) {
+        refFee = (fee * BigInt(REF_SHARE_BPS)) / BigInt(SITE_FEE_BPS);
+        refTo = refFee > 0n ? referrer : null;
+      }
+      transaction = (await buildWithFee({ quote, taker, feeLamports: fee, refLamports: refFee, referrer: refTo, connection })).tx;
     }
     return {
       via: "swap",
@@ -193,6 +219,8 @@ export async function getQuote({ inputMint, outputMint, amount, taker, connectio
       priceImpact: pct(quote),
       feeBps: 0,
       siteFeeLamports: String(fee),
+      refFeeLamports: String(refFee),
+      referrer: refTo,
       noSellRoute: canSell === "no",
       route: routeOf(quote),
       transaction,

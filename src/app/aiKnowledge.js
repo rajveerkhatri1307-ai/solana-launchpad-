@@ -52,7 +52,7 @@ export function getCopilotReply(rawInput, { solPrice = 0 } = {}) {
   }
   if (/(meteora|pool|liquidity|lp|curve|graduat)/.test(low)) {
     return A(
-      "Every coin launches on a **Meteora bonding curve**:\n- Starts at about **$1,560** market cap and trades straight away\n- **Graduates at about $1,600** market cap: Meteora moves it into a normal pool automatically, with liquidity **permanently locked**\n- 1% trading fee: **half goes to the creator** (claim it on My Coins)\n- Creator gets a free **5% of supply** at graduation; pump.royal 5%\n- Before graduation nobody can withdraw the SOL in the curve, so no rug pull",
+      "Every coin launches on a **Meteora bonding curve**:\n- Starts at about **$1,560** market cap and trades straight away\n- **Graduates at about $5,000** market cap (about 3x the start price, after about $1,600 of buying): Meteora moves it into a normal pool automatically, with liquidity **permanently locked**\n- 1% trading fee: **half goes to the creator** (claim it on My Coins)\n- Creator gets a free **5% of supply** at graduation; pump.royal 5%\n- Before graduation nobody can withdraw the SOL in the curve, so no rug pull",
       [{ section: "portfolio", label: "Open My Coins" }]
     );
   }

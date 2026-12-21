@@ -1,5 +1,6 @@
 "use client";
 
+import { currentRef } from "./referral";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PublicKey, LAMPORTS_PER_SOL } from "@solana/web3.js";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
@@ -420,7 +421,7 @@ function TradeBox({ mint, symbol, priceUsd = 0, solanaVersion = false, wrapped =
     try {
       if (review.kind === "market") {
         setStep("Re-checking the price for your wallet…");
-        const q = await getQuote({ inputMint: side === "buy" ? SOL_MINT : mint, outputMint: side === "buy" ? mint : SOL_MINT, amount: inRaw.toString(), taker: owner, connection });
+        const q = await getQuote({ inputMint: side === "buy" ? SOL_MINT : mint, outputMint: side === "buy" ? mint : SOL_MINT, amount: inRaw.toString(), taker: owner, connection, referrer: currentRef(owner) });
         const f = figures(q);
         const worse = f && review.priceSol > 0 ? (side === "buy" ? (f.priceSol / review.priceSol - 1) * 100 : (1 - f.priceSol / review.priceSol) * 100) : 0;
         if (f && worse > MOVE_LIMIT) {

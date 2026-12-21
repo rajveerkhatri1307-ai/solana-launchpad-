@@ -1,7 +1,7 @@
 // pump.royal launch settings on Meteora's Dynamic Bonding Curve (one config, created once by
 // the treasury on /admin). Every coin launched on the site follows these rules:
 //  - 1B supply, 6 decimals, no mint authority (the curve program mints everything once)
-//  - starts at a ~$1,560 market cap and graduates to a Meteora DAMM v2 pool at ~$1,600
+//  - starts at a ~$1,560 market cap and graduates to a Meteora DAMM v2 pool at ~$5,000
 //    (both are converted to SOL with the live SOL price when the config is created)
 //  - 5% of supply reserved for the treasury ("leftover"), withdrawable after graduation
 //  - 5% of supply locked for the coin's creator, released at graduation
@@ -26,7 +26,7 @@ export const DBC_PROGRAM_ID = "dbcij3LWUppWqq96dh6gJWwBifmcGfLSB5D4DuSMaqN";
 export const CURVE_SUPPLY = 1_000_000_000;
 export const CURVE_DECIMALS = 6;
 export const START_MCAP_USD = 1560;
-export const GRADUATION_MCAP_USD = 1600;
+export const GRADUATION_MCAP_USD = 5000;
 export const TREASURY_SHARE_PCT = 5;
 export const CREATOR_SHARE_PCT = 5;
 export const TRADE_FEE_PCT = 1;
