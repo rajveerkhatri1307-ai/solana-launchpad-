@@ -111,6 +111,7 @@ export default function CreateModal({ onClose, onOpenMyCoins }) {
   const [kingOfHill, setKingOfHill] = useState(false);
   const [logoTheme, setLogoTheme] = useState("emerald");
   const [uploadedLogo, setUploadedLogo] = useState("");
+  const [uploadedName, setUploadedName] = useState("");
   const [imageUrl, setImageUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState("");
@@ -156,11 +157,20 @@ export default function CreateModal({ onClose, onOpenMyCoins }) {
     reader.onload = () => {
       if (typeof reader.result === "string") {
         setUploadedLogo(reader.result);
+        setUploadedName(file.name || "");
         setImageUrl("");
         setErrorMsg("");
       }
     };
     reader.readAsDataURL(file);
+    e.target.value = ""; // the same file can be picked again after removing it
+  };
+
+  // Remove the uploaded photo: the logo styles and link box come back
+  const removePhoto = () => {
+    setUploadedLogo("");
+    setUploadedName("");
+    if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
   const handleLaunch = async (e) => {
@@ -453,67 +463,6 @@ export default function CreateModal({ onClose, onOpenMyCoins }) {
                   gradMcap={GRADUATION_MCAP_USD}
                   firstBuyTokens={estTokens}
                 />
-                {/* Logo studio: themed logo, upload (GIFs stay animated) or a link */}
-                <div className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-3 space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-bold uppercase text-emerald-200/75">
-                      Logo <span className="text-emerald-200/40 font-normal normal-case">(PNG, JPG or animated GIF)</span>
-                    </span>
-                    <input
-                      ref={fileInputRef}
-                      type="file"
-                      accept="image/*"
-                      onChange={handlePhotoUpload}
-                      className="hidden"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 font-bold text-[10px]"
-                    >
-                      <Upload className="w-3 h-3" />
-                      <span>Upload Photo</span>
-                    </button>
-                  </div>
-
-                  <div>
-                    <div className="space-y-2 min-w-0">
-                      <div className="flex flex-wrap gap-1.5">
-                        {LOGO_THEMES.map((t) => {
-                          const active = !uploadedLogo && !imageUrl.trim() && logoTheme === t.id;
-                          return (
-                            <button
-                              key={t.id}
-                              type="button"
-                              onClick={() => {
-                                setUploadedLogo("");
-                                setImageUrl("");
-                                setLogoTheme(t.id);
-                              }}
-                              className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold border transition ${
-                                active
-                                  ? "bg-emerald-500 text-black border-emerald-400"
-                                  : "bg-[#08130e] text-emerald-200/80 border-emerald-900/70 hover:text-white"
-                              }`}
-                            >
-                              <span>{t.badge}</span>
-                              <span>{t.label}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                      <input
-                        value={imageUrl}
-                        onChange={(e) => {
-                          setImageUrl(e.target.value);
-                          if (e.target.value.trim()) setUploadedLogo("");
-                        }}
-                        placeholder="Or paste custom logo image URL (https://...)"
-                        className="w-full bg-[#08130e] border border-emerald-900/60 focus:border-emerald-400 rounded-lg px-2.5 py-1 text-[11px] text-white outline-none"
-                      />
-                    </div>
-                  </div>
-                </div>
 
               </div>
 
@@ -595,6 +544,94 @@ export default function CreateModal({ onClose, onOpenMyCoins }) {
                   className="w-full mt-1 bg-[#040a07] border border-emerald-900/70 focus:border-emerald-400 rounded-lg px-2.5 py-1.5 text-xs text-white outline-none"
                 />
               </div>
+            </div>
+
+            {/* Logo, last: upload a photo, or pick a style / paste a link. Once a photo is
+                uploaded only the photo and a remove button show; removing it brings the options back. */}
+            <div className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-3 space-y-2.5">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                onChange={handlePhotoUpload}
+                className="hidden"
+              />
+              {uploadedLogo ? (
+                <div className="flex items-center gap-3">
+                  <div className="relative shrink-0">
+                    <img
+                      src={uploadedLogo}
+                      alt="Your coin's logo"
+                      className="w-14 h-14 rounded-xl object-cover border border-emerald-500/40"
+                    />
+                    <button
+                      type="button"
+                      onClick={removePhoto}
+                      aria-label="Remove photo"
+                      title="Remove photo"
+                      className="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-red-500 hover:bg-red-400 text-white flex items-center justify-center shadow-lg"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-bold uppercase text-emerald-200/75">Logo</div>
+                    <div className="text-[11px] text-white font-semibold truncate">{uploadedName || "Your photo"}</div>
+                    <div className="text-[10px] text-emerald-200/55">Tap ✕ to remove it and choose another.</div>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-bold uppercase text-emerald-200/75">
+                      Logo <span className="text-emerald-200/40 font-normal normal-case">(PNG, JPG or animated GIF)</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 font-bold text-[10px]"
+                    >
+                      <Upload className="w-3 h-3" />
+                      <span>Upload Photo</span>
+                    </button>
+                  </div>
+                  <div className="space-y-2 min-w-0">
+                    <div className="flex flex-wrap gap-1.5">
+                      {LOGO_THEMES.map((t) => {
+                        const active = !uploadedLogo && !imageUrl.trim() && logoTheme === t.id;
+                        return (
+                          <button
+                            key={t.id}
+                            type="button"
+                            onClick={() => {
+                              setUploadedLogo("");
+                              setImageUrl("");
+                              setLogoTheme(t.id);
+                            }}
+                            className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold border transition ${
+                              active
+                                ? "bg-emerald-500 text-black border-emerald-400"
+                                : "bg-[#08130e] text-emerald-200/80 border-emerald-900/70 hover:text-white"
+                            }`}
+                          >
+                            <span>{t.badge}</span>
+                            <span>{t.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <input
+                      value={imageUrl}
+                      onChange={(e) => {
+                        setImageUrl(e.target.value);
+                        if (e.target.value.trim()) setUploadedLogo("");
+                      }}
+                      placeholder="Or paste custom logo image URL (https://...)"
+                      className="w-full bg-[#08130e] border border-emerald-900/60 focus:border-emerald-400 rounded-lg px-2.5 py-1 text-[11px] text-white outline-none"
+                    />
+                  </div>
+                </>
+              )}
             </div>
 
             {/* How every CreateCrypto coin launches (fixed settings on Meteora's bonding curve) */}
