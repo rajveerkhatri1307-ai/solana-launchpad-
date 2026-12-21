@@ -243,7 +243,8 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   `/admin`. Before graduation a coin's first fee claim waits for 0.01 SOL (it opens the treasury's token account for the coin, a ~0.002 SOL deposit). Tested in LiteSVM against Meteora's real programs, including a lamport-exact ledger of every payment to treasury and creator (fees 50/50, launch fee 0.009, graduation fee 1%, both 5%s). The fee claimer can't be changed after the config exists;
   a leaked robot key would expose future fees, never the 5% or the liquidity. `/admin` won't create the config until the robot is set. `/api/curve` finds that config on-chain
   (fee claimer + leftover receiver = treasury; pin with env `CURVE_CONFIG` if more than one exists) and returns
-  coin status (`?mint=`, `?creator=`, `?all=1`). Until the config exists the launch form says launches are being set up.
+  coin status (`?mint=`, `?creator=`, `?all=1`; `all` adds each coin's Metaplex name/ticker/logo). Coins launched here that are still on the curve join the
+  market lists through `siteCoinRows` in `fetchSolanaCoins.js` like any other coin (no ranking boost; another source's row for the coin wins). Until the config exists the launch form says launches are being set up.
 - `CreateModal.js` launches with `createPoolWithFirstBuy` (minimum $1 first buy by the creator, `MIN_FIRST_BUY_USD`),
   simulates, then re-sends the signed transaction until confirmed. There is no separate liquidity-pool step any more
   (the old Meteora DAMM v1 pool page and `/api/meteora-pool` were removed).

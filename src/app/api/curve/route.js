@@ -23,6 +23,42 @@ const num = (bn, dec = 9) => Number(bn?.toString?.() || 0) / 10 ** dec;
 let CONFIG = { value: null, ts: 0 };
 const CACHE = new Map(); // key -> { ts, data }
 
+// Name, ticker and logo of coins launched here: Metaplex metadata on-chain (name/symbol/uri),
+// then the logo from the uri's JSON. Kept for the server's life (they never change).
+const META_PROGRAM = new PublicKey("metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s");
+const META = new Map();
+function str(buf, at, max) {
+  const len = buf.readUInt32LE(at);
+  return { v: buf.subarray(at + 4, at + 4 + Math.min(len, max)).toString("utf8").replace(/\0/g, "").trim(), next: at + 4 + len };
+}
+const IPFS = (u) => String(u || "").replace(/^ipfs:\/\//, "https://ipfs.io/ipfs/");
+async function addMeta(connection, list) {
+  const need = list.map((c) => c.mint).filter((m) => !META.has(m));
+  for (let i = 0; i < need.length; i += 100) {
+    const part = need.slice(i, i + 100);
+    const pdas = part.map((m) => PublicKey.findProgramAddressSync([Buffer.from("metadata"), META_PROGRAM.toBuffer(), new PublicKey(m).toBuffer()], META_PROGRAM)[0]);
+    const accs = await connection.getMultipleAccountsInfo(pdas).catch(() => []);
+    await Promise.all(
+      part.map(async (m, k) => {
+        const d = accs?.[k]?.data;
+        if (!d || d.length < 70) return;
+        try {
+          const name = str(d, 65, 32);
+          const symbol = str(d, name.next, 10);
+          const uri = str(d, symbol.next, 200).v;
+          let image = "";
+          try {
+            const j = await (await fetch(IPFS(uri), { signal: AbortSignal.timeout(5000) })).json();
+            image = IPFS(j?.image || "");
+          } catch {}
+          META.set(m, { name: name.v, symbol: symbol.v, uri, image });
+        } catch {}
+      })
+    );
+  }
+  return list.map((c) => ({ ...c, ...(META.get(c.mint) || {}) }));
+}
+
 async function cached(key, ttl, fn) {
   const hit = CACHE.get(key);
   if (hit && Date.now() - hit.ts < ttl) return hit.data;
@@ -160,7 +196,7 @@ export async function GET(req) {
             : (await client.state.getPoolsByCreator(new PublicKey(creator))).filter(
                 (p) => (p.account.poolState || p.account).config.toBase58() === found.address
               );
-          return pools.map((p) => poolView(p, cfg));
+          return addMeta(connection, pools.map((p) => poolView(p, cfg)));
         }, { skip: ["publicnode"] })
       );
       return NextResponse.json({ config, solUsd, coins: list }, { headers: { "Cache-Control": "no-store" } });

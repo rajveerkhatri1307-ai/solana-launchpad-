@@ -2,6 +2,32 @@ import { binanceJson } from "./binance";
 let CACHED_FULL_LIST = null;
 let LAST_FETCH_TS = 0;
 
+// /api/curve?all=1 -> table rows. Only coins still on the curve (graduated ones trade in their
+// Meteora pool, which DexScreener/Jupiter list with full figures). Price, market cap and SOL in the
+// curve are on-chain; volume and % changes aren't known here, so they stay null ("—").
+function siteCoinRows(d) {
+  const solUsd = Number(d?.solUsd) || 0;
+  if (!(solUsd > 0) || !Array.isArray(d?.coins)) return [];
+  return d.coins
+    .filter((c) => !c.graduated && c.priceSol > 0 && c.symbol)
+    .map((c) => ({
+      chainId: "solana",
+      dexId: "meteora-dbc",
+      pairAddress: c.pool,
+      baseToken: { address: c.mint, name: (c.name || c.symbol).slice(0, 28), symbol: c.symbol.slice(0, 12) },
+      info: { imageUrl: c.image || "" },
+      priceUsd: c.priceSol * solUsd,
+      marketCap: c.mcapSol * solUsd,
+      fdv: c.mcapSol * solUsd,
+      liquidity: { usd: (c.liquiditySol || 0) * solUsd },
+      volume: { h24: null },
+      priceChange: { m5: null, h1: null, h6: null, h24: null },
+      createdAt: c.launchedAt ? c.launchedAt * 1000 : null,
+      onCurve: true,
+      curveProgress: c.progress,
+    }));
+}
+
 export async function fetchSolanaCoins(onBackgroundReady, onEarly) {
   if (CACHED_FULL_LIST && Date.now() - LAST_FETCH_TS < 15000 && CACHED_FULL_LIST.length >= 50000) {
     return CACHED_FULL_LIST;
@@ -15,7 +41,7 @@ export async function fetchSolanaCoins(onBackgroundReady, onEarly) {
     "/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&page=1&sparkline=true&price_change_percentage=1h,24h";
 
   // Fetch Exact Pump.fun Live Feed + PumpSwap/DEX Gainers + CoinGecko + Binance + Unlimited Registry
-  const [pumpExactRes, pumpLiveRes, cgRes, bnRes, srvRes] = await Promise.allSettled([
+  const [pumpExactRes, pumpLiveRes, cgRes, bnRes, srvRes, siteRes] = await Promise.allSettled([
     // The two Solana lists are shown as soon as each arrives (onEarly), before the big-coin sources
     fetch("/api/pumpfun-exact", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : { coins: [] }))
@@ -33,6 +59,11 @@ export async function fetchSolanaCoins(onBackgroundReady, onEarly) {
     fetch("/api/big-coins", { cache: "no-store", signal: AbortSignal.timeout(6000) })
       .then((r) => (r.ok ? r.json() : []))
       .then((d) => (Array.isArray(d?.coins) ? d.coins : []))
+      .catch(() => []),
+    // Coins launched on this site (Meteora bonding curve, read on-chain by /api/curve)
+    fetch("/api/curve?all=1", { cache: "no-store", signal: AbortSignal.timeout(8000) })
+      .then((r) => (r.ok ? r.json() : {}))
+      .then((d) => siteCoinRows(d))
       .catch(() => []),
   ]);
 
@@ -53,6 +84,15 @@ export async function fetchSolanaCoins(onBackgroundReady, onEarly) {
       if (mint && mint.length >= 32 && !merged.has(mint)) {
         merged.set(mint, c);
       }
+    }
+  }
+
+  // 2b. Coins launched on this site, listed like any other coin (no ranking boost). Another source's
+  // row for the same coin (DexScreener, Jupiter…) wins: it carries volume and % changes.
+  if (siteRes.status === "fulfilled") {
+    for (const c of siteRes.value) {
+      const mint = c.baseToken.address;
+      if (!merged.has(mint)) merged.set(mint, c);
     }
   }
 
