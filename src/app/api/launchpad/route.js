@@ -17,7 +17,7 @@ function site(req) {
   const env = (process.env.SITE_URL || "").replace(/\/+$/, "");
   if (env) return env;
   const host = req.headers.get("x-forwarded-host") || req.headers.get("host") || "";
-  return host && !/^localhost|^127\./.test(host) ? `https://${host}` : "https://fun-yellowgreen-deer-52.hostingersite.com";
+  return host && !/^localhost|^127\./.test(host) ? `https://${host}` : "https://createcrypto.in";
 }
 
 export async function OPTIONS() {

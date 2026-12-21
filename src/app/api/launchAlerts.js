@@ -15,7 +15,7 @@ import { addMeta, findConfig, poolView } from "./curveData";
 
 const EVERY_MS = 60_000;
 const STATE_FILE = path.join(os.tmpdir(), "pumproyal-launch-alerts.json");
-const site = () => (process.env.SITE_URL || "https://fun-yellowgreen-deer-52.hostingersite.com").replace(/\/+$/, "");
+const site = () => (process.env.SITE_URL || "https://createcrypto.in").replace(/\/+$/, "");
 const S = (globalThis.__prAlerts ||= { started: false, running: false, seen: null, graduated: null, last: null, sent: 0, errors: [], tries: new Map() });
 // A post that keeps failing (e.g. Telegram down) is retried on the next runs, then given up after 3 tries
 const failed = (key) => {

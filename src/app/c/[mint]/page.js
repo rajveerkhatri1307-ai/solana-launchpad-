@@ -13,7 +13,7 @@ function siteBase() {
   const h = headers();
   const host = h.get("x-forwarded-host") || h.get("host") || "";
   if (host && !/^localhost|^127\./.test(host)) return `https://${host}`;
-  return "https://fun-yellowgreen-deer-52.hostingersite.com";
+  return "https://createcrypto.in";
 }
 
 export async function generateMetadata({ params, searchParams }) {

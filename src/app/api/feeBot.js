@@ -300,7 +300,7 @@ export async function runFeeBotOnce(reason = "schedule") {
       S.last = { at: Date.now(), reason, error: "FEE_BOT_SECRET is the treasury's own key. Use a separate robot wallet." };
       return S.last;
     }
-    const site = (process.env.SITE_URL || "https://fun-yellowgreen-deer-52.hostingersite.com").replace(/\/+$/, "");
+    const site = (process.env.SITE_URL || "https://createcrypto.in").replace(/\/+$/, "");
     const partner = { name: "CreateCrypto", website: site, logo: `${site}/logo.png` };
     const pinned = Boolean((process.env.CURVE_CONFIG || process.env.NEXT_PUBLIC_CURVE_CONFIG || "").trim());
     let autoConfig = null;

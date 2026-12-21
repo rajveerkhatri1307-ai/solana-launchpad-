@@ -7,7 +7,7 @@
 //   npm run verify:prices -- http://localhost:3000
 //
 // Exits with code 1 when a listed price is off by more than 5% from a verified one.
-const site = (process.argv[2] || "https://fun-yellowgreen-deer-52.hostingersite.com").replace(/\/$/, "");
+const site = (process.argv[2] || "https://createcrypto.in").replace(/\/$/, "");
 
 async function json(url, init) {
   const r = await fetch(url, { ...init, signal: AbortSignal.timeout(60000) });
