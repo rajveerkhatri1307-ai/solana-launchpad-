@@ -123,7 +123,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 
 ## Pro Hub
 
-- `HomeHubPage.js`: ticker and King banner, then four tabs (`HUB_TABS`: Market, Callouts, Chart Lab, AI Analyst; saved as `pr_hub_tab`, link `?hub=`), only the open one
+- `HomeHubPage.js`: ticker and King banner, then five tabs (`HUB_TABS`: Market, Callouts, Chart Lab, AI Analyst, Futures; saved as `pr_hub_tab`, link `?hub=`), only the open one
   drawn. Callouts get the whole page there (`HubCallouts wide`: a board of coin cards like pump.fun's, big logo, name, market cap, the signals, price since call; 1-3 columns, grows as the visitor scrolls, no auto-scroll). Market: moonshot/pair cards with real 24h sparklines (`/api/sparklines`), `MarketBreadth.js` (shares and
   money totals only, never coin counts), `HubMultiChart.js` (four `MiniCandleChart`s of real pool candles, fixed ~8px candle spacing anchored right like the coin page's chart: the busiest
   real trading coins, no stablecoins or wrapped BTC/ETH/SOL, one per ticker; all four load at once from `/api/chart-candles` and GeckoTerminal
@@ -152,6 +152,20 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   Follow-up questions (`FollowUps` in `HubAnalyst.js`): sent with `analysisFollowUp: true`, the report and last 4 Q&As as history and the report's
   headlines (`analysisNews`, no new news fetch); `ANALYST_FOLLOWUP_RULES` answers from the same brief. The AI's final `>> q1 | q2` line is
   shown as tappable question chips (`splitFollow`), never as text.
+
+## Futures (Hyperliquid)
+
+- Pro Hub tab Futures (`HubFutures.js`, loaded only when opened) + `hyperliquid.js`: perpetuals on Hyperliquid from the visitor's own EVM wallet
+  (EIP-6963 via `lifi.js`); the site never holds funds. Everything shown is Hyperliquid's own: markets (`metaAndAssetCtxs`), candles
+  (`candleSnapshot` + the `candle` WebSocket, polled every 10 s if blocked), order book, funding, open interest, positions and their `liquidationPx`.
+- Deposit: Arbitrum USDC transfer to Hyperliquid's bridge (min 5 USDC, test-run with `eth_estimateGas`); withdraw: `withdraw3` (Hyperliquid takes 1 USDC).
+- "Enable trading" (needs ≥$1 in the account): the wallet approves an agent key made in the browser (`pr_hl_agent_v1:<wallet>`, can trade, never
+  withdraw), which signs orders, cancels and leverage changes (L1 phantom-agent EIP-712, chainId 1337). Signing was checked against Hyperliquid's
+  official Python SDK: keep `actionHash` / `userTypedData` exactly as they are.
+- Market orders are IOC limits 2% from the mid (closing 3%, reduce-only); review screen with a risk tick; min $10 per order; leverage default 3×.
+- Site fee: Hyperliquid builder code, `NEXT_PUBLIC_HL_BUILDER` (fee wallet) and `NEXT_PUBLIC_HL_BUILDER_FEE` (percent, default 0.05, max 0.1).
+  It is only charged when the builder account holds 100+ USDC on Hyperliquid (Hyperliquid's rule) and the visitor approved it at Enable trading;
+  otherwise orders carry no site fee.
 
 ## King of the Hill
 

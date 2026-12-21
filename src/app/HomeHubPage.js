@@ -3,7 +3,7 @@ import { withLiveQuote, useLiveQuotesVersion } from "./liveQuotes";
 import { gtJson as gtQueue, GT_PRIORITY } from "./gtBrowser";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { Flame, BarChart2, ArrowUpRight, RefreshCw, Radio, FlaskConical, Brain } from "lucide-react";
+import { Flame, BarChart2, ArrowUpRight, RefreshCw, Radio, FlaskConical, Brain, TrendingUp } from "lucide-react";
 import KingSpotlight from "./KingSpotlight";
 import SolanaDexEmbedChart from "./SolanaDexEmbedChart";
 import CryptoHeatmapAndCompare from "./CryptoHeatmapAndCompare";
@@ -23,6 +23,8 @@ import HubDexShare from "./HubDexShare";
 import HubScanners from "./HubScanners";
 import HubChartLab from "./HubChartLab";
 import HubAnalyst from "./HubAnalyst";
+import dynamic from "next/dynamic";
+const HubFutures = dynamic(() => import("./HubFutures"), { ssr: false, loading: () => <p className="text-xs text-emerald-200/50 p-4">Loading futures…</p> });
 import { InteractiveMiniSparkline } from "./CoinTable";
 import { storedSparks, rememberSparks } from "./sparkStore";
 import { isGenuine } from "./coinQuality";
@@ -87,6 +89,7 @@ const HUB_TABS = [
   { id: "callouts", label: "Callouts", icon: Radio, note: "Live alpha calls from real trading" },
   { id: "lab", label: "Chart Lab", icon: FlaskConical, note: "Search any coin, analyse its chart" },
   { id: "ai", label: "AI Analyst", icon: Brain, note: "Years of data → a buy/sell plan" },
+  { id: "futures", label: "Futures", icon: TrendingUp, note: "Long or short with leverage" },
 ];
 const HUB_TAB_KEY = "pr_hub_tab";
 
@@ -214,7 +217,7 @@ export default function HomeHubPage({ allCoins = [], onChart, onGoToTable }) {
       <KingSpotlight allCoins={mergedCoins} onChart={onChart} />
 
       {/* Market · Callouts · Chart Lab · AI Analyst */}
-      <div role="tablist" className="grid grid-cols-4 gap-1 sm:gap-1.5 p-1.5 bg-[#08130e] border border-emerald-900/60 rounded-2xl shadow-xl">
+      <div role="tablist" className="grid grid-cols-5 gap-1 sm:gap-1.5 p-1.5 bg-[#08130e] border border-emerald-900/60 rounded-2xl shadow-xl">
         {HUB_TABS.map((t) => {
           const on = hubTab === t.id;
           return (
@@ -224,7 +227,7 @@ export default function HomeHubPage({ allCoins = [], onChart, onGoToTable }) {
               role="tab"
               aria-selected={on}
               onClick={() => setHubTab(t.id)}
-              className={`flex flex-col sm:flex-row items-center justify-center sm:justify-start gap-1 sm:gap-2 rounded-xl px-1 sm:px-4 py-2 sm:py-3 transition ${on ? "bg-emerald-500 text-black shadow-lg shadow-emerald-500/20" : "text-emerald-200/75 hover:text-white hover:bg-emerald-500/10"}`}
+              className={`flex flex-col sm:flex-row items-center justify-center sm:justify-start gap-1 sm:gap-2 rounded-xl px-1 sm:px-2 xl:px-4 py-2 sm:py-3 transition ${on ? "bg-emerald-500 text-black shadow-lg shadow-emerald-500/20" : "text-emerald-200/75 hover:text-white hover:bg-emerald-500/10"}`}
             >
               <t.icon className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
               <span className="text-center sm:text-left min-w-0">
@@ -239,6 +242,8 @@ export default function HomeHubPage({ allCoins = [], onChart, onGoToTable }) {
       {hubTab === "lab" && <HubChartLab coins={mergedCoins} onChart={onChart} />}
 
       {hubTab === "ai" && <HubAnalyst />}
+
+      {hubTab === "futures" && <HubFutures />}
 
       {hubTab === "callouts" && (
         <HubCallouts coins={mergedCoins} onChart={onChart} wide />
