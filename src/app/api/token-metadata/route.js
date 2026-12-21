@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { lookup } from "node:dns/promises";
+import net from "node:net";
 
 export const dynamic = "force-dynamic";
 
@@ -23,23 +25,64 @@ const jwt = () => process.env.PINATA_JWT || process.env.NEXT_PUBLIC_PINATA_JWT |
 const text = (v, max) => String(v || "").trim().slice(0, max);
 const httpUrl = (v) => (/^https?:\/\/\S+$/i.test(String(v || "").trim()) ? String(v).trim().slice(0, 300) : "");
 
+// Only public internet addresses: never this server, its network or cloud metadata
+function privateIp(ip) {
+  if (net.isIPv4(ip)) {
+    const [a, b] = ip.split(".").map(Number);
+    return a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || a >= 224;
+  }
+  const v = ip.toLowerCase();
+  return v === "::1" || v === "::" || v.startsWith("fc") || v.startsWith("fd") || v.startsWith("fe80") || v.startsWith("::ffff:");
+}
+
+// A pasted logo link is copied to IPFS too, so the coin's logo never breaks when that site
+// changes or goes down. Public addresses only, images only, at most 3MB, up to 3 redirects.
+async function fetchLogo(raw) {
+  let url = new URL(raw);
+  for (let hop = 0; hop < 4; hop++) {
+    if (!/^https?:$/.test(url.protocol) || (url.port && !["80", "443"].includes(url.port)) || url.username) throw new Error("bad link");
+    const host = url.hostname.replace(/^\[|\]$/g, "");
+    if (/^(localhost|.*\.local|.*\.internal)$/i.test(host)) throw new Error("bad link");
+    const addrs = net.isIP(host) ? [{ address: host }] : await lookup(host, { all: true }).catch(() => []);
+    if (!addrs.length || addrs.some((x) => privateIp(x.address))) throw new Error("bad link");
+    const res = await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(10000), headers: { "User-Agent": "Mozilla/5.0 (compatible; createcrypto/1.0)", Accept: "image/*" } });
+    if (res.status >= 300 && res.status < 400 && res.headers.get("location")) {
+      url = new URL(res.headers.get("location"), url);
+      continue;
+    }
+    const type = (res.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+    if (!res.ok || !/^image\/[a-z0-9.+-]+$/.test(type)) throw new Error("not an image");
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (!buf.length || buf.length > MAX_IMAGE_BYTES) throw new Error("too big");
+    return { type, bytes: buf };
+  }
+  throw new Error("too many redirects");
+}
+
 async function pinImage(image, name) {
   const raw = String(image || "");
   const m = raw.match(/^data:(image\/[a-z0-9.+-]+);base64,(.+)$/i);
-  if (!m) {
-    const url = httpUrl(raw); // already a hosted image URL: keep it
-    const ext = (url.split("?")[0].match(/\.([a-z0-9]+)$/i)?.[1] || "").toLowerCase();
-    return { url, type: MIME_BY_EXT[ext] || "image/png" };
+  let type, bytes;
+  if (m) {
+    type = m[1].toLowerCase();
+    bytes = Buffer.from(m[2], "base64");
+  } else {
+    const url = httpUrl(raw);
+    if (!url) throw new Error("Please upload a logo for your coin.");
+    try {
+      ({ type, bytes } = await fetchLogo(url));
+    } catch {
+      throw new Error("Couldn't load a picture from that logo link. Upload the photo instead.");
+    }
   }
-  const bytes = Buffer.from(m[2], "base64");
   if (bytes.length > MAX_IMAGE_BYTES) throw new Error("Logo is larger than 3MB.");
-  const ext = (m[1].split("/")[1] || "png").replace("svg+xml", "svg").replace("jpeg", "jpg");
+  const ext = (type.split("/")[1] || "png").replace("svg+xml", "svg").replace("jpeg", "jpg");
   const fd = new FormData();
-  fd.append("file", new Blob([bytes], { type: m[1] }), `${name || "logo"}.${ext}`);
+  fd.append("file", new Blob([bytes], { type }), `${name || "logo"}.${ext}`);
   const res = await fetch(PIN_FILE, { method: "POST", headers: { Authorization: `Bearer ${jwt()}` }, body: fd });
   const j = await res.json().catch(() => ({}));
   if (!res.ok || !j.IpfsHash) throw new Error(j?.error?.details || j?.error || "Logo upload failed");
-  return { url: GATEWAY + j.IpfsHash, type: m[1].toLowerCase() };
+  return { url: GATEWAY + j.IpfsHash, type };
 }
 
 export async function GET() {

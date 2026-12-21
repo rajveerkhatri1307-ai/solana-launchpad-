@@ -22,7 +22,6 @@ export default function PlannerTools() {
   const [poolUsd, setPoolUsd] = useState("15000");
   const [buyUsd, setBuyUsd] = useState("1000");
   const [dropCount, setDropCount] = useState("250");
-  const [verified, setVerified] = useState(false);
   const [firstBuy, setFirstBuy] = useState("1");
 
   // 17. LP simulator
@@ -43,7 +42,7 @@ export default function PlannerTools() {
   const dropSol = recipients * 0.00203928 + txCount * (0.000005 + 0.00003);
 
   // 21. Launch budget
-  const coinSol = COIN_SOL.fee + COIN_SOL.rent + (verified ? 0.01 : 0);
+  const coinSol = COIN_SOL.fee + COIN_SOL.rent;
   const poolSol = solPrice > 0 ? Math.max(1, num(firstBuy, 1)) / solPrice : 0;
   const totalSol = coinSol + poolSol;
 
@@ -106,7 +105,6 @@ export default function PlannerTools() {
 
         <ToolCard n={21} icon={DollarSign} title="Total Launch Budget" desc="SOL to launch a coin on CreateCrypto's bonding curve.">
           <div className="flex flex-wrap gap-3 text-[11px]">
-            <label className="inline-flex items-center gap-1"><input type="checkbox" checked={verified} onChange={(e) => setVerified(e.target.checked)} /> Verified badge (+0.01)</label>
             <label className="inline-flex items-center gap-1">First buy $<input className="w-16 bg-black/40 border border-white/10 rounded px-1" value={firstBuy} onChange={(e) => setFirstBuy(e.target.value)} /> (min $1)</label>
           </div>
           <div className="bg-[#040a07] rounded-lg p-2 text-[11px] space-y-0.5">

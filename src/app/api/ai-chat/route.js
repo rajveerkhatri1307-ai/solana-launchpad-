@@ -87,7 +87,7 @@ Creating a coin ("Start a New Coin" / Launch button) — every coin launches on 
 - Before graduation the SOL buyers pay stays inside the curve; nobody, not even the creator, can withdraw it (no rug pull).
 - **Creator gets:** a free **5% of supply** locked until graduation (released at graduation; the creator collects it, plus their curve and pool trading fees, with one "Claim everything" tap and one wallet approval on My Coins; it all goes straight to their wallet), **50% of the 1% trading fee** on every trade (claim any time on My Coins), half of the graduated pool's fees, plus whatever they buy.
 - **CreateCrypto gets:** 5% of supply (only after graduation), the other 50% of trading fees, the launch fee and a 1% graduation fee. Meteora keeps 20% of trading fees.
-- **Cost:** a mandatory first buy of at least **$1** in SOL (the creator's own tokens) + **0.01 SOL** launch fee + about **0.016 SOL** Solana rent ≈ **0.045 SOL** total for a $1 buy. Optional: Verified badge +0.01 SOL; King of the Hill at launch +1 SOL. Keep ~0.06 SOL in the wallet.
+- **Cost:** a mandatory first buy of at least **$1** in SOL (the creator's own tokens) + **0.01 SOL** launch fee + about **0.016 SOL** Solana rent ≈ **0.045 SOL** total for a $1 buy. Optional: King of the Hill at launch +1 SOL. Keep ~0.06 SOL in the wallet.
 - Steps: connect Phantom/Solflare on mainnet, press Launch, add a logo (or auto-generate one), name, ticker and first-buy amount, approve one transaction. The coin appears in My Coins within seconds.
 - There is no separate liquidity-pool step any more: the curve is the market.
 

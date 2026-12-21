@@ -249,6 +249,9 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   (fee claimer + leftover receiver = treasury; pin with env `CURVE_CONFIG` if more than one exists) and returns
   coin status (`?mint=`, `?creator=`, `?all=1`; `all` adds each coin's Metaplex name/ticker/logo). Coins launched here that are still on the curve join the
   market lists through `siteCoinRows` in `fetchSolanaCoins.js` like any other coin (no ranking boost; another source's row for the coin wins). Until the config exists the launch form says launches are being set up.
+- Every coin's logo is on IPFS (`/api/token-metadata`, needs `PINATA_JWT`): uploads as sent, built-in styles turned into a 512px PNG in the
+  browser (an SVG data link was being dropped), pasted links copied (public addresses only, images ≤3MB). The logo box comes last in the form;
+  an uploaded photo hides the styles and link box behind a remove button. No paid "Verified" badge (it only ever showed in the creator's browser).
 - `CreateModal.js` launches with `createPoolWithFirstBuy` (minimum $1 first buy by the creator, `MIN_FIRST_BUY_USD`),
   simulates, then re-sends the signed transaction until confirmed. There is no separate liquidity-pool step any more
   (the old Meteora DAMM v1 pool page and `/api/meteora-pool` were removed).

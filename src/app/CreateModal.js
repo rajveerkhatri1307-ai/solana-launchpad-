@@ -17,7 +17,6 @@ import {
   Upload,
   Globe,
   Send,
-  BadgeCheck,
   Crown,
 } from "lucide-react";
 import {
@@ -86,6 +85,20 @@ function buildThemedLogoDataUrl(symbol = "SPL", name = "Token", themeId = "emera
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
+// Built-in logo styles are drawn as SVG; wallets and trading apps want a picture file, so the
+// launch turns the style into a 512px PNG before uploading it.
+async function svgToPngDataUrl(svgUrl) {
+  const img = new Image();
+  img.src = svgUrl;
+  await img.decode();
+  const size = 512;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  canvas.getContext("2d").drawImage(img, 0, 0, size, size);
+  return canvas.toDataURL("image/png");
+}
+
 // Metaplex limits are in bytes (name 32, symbol 10, uri 200); emoji or non-Latin letters take
 // several bytes each, so cut by bytes without splitting a character, or the program rejects it.
 function cutBytes(str, max) {
@@ -107,7 +120,6 @@ export default function CreateModal({ onClose, onOpenMyCoins }) {
   const [telegram, setTelegram] = useState("");
   const [firstBuyUsd, setFirstBuyUsd] = useState(MIN_FIRST_BUY_USD);
   const [curve, setCurve] = useState(null); // /api/curve: launch config + live SOL price
-  const [royalVerified, setRoyalVerified] = useState(false);
   const [kingOfHill, setKingOfHill] = useState(false);
   const [logoTheme, setLogoTheme] = useState("emerald");
   const [uploadedLogo, setUploadedLogo] = useState("");
@@ -142,7 +154,7 @@ export default function CreateModal({ onClose, onOpenMyCoins }) {
   const buySol = solUsd > 0 ? buyUsd / solUsd : 0;
   // Tokens at the starting price (the first buy moves it only slightly); minus the 1% fee
   const estTokens = solUsd > 0 ? Math.floor((buyUsd * (1 - TRADE_FEE_PCT / 100)) / (START_MCAP_USD / CURVE_SUPPLY)) : 0;
-  const extrasSol = (royalVerified ? 0.01 : 0) + (kingOfHill ? 1.0 : 0);
+  const extrasSol = kingOfHill ? 1.0 : 0;
   const launchTotalSol = (buy) => LAUNCH_FEE_SOL + ACCOUNT_COSTS_SOL + buy + extrasSol;
   const totalSol = launchTotalSol(buySol);
 
@@ -205,6 +217,11 @@ export default function CreateModal({ onClose, onOpenMyCoins }) {
       const connection = new Connection(rpcEndpoint, "confirmed");
 
       setStatusMsg("Uploading metadata...");
+      let logoForUpload = effectiveLogo;
+      if (/^data:image\/svg/i.test(logoForUpload)) {
+        logoForUpload = await svgToPngDataUrl(logoForUpload).catch(() => "");
+        if (!logoForUpload) throw new Error("Couldn't prepare the logo. Please upload a photo instead.");
+      }
       const metaRes = await fetch("/api/token-metadata", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -212,7 +229,7 @@ export default function CreateModal({ onClose, onOpenMyCoins }) {
           name: cleanName,
           symbol: cleanSym,
           description: description.trim() || `${cleanName} ($${cleanSym}) launched on CreateCrypto`,
-          image: effectiveLogo,
+          image: logoForUpload,
           website: website.trim(),
           twitter: twitter.trim(),
           telegram: telegram.trim(),
@@ -319,7 +336,6 @@ export default function CreateModal({ onClose, onOpenMyCoins }) {
         txSig: signature,
         pairAddress: mintPubkey.toBase58(),
         createdAt: Date.now(),
-        isRoyalVerified: royalVerified,
         isKingOfHill: kingOfHill,
         kingExpiresAt: kingOfHill ? Date.now() + 24 * 60 * 60 * 1000 : null,
         baseToken: {
@@ -348,7 +364,7 @@ export default function CreateModal({ onClose, onOpenMyCoins }) {
       } catch {}
       setCreatedMint(mintPubkey.toBase58());
       setTxSig(signature);
-      setLaunchInfo({ buySol: buyLamports / LAMPORTS_PER_SOL, buyUsd, extras: [royalVerified && "Verified badge", kingOfHill && "King of the Hill (24h)"].filter(Boolean) });
+      setLaunchInfo({ buySol: buyLamports / LAMPORTS_PER_SOL, buyUsd, extras: [kingOfHill && "King of the Hill (24h)"].filter(Boolean) });
       setStatusMsg("");
     } catch (err) {
       setErrorMsg(err?.message || "Transaction failed or rejected.");
@@ -688,27 +704,8 @@ export default function CreateModal({ onClose, onOpenMyCoins }) {
               </div>
             </div>
 
-            {/* Optional Growth Boosts: Verified Badge (+0.01 SOL) & King of the Hill (+1 SOL) */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setRoyalVerified((v) => !v)}
-                className={`p-2.5 rounded-xl border text-left transition flex items-center justify-between ${
-                  royalVerified
-                    ? "bg-emerald-500/15 border-emerald-400 text-white"
-                    : "bg-[#040a07] border-emerald-900/70 text-emerald-200/75 hover:border-emerald-700"
-                }`}
-              >
-                <div className="flex items-center gap-2">
-                  <BadgeCheck className={`w-4 h-4 shrink-0 ${royalVerified ? "text-emerald-400" : "text-emerald-200/40"}`} />
-                  <div>
-                    <div className="text-[11px] font-black">Verified Badge</div>
-                    <div className="text-[9px] text-emerald-200/60">Optional • Top trust checkmark</div>
-                  </div>
-                </div>
-                <span className="text-[10px] font-mono font-black text-emerald-400">+0.01 SOL</span>
-              </button>
-
+            {/* Optional boost: King of the Hill (+1 SOL) */}
+            <div className="grid grid-cols-1 gap-2">
               <button
                 type="button"
                 onClick={() => setKingOfHill((k) => !k)}
