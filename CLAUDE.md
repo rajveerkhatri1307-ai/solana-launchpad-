@@ -183,6 +183,8 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   ATH, age, volume, liquidity/trades or supply/from-ATH on Big market cap); `toRow` passes the verified figures, `pcWin` tags a shorter window.
   Rows also need age, liquidity (or on curve) and trades 24h (Jupiter fills them), exchange coins a supply.
   Buy / Sell open the coin page with `tradeSide`, which switches its trade box to that side.
+  Above the tabs: four overview cards (`highlights`: top true 24h gainer, biggest 1h rise, most traded 24h, newest coin; from every listed
+  Solana coin whatever tab is open, a card with no coin isn't drawn; tap = coin page), then a one-line trust strip with a "How it works" toggle.
 - Options (`TradeOptions.js`): BTC, ETH, SOL, XRP, HYPE plus gold (XAUT), WTI oil, S&P 500, Nasdaq-100, NVDA, TSLA, GOOGL; the chain comes from Derive (`/api/derive-chain?sym=`, cached 8 s: `public/get_all_live_instruments` +
   `public/get_tickers` per expiry), falling back to Deribit (`/api/options-chain`, read-only) when Derive doesn't answer; calls/puts by expiry
   and strike, payoff calculator for buying one option.
@@ -241,7 +243,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   close; cards on phones; Close all), Open orders, Order history, Trade history, Funding, Deposits & withdrawals (`ltTransfers`:
   `deposit/history` + `withdraw/history`, auth token). Limit close = reduce-only limit order for the whole position (`limitClose`).
   Two layouts (`useIsWide`, 1280px): wide = chart | book | account + order form (`orderForm(false)`); narrower = exchange-app layout with the
-  chart folded on phones (Chart button), the order form (`orderForm(true)`: Buy/Sell, order-type dropdown, Avbl, price, size + unit, 0-100%,
+  chart folded on phones (Chart button), header stats in a 3-column grid on phones, no wallet = one compact connect row, the order form (`orderForm(true)`: Buy/Sell, order-type dropdown, Avbl, price, size + unit, 0-100%,
   Cost/Max/liq./fee) beside a compact book with funding, then the account card. No bottom sheet or fixed Long/Short bar any more.
 - All 19 order/account transactions (and the API-key message) were checked field by field against Lighter's official Python SDK
   (`lighter-sdk` 1.3.2): keep `orderArgs`, `tpslChild`, `setLeverage` (`Math.floor(10000 / leverage)`) and the order/cancel index handling as they are.
