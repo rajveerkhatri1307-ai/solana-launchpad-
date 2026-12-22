@@ -234,7 +234,8 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   reads the real result (`statusText` explains Lighter's cancel reasons). Review screen with a risk tick; min order = Lighter's `min_base_amount`
   and `min_quote_amount` ($10 position value).
 - Screen like an exchange's: open markets as tabs (`pr_lt_tabs_v1`), header (mark, ₹, 24h, index, high/low, volume, OI, funding countdown),
-  one-tap Sell / margin / Buy bar above the chart (market order through the same review), timeframes plus periods (`RANGES`, `visibleBars`; labelled "Last 24h / 7 days / 30 days / 90 days / 1 year" by `RANGE_LABEL` so they aren't confused with candle sizes, and the candle size in use stays outlined) and
+  open-market tabs with a + button, header (mark price, index, 24h high/low/volume, OI, $⇌₹ rate, funding countdown), one-tap Sell price / margin / Buy price
+  on the chart's candle-size line (market order through the same review), periods and the local clock in a bar under the chart, timeframes plus periods (`RANGES`, `visibleBars`; labelled "Last 24h / 7 days / 30 days / 90 days / 1 year" by `RANGE_LABEL` so they aren't confused with candle sizes, and the candle size in use stays outlined) and
   the local clock, order book (cumulative depth, both/bids/asks view, Total in $ or ₹ via `inrShort`, buy/sell balance, tap a price → limit),
   trades tape; order box: Cross/Isolated dropdown, leverage popover (presets, slider, ± ), price −/+ one tick, size as margin $/USD/coin/₹ with a
   0-100% slider, Max Long/Short, TP/SL with % chips and P&L, calculator (`FuturesCalculator`); account card (Current value ₹ first, Available,
@@ -242,7 +243,8 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   with side bar, size, entry, mark, liq., margin, P&L (ROE), TP / SL from the reduce-only trigger orders (`tpslByMarket`) with Edit, Limit / Market
   close; cards on phones; Close all), Open orders, Order history, Trade history, Funding, Deposits & withdrawals (`ltTransfers`:
   `deposit/history` + `withdraw/history`, auth token). Limit close = reduce-only limit order for the whole position (`limitClose`).
-  Two layouts (`useIsWide`, 1280px): wide = chart | book | account + order form (`orderForm(false)`); narrower = exchange-app layout with the
+  Two layouts (`useIsWide`, 1280px): wide = exchange layout: chart | Order book/Market trades | order column (order form with an "Add TP / SL" button,
+  Margin and Est. liq. rows, then the account card) spanning two rows, and `positionsPanel` under the chart and book; narrower = exchange-app layout with the
   chart folded on phones (Chart button), header stats in a 3-column grid on phones, no wallet = one compact connect row, the order form (`orderForm(true)`: Buy/Sell, order-type dropdown, Avbl, price, size + unit, 0-100%,
   Cost/Max/liq./fee) beside a compact book with funding, then the account card. No bottom sheet or fixed Long/Short bar any more.
 - All 19 order/account transactions (and the API-key message) were checked field by field against Lighter's official Python SDK

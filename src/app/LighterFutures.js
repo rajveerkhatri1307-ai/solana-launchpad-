@@ -1148,7 +1148,7 @@ export default function LighterFutures() {
 
         {/* options */}
         <div className={`flex flex-wrap gap-x-3 gap-y-1 ${compact ? "text-[11px]" : "text-[11.5px]"} font-bold text-emerald-200/75`}>
-          {(kind === "market" || kind === "limit") && !reduceOnly && (
+          {compact && (kind === "market" || kind === "limit") && !reduceOnly && (
             <label className="flex items-center gap-1.5"><input type="checkbox" checked={tpslOn} onChange={(e) => setTpslOn(e.target.checked)} className="accent-emerald-500" /> TP / SL</label>
           )}
           <label className="flex items-center gap-1.5"><input type="checkbox" checked={reduceOnly} onChange={(e) => setReduceOnly(e.target.checked)} className="accent-emerald-500" /> Reduce only</label>
@@ -1156,20 +1156,25 @@ export default function LighterFutures() {
             <label className="flex items-center gap-1.5"><input type="checkbox" checked={postOnly} onChange={(e) => setPostOnly(e.target.checked)} className="accent-emerald-500" /> Post only</label>
           )}
         </div>
+        {!compact && (kind === "market" || kind === "limit") && !reduceOnly && (
+          <button type="button" onClick={() => setTpslOn((v) => !v)} className={`w-full py-2 rounded-lg border text-[12.5px] font-black flex items-center justify-center gap-1.5 ${tpslOn ? "border-emerald-500/60 text-emerald-200 bg-emerald-500/10" : "border-emerald-900/80 text-emerald-100/80 hover:border-emerald-600 hover:text-white"}`}>
+            {tpslOn ? <X className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />} {tpslOn ? "Remove TP / SL" : "Add TP / SL"}
+          </button>
+        )}
         {tpslOn && (kind === "market" || kind === "limit") && !reduceOnly && (
           <TpslInputs compact={compact} isLong={isLong} entry={refPx} size={size} margin={marginNeed} tp={tpPx} setTp={setTpPx} sl={slPx} setSl={setSlPx} />
         )}
 
         {/* cost / max / liquidation / fee */}
         <div className={`${lbl} font-mono space-y-0.5`}>
-          <p className="flex justify-between"><span className="text-emerald-200/50 font-sans font-bold">Cost</span><span className="text-white">{usd(marginNeed)}</span></p>
+          <p className="flex justify-between"><span className="text-emerald-200/50 font-sans font-bold">{compact ? "Cost" : "Margin"}</span><span className="text-white">{marginNeed > 0 ? usd(marginNeed) : "—"}</span></p>
           {compact ? (
             <p className="flex justify-between"><span className="text-emerald-200/50 font-sans font-bold">Max</span><span className="text-white">{usd(maxHere)}</span></p>
           ) : (
             <p className="flex justify-between"><span className="text-emerald-200/50">Max Long <b style={{ color: LONG }}>{usd(maxLong)}</b></span><span className="text-emerald-200/50">Max Short <b style={{ color: SHORT }}>{usd(maxShort)}</b></span></p>
           )}
           {size > 0 && <p className="flex justify-between"><span className="text-emerald-200/50 font-sans font-bold">Size</span><span className="text-white">{size} {m?.sym}</span></p>}
-          {liq > 0 && <p className="flex justify-between"><span className="text-emerald-200/50 font-sans font-bold">Est. liq. price</span><span className="text-yellow-300/90">{px(liq)}</span></p>}
+          {(liq > 0 || !compact) && <p className="flex justify-between"><span className="text-emerald-200/50 font-sans font-bold">Est. liq. price</span><span className="text-yellow-300/90">{liq > 0 ? px(liq) : "—"}</span></p>}
           <p className="flex justify-between"><span className="text-emerald-200/50 font-sans font-bold">Fee</span><span className="text-emerald-300 font-black">{compact ? "0%" : "$0.00 (0% · free on Lighter)"}</span></p>
         </div>
         {!compact && kind === "market" && <p className="text-[10.5px] text-emerald-200/45">Market orders on free accounts wait about 0.3 s before they trade (Lighter's rule); limit orders are instant.</p>}
@@ -1230,329 +1235,8 @@ export default function LighterFutures() {
     return [0, e, e * 10, e * 100];
   }, [mid]);
 
-  return (
-    <div className="space-y-2 pb-2">
-      {/* open markets as tabs */}
-      <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
-        <button type="button" onClick={() => setPick(true)} className="shrink-0 flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-500 text-black text-[12px] font-black"><Search className="w-3.5 h-3.5" /> Markets</button>
-        {openTabs.map((s) => {
-          const t = markets.find((x) => x.sym === s);
-          return (
-            <span key={s} className={`shrink-0 flex items-center gap-1 pl-2 pr-1 py-1 rounded-lg text-[12px] font-black ${s === sym ? "bg-white/10 text-white" : "bg-black/30 text-emerald-200/70"}`}>
-              <button type="button" onClick={() => setSym(s)} className="flex items-center gap-1">
-                {s}
-                {t && <span className={`font-mono text-[10.5px] ${(t.change ?? 0) >= 0 ? "text-emerald-400" : "text-red-400"}`}>{pct(t.change, 1)}</span>}
-              </button>
-              <button type="button" onClick={() => closeTab(s)} aria-label={`Close ${s}`} className="text-emerald-200/40 hover:text-white"><X className="w-3 h-3" /></button>
-            </span>
-          );
-        })}
-      </div>
-      {mErr && <p className="text-[12px] text-yellow-300">{mErr}</p>}
-
-      {/* market header */}
-      <div className="rounded-2xl border border-emerald-900/70 bg-[#08130e] p-3 flex flex-wrap items-center gap-x-5 gap-y-2">
-        <button type="button" onClick={() => setPick(true)} className="flex items-center gap-2">
-          {m && <LtLogo sym={m.sym} group={m.group} size={28} />}
-          <span className="text-left">
-            <span className="block text-base font-black text-white">{m ? `${m.sym}-USD` : sym} <span className="text-[10.5px] text-emerald-300 bg-emerald-500/10 rounded px-1">{m?.maxLev || "—"}×</span></span>
-            <span className="block text-[10.5px] text-emerald-200/50">{m?.name || "Perpetual"} · Lighter · <b className="text-emerald-300">0% fees</b></span>
-          </span>
-        </button>
-        {m && (
-          <button type="button" onClick={() => toggleFav(m.sym)} aria-label="Favourite">
-            <Star className={`w-4 h-4 ${favs.includes(m.sym) ? "fill-yellow-400 text-yellow-400" : "text-emerald-200/30"}`} />
-          </button>
-        )}
-        {!wide && (
-          <div className="ml-auto flex items-center gap-1 order-first md:order-none w-full md:w-auto justify-end -mb-1 md:mb-0">
-            <button type="button" onClick={() => setChartOpen(!showChart)} aria-label={showChart ? "Hide chart" : "Show chart"} className={`flex items-center gap-1 px-2 py-1 rounded-lg text-[11.5px] font-black border border-emerald-900/70 ${showChart ? "bg-white/10 text-white" : "bg-black/30 text-emerald-200/70"}`}>
-              Chart <ChevronDown className={`w-3.5 h-3.5 transition-transform ${showChart ? "rotate-180" : ""}`} />
-            </button>
-            <button type="button" onClick={() => setCalc(true)} title="Futures calculator" aria-label="Futures calculator" className="p-1.5 rounded-lg bg-black/30 border border-emerald-900/70 text-emerald-200"><Calculator className="w-4 h-4" /></button>
-          </div>
-        )}
-        <div>
-          <p className={`text-xl font-black font-mono ${(m?.change ?? 0) >= 0 ? "text-emerald-400" : "text-red-400"}`}>{px(mark)}</p>
-          {rate > 0 && mark > 0 && <p className="text-[10.5px] font-mono text-emerald-200/45">{inr(mark, rate, 2)}</p>}
-        </div>
-        <div className="w-full md:w-auto grid grid-cols-3 gap-x-3 gap-y-2 md:flex md:items-center md:gap-x-5 md:overflow-x-auto no-scrollbar md:[&>*]:shrink-0">
-          <Stat label="24h change" value={pct(m?.change)} cls={(m?.change ?? 0) >= 0 ? "text-emerald-400" : "text-red-400"} />
-          <Stat label="Index" value={px(m?.index)} />
-          <Stat label="24h high" value={px(m?.high)} />
-          <Stat label="24h low" value={px(m?.low)} />
-          <Stat label="24h volume" value={usd(m?.vol, 0)} />
-          <Stat label="Open interest" value={usd(m?.oi, 0)} />
-          <Stat label="Funding / 1h" value={m?.funding != null ? `${m.funding >= 0 ? "+" : ""}${m.funding.toFixed(4)}%` : "—"} sub={<>next in <FundingCountdown /></>} cls={(m?.funding ?? 0) >= 0 ? "text-emerald-300" : "text-red-300"} />
-        </div>
-      </div>
-
-      {wide ? (
-        <div className="grid grid-cols-[minmax(0,1fr)_300px_340px] gap-2">
-        <div className="rounded-2xl border border-emerald-900/70 bg-[#08130e] p-2 min-w-0">
-          {/* one-tap market order (phones use the fixed Long/Short bar instead) */}
-          <div className="hidden md:flex items-stretch gap-1.5 mb-2">
-            <button type="button" onClick={() => quick(false)} disabled={!keyOk || !(num(quickAmt) > 0) || Boolean(busy)} className="flex-1 rounded-lg py-1.5 text-white font-black text-[12px] leading-tight disabled:opacity-50" style={{ background: SHORT }}>
-              Sell / Short<span className="block font-mono text-[10.5px] opacity-85">{px(bestBid)}</span>
-            </button>
-            <label className="w-[38%] sm:w-44 flex flex-col justify-center bg-black/40 border border-emerald-900/70 rounded-lg px-2">
-              <span className="text-[9.5px] font-bold text-emerald-200/50">Margin $ · {lev}× {isolated ? "isolated" : "cross"}</span>
-              <input value={quickAmt} onChange={(e) => setQuickAmt(e.target.value.replace(/[^0-9.]/g, ""))} inputMode="decimal" placeholder={keyOk ? "Amount" : "Enable trading first"} aria-label="Quick trade margin" className="bg-transparent text-sm font-mono font-black text-white text-center outline-none placeholder:text-[11px] placeholder:font-sans placeholder:font-bold" />
-            </label>
-            <button type="button" onClick={() => quick(true)} disabled={!keyOk || !(num(quickAmt) > 0) || Boolean(busy)} className="flex-1 rounded-lg py-1.5 text-white font-black text-[12px] leading-tight disabled:opacity-50" style={{ background: LONG }}>
-              Buy / Long<span className="block font-mono text-[10.5px] opacity-85">{px(bestAsk)}</span>
-            </button>
-          </div>
-          <div className="flex items-center gap-1 mb-1.5 overflow-x-auto no-scrollbar">
-            {LT_INTERVALS.map((r) => (
-              <button key={r} type="button" onClick={() => { setRes(r); setRange(null); }} title={`${r} candles`} className={`px-2 py-0.5 rounded-md text-[11.5px] font-black border ${res === r && !range ? "bg-emerald-500 text-black border-emerald-500" : res === r ? "border-emerald-500/70 text-emerald-200" : "border-transparent text-emerald-200/60 hover:text-white"}`}>{r}</button>
-            ))}
-            <span className="mx-1 h-4 w-px bg-emerald-900/80 shrink-0" />
-            <span className="text-[10px] font-bold text-emerald-200/40 shrink-0">Last</span>
-            {Object.keys(RANGES).map((k) => (
-              <button key={k} type="button" title={`Last ${RANGE_LABEL[k]} in ${RANGES[k][0]} candles`} onClick={() => { setRange(k); setRes(RANGES[k][0]); }} className={`px-2 py-0.5 rounded-md text-[11.5px] font-black whitespace-nowrap ${range === k ? "bg-white text-black" : "text-emerald-200/60 hover:text-white"}`}>{RANGE_LABEL[k]}</button>
-            ))}
-          </div>
-          {m ? (
-            <AnalyzerChart key={`lt:${m.id}:${res}:${range || ""}`} candles={candles} loading={loading} intervalSec={RES_SEC[res]} visibleBars={range ? RANGES[range][1] : 0} height={phone ? 320 : 540} storageKey={`lab:lt:${m.sym}`} title={`${m.sym}-USD${m.name ? ` (${m.name})` : ""} · Lighter`} emptyText="Loading Lighter candles…" />
-          ) : (
-            <p className="text-sm text-emerald-200/50 p-6">Loading Lighter markets…</p>
-          )}
-          <div className="flex items-center justify-between mt-1 px-1 text-[10.5px] text-emerald-200/45">
-            <span>Prices and candles from Lighter · mark {px(mark)}</span>
-            <ChartClock />
-          </div>
-        </div>
-
-        <div className="rounded-2xl border border-emerald-900/70 bg-[#08130e] p-2 min-w-0">
-          <div className="flex items-center justify-between mb-1.5">
-            <div className="flex gap-1">
-              {[["book", "Book"], ["trades", "Trades"]].map(([id, l]) => (
-                <button key={id} type="button" onClick={() => setBookTab(id)} className={`px-2 py-0.5 rounded-md text-[11.5px] font-black ${bookTab === id ? "bg-white/10 text-white" : "text-emerald-200/55"}`}>{l}</button>
-              ))}
-            </div>
-            {bookTab === "book" && (
-              <div className="flex items-center gap-1">
-              {[["both", "Bids and asks"], ["bids", "Bids only"], ["asks", "Asks only"]].map(([v, t]) => (
-                <button key={v} type="button" title={t} aria-label={t} onClick={() => setBookView(v)} className={`w-6 h-6 rounded-md flex flex-col justify-center gap-[2px] px-1 ${bookView === v ? "bg-white/10" : "opacity-60 hover:opacity-100"}`}>
-                  {v !== "bids" && <span className="h-[3px] rounded-sm" style={{ background: SHORT }} />}
-                  {v !== "bids" && v !== "both" && <span className="h-[3px] rounded-sm" style={{ background: SHORT }} />}
-                  {v !== "asks" && <span className="h-[3px] rounded-sm" style={{ background: LONG }} />}
-                  {v !== "asks" && v !== "both" && <span className="h-[3px] rounded-sm" style={{ background: LONG }} />}
-                </button>
-              ))}
-              <select value={bookStep} onChange={(e) => setBookStep(Number(e.target.value))} className="bg-black/40 text-[11px] text-emerald-100 rounded px-1 py-0.5 outline-none" aria-label="Price grouping">
-                {stepOpts.map((s) => <option key={s} value={s}>{s ? `Group ${px(s)}` : "No grouping"}</option>)}
-              </select>
-              </div>
-            )}
-          </div>
-          {bookTab === "book" ? (
-            <div className="text-[11.5px] font-mono">
-              <div className="grid grid-cols-3 text-[10px] text-emerald-200/40 px-1 pb-0.5">
-                <span>Price</span>
-                <span className="text-right">Size ({m?.sym || ""})</span>
-                <button type="button" onClick={() => rate > 0 && setBookInr((v) => !v)} title={rate > 0 ? "Show totals in $ or ₹" : ""} className="text-right underline decoration-dotted underline-offset-2">Total ({bookInr && rate > 0 ? "₹" : "$"})</button>
-              </div>
-              {[...askRows].reverse().map((l) => (
-                <button key={"a" + l.px} type="button" onClick={() => { setKind("limit"); setLimitPx(String(l.px)); }} className="relative w-full grid grid-cols-3 px-1 py-[1px] hover:bg-white/5">
-                  <span className="absolute inset-y-0 right-0 bg-red-500/10" style={{ width: `${(l.cum / maxCum) * 100}%` }} />
-                  <span className="relative text-left text-red-400">{px(l.px)}</span>
-                  <span className="relative text-right text-emerald-100/80">{l.sz}</span>
-                  <span className="relative text-right text-emerald-200/50">{totalCell(l.cumUsd)}</span>
-                </button>
-              ))}
-              <div className="px-1 py-1 my-0.5 border-y border-emerald-900/50 flex items-center justify-between text-[12px]">
-                <span className={`font-black flex items-center gap-0.5 ${lastUp == null ? "text-white" : lastUp ? "text-emerald-400" : "text-red-400"}`}>
-                  {lastUp != null && (lastUp ? <ArrowUp className="w-3.5 h-3.5" /> : <ArrowDown className="w-3.5 h-3.5" />)}
-                  {px(trades[0]?.px || mid)}
-                </span>
-                <span className="text-emerald-200/45 text-[10.5px]">spread {bestAsk > 0 && bestBid > 0 ? `${px(bestAsk - bestBid)} (${(((bestAsk - bestBid) / mid) * 100).toFixed(3)}%)` : "—"}</span>
-              </div>
-              {bidRows.map((l) => (
-                <button key={"b" + l.px} type="button" onClick={() => { setKind("limit"); setLimitPx(String(l.px)); }} className="relative w-full grid grid-cols-3 px-1 py-[1px] hover:bg-white/5">
-                  <span className="absolute inset-y-0 right-0 bg-emerald-500/10" style={{ width: `${(l.cum / maxCum) * 100}%` }} />
-                  <span className="relative text-left text-emerald-400">{px(l.px)}</span>
-                  <span className="relative text-right text-emerald-100/80">{l.sz}</span>
-                  <span className="relative text-right text-emerald-200/50">{totalCell(l.cumUsd)}</span>
-                </button>
-              ))}
-              {!book && <p className="p-3 text-center text-emerald-200/45 font-sans">Connecting to Lighter's order book…</p>}
-              {book && (
-                <div className="mt-1.5 flex items-center gap-1.5 text-[10.5px] font-black">
-                  <span style={{ color: LONG }}>B {bidShare}%</span>
-                  <div className="flex-1 h-1.5 rounded-full overflow-hidden flex bg-black/40">
-                    <span style={{ width: `${bidShare}%`, background: LONG }} />
-                    <span style={{ width: `${100 - bidShare}%`, background: SHORT }} />
-                  </div>
-                  <span style={{ color: SHORT }}>{100 - bidShare}% S</span>
-                </div>
-              )}
-            </div>
-          ) : (
-            <div className="text-[11.5px] font-mono max-h-[520px] overflow-y-auto">
-              <div className="grid grid-cols-3 text-[10px] text-emerald-200/40 px-1 pb-0.5"><span>Price</span><span className="text-right">Size</span><span className="text-right">Time</span></div>
-              {trades.map((t) => (
-                <div key={t.id} className="grid grid-cols-3 px-1 py-[1px]">
-                  <span className={t.buy ? "text-emerald-400" : "text-red-400"}>{px(t.px)}{t.liq ? " ⚡" : ""}</span>
-                  <span className="text-right text-emerald-100/80">{t.sz}</span>
-                  <span className="text-right text-emerald-200/45">{new Date(t.time).toLocaleTimeString([], { hour12: false })}</span>
-                </div>
-              ))}
-              {!trades.length && <p className="p-3 text-center text-emerald-200/45 font-sans">Loading trades…</p>}
-            </div>
-          )}
-        </div>
-
-          <div className="space-y-2 min-w-0">
-            {accountCard}
-            <div className="rounded-2xl border border-emerald-900/70 bg-[#08130e] p-3 space-y-2.5">
-              {accountNotice}
-              {orderForm(false)}
-            </div>
-          </div>
-        </div>
-      ) : (
-        <>
-          {showChart && (
-          <div className="rounded-2xl border border-emerald-900/70 bg-[#08130e] p-2 min-w-0">
-            {/* one-tap market order (phones use the fixed Long/Short bar instead) */}
-            <div className="hidden md:flex items-stretch gap-1.5 mb-2">
-              <button type="button" onClick={() => quick(false)} disabled={!keyOk || !(num(quickAmt) > 0) || Boolean(busy)} className="flex-1 rounded-lg py-1.5 text-white font-black text-[12px] leading-tight disabled:opacity-50" style={{ background: SHORT }}>
-                Sell / Short<span className="block font-mono text-[10.5px] opacity-85">{px(bestBid)}</span>
-              </button>
-              <label className="w-[38%] sm:w-44 flex flex-col justify-center bg-black/40 border border-emerald-900/70 rounded-lg px-2">
-                <span className="text-[9.5px] font-bold text-emerald-200/50">Margin $ · {lev}× {isolated ? "isolated" : "cross"}</span>
-                <input value={quickAmt} onChange={(e) => setQuickAmt(e.target.value.replace(/[^0-9.]/g, ""))} inputMode="decimal" placeholder={keyOk ? "Amount" : "Enable trading first"} aria-label="Quick trade margin" className="bg-transparent text-sm font-mono font-black text-white text-center outline-none placeholder:text-[11px] placeholder:font-sans placeholder:font-bold" />
-              </label>
-              <button type="button" onClick={() => quick(true)} disabled={!keyOk || !(num(quickAmt) > 0) || Boolean(busy)} className="flex-1 rounded-lg py-1.5 text-white font-black text-[12px] leading-tight disabled:opacity-50" style={{ background: LONG }}>
-                Buy / Long<span className="block font-mono text-[10.5px] opacity-85">{px(bestAsk)}</span>
-              </button>
-            </div>
-            <div className="flex items-center gap-1 mb-1.5 overflow-x-auto no-scrollbar">
-              {LT_INTERVALS.map((r) => (
-                <button key={r} type="button" onClick={() => { setRes(r); setRange(null); }} title={`${r} candles`} className={`px-2 py-0.5 rounded-md text-[11.5px] font-black border ${res === r && !range ? "bg-emerald-500 text-black border-emerald-500" : res === r ? "border-emerald-500/70 text-emerald-200" : "border-transparent text-emerald-200/60 hover:text-white"}`}>{r}</button>
-              ))}
-              <span className="mx-1 h-4 w-px bg-emerald-900/80 shrink-0" />
-              <span className="text-[10px] font-bold text-emerald-200/40 shrink-0">Last</span>
-              {Object.keys(RANGES).map((k) => (
-                <button key={k} type="button" title={`Last ${RANGE_LABEL[k]} in ${RANGES[k][0]} candles`} onClick={() => { setRange(k); setRes(RANGES[k][0]); }} className={`px-2 py-0.5 rounded-md text-[11.5px] font-black whitespace-nowrap ${range === k ? "bg-white text-black" : "text-emerald-200/60 hover:text-white"}`}>{RANGE_LABEL[k]}</button>
-              ))}
-            </div>
-            {m ? (
-              <AnalyzerChart key={`lt:${m.id}:${res}:${range || ""}`} candles={candles} loading={loading} intervalSec={RES_SEC[res]} visibleBars={range ? RANGES[range][1] : 0} height={phone ? 320 : 540} storageKey={`lab:lt:${m.sym}`} title={`${m.sym}-USD${m.name ? ` (${m.name})` : ""} · Lighter`} emptyText="Loading Lighter candles…" />
-            ) : (
-              <p className="text-sm text-emerald-200/50 p-6">Loading Lighter markets…</p>
-            )}
-            <div className="flex items-center justify-between mt-1 px-1 text-[10.5px] text-emerald-200/45">
-              <span>Prices and candles from Lighter · mark {px(mark)}</span>
-              <ChartClock />
-            </div>
-          </div>
-
-          )}
-          {/* phones/tablets: no wallet yet = one compact row (wallet buttons side by side) so the order form stays on screen */}
-          {!wallet ? (
-            <div className="rounded-2xl border border-emerald-900/70 bg-[#08130e] px-3 py-2 flex items-center gap-2 flex-wrap">
-              <p className="flex-1 min-w-[150px] text-[12px] font-bold text-emerald-100/80 flex items-center gap-1.5"><Wallet className="w-4 h-4 text-emerald-300 shrink-0" /> Connect an Ethereum wallet to trade</p>
-              {wallets.length ? (
-                wallets.slice(0, 3).map((w) => (
-                  <button key={w.name} type="button" onClick={() => connect(w)} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-500 text-black text-[12px] font-black">
-                    {w.icon ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={w.icon} alt="" className="w-4 h-4 rounded" />
-                    ) : (
-                      <Wallet className="w-4 h-4" />
-                    )}
-                    {w.name}
-                  </button>
-                ))
-              ) : (
-                <p className="w-full text-[11px] text-emerald-200/55">No Ethereum wallet found: install MetaMask, Rabby, Trust or Phantom, or open this page in your wallet&apos;s browser.</p>
-              )}
-            </div>
-          ) : (
-            accountNotice && <div className="rounded-2xl border border-emerald-900/70 bg-[#08130e] p-3">{accountNotice}</div>
-          )}
-          {/* exchange-app layout: order form | order book */}
-          <div className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] md:grid-cols-2 gap-2 items-start">
-            <div className="rounded-2xl border border-emerald-900/70 bg-[#08130e] p-2.5 min-w-0">{orderForm(true)}</div>
-            <div className="rounded-2xl border border-emerald-900/70 bg-[#08130e] p-2 min-w-0 text-[10.5px] font-mono">
-              <div className="flex items-center justify-between font-sans">
-                <div className="flex gap-0.5">
-                  {[["book", "Book"], ["trades", "Trades"]].map(([id, l]) => (
-                    <button key={id} type="button" onClick={() => setBookTab(id)} className={`px-1.5 py-0.5 rounded-md text-[10.5px] font-black ${bookTab === id ? "bg-white/10 text-white" : "text-emerald-200/55"}`}>{l}</button>
-                  ))}
-                </div>
-                <span className="text-right leading-tight">
-                  <span className={`block text-[10px] font-black font-mono ${(m?.funding ?? 0) >= 0 ? "text-emerald-300" : "text-red-300"}`}>{m?.funding != null ? `${m.funding >= 0 ? "+" : ""}${m.funding.toFixed(4)}%` : "—"}</span>
-                  <span className="block text-[9px] text-emerald-200/45 font-mono"><FundingCountdown /></span>
-                </span>
-              </div>
-              {bookTab === "book" ? (
-                <>
-                  <div className="grid grid-cols-2 text-[9.5px] text-emerald-200/40 font-sans pt-1 pb-0.5">
-                    <span>Price</span>
-                    <span className="text-right">Size ({m?.sym || ""})</span>
-                  </div>
-                  {(() => {
-                    const n = bookView === "both" ? 7 : 15;
-                    const asksC = askRows.slice(0, n), bidsC = bidRows.slice(0, n);
-                    const maxC = Math.max(1e-12, asksC.at(-1)?.cum || 0, bidsC.at(-1)?.cum || 0);
-                    const line = (l, ask) => (
-                      <button key={(ask ? "a" : "b") + l.px} type="button" onClick={() => { setKind("limit"); setLimitPx(String(l.px)); }} className="relative w-full grid grid-cols-2 py-[1.5px] hover:bg-white/5">
-                        <span className={`absolute inset-y-0 right-0 ${ask ? "bg-red-500/10" : "bg-emerald-500/10"}`} style={{ width: `${(l.cum / maxC) * 100}%` }} />
-                        <span className={`relative text-left ${ask ? "text-red-400" : "text-emerald-400"}`}>{px(l.px)}</span>
-                        <span className="relative text-right text-emerald-100/80">{l.sz}</span>
-                      </button>
-                    );
-                    return (
-                      <>
-                        {[...asksC].reverse().map((l) => line(l, true))}
-                        <div className="py-1 my-0.5 border-y border-emerald-900/50 text-center">
-                          <span className={`block text-[13px] font-black ${lastUp == null ? "text-white" : lastUp ? "text-emerald-400" : "text-red-400"}`}>{px(trades[0]?.px || mid)}</span>
-                          <span className="block text-[9.5px] text-emerald-200/45">Mark {px(mark)}</span>
-                        </div>
-                        {bidsC.map((l) => line(l, false))}
-                      </>
-                    );
-                  })()}
-                  {!book && <p className="p-3 text-center text-emerald-200/45 font-sans">Connecting…</p>}
-                  <div className="flex items-center justify-between gap-1 mt-1.5 font-sans">
-                    <div className="flex gap-0.5">
-                      {[["both", "Bids and asks"], ["bids", "Bids only"], ["asks", "Asks only"]].map(([v, t]) => (
-                        <button key={v} type="button" title={t} aria-label={t} onClick={() => setBookView(v)} className={`w-5 h-5 rounded flex flex-col justify-center gap-[2px] px-0.5 ${bookView === v ? "bg-white/10" : "opacity-60"}`}>
-                          {v !== "bids" && <span className="h-[2px] rounded-sm" style={{ background: SHORT }} />}
-                          {v !== "bids" && v !== "both" && <span className="h-[2px] rounded-sm" style={{ background: SHORT }} />}
-                          {v !== "asks" && <span className="h-[2px] rounded-sm" style={{ background: LONG }} />}
-                          {v !== "asks" && v !== "both" && <span className="h-[2px] rounded-sm" style={{ background: LONG }} />}
-                        </button>
-                      ))}
-                    </div>
-                    <select value={bookStep} onChange={(e) => setBookStep(Number(e.target.value))} className="min-w-0 max-w-[60%] bg-black/40 text-[10px] text-emerald-100 rounded px-0.5 py-0.5 outline-none" aria-label="Price grouping">
-                      {stepOpts.map((st) => <option key={st} value={st}>{st ? px(st) : "No group"}</option>)}
-                    </select>
-                  </div>
-                </>
-              ) : (
-                <div className="pt-1">
-                  <div className="grid grid-cols-2 text-[9.5px] text-emerald-200/40 font-sans pb-0.5"><span>Price</span><span className="text-right">Size</span></div>
-                  {trades.slice(0, 17).map((t) => (
-                    <div key={t.id} className="grid grid-cols-2 py-[1.5px]">
-                      <span className={t.buy ? "text-emerald-400" : "text-red-400"}>{px(t.px)}{t.liq ? " ⚡" : ""}</span>
-                      <span className="text-right text-emerald-100/80">{t.sz}</span>
-                    </div>
-                  ))}
-                  {!trades.length && <p className="p-3 text-center text-emerald-200/45 font-sans">Loading…</p>}
-                </div>
-              )}
-            </div>
-          </div>
-          {accountCard}
-        </>
-      )}
-
-      {/* positions / orders / history */}
+  // positions / orders / history (wide screens: under the chart and book, beside the order column)
+  const positionsPanel = (
       <div className="rounded-2xl border border-emerald-900/70 bg-[#08130e] p-2">
         <div className="flex items-center justify-between gap-2 mb-2">
           <div className="flex gap-1 overflow-x-auto no-scrollbar">
@@ -1816,6 +1500,330 @@ export default function LighterFutures() {
           </div>
         )}
       </div>
+  );
+
+  return (
+    <div className="space-y-2 pb-2">
+      {/* open markets as tabs */}
+      <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+        <button type="button" onClick={() => setPick(true)} className="shrink-0 flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-500 text-black text-[12px] font-black"><Search className="w-3.5 h-3.5" /> Markets</button>
+        {openTabs.map((s) => {
+          const t = markets.find((x) => x.sym === s);
+          return (
+            <span key={s} className={`shrink-0 flex items-center gap-1 pl-2 pr-1 py-1 rounded-lg text-[12px] font-black ${s === sym ? "bg-white/10 text-white" : "bg-black/30 text-emerald-200/70"}`}>
+              <button type="button" onClick={() => setSym(s)} className="flex items-center gap-1">
+                {s}
+                {t && <span className={`font-mono text-[10.5px] ${(t.change ?? 0) >= 0 ? "text-emerald-400" : "text-red-400"}`}>{pct(t.change, 1)}</span>}
+              </button>
+              <button type="button" onClick={() => closeTab(s)} aria-label={`Close ${s}`} className="text-emerald-200/40 hover:text-white"><X className="w-3 h-3" /></button>
+            </span>
+          );
+        })}
+        <button type="button" onClick={() => setPick(true)} aria-label="Open another market" title="Open another market" className="shrink-0 w-7 h-7 rounded-lg flex items-center justify-center text-emerald-200/70 hover:text-white hover:bg-white/10"><Plus className="w-4 h-4" /></button>
+      </div>
+      {mErr && <p className="text-[12px] text-yellow-300">{mErr}</p>}
+
+      {/* market header */}
+      <div className="rounded-2xl border border-emerald-900/70 bg-[#08130e] p-3 flex flex-wrap items-center gap-x-5 gap-y-2">
+        <button type="button" onClick={() => setPick(true)} className="flex items-center gap-2">
+          {m && <LtLogo sym={m.sym} group={m.group} size={28} />}
+          <span className="text-left">
+            <span className="block text-base font-black text-white">{m ? `${m.sym}-USD` : sym} <span className="text-[10.5px] text-emerald-300 bg-emerald-500/10 rounded px-1">{m?.maxLev || "—"}×</span></span>
+            <span className="block text-[10.5px] text-emerald-200/50">{m?.name || "Perpetual"} · Lighter · <b className="text-emerald-300">0% fees</b></span>
+          </span>
+        </button>
+        {m && (
+          <button type="button" onClick={() => toggleFav(m.sym)} aria-label="Favourite">
+            <Star className={`w-4 h-4 ${favs.includes(m.sym) ? "fill-yellow-400 text-yellow-400" : "text-emerald-200/30"}`} />
+          </button>
+        )}
+        {!wide && (
+          <div className="ml-auto flex items-center gap-1 order-first md:order-none w-full md:w-auto justify-end -mb-1 md:mb-0">
+            <button type="button" onClick={() => setChartOpen(!showChart)} aria-label={showChart ? "Hide chart" : "Show chart"} className={`flex items-center gap-1 px-2 py-1 rounded-lg text-[11.5px] font-black border border-emerald-900/70 ${showChart ? "bg-white/10 text-white" : "bg-black/30 text-emerald-200/70"}`}>
+              Chart <ChevronDown className={`w-3.5 h-3.5 transition-transform ${showChart ? "rotate-180" : ""}`} />
+            </button>
+            <button type="button" onClick={() => setCalc(true)} title="Futures calculator" aria-label="Futures calculator" className="p-1.5 rounded-lg bg-black/30 border border-emerald-900/70 text-emerald-200"><Calculator className="w-4 h-4" /></button>
+          </div>
+        )}
+        <div>
+          <p className={`text-xl font-black font-mono ${(m?.change ?? 0) >= 0 ? "text-emerald-400" : "text-red-400"}`}>{px(mark)}</p>
+          {rate > 0 && mark > 0 && <p className="text-[10.5px] font-mono text-emerald-200/45">{inr(mark, rate, 2)}</p>}
+        </div>
+        <div className="w-full md:w-auto grid grid-cols-3 gap-x-3 gap-y-2 md:flex md:items-center md:gap-x-5 md:overflow-x-auto no-scrollbar md:[&>*]:shrink-0">
+          <Stat label="24h change" value={pct(m?.change)} cls={(m?.change ?? 0) >= 0 ? "text-emerald-400" : "text-red-400"} />
+          <Stat label="Mark price" value={px(mark)} />
+          <Stat label="Index" value={px(m?.index)} />
+          <Stat label="24h high" value={px(m?.high)} />
+          <Stat label="24h low" value={px(m?.low)} />
+          <Stat label="24h volume" value={usd(m?.vol, 0)} />
+          <Stat label="Open interest" value={usd(m?.oi, 0)} />
+          {rate > 0 && <Stat label="Rate" value={`$1 ⇌ ₹${rate.toFixed(2)}`} />}
+          <Stat label="Funding / 1h" value={m?.funding != null ? `${m.funding >= 0 ? "+" : ""}${m.funding.toFixed(4)}%` : "—"} sub={<>next in <FundingCountdown /></>} cls={(m?.funding ?? 0) >= 0 ? "text-emerald-300" : "text-red-300"} />
+        </div>
+      </div>
+
+      {wide ? (
+        <div className="grid grid-cols-[minmax(0,1fr)_300px_340px] gap-2">
+        <div className="rounded-2xl border border-emerald-900/70 bg-[#08130e] p-2 min-w-0">
+          {/* candle sizes, then the one-tap market order (Sell price · margin · Buy price) on the same line, like an exchange chart */}
+          <div className="flex items-center gap-2 mb-1.5">
+            <div className="flex items-center gap-1 overflow-x-auto no-scrollbar flex-1 min-w-0">
+              {LT_INTERVALS.map((r) => (
+                <button key={r} type="button" onClick={() => { setRes(r); setRange(null); }} title={`${r} candles`} className={`px-2 py-0.5 rounded-md text-[11.5px] font-black border ${res === r && !range ? "bg-emerald-500 text-black border-emerald-500" : res === r ? "border-emerald-500/70 text-emerald-200" : "border-transparent text-emerald-200/60 hover:text-white"}`}>{r}</button>
+              ))}
+            </div>
+            <div className="hidden md:flex items-stretch gap-1 shrink-0">
+              <button type="button" onClick={() => quick(false)} disabled={!keyOk || !(num(quickAmt) > 0) || Boolean(busy)} title="Sell / Short at market" className="w-[84px] rounded-md py-0.5 text-white font-black text-[10.5px] leading-tight disabled:opacity-60" style={{ background: SHORT }}>
+                <span className="block font-mono text-[11.5px]">{px(bestBid)}</span>Sell
+              </button>
+              <input value={quickAmt} onChange={(e) => setQuickAmt(e.target.value.replace(/[^0-9.]/g, ""))} inputMode="decimal" placeholder={keyOk ? "Margin $" : "Enable first"} title={`Margin in $ · ${lev}× ${isolated ? "isolated" : "cross"}`} aria-label="Quick trade margin" className="w-[78px] bg-black/40 border border-emerald-900/70 focus:border-emerald-500 rounded-md text-[12px] font-mono font-black text-white text-center outline-none placeholder:text-[10px] placeholder:font-sans placeholder:font-bold" />
+              <button type="button" onClick={() => quick(true)} disabled={!keyOk || !(num(quickAmt) > 0) || Boolean(busy)} title="Buy / Long at market" className="w-[84px] rounded-md py-0.5 text-white font-black text-[10.5px] leading-tight disabled:opacity-60" style={{ background: LONG }}>
+                <span className="block font-mono text-[11.5px]">{px(bestAsk)}</span>Buy
+              </button>
+            </div>
+          </div>
+          {m ? (
+            <AnalyzerChart key={`lt:${m.id}:${res}:${range || ""}`} candles={candles} loading={loading} intervalSec={RES_SEC[res]} visibleBars={range ? RANGES[range][1] : 0} height={phone ? 320 : 540} storageKey={`lab:lt:${m.sym}`} title={`${m.sym}-USD${m.name ? ` (${m.name})` : ""} · Lighter`} emptyText="Loading Lighter candles…" />
+          ) : (
+            <p className="text-sm text-emerald-200/50 p-6">Loading Lighter markets…</p>
+          )}
+          {/* periods and the local clock under the chart */}
+          <div className="flex items-center gap-1 mt-1 px-1 text-[10.5px] text-emerald-200/45 overflow-x-auto no-scrollbar">
+            <span className="font-bold text-emerald-200/40 shrink-0 mr-0.5">Last</span>
+            {Object.keys(RANGES).map((k) => (
+              <button key={k} type="button" title={`Last ${RANGE_LABEL[k]} in ${RANGES[k][0]} candles`} onClick={() => { setRange(k); setRes(RANGES[k][0]); }} className={`px-2 py-0.5 rounded-md text-[11.5px] font-black whitespace-nowrap ${range === k ? "bg-white text-black" : "text-emerald-200/60 hover:text-white"}`}>{RANGE_LABEL[k]}</button>
+            ))}
+            <span className="ml-auto pl-2 shrink-0 flex items-center gap-2"><span className="hidden lg:inline">Lighter data</span><ChartClock /></span>
+          </div>
+        </div>
+
+        <div className="rounded-2xl border border-emerald-900/70 bg-[#08130e] p-2 min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-y-1 mb-1.5">
+            <div className="flex gap-1 w-full border-b border-emerald-900/50 pb-1">
+              {[["book", "Order book"], ["trades", "Market trades"]].map(([id, l]) => (
+                <button key={id} type="button" onClick={() => setBookTab(id)} className={`px-2 py-0.5 rounded-md text-[11.5px] font-black whitespace-nowrap ${bookTab === id ? "bg-white/10 text-white" : "text-emerald-200/55"}`}>{l}</button>
+              ))}
+            </div>
+            {bookTab === "book" && (
+              <div className="flex items-center gap-1">
+              {[["both", "Bids and asks"], ["bids", "Bids only"], ["asks", "Asks only"]].map(([v, t]) => (
+                <button key={v} type="button" title={t} aria-label={t} onClick={() => setBookView(v)} className={`w-6 h-6 rounded-md flex flex-col justify-center gap-[2px] px-1 ${bookView === v ? "bg-white/10" : "opacity-60 hover:opacity-100"}`}>
+                  {v !== "bids" && <span className="h-[3px] rounded-sm" style={{ background: SHORT }} />}
+                  {v !== "bids" && v !== "both" && <span className="h-[3px] rounded-sm" style={{ background: SHORT }} />}
+                  {v !== "asks" && <span className="h-[3px] rounded-sm" style={{ background: LONG }} />}
+                  {v !== "asks" && v !== "both" && <span className="h-[3px] rounded-sm" style={{ background: LONG }} />}
+                </button>
+              ))}
+              <select value={bookStep} onChange={(e) => setBookStep(Number(e.target.value))} className="bg-black/40 text-[11px] text-emerald-100 rounded px-1 py-0.5 outline-none" aria-label="Price grouping">
+                {stepOpts.map((s) => <option key={s} value={s}>{s ? `Group ${px(s)}` : "No grouping"}</option>)}
+              </select>
+              </div>
+            )}
+          </div>
+          {bookTab === "book" ? (
+            <div className="text-[11.5px] font-mono">
+              <div className="grid grid-cols-3 text-[10px] text-emerald-200/40 px-1 pb-0.5">
+                <span>Price</span>
+                <span className="text-right">Size ({m?.sym || ""})</span>
+                <button type="button" onClick={() => rate > 0 && setBookInr((v) => !v)} title={rate > 0 ? "Show totals in $ or ₹" : ""} className="text-right underline decoration-dotted underline-offset-2">Total ({bookInr && rate > 0 ? "₹" : "$"})</button>
+              </div>
+              {[...askRows].reverse().map((l) => (
+                <button key={"a" + l.px} type="button" onClick={() => { setKind("limit"); setLimitPx(String(l.px)); }} className="relative w-full grid grid-cols-3 px-1 py-[1px] hover:bg-white/5">
+                  <span className="absolute inset-y-0 right-0 bg-red-500/10" style={{ width: `${(l.cum / maxCum) * 100}%` }} />
+                  <span className="relative text-left text-red-400">{px(l.px)}</span>
+                  <span className="relative text-right text-emerald-100/80">{l.sz}</span>
+                  <span className="relative text-right text-emerald-200/50">{totalCell(l.cumUsd)}</span>
+                </button>
+              ))}
+              <div className="px-1 py-1 my-0.5 border-y border-emerald-900/50 flex items-center justify-between text-[12px]">
+                <span className={`font-black flex items-center gap-0.5 ${lastUp == null ? "text-white" : lastUp ? "text-emerald-400" : "text-red-400"}`}>
+                  {lastUp != null && (lastUp ? <ArrowUp className="w-3.5 h-3.5" /> : <ArrowDown className="w-3.5 h-3.5" />)}
+                  {px(trades[0]?.px || mid)}
+                </span>
+                <span className="text-emerald-200/45 text-[10.5px]">spread {bestAsk > 0 && bestBid > 0 ? `${px(bestAsk - bestBid)} (${(((bestAsk - bestBid) / mid) * 100).toFixed(3)}%)` : "—"}</span>
+              </div>
+              {bidRows.map((l) => (
+                <button key={"b" + l.px} type="button" onClick={() => { setKind("limit"); setLimitPx(String(l.px)); }} className="relative w-full grid grid-cols-3 px-1 py-[1px] hover:bg-white/5">
+                  <span className="absolute inset-y-0 right-0 bg-emerald-500/10" style={{ width: `${(l.cum / maxCum) * 100}%` }} />
+                  <span className="relative text-left text-emerald-400">{px(l.px)}</span>
+                  <span className="relative text-right text-emerald-100/80">{l.sz}</span>
+                  <span className="relative text-right text-emerald-200/50">{totalCell(l.cumUsd)}</span>
+                </button>
+              ))}
+              {!book && <p className="p-3 text-center text-emerald-200/45 font-sans">Connecting to Lighter's order book…</p>}
+              {book && (
+                <div className="mt-1.5 flex items-center gap-1.5 text-[10.5px] font-black">
+                  <span style={{ color: LONG }}>B {bidShare}%</span>
+                  <div className="flex-1 h-1.5 rounded-full overflow-hidden flex bg-black/40">
+                    <span style={{ width: `${bidShare}%`, background: LONG }} />
+                    <span style={{ width: `${100 - bidShare}%`, background: SHORT }} />
+                  </div>
+                  <span style={{ color: SHORT }}>{100 - bidShare}% S</span>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="text-[11.5px] font-mono max-h-[520px] overflow-y-auto">
+              <div className="grid grid-cols-3 text-[10px] text-emerald-200/40 px-1 pb-0.5"><span>Price</span><span className="text-right">Size</span><span className="text-right">Time</span></div>
+              {trades.map((t) => (
+                <div key={t.id} className="grid grid-cols-3 px-1 py-[1px]">
+                  <span className={t.buy ? "text-emerald-400" : "text-red-400"}>{px(t.px)}{t.liq ? " ⚡" : ""}</span>
+                  <span className="text-right text-emerald-100/80">{t.sz}</span>
+                  <span className="text-right text-emerald-200/45">{new Date(t.time).toLocaleTimeString([], { hour12: false })}</span>
+                </div>
+              ))}
+              {!trades.length && <p className="p-3 text-center text-emerald-200/45 font-sans">Loading trades…</p>}
+            </div>
+          )}
+        </div>
+
+          <div className="row-span-2 space-y-2 min-w-0">
+            <div className="rounded-2xl border border-emerald-900/70 bg-[#08130e] p-3 space-y-2.5">
+              {accountNotice}
+              {orderForm(false)}
+            </div>
+            {accountCard}
+          </div>
+          <div className="col-span-2 min-w-0">{positionsPanel}</div>
+        </div>
+      ) : (
+        <>
+          {showChart && (
+          <div className="rounded-2xl border border-emerald-900/70 bg-[#08130e] p-2 min-w-0">
+            {/* candle sizes, then the one-tap market order (Sell price · margin · Buy price) on the same line, like an exchange chart */}
+            <div className="flex items-center gap-2 mb-1.5">
+              <div className="flex items-center gap-1 overflow-x-auto no-scrollbar flex-1 min-w-0">
+                {LT_INTERVALS.map((r) => (
+                  <button key={r} type="button" onClick={() => { setRes(r); setRange(null); }} title={`${r} candles`} className={`px-2 py-0.5 rounded-md text-[11.5px] font-black border ${res === r && !range ? "bg-emerald-500 text-black border-emerald-500" : res === r ? "border-emerald-500/70 text-emerald-200" : "border-transparent text-emerald-200/60 hover:text-white"}`}>{r}</button>
+                ))}
+              </div>
+              <div className="hidden md:flex items-stretch gap-1 shrink-0">
+                <button type="button" onClick={() => quick(false)} disabled={!keyOk || !(num(quickAmt) > 0) || Boolean(busy)} title="Sell / Short at market" className="w-[84px] rounded-md py-0.5 text-white font-black text-[10.5px] leading-tight disabled:opacity-60" style={{ background: SHORT }}>
+                  <span className="block font-mono text-[11.5px]">{px(bestBid)}</span>Sell
+                </button>
+                <input value={quickAmt} onChange={(e) => setQuickAmt(e.target.value.replace(/[^0-9.]/g, ""))} inputMode="decimal" placeholder={keyOk ? "Margin $" : "Enable first"} title={`Margin in $ · ${lev}× ${isolated ? "isolated" : "cross"}`} aria-label="Quick trade margin" className="w-[78px] bg-black/40 border border-emerald-900/70 focus:border-emerald-500 rounded-md text-[12px] font-mono font-black text-white text-center outline-none placeholder:text-[10px] placeholder:font-sans placeholder:font-bold" />
+                <button type="button" onClick={() => quick(true)} disabled={!keyOk || !(num(quickAmt) > 0) || Boolean(busy)} title="Buy / Long at market" className="w-[84px] rounded-md py-0.5 text-white font-black text-[10.5px] leading-tight disabled:opacity-60" style={{ background: LONG }}>
+                  <span className="block font-mono text-[11.5px]">{px(bestAsk)}</span>Buy
+                </button>
+              </div>
+            </div>
+            {m ? (
+              <AnalyzerChart key={`lt:${m.id}:${res}:${range || ""}`} candles={candles} loading={loading} intervalSec={RES_SEC[res]} visibleBars={range ? RANGES[range][1] : 0} height={phone ? 320 : 540} storageKey={`lab:lt:${m.sym}`} title={`${m.sym}-USD${m.name ? ` (${m.name})` : ""} · Lighter`} emptyText="Loading Lighter candles…" />
+            ) : (
+              <p className="text-sm text-emerald-200/50 p-6">Loading Lighter markets…</p>
+            )}
+            {/* periods and the local clock under the chart */}
+            <div className="flex items-center gap-1 mt-1 px-1 text-[10.5px] text-emerald-200/45 overflow-x-auto no-scrollbar">
+              <span className="font-bold text-emerald-200/40 shrink-0 mr-0.5">Last</span>
+              {Object.keys(RANGES).map((k) => (
+                <button key={k} type="button" title={`Last ${RANGE_LABEL[k]} in ${RANGES[k][0]} candles`} onClick={() => { setRange(k); setRes(RANGES[k][0]); }} className={`px-2 py-0.5 rounded-md text-[11.5px] font-black whitespace-nowrap ${range === k ? "bg-white text-black" : "text-emerald-200/60 hover:text-white"}`}>{RANGE_LABEL[k]}</button>
+              ))}
+              <span className="ml-auto pl-2 shrink-0 flex items-center gap-2"><span className="hidden lg:inline">Lighter data</span><ChartClock /></span>
+            </div>
+          </div>
+
+          )}
+          {/* phones/tablets: no wallet yet = one compact row (wallet buttons side by side) so the order form stays on screen */}
+          {!wallet ? (
+            <div className="rounded-2xl border border-emerald-900/70 bg-[#08130e] px-3 py-2 flex items-center gap-2 flex-wrap">
+              <p className="flex-1 min-w-[150px] text-[12px] font-bold text-emerald-100/80 flex items-center gap-1.5"><Wallet className="w-4 h-4 text-emerald-300 shrink-0" /> Connect an Ethereum wallet to trade</p>
+              {wallets.length ? (
+                wallets.slice(0, 3).map((w) => (
+                  <button key={w.name} type="button" onClick={() => connect(w)} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-500 text-black text-[12px] font-black">
+                    {w.icon ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={w.icon} alt="" className="w-4 h-4 rounded" />
+                    ) : (
+                      <Wallet className="w-4 h-4" />
+                    )}
+                    {w.name}
+                  </button>
+                ))
+              ) : (
+                <p className="w-full text-[11px] text-emerald-200/55">No Ethereum wallet found: install MetaMask, Rabby, Trust or Phantom, or open this page in your wallet&apos;s browser.</p>
+              )}
+            </div>
+          ) : (
+            accountNotice && <div className="rounded-2xl border border-emerald-900/70 bg-[#08130e] p-3">{accountNotice}</div>
+          )}
+          {/* exchange-app layout: order form | order book */}
+          <div className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] md:grid-cols-2 gap-2 items-start">
+            <div className="rounded-2xl border border-emerald-900/70 bg-[#08130e] p-2.5 min-w-0">{orderForm(true)}</div>
+            <div className="rounded-2xl border border-emerald-900/70 bg-[#08130e] p-2 min-w-0 text-[10.5px] font-mono">
+              <div className="flex items-center justify-between font-sans">
+                <div className="flex gap-0.5">
+                  {[["book", "Book"], ["trades", "Trades"]].map(([id, l]) => (
+                    <button key={id} type="button" onClick={() => setBookTab(id)} className={`px-1.5 py-0.5 rounded-md text-[10.5px] font-black ${bookTab === id ? "bg-white/10 text-white" : "text-emerald-200/55"}`}>{l}</button>
+                  ))}
+                </div>
+                <span className="text-right leading-tight">
+                  <span className={`block text-[10px] font-black font-mono ${(m?.funding ?? 0) >= 0 ? "text-emerald-300" : "text-red-300"}`}>{m?.funding != null ? `${m.funding >= 0 ? "+" : ""}${m.funding.toFixed(4)}%` : "—"}</span>
+                  <span className="block text-[9px] text-emerald-200/45 font-mono"><FundingCountdown /></span>
+                </span>
+              </div>
+              {bookTab === "book" ? (
+                <>
+                  <div className="grid grid-cols-2 text-[9.5px] text-emerald-200/40 font-sans pt-1 pb-0.5">
+                    <span>Price</span>
+                    <span className="text-right">Size ({m?.sym || ""})</span>
+                  </div>
+                  {(() => {
+                    const n = bookView === "both" ? 7 : 15;
+                    const asksC = askRows.slice(0, n), bidsC = bidRows.slice(0, n);
+                    const maxC = Math.max(1e-12, asksC.at(-1)?.cum || 0, bidsC.at(-1)?.cum || 0);
+                    const line = (l, ask) => (
+                      <button key={(ask ? "a" : "b") + l.px} type="button" onClick={() => { setKind("limit"); setLimitPx(String(l.px)); }} className="relative w-full grid grid-cols-2 py-[1.5px] hover:bg-white/5">
+                        <span className={`absolute inset-y-0 right-0 ${ask ? "bg-red-500/10" : "bg-emerald-500/10"}`} style={{ width: `${(l.cum / maxC) * 100}%` }} />
+                        <span className={`relative text-left ${ask ? "text-red-400" : "text-emerald-400"}`}>{px(l.px)}</span>
+                        <span className="relative text-right text-emerald-100/80">{l.sz}</span>
+                      </button>
+                    );
+                    return (
+                      <>
+                        {[...asksC].reverse().map((l) => line(l, true))}
+                        <div className="py-1 my-0.5 border-y border-emerald-900/50 text-center">
+                          <span className={`block text-[13px] font-black ${lastUp == null ? "text-white" : lastUp ? "text-emerald-400" : "text-red-400"}`}>{px(trades[0]?.px || mid)}</span>
+                          <span className="block text-[9.5px] text-emerald-200/45">Mark {px(mark)}</span>
+                        </div>
+                        {bidsC.map((l) => line(l, false))}
+                      </>
+                    );
+                  })()}
+                  {!book && <p className="p-3 text-center text-emerald-200/45 font-sans">Connecting…</p>}
+                  <div className="flex items-center justify-between gap-1 mt-1.5 font-sans">
+                    <div className="flex gap-0.5">
+                      {[["both", "Bids and asks"], ["bids", "Bids only"], ["asks", "Asks only"]].map(([v, t]) => (
+                        <button key={v} type="button" title={t} aria-label={t} onClick={() => setBookView(v)} className={`w-5 h-5 rounded flex flex-col justify-center gap-[2px] px-0.5 ${bookView === v ? "bg-white/10" : "opacity-60"}`}>
+                          {v !== "bids" && <span className="h-[2px] rounded-sm" style={{ background: SHORT }} />}
+                          {v !== "bids" && v !== "both" && <span className="h-[2px] rounded-sm" style={{ background: SHORT }} />}
+                          {v !== "asks" && <span className="h-[2px] rounded-sm" style={{ background: LONG }} />}
+                          {v !== "asks" && v !== "both" && <span className="h-[2px] rounded-sm" style={{ background: LONG }} />}
+                        </button>
+                      ))}
+                    </div>
+                    <select value={bookStep} onChange={(e) => setBookStep(Number(e.target.value))} className="min-w-0 max-w-[60%] bg-black/40 text-[10px] text-emerald-100 rounded px-0.5 py-0.5 outline-none" aria-label="Price grouping">
+                      {stepOpts.map((st) => <option key={st} value={st}>{st ? px(st) : "No group"}</option>)}
+                    </select>
+                  </div>
+                </>
+              ) : (
+                <div className="pt-1">
+                  <div className="grid grid-cols-2 text-[9.5px] text-emerald-200/40 font-sans pb-0.5"><span>Price</span><span className="text-right">Size</span></div>
+                  {trades.slice(0, 17).map((t) => (
+                    <div key={t.id} className="grid grid-cols-2 py-[1.5px]">
+                      <span className={t.buy ? "text-emerald-400" : "text-red-400"}>{px(t.px)}{t.liq ? " ⚡" : ""}</span>
+                      <span className="text-right text-emerald-100/80">{t.sz}</span>
+                    </div>
+                  ))}
+                  {!trades.length && <p className="p-3 text-center text-emerald-200/45 font-sans">Loading…</p>}
+                </div>
+              )}
+            </div>
+          </div>
+          {accountCard}
+          {positionsPanel}
+        </>
+      )}
 
       {/* close a position with a reduce-only limit order */}
       {limitClose && (() => {
