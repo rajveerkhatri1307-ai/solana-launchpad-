@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Search, Wallet, ShieldAlert, Zap, ArrowDownToLine, ArrowUpFromLine, X, Check, Loader2, Info, LogOut, Star, Pencil, Smartphone } from "lucide-react";
+import { Search, Wallet, ShieldAlert, Zap, ArrowDownToLine, ArrowUpFromLine, X, Check, Loader2, Info, LogOut, Star, Pencil, Smartphone, Calculator, PlusCircle } from "lucide-react";
 import AnalyzerChart from "./AnalyzerChart";
 import { formatExactPrice } from "./chartHelpers";
 import { evmWallets, evmConnect, ensureChain } from "./lifi";
@@ -9,8 +9,8 @@ import { evmDisconnect } from "./walletConnect";
 import { useUsdInr, inr } from "./fx";
 import {
   HL_WS, HL_FEE_ON, HL_FEE_PCT, HL_TAKER_PCT, HL_MAKER_PCT, HL_INTERVALS, MIN_DEPOSIT, MIN_ORDER_USD, ARB_CHAIN,
-  hlMarkets, hlCandles, hlBook, hlWalletView, hlFills, hlRecentTrades, moveUsdc, HL_GROUPS, XYZ_DEX, savedAgent, forgetAgent, agentActive, enableAgent,
-  builderReady, builderApproved, approveBuilder, withdrawUsdc, setLeverage, placeOrder, setPositionTpsl, closePositions, marketPrice, cancelOrder, cancelOrders,
+  hlMarkets, hlCandles, hlBook, hlWalletView, hlFills, hlRecentTrades, hlOrderHistory, hlFundingHistory, moveUsdc, HL_GROUPS, XYZ_DEX, savedAgent, forgetAgent, agentActive, enableAgent,
+  builderReady, builderApproved, approveBuilder, withdrawUsdc, setLeverage, placeOrder, placeStopOrder, updateIsolatedMargin, setPositionTpsl, closePositions, marketPrice, cancelOrder, cancelOrders,
   estLiqPrice, arbUsdcBalance, depositTx, roundSz, plainHl,
 } from "./hyperliquid";
 
@@ -34,6 +34,22 @@ const SORTS = [
   ["oi", "Open interest"],
   ["fund", "Funding"],
 ];
+const KINDS = [
+  ["market", "Market"],
+  ["limit", "Limit"],
+  ["stopMarket", "Stop market"],
+  ["stopLimit", "Stop limit"],
+];
+const isStop = (k) => k === "stopMarket" || k === "stopLimit";
+// Order book grouping: Hyperliquid's nSigFigs (5 = finest step it can group to) or every level (null)
+const GROUPS = [null, 5, 4, 3, 2];
+const groupStep = (mid, n) => (n && mid > 0 ? 10 ** (Math.floor(Math.log10(mid)) - n + 1) : 0);
+const stepLabel = (v) => (!v ? "Exact" : v >= 1 ? `$${v.toLocaleString("en-US")}` : `$${Number(v.toPrecision(1))}`);
+const levChips = (max) => {
+  const l = [1, 2, 3, 5, 10, 20, 25, 40, 50].filter((x) => x <= max);
+  if (!l.includes(max)) l.push(max);
+  return l.slice(-6);
+};
 const isTp = (o) => o?.isTrigger && /take profit/i.test(o.orderType || "");
 const isSl = (o) => o?.isTrigger && /stop/i.test(o.orderType || "");
 const timeAgo = (t) => {
@@ -313,6 +329,97 @@ function MarketPicker({ markets, coin, onPick, favs, toggleFav, onClose, rate })
   );
 }
 
+// Futures calculator: profit/loss, the price for a target return, and the liquidation price (isolated), from the
+// numbers typed in and the market's real fee and maximum leverage. Nothing is sent anywhere.
+function FuturesCalculator({ market, coin, mark, rate, onClose }) {
+  const [mode, setMode] = useState("pnl");
+  const [long, setLong] = useState(true);
+  const [lev, setLev] = useState("10");
+  const [entry, setEntry] = useState(mark ? String(Number(mark.toPrecision(6))) : "");
+  const [exit, setExit] = useState("");
+  const [size, setSize] = useState("1000");
+  const [roe, setRoe] = useState("50");
+  const L = Math.min(Math.max(1, num(lev)), market?.maxLeverage || 50), E = num(entry), XP = num(exit), N = num(size);
+  const dir = long ? 1 : -1;
+  const qty = E > 0 ? N / E : 0;
+  const margin = N / L;
+  const takerPct = HL_TAKER_PCT * (market?.feeMult || 1);
+  const pnl = XP > 0 && qty ? (XP - E) * qty * dir : null;
+  const fees = XP > 0 && qty ? ((N + XP * qty) * takerPct) / 100 : null;
+  const target = E > 0 ? E * (1 + (dir * num(roe)) / 100 / L) : null;
+  const liq = E > 0 && market ? estLiqPrice({ price: E, isLong: long, leverage: L, maxLeverage: market.maxLeverage }) : null;
+  const field = (label, v, set, ph) => (
+    <label className="block">
+      <span className="text-[10.5px] font-bold text-emerald-200/55">{label}</span>
+      <input value={v} onChange={(e) => set(e.target.value.replace(/[^0-9.]/g, ""))} inputMode="decimal" placeholder={ph} className="w-full bg-[#040a07] border border-emerald-900/70 focus:border-emerald-400 rounded-lg px-2.5 py-1.5 text-sm text-white font-mono outline-none" />
+    </label>
+  );
+  const row = (k, v, color) => (
+    <div className="flex justify-between gap-3">
+      <span className="text-emerald-200/55">{k}</span>
+      <b className="font-mono text-right" style={color ? { color } : undefined}>{v}</b>
+    </div>
+  );
+  return (
+    <div className="fixed inset-0 z-[80] bg-black/70 flex items-end sm:items-center justify-center sm:p-4" onClick={onClose}>
+      <div className="w-full sm:max-w-sm bg-[#08130e] border border-emerald-500/40 rounded-t-2xl sm:rounded-2xl p-4 space-y-3 max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between">
+          <p className="font-black text-white flex items-center gap-1.5"><Calculator className="w-4 h-4 text-emerald-300" /> Calculator · {tk(coin)}</p>
+          <button type="button" onClick={onClose} className="text-emerald-200/60"><X className="w-4 h-4" /></button>
+        </div>
+        <div className="flex border-b border-emerald-900/70">
+          {[["pnl", "Profit / loss"], ["target", "Target price"], ["liq", "Liquidation"]].map(([id, label]) => (
+            <button key={id} type="button" onClick={() => setMode(id)} className={`flex-1 pb-1.5 text-[11.5px] font-black border-b-2 -mb-px ${mode === id ? "text-white border-emerald-400" : "text-emerald-200/50 border-transparent"}`}>
+              {label}
+            </button>
+          ))}
+        </div>
+        <div className="grid grid-cols-2 gap-1 p-1 bg-[#040a07] rounded-xl">
+          {[[true, "Long"], [false, "Short"]].map(([v, label]) => (
+            <button key={label} type="button" onClick={() => setLong(v)} className={`py-1.5 rounded-lg text-xs font-black ${long === v ? "text-white" : "text-emerald-100/55"}`} style={long === v ? { background: v ? LONG : SHORT } : undefined}>
+              {label}
+            </button>
+          ))}
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          {field(`Leverage (max ${market?.maxLeverage || "—"}×)`, lev, setLev, "10")}
+          {field("Entry price (USD)", entry, setEntry, "")}
+          {mode !== "liq" && field("Position size (USD)", size, setSize, "1000")}
+          {mode === "pnl" && field("Exit price (USD)", exit, setExit, "")}
+          {mode === "target" && field("Target return on margin (%)", roe, setRoe, "50")}
+        </div>
+        <div className="text-[12px] space-y-1 bg-[#040a07] border border-emerald-900/60 rounded-lg p-2.5">
+          {mode === "pnl" && (
+            <>
+              {row("Margin", `${usd(margin)}${rate > 0 ? ` · ${inr(margin, rate)}` : ""}`)}
+              {row("Profit / loss", pnl == null ? "—" : `${signedUsd(pnl)}${rate > 0 ? ` · ${inr(pnl, rate)}` : ""}`, pnl == null ? undefined : pnl >= 0 ? LONG : SHORT)}
+              {row("Return on margin", pnl == null ? "—" : pct((pnl / margin) * 100), pnl == null ? undefined : pnl >= 0 ? LONG : SHORT)}
+              {row(`Fees in + out (${takerPct.toFixed(3)}% each)`, fees == null ? "—" : usd(fees, 3))}
+              {row("After fees", pnl == null ? "—" : signedUsd(pnl - fees))}
+            </>
+          )}
+          {mode === "target" && (
+            <>
+              {row("Exit price needed", target ? px(target) : "—", long ? LONG : SHORT)}
+              {row("Price move", target && E ? pct(((target - E) / E) * 100) : "—")}
+              {row("Profit", `${signedUsd((margin * num(roe)) / 100)} on ${usd(margin)} margin`)}
+            </>
+          )}
+          {mode === "liq" && (
+            <>
+              {row("Liquidation price (isolated)", liq ? px(liq) : "—", SHORT)}
+              {row("Move to liquidation", liq && E ? pct(((liq - E) / E) * 100) : "—")}
+            </>
+          )}
+        </div>
+        <p className="text-[10.5px] text-emerald-100/45">
+          Estimates from the numbers above and Hyperliquid's market fee and margin rules; funding payments aren't included. A cross position's real liquidation price depends on your whole account.
+        </p>
+      </div>
+    </div>
+  );
+}
+
 export default function HubFutures() {
   const [markets, setMarkets] = useState([]);
   const [mErr, setMErr] = useState("");
@@ -320,6 +427,8 @@ export default function HubFutures() {
   const [pick, setPick] = useState(false);
   const [interval, setIntervalId] = useState("15m");
   const [book, setBook] = useState(null);
+  const [bookGroup, setBookGroup] = useState(null);
+  const [bookTab, setBookTab] = useState("book");
   const [favs, setFavs] = useState([]);
   const rate = useUsdInr();
   const phone = useIsPhone();
@@ -338,6 +447,11 @@ export default function HubFutures() {
   const [kind, setKind] = useState("market");
   const [sizeUsd, setSizeUsd] = useState("");
   const [limitPx, setLimitPx] = useState("");
+  const [stopPx, setStopPx] = useState("");
+  const [postOnly, setPostOnly] = useState(false);
+  const [reduceOnly, setReduceOnly] = useState(false);
+  const [levText, setLevText] = useState("");
+  const [calc, setCalc] = useState(false);
   const [lev, setLev] = useState(3);
   const [cross, setCross] = useState(true);
   const [tpslOn, setTpslOn] = useState(false);
@@ -352,6 +466,9 @@ export default function HubFutures() {
   // positions area
   const [tab, setTab] = useState("positions");
   const [fills, setFills] = useState(null);
+  const [orderHist, setOrderHist] = useState(null);
+  const [fundHist, setFundHist] = useState(null);
+  const [marginBox, setMarginBox] = useState(null); // { coin, asset, add: true|false, amt, margin, liq, isLong }
   const [editTpsl, setEditTpsl] = useState(null); // { coin, isLong, size, entry, margin, liq, tp, sl, tpOrders, slOrders }
 
   // deposit / withdraw
@@ -424,18 +541,19 @@ export default function HubFutures() {
     };
   }, []);
 
-  // order book every 2 s
+  // order book every 2 s (grouped into wider price steps when picked)
+  useEffect(() => setBookGroup(null), [coin]);
   useEffect(() => {
     let dead = false;
     setBook(null);
-    const run = () => hlBook(coin).then((b) => !dead && setBook(b)).catch(() => {});
+    const run = () => hlBook(coin, bookGroup).then((b) => !dead && setBook(b)).catch(() => {});
     run();
     const id = setInterval(() => document.visibilityState === "visible" && run(), 2000);
     return () => {
       dead = true;
       clearInterval(id);
     };
-  }, [coin]);
+  }, [coin, bookGroup]);
 
   useEffect(() => {
     if (market) {
@@ -496,6 +614,26 @@ export default function HubFutures() {
     };
   }, [wallet, tab]);
 
+  // Order history and funding payments: Hyperliquid's own records, while their tab is open
+  useEffect(() => {
+    if (!wallet || (tab !== "orderHistory" && tab !== "funding")) return;
+    let dead = false;
+    const run = () =>
+      tab === "orderHistory"
+        ? hlOrderHistory(wallet.user)
+            .then((h) => !dead && setOrderHist(Array.isArray(h) ? h.slice(0, 100) : []))
+            .catch(() => !dead && setOrderHist((x) => x || []))
+        : hlFundingHistory(wallet.user, Date.now() - 7 * 86400_000)
+            .then((f) => !dead && setFundHist(Array.isArray(f) ? [...f].sort((a, b) => b.time - a.time).slice(0, 200) : []))
+            .catch(() => !dead && setFundHist((x) => x || []));
+    run();
+    const id = setInterval(() => document.visibilityState === "visible" && run(), 20000);
+    return () => {
+      dead = true;
+      clearInterval(id);
+    };
+  }, [wallet, tab]);
+
   const connect = async (w) => {
     setMsg(null);
     try {
@@ -511,6 +649,8 @@ export default function HubFutures() {
     setWallet(null);
     setAcct(null);
     setFills(null);
+    setOrderHist(null);
+    setFundHist(null);
     setReady({ agent: false, feeOn: false, feeOk: false, checked: false });
     try {
       localStorage.removeItem(WALLET_KEY);
@@ -558,32 +698,37 @@ export default function HubFutures() {
   const isLong = side === "long";
   const bestAsk = Number(book?.levels?.[1]?.[0]?.px || 0), bestBid = Number(book?.levels?.[0]?.[0]?.px || 0);
   const mid = bestAsk && bestBid ? (bestAsk + bestBid) / 2 : market?.mid || 0;
-  const entry = kind === "limit" ? num(limitPx) : isLong ? bestAsk || mid : bestBid || mid;
+  const stopKind = isStop(kind);
+  const entry = kind === "limit" || kind === "stopLimit" ? num(limitPx) : kind === "stopMarket" ? num(stopPx) : isLong ? bestAsk || mid : bestBid || mid;
   const notional = num(sizeUsd);
   const sizeCoin = market && entry > 0 ? roundSz(notional / entry, market.szDecimals) : 0;
   const realNotional = sizeCoin * entry;
   const margin = lev > 0 ? realNotional / lev : 0;
   const liq = market ? estLiqPrice({ price: entry, isLong, leverage: lev, maxLeverage: market.maxLeverage }) : null;
-  const hlRate = (kind === "market" ? HL_TAKER_PCT : HL_MAKER_PCT) * (market?.feeMult || 1);
+  const hlRate = (kind === "limit" ? HL_MAKER_PCT : HL_TAKER_PCT) * (market?.feeMult || 1); // stops may fill as takers
   const feeRate = hlRate + (withFee ? HL_FEE_PCT : 0);
   const fees = (realNotional * feeRate) / 100;
   const buyingPower = freeHere * lev;
-  const tp = tpslOn ? num(tpPx) : 0, sl = tpslOn ? num(slPx) : 0;
-  const tpslErr = tpslOn && entry > 0 ? tpslProblem({ isLong, ref: entry, tp, sl, liq: cross ? 0 : liq }) : "";
+  const tpslAllowed = !stopKind && !reduceOnly;
+  const tp = tpslOn && tpslAllowed ? num(tpPx) : 0, sl = tpslOn && tpslAllowed ? num(slPx) : 0;
+  const markNow = market?.mark || mid;
+  const stopDir = stopKind && num(stopPx) > 0 && markNow > 0 ? (num(stopPx) > markNow ? "rises" : "falls") : "";
+  const tpslErr = tpslOn && tpslAllowed && entry > 0 ? tpslProblem({ isLong, ref: entry, tp, sl, liq: cross ? 0 : liq }) : "";
   const sizeErr = !notional
     ? ""
     : realNotional < MIN_ORDER_USD
       ? `Minimum order is $${MIN_ORDER_USD}.`
-      : wallet && hasFunds && margin > freeHere + 1e-9
+      : wallet && hasFunds && !reduceOnly && margin > freeHere + 1e-9
         ? split && freeOther > 0
           ? `Not enough USDC in your ${POOL_LABEL[market?.dex || ""]} balance: move some there first (Move button above).`
           : "Not enough margin: lower the size or raise leverage, or deposit more."
         : "";
-  const canSubmit = wallet && hasFunds && tradeReady && market && entry > 0 && sizeCoin > 0 && !sizeErr && !tpslErr && !busy;
+  const stopErr = stopKind && !(num(stopPx) > 0) ? "Enter the stop (trigger) price." : kind === "stopLimit" && !(num(limitPx) > 0) ? "Enter the limit price used once the stop triggers." : "";
+  const canSubmit = wallet && hasFunds && tradeReady && market && entry > 0 && sizeCoin > 0 && !sizeErr && !tpslErr && !stopErr && !busy;
 
   const openReview = () => {
     setAgree(false);
-    setReview({ coin, name: market?.name || "", isLong, kind, entry, sizeCoin, notional: realNotional, margin, lev, cross, liq, fees, feeRate, tp, sl });
+    setReview({ coin, name: market?.name || "", isLong, kind, entry, sizeCoin, notional: realNotional, margin, lev, cross, liq, fees, feeRate, tp, sl, stop: num(stopPx), limit: num(limitPx), postOnly: kind === "limit" && postOnly, reduceOnly, stopDir });
   };
   // The order button: when trading isn't possible yet, it takes the visitor to the step that's missing
   const orderButton = () => {
@@ -604,9 +749,16 @@ export default function HubFutures() {
         await setLeverage(wallet.user, market.asset, review.lev, review.cross);
         levSet.current[market.asset] = key;
       }
-      const price = review.kind === "market" ? marketPrice(mid || review.entry, review.isLong, 2) : review.entry;
-      const st = await placeOrder(wallet.user, { market, isBuy: review.isLong, size: review.sizeCoin, price, tif: review.kind === "market" ? "Ioc" : "Gtc", withFee, tp: review.tp, sl: review.sl });
-      let text = st.filled
+      let st;
+      if (isStop(review.kind)) {
+        st = await placeStopOrder(wallet.user, { market, isBuy: review.isLong, size: review.sizeCoin, triggerPx: review.stop, limitPx: review.limit, isMarket: review.kind === "stopMarket", reduceOnly: review.reduceOnly, withFee });
+      } else {
+        const price = review.kind === "market" ? marketPrice(mid || review.entry, review.isLong, 2) : review.entry;
+        st = await placeOrder(wallet.user, { market, isBuy: review.isLong, size: review.sizeCoin, price, tif: review.kind === "market" ? "Ioc" : review.postOnly ? "Alo" : "Gtc", reduceOnly: review.reduceOnly, withFee, tp: review.tp, sl: review.sl });
+      }
+      let text = isStop(review.kind)
+        ? `Stop order placed: it ${review.isLong ? "buys" : "sells"} ${review.sizeCoin} ${tk(coin)} when the price ${review.stopDir || "reaches"} ${px(review.stop)}${review.kind === "stopLimit" ? `, as a limit at ${px(review.limit)}` : " at market"}.`
+        : st.filled
         ? `${review.isLong ? "Long" : "Short"} opened: ${st.filled.totalSz} ${tk(coin)} at ${px(Number(st.filled.avgPx))}.`
         : st.resting
           ? `Limit order placed at ${px(review.entry)}. It fills if the price gets there.`
@@ -617,6 +769,7 @@ export default function HubFutures() {
       setSizeUsd("");
       setTpPx("");
       setSlPx("");
+      setStopPx("");
       setSheet(false);
       refreshAccount();
     } catch (e) {
@@ -740,6 +893,30 @@ export default function HubFutures() {
     }
   };
 
+  // ---- add / remove margin on an isolated position ----
+  const saveMargin = async () => {
+    const b = marginBox;
+    const a = Math.floor(num(b?.amt) * 100) / 100;
+    if (!b || !wallet || !(a > 0)) return;
+    if (b.add && a > freeOf(b.coin) + 1e-9) return setMsg({ ok: false, text: `You have ${usd(freeOf(b.coin))} free to add.` });
+    setBusy("margin");
+    setMsg(null);
+    try {
+      await updateIsolatedMargin(wallet.user, b.asset, b.add ? a : -a);
+      setMsg({ ok: true, text: `${b.add ? "Added" : "Removed"} ${a} USDC ${b.add ? "to" : "from"} your ${tk(b.coin)} position. Its liquidation price updates in a moment.` });
+      setMarginBox(null);
+      refreshAccount();
+    } catch (e) {
+      setMsg({ ok: false, text: plainHl(e?.message) });
+    } finally {
+      setBusy("");
+    }
+  };
+  const freeOf = (c) => {
+    const m = markets.find((x) => x.coin === c);
+    return acct && m ? acct.freeFor(m.dex) : 0;
+  };
+
   // ---- deposit / withdraw ----
   useEffect(() => {
     if (moneyBox !== "deposit" || !wallet) return;
@@ -838,9 +1015,12 @@ export default function HubFutures() {
   }, [pick]);
   const groupsShown = useMemo(() => HL_GROUPS.filter(([g]) => markets.some((m) => m.group === g)), [markets]);
 
-  const depth = phone ? 7 : 9;
+  const depth = phone ? 7 : 11;
   const asks = (book?.levels?.[1] || []).slice(0, depth).reverse();
   const bids = (book?.levels?.[0] || []).slice(0, depth);
+  const sumUsd = (ls) => ls.reduce((t, l) => t + Number(l.sz) * Number(l.px), 0);
+  const bidUsd = sumUsd(bids), askUsd = sumUsd(asks);
+  const bidShare = bidUsd + askUsd > 0 ? (bidUsd / (bidUsd + askUsd)) * 100 : null;
   const maxLvl = Math.max(1, ...[...asks, ...bids].map((l) => Number(l.sz) * Number(l.px)));
   const sideColor = isLong ? LONG : SHORT;
   const openSide = (s) => {
@@ -944,9 +1124,9 @@ export default function HubFutures() {
         )}
       </div>
 
-      <div className="grid grid-cols-1 xl:grid-cols-[1fr_330px] gap-3">
+      <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] xl:grid-cols-[minmax(0,1fr)_270px_330px] gap-3">
         {/* chart */}
-        <div className="space-y-3 min-w-0">
+        <div className="space-y-3 min-w-0 md:col-span-2 xl:col-span-1">
           <div className="bg-[#08130e] border border-emerald-900/70 rounded-2xl p-2">
             <div className="flex gap-1 mb-2 overflow-x-auto no-scrollbar">
               {Object.keys(HL_INTERVALS).map((i) => (
@@ -955,8 +1135,94 @@ export default function HubFutures() {
                 </button>
               ))}
             </div>
-            <AnalyzerChart candles={candles} loading={loading} intervalSec={HL_INTERVALS[interval]} height={phone ? 300 : 420} storageKey={`lab:hl:${coin}`} title={`${tk(coin)}-USD${market?.name ? ` (${market.name})` : ""} · Hyperliquid`} emptyText="Loading Hyperliquid candles…" />
+            <AnalyzerChart key={`${coin}:${interval}`} candles={candles} loading={loading} intervalSec={HL_INTERVALS[interval]} height={phone ? 300 : 420} storageKey={`lab:hl:${coin}`} title={`${tk(coin)}-USD${market?.name ? ` (${market.name})` : ""} · Hyperliquid`} emptyText="Loading Hyperliquid candles…" />
           </div>
+        </div>
+
+
+        {/* order book and live trades, one panel with tabs (beside the chart on wide screens) */}
+        <div className="bg-[#08130e] border border-emerald-900/70 rounded-2xl p-3 min-w-0 flex flex-col">
+          <div className="flex items-center justify-between gap-2 mb-2">
+            <div className="flex gap-3">
+              {[["book", "Order book"], ["trades", "Trades"]].map(([id, label]) => (
+                <button key={id} type="button" onClick={() => setBookTab(id)} className={`text-sm font-black pb-0.5 border-b-2 ${bookTab === id ? "text-white border-emerald-400" : "text-emerald-200/50 border-transparent hover:text-white"}`}>
+                  {label}
+                  {id === "trades" && <span className="ml-1 inline-block w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse align-middle" />}
+                </button>
+              ))}
+            </div>
+            {bookTab === "book" && (
+              <select value={bookGroup ?? ""} onChange={(e) => setBookGroup(e.target.value ? Number(e.target.value) : null)} title="Group prices" className="bg-[#040a07] border border-emerald-900/70 rounded-md px-1.5 py-0.5 text-[11px] font-bold text-emerald-100 outline-none">
+                {GROUPS.map((g) => (
+                  <option key={g ?? "x"} value={g ?? ""}>
+                    {stepLabel(groupStep(mid, g))}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+          {bookTab === "book" ? (
+            <>
+              <div className="grid grid-cols-3 text-[10px] font-bold text-emerald-200/45 mb-1">
+                <span>Price</span>
+                <span className="text-right">Size ({tk(coin)})</span>
+                <span className="text-right">Total</span>
+              </div>
+              {asks.map((l, i) => (
+                <button type="button" key={`a${i}`} onClick={() => { setKind("limit"); setLimitPx(String(Number(l.px))); }} title="Use this price for a limit order" className="relative w-full grid grid-cols-3 text-[11px] font-mono py-[1px] text-left hover:bg-white/5">
+                  <span className="absolute inset-y-0 right-0 bg-red-500/10" style={{ width: `${((Number(l.sz) * Number(l.px)) / maxLvl) * 100}%` }} />
+                  <span className="relative" style={{ color: SHORT }}>{px(Number(l.px))}</span>
+                  <span className="relative text-right text-white/80">{Number(l.sz)}</span>
+                  <span className="relative text-right text-white/50">{usd(Number(l.sz) * Number(l.px), 0)}</span>
+                </button>
+              ))}
+              <div className="flex items-center justify-between text-[11px] my-1 px-0.5">
+                <b className={`font-mono text-sm ${market?.chg24 >= 0 ? "text-emerald-400" : "text-red-400"}`}>{mid ? px(mid) : "…"}</b>
+                <span className="text-emerald-200/50">{bestAsk && bestBid ? `spread ${(((bestAsk - bestBid) / mid) * 100).toFixed(3)}%` : "Loading book…"}</span>
+              </div>
+              {bids.map((l, i) => (
+                <button type="button" key={`b${i}`} onClick={() => { setKind("limit"); setLimitPx(String(Number(l.px))); }} title="Use this price for a limit order" className="relative w-full grid grid-cols-3 text-[11px] font-mono py-[1px] text-left hover:bg-white/5">
+                  <span className="absolute inset-y-0 right-0 bg-emerald-500/10" style={{ width: `${((Number(l.sz) * Number(l.px)) / maxLvl) * 100}%` }} />
+                  <span className="relative" style={{ color: LONG }}>{px(Number(l.px))}</span>
+                  <span className="relative text-right text-white/80">{Number(l.sz)}</span>
+                  <span className="relative text-right text-white/50">{usd(Number(l.sz) * Number(l.px), 0)}</span>
+                </button>
+              ))}
+              {bidShare != null && (
+                <div className="mt-2">
+                  <div className="flex h-1.5 rounded-full overflow-hidden">
+                    <span style={{ width: `${bidShare}%`, background: LONG }} />
+                    <span className="flex-1" style={{ background: SHORT }} />
+                  </div>
+                  <div className="flex justify-between text-[10px] font-bold mt-0.5">
+                    <span style={{ color: LONG }}>Bids {bidShare.toFixed(0)}%</span>
+                    <span style={{ color: SHORT }}>{(100 - bidShare).toFixed(0)}% Asks</span>
+                  </div>
+                </div>
+              )}
+            </>
+          ) : (
+            <>
+              <div className="grid grid-cols-3 text-[10px] font-bold text-emerald-200/45 mb-1">
+                <span>Price</span>
+                <span className="text-right">Size ({tk(coin)})</span>
+                <span className="text-right">Time</span>
+              </div>
+              <div className="overflow-y-auto max-h-[30rem]">
+                {trades.length ? (
+                  trades.slice(0, phone ? 16 : 30).map((t) => (
+                    <div key={t.tid} className="grid grid-cols-3 text-[11px] font-mono py-[1px]">
+                      <span style={{ color: t.side === "B" ? LONG : SHORT }}>{px(Number(t.px))}</span>
+                      <span className="text-right text-white/80">{Number(t.sz)}</span>
+                      <span className="text-right text-white/45">{timeAgo(t.time)}</span>
+                    </div>
+                  ))
+                ) : (
+                  <p className="text-[11px] text-emerald-200/50">Loading trades…</p>
+                )}
+              </div>
+            </>
+          )}
         </div>
 
         {/* account + order box */}
@@ -1091,28 +1357,57 @@ export default function HubFutures() {
                 {walletButtons}
               </div>
             )}
+            <div className="flex items-center justify-between -mb-1">
+              <div className="flex gap-1">
+                {(market?.onlyIsolated ? [[false, "Isolated"]] : [[true, "Cross"], [false, "Isolated"]]).map(([c, label]) => (
+                  <button key={label} type="button" onClick={() => setCross(c)} title={c ? "Cross: your whole account backs the position" : "Isolated: only this position's margin is at risk"} className={`px-2.5 py-1 rounded-lg text-[11px] font-black ${cross === c ? "bg-emerald-500/20 text-emerald-200 border border-emerald-400/50" : "text-emerald-200/55 border border-emerald-900/70"}`}>
+                    {label}
+                  </button>
+                ))}
+                <span className={`px-2 py-1 rounded-lg text-[11px] font-black border border-emerald-900/70 ${lev > 10 ? "text-amber-300" : "text-white"}`}>{lev}×</span>
+              </div>
+              <button type="button" onClick={() => setCalc(true)} title="Futures calculator" className="inline-flex items-center gap-1 text-[11px] font-black text-emerald-200/70 hover:text-white">
+                <Calculator className="w-3.5 h-3.5" /> Calculator
+              </button>
+            </div>
             <div className="grid grid-cols-2 gap-1 p-1 bg-[#040a07] rounded-xl">
-              {[["long", "Long"], ["short", "Short"]].map(([id, label]) => (
-                <button key={id} type="button" onClick={() => setSide(id)} className="py-2 rounded-lg text-sm font-black" style={side === id ? { background: id === "long" ? LONG : SHORT, color: "#fff" } : { color: "rgba(255,255,255,0.55)" }}>
+              {[["long", "Buy / Long"], ["short", "Sell / Short"]].map(([id, label]) => (
+                <button key={id} type="button" onClick={() => setSide(id)} className={`py-2 rounded-lg text-sm font-black ${side === id ? "text-white" : "text-emerald-100/55 hover:text-white"}`} style={side === id ? { background: id === "long" ? LONG : SHORT } : undefined}>
                   {label}
                 </button>
               ))}
             </div>
-            <div className="flex gap-1">
-              {[["market", "Market"], ["limit", "Limit"]].map(([id, label]) => (
-                <button key={id} type="button" onClick={() => setKind(id)} className={`flex-1 py-1 rounded-lg text-xs font-black ${kind === id ? "bg-emerald-500/20 text-emerald-200 border border-emerald-400/50" : "text-emerald-200/60 border border-emerald-900/70"}`}>
+            <div className="flex border-b border-emerald-900/70">
+              {KINDS.map(([id, label]) => (
+                <button key={id} type="button" onClick={() => setKind(id)} className={`flex-1 pb-1.5 text-[11.5px] font-black border-b-2 -mb-px ${kind === id ? "text-white border-emerald-400" : "text-emerald-200/50 border-transparent hover:text-white"}`}>
                   {label}
                 </button>
               ))}
-              {!market?.onlyIsolated && (
-                <button type="button" onClick={() => setCross((c) => !c)} title="Cross uses your whole account as margin; isolated risks only this position's margin" className="px-2 py-1 rounded-lg text-xs font-black text-emerald-200/80 border border-emerald-900/70">
-                  {cross ? "Cross" : "Isolated"}
-                </button>
-              )}
             </div>
-            {kind === "limit" && (
+            {stopKind && (
               <label className="block">
-                <span className="text-[10.5px] font-bold text-emerald-200/55">Limit price (USD)</span>
+                <span className="flex justify-between text-[10.5px] font-bold text-emerald-200/55">
+                  <span>Stop price (USD)</span>
+                  <span>Mark {px(markNow)}</span>
+                </span>
+                <input value={stopPx} onChange={(e) => setStopPx(e.target.value.replace(/[^0-9.]/g, ""))} inputMode="decimal" placeholder="Trigger price" className="w-full bg-[#040a07] border border-emerald-900/70 focus:border-emerald-400 rounded-lg px-2.5 py-2 text-sm text-white font-mono outline-none" />
+                {stopDir && (
+                  <span className="block text-[10.5px] text-emerald-100/55 mt-0.5">
+                    Triggers when the mark price {stopDir} to {px(num(stopPx))}, then {kind === "stopMarket" ? "fills at market" : `places a limit at ${limitPx ? px(num(limitPx)) : "your limit price"}`}.
+                  </span>
+                )}
+              </label>
+            )}
+            {(kind === "limit" || kind === "stopLimit") && (
+              <label className="block">
+                <span className="flex justify-between text-[10.5px] font-bold text-emerald-200/55">
+                  <span>Limit price (USD)</span>
+                  {mid > 0 && (
+                    <button type="button" onClick={() => setLimitPx(String(Number(((isLong ? bestBid : bestAsk) || mid).toPrecision(6))))} className="text-emerald-300">
+                      {isLong ? "Best bid" : "Best ask"}
+                    </button>
+                  )}
+                </span>
                 <input value={limitPx} onChange={(e) => setLimitPx(e.target.value.replace(/[^0-9.]/g, ""))} inputMode="decimal" placeholder={mid ? String(Number(mid.toPrecision(5))) : ""} className="w-full bg-[#040a07] border border-emerald-900/70 focus:border-emerald-400 rounded-lg px-2.5 py-2 text-sm text-white font-mono outline-none" />
               </label>
             )}
@@ -1133,36 +1428,69 @@ export default function HubFutures() {
               </div>
             )}
             <div>
-              <div className="flex justify-between text-[10.5px] font-bold text-emerald-200/55">
+              <div className="flex items-center justify-between text-[10.5px] font-bold text-emerald-200/55">
                 <span>Leverage</span>
-                <span className={lev > 10 ? "text-amber-300" : "text-white"}>{lev}×</span>
+                <span className="inline-flex items-center gap-1">
+                  <input
+                    value={levText !== "" ? levText : String(lev)}
+                    onChange={(e) => setLevText(e.target.value.replace(/[^0-9]/g, "").slice(0, 3))}
+                    onBlur={() => {
+                      const v = Math.round(num(levText));
+                      if (v >= 1) setLev(Math.min(v, market?.maxLeverage || 20));
+                      setLevText("");
+                    }}
+                    onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+                    inputMode="numeric"
+                    aria-label="Leverage"
+                    className={`w-12 text-right bg-[#040a07] border border-emerald-900/70 focus:border-emerald-400 rounded px-1.5 py-0.5 text-xs font-black outline-none ${lev > 10 ? "text-amber-300" : "text-white"}`}
+                  />
+                  ×
+                </span>
               </div>
               <input type="range" min={1} max={market?.maxLeverage || 20} value={lev} onChange={(e) => setLev(Number(e.target.value))} className="w-full accent-emerald-500" />
               <div className="flex gap-1">
-                {[1, 2, 3, 5, 10, 20].filter((l) => l <= (market?.maxLeverage || 20)).map((l) => (
+                {levChips(market?.maxLeverage || 20).map((l) => (
                   <button key={l} type="button" onClick={() => setLev(l)} className={`flex-1 py-0.5 rounded text-[10.5px] font-black ${lev === l ? "bg-emerald-500/20 text-emerald-200" : "text-emerald-200/55"}`}>
                     {l}×
                   </button>
                 ))}
               </div>
+              <p className="text-[10px] text-emerald-100/45 mt-0.5">
+                Max {market?.maxLeverage || "—"}× on {tk(coin)}: Hyperliquid sets each market's limit (BTC 40×, most coins 3–20×).
+              </p>
               {lev > 10 && <p className="text-[10.5px] text-amber-300">High leverage: a {(100 / lev).toFixed(1)}% move against you can liquidate this position.</p>}
             </div>
-            <label className="flex items-center gap-2 text-[11.5px] font-black text-white cursor-pointer select-none">
-              <input type="checkbox" checked={tpslOn} onChange={(e) => setTpslOn(e.target.checked)} className="accent-emerald-500" />
-              Take profit / Stop loss
-            </label>
-            {tpslOn && <TpslInputs isLong={isLong} entry={entry} size={sizeCoin} margin={margin} tp={tpPx} setTp={setTpPx} sl={slPx} setSl={setSlPx} />}
+            <div className="flex flex-wrap gap-x-4 gap-y-1">
+              {tpslAllowed && (
+                <label className="flex items-center gap-1.5 text-[11.5px] font-black text-white cursor-pointer select-none">
+                  <input type="checkbox" checked={tpslOn} onChange={(e) => setTpslOn(e.target.checked)} className="accent-emerald-500" />
+                  TP / SL
+                </label>
+              )}
+              {kind === "limit" && (
+                <label className="flex items-center gap-1.5 text-[11.5px] font-black text-white cursor-pointer select-none" title="Only adds to the book (maker fee); cancelled if it would fill at once">
+                  <input type="checkbox" checked={postOnly} onChange={(e) => setPostOnly(e.target.checked)} className="accent-emerald-500" />
+                  Post only
+                </label>
+              )}
+              <label className="flex items-center gap-1.5 text-[11.5px] font-black text-white cursor-pointer select-none" title="Can only shrink or close a position you hold, never open or grow one">
+                <input type="checkbox" checked={reduceOnly} onChange={(e) => setReduceOnly(e.target.checked)} className="accent-emerald-500" />
+                Reduce only
+              </label>
+            </div>
+            {tpslOn && tpslAllowed && <TpslInputs isLong={isLong} entry={entry} size={sizeCoin} margin={margin} tp={tpPx} setTp={setTpPx} sl={slPx} setSl={setSlPx} />}
             <div className="text-[11.5px] space-y-1 bg-[#040a07] border border-emerald-900/60 rounded-lg p-2">
               <div className="flex justify-between"><span className="text-emerald-200/55">{kind === "market" ? "Est. entry" : "Entry"}</span><b className="font-mono text-white">{px(entry)}</b></div>
               <div className="flex justify-between"><span className="text-emerald-200/55">Size</span><b className="font-mono text-white">{sizeCoin ? `${sizeCoin} ${tk(coin)}` : "—"}</b></div>
-              <div className="flex justify-between"><span className="text-emerald-200/55">Margin</span><b className="font-mono text-white">{margin ? `${usd(margin)}${rate > 0 ? ` · ${inr(margin, rate)}` : ""}` : "—"}</b></div>
+              <div className="flex justify-between"><span className="text-emerald-200/55">Margin</span><b className="font-mono text-white">{margin && !reduceOnly ? `${usd(margin)}${rate > 0 ? ` · ${inr(margin, rate)}` : ""}` : "—"}</b></div>
               <div className="flex justify-between">
                 <span className="text-emerald-200/55">{cross ? "Liq. price (if isolated)" : "Liquidation price"}</span>
-                <b className="font-mono" style={{ color: SHORT }}>{sizeCoin && liq ? px(liq) : "—"}</b>
+                <b className="font-mono" style={{ color: SHORT }}>{sizeCoin && liq && !reduceOnly ? px(liq) : "—"}</b>
               </div>
               <div className="flex justify-between"><span className="text-emerald-200/55">Fees ({feeRate.toFixed(3)}%)</span><b className="font-mono text-white">{fees ? usd(fees, 3) : "—"}</b></div>
+              {wallet && hasFunds && <div className="flex justify-between"><span className="text-emerald-200/55">Available</span><b className="font-mono text-white">{usd(freeHere)}</b></div>}
             </div>
-            {(sizeErr || tpslErr) && <p className="text-[11px] text-red-300">{sizeErr || tpslErr}</p>}
+            {(sizeErr || tpslErr || (stopKind && notional > 0 && stopErr)) && <p className="text-[11px] text-red-300">{sizeErr || tpslErr || stopErr}</p>}
             <button
               type="button"
               disabled={wallet && hasFunds && tradeReady ? !canSubmit : false}
@@ -1170,7 +1498,7 @@ export default function HubFutures() {
               className="w-full py-2.5 rounded-xl text-sm font-black text-white disabled:opacity-40"
               style={{ background: sideColor }}
             >
-              {!wallet ? "Connect a wallet to trade" : !hasFunds ? "Deposit USDC to trade" : !tradeReady ? "Enable trading first" : `${isLong ? "Long" : "Short"} ${tk(coin)}`}
+              {!wallet ? "Connect a wallet to trade" : !hasFunds ? "Deposit USDC to trade" : !tradeReady ? "Enable trading first" : `${stopKind ? "Place stop " : ""}${isLong ? "Buy / Long" : "Sell / Short"} ${tk(coin)}`}
             </button>
             {msg && sheet && (
               <div className={`flex items-start gap-1.5 text-[11.5px] rounded-lg px-2.5 py-2 ${msg.ok ? "bg-emerald-500/10 text-emerald-200" : "bg-red-500/10 text-red-200"}`}>
@@ -1189,7 +1517,9 @@ export default function HubFutures() {
               {[
                 ["positions", `Positions${positions.length ? ` (${positions.length})` : ""}`],
                 ["orders", `Open orders${orders.length ? ` (${orders.length})` : ""}`],
+                ["orderHistory", "Order history"],
                 ["history", "Trade history"],
+                ["funding", "Funding"],
               ].map(([id, label]) => (
                 <button key={id} type="button" onClick={() => setTab(id)} className={`shrink-0 px-2.5 py-1 rounded-lg text-xs font-black ${tab === id ? "bg-emerald-500 text-black" : "text-emerald-200/70 border border-emerald-900/70"}`}>
                   {label}
@@ -1242,9 +1572,16 @@ export default function HubFutures() {
                             TP <b style={{ color: LONG }}>{tpO ? px(Number(tpO.triggerPx)) : "—"}</b> / SL <b style={{ color: SHORT }}>{slO ? px(Number(slO.triggerPx)) : "—"}</b>
                           </span>
                         </button>
-                        <button type="button" disabled={Boolean(busy)} onClick={() => closePos(p)} className="px-3 py-1 rounded-lg bg-[#08130e] border border-emerald-900/70 text-white font-black text-[11px] disabled:opacity-40">
-                          {busy === `close:${p.coin}` ? <Loader2 className="w-3 h-3 animate-spin" /> : "Close at market"}
-                        </button>
+                        <span className="flex gap-1.5">
+                          {p.leverage?.type === "isolated" && m && (
+                            <button type="button" onClick={() => setMarginBox({ coin: p.coin, asset: m.asset, add: true, amt: "", margin: Number(p.marginUsed), liq: Number(p.liquidationPx) || 0 })} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#08130e] border border-emerald-900/70 text-emerald-200 font-black text-[11px]">
+                              <PlusCircle className="w-3 h-3" /> Margin
+                            </button>
+                          )}
+                          <button type="button" disabled={Boolean(busy)} onClick={() => closePos(p)} className="px-3 py-1 rounded-lg bg-[#08130e] border border-emerald-900/70 text-white font-black text-[11px] disabled:opacity-40">
+                            {busy === `close:${p.coin}` ? <Loader2 className="w-3 h-3 animate-spin" /> : "Close at market"}
+                          </button>
+                        </span>
                       </div>
                     </div>
                   );
@@ -1316,6 +1653,67 @@ export default function HubFutures() {
               <p className="text-[11.5px] text-emerald-100/50">No trades yet.</p>
             ))}
 
+          {tab === "orderHistory" &&
+            (orderHist == null ? (
+              <p className="text-[11.5px] text-emerald-100/50">Loading your orders from Hyperliquid…</p>
+            ) : orderHist.length ? (
+              <div className="overflow-x-auto">
+                <table className="w-full text-[11.5px] min-w-[680px]">
+                  <thead>
+                    <tr className="text-left text-[10px] uppercase text-emerald-200/50"><th className="py-1">Time</th><th>Market</th><th>Side</th><th>Type</th><th>Price</th><th>Trigger</th><th>Size</th><th>Status</th></tr>
+                  </thead>
+                  <tbody>
+                    {orderHist.map(({ order: o, status, statusTimestamp }) => (
+                      <tr key={`${o.oid}-${status}`} className="border-t border-emerald-950">
+                        <td className="py-1.5 text-white/60">{new Date(statusTimestamp || o.timestamp).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</td>
+                        <td className="font-black text-white">{tk(o.coin)}</td>
+                        <td className="font-black" style={{ color: o.side === "B" ? LONG : SHORT }}>{o.side === "B" ? "Buy" : "Sell"}{o.reduceOnly ? " · close" : ""}</td>
+                        <td className="text-white/70">{o.orderType}{o.tif === "Alo" ? " · post only" : ""}</td>
+                        <td className="font-mono text-white/85">{o.isTrigger && /market/i.test(o.orderType || "") ? "Market" : px(Number(o.limitPx))}</td>
+                        <td className="font-mono text-white/85">{o.isTrigger ? px(Number(o.triggerPx)) : "—"}</td>
+                        <td className="font-mono text-white/85">{Number(o.origSz) > 0 ? o.origSz : "Whole position"}</td>
+                        <td className={`font-bold ${status === "filled" ? "text-emerald-400" : /cancel|reject|margin/i.test(status) ? "text-red-300" : "text-white/70"}`}>{String(status).replace(/([A-Z])/g, " $1").toLowerCase()}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p className="text-[11.5px] text-emerald-100/50">No orders yet.</p>
+            ))}
+
+          {tab === "funding" &&
+            (fundHist == null ? (
+              <p className="text-[11.5px] text-emerald-100/50">Loading funding payments from Hyperliquid…</p>
+            ) : fundHist.length ? (
+              <div className="overflow-x-auto">
+                <p className="text-[10.5px] text-emerald-100/45 mb-1">
+                  Last 7 days: {signedUsd(fundHist.reduce((t, f) => t + Number(f.delta?.usdc || 0), 0))} in total (+ = received, − = paid).
+                </p>
+                <table className="w-full text-[11.5px] min-w-[520px]">
+                  <thead>
+                    <tr className="text-left text-[10px] uppercase text-emerald-200/50"><th className="py-1">Time</th><th>Market</th><th>Position</th><th>Rate</th><th className="text-right">Payment</th></tr>
+                  </thead>
+                  <tbody>
+                    {fundHist.slice(0, 100).map((f, i) => {
+                      const d = f.delta || {}, pay = Number(d.usdc), szi = Number(d.szi);
+                      return (
+                        <tr key={`${f.time}-${d.coin}-${i}`} className="border-t border-emerald-950">
+                          <td className="py-1.5 text-white/60">{new Date(f.time).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</td>
+                          <td className="font-black text-white">{tk(d.coin)}</td>
+                          <td className="font-mono" style={{ color: szi > 0 ? LONG : SHORT }}>{szi > 0 ? "Long" : "Short"} {Math.abs(szi)}</td>
+                          <td className="font-mono text-white/70">{(Number(d.fundingRate) * 100).toFixed(4)}%</td>
+                          <td className="font-mono text-right" style={{ color: pay >= 0 ? LONG : SHORT }}>{signedUsd(pay)}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p className="text-[11.5px] text-emerald-100/50">No funding payments in the last 7 days.</p>
+            ))}
+
           {savedAgent(wallet.user) && (
             <button
               type="button"
@@ -1330,58 +1728,6 @@ export default function HubFutures() {
           )}
         </div>
       )}
-
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-        <div className="bg-[#08130e] border border-emerald-900/70 rounded-2xl p-3">
-          <p className="font-black text-white text-sm mb-2">Order book</p>
-          <div className="grid grid-cols-3 text-[10px] font-bold text-emerald-200/45 mb-1">
-            <span>Price</span>
-            <span className="text-right">Size ({tk(coin)})</span>
-            <span className="text-right">Total</span>
-          </div>
-          {asks.map((l, i) => (
-            <button type="button" key={`a${i}`} onClick={() => { setKind("limit"); setLimitPx(String(Number(l.px))); }} title="Use this price for a limit order" className="relative w-full grid grid-cols-3 text-[11px] font-mono py-[1px] text-left hover:bg-white/5">
-              <span className="absolute inset-y-0 right-0 bg-red-500/10" style={{ width: `${((Number(l.sz) * Number(l.px)) / maxLvl) * 100}%` }} />
-              <span className="relative" style={{ color: SHORT }}>{px(Number(l.px))}</span>
-              <span className="relative text-right text-white/80">{Number(l.sz)}</span>
-              <span className="relative text-right text-white/50">{usd(Number(l.sz) * Number(l.px), 0)}</span>
-            </button>
-          ))}
-          <div className="text-[11px] font-black text-center text-white my-1">{mid ? `${px(mid)} · spread ${bestAsk && bestBid ? (((bestAsk - bestBid) / mid) * 100).toFixed(3) : "—"}%` : "Loading book…"}</div>
-          {bids.map((l, i) => (
-            <button type="button" key={`b${i}`} onClick={() => { setKind("limit"); setLimitPx(String(Number(l.px))); }} title="Use this price for a limit order" className="relative w-full grid grid-cols-3 text-[11px] font-mono py-[1px] text-left hover:bg-white/5">
-              <span className="absolute inset-y-0 right-0 bg-emerald-500/10" style={{ width: `${((Number(l.sz) * Number(l.px)) / maxLvl) * 100}%` }} />
-              <span className="relative" style={{ color: LONG }}>{px(Number(l.px))}</span>
-              <span className="relative text-right text-white/80">{Number(l.sz)}</span>
-              <span className="relative text-right text-white/50">{usd(Number(l.sz) * Number(l.px), 0)}</span>
-            </button>
-          ))}
-        </div>
-
-        <div className="bg-[#08130e] border border-emerald-900/70 rounded-2xl p-3">
-          <p className="font-black text-white text-sm mb-2 flex items-center gap-2">
-            Recent trades <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-          </p>
-          <div className="grid grid-cols-3 text-[10px] font-bold text-emerald-200/45 mb-1">
-            <span>Price</span>
-            <span className="text-right">Size ({tk(coin)})</span>
-            <span className="text-right">Time</span>
-          </div>
-          <div className="max-h-[21rem] overflow-y-auto">
-            {trades.length ? (
-              trades.slice(0, phone ? 15 : 22).map((t) => (
-                <div key={t.tid} className="grid grid-cols-3 text-[11px] font-mono py-[1px]">
-                  <span style={{ color: t.side === "B" ? LONG : SHORT }}>{px(Number(t.px))}</span>
-                  <span className="text-right text-white/80">{Number(t.sz)}</span>
-                  <span className="text-right text-white/45">{timeAgo(t.time)}</span>
-                </div>
-              ))
-            ) : (
-              <p className="text-[11px] text-emerald-200/50">Loading trades…</p>
-            )}
-          </div>
-        </div>
-      </div>
 
       <details className="bg-[#08130e] border border-emerald-900/70 rounded-2xl p-3 group">
         <summary className="font-black text-white text-sm cursor-pointer list-none flex items-center justify-between">
@@ -1449,6 +1795,42 @@ export default function HubFutures() {
         </div>
       )}
 
+      {/* add / remove margin on an isolated position */}
+      {marginBox && (
+        <div className="fixed inset-0 z-[80] bg-black/70 flex items-end sm:items-center justify-center sm:p-4" onClick={() => !busy && setMarginBox(null)}>
+          <div className="w-full sm:max-w-sm bg-[#08130e] border border-emerald-500/40 rounded-t-2xl sm:rounded-2xl p-4 space-y-3" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between">
+              <p className="font-black text-white">{tk(marginBox.coin)}: adjust margin</p>
+              <button type="button" onClick={() => setMarginBox(null)} className="text-emerald-200/60"><X className="w-4 h-4" /></button>
+            </div>
+            <div className="grid grid-cols-2 gap-1 p-1 bg-[#040a07] rounded-xl">
+              {[[true, "Add"], [false, "Remove"]].map(([a, label]) => (
+                <button key={label} type="button" onClick={() => setMarginBox((b) => ({ ...b, add: a, amt: "" }))} className={`py-1.5 rounded-lg text-xs font-black ${marginBox.add === a ? "bg-emerald-500 text-black" : "text-emerald-100/60"}`}>
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              <Stat label="Margin now" value={usd(marginBox.margin)} />
+              <Stat label="Liq. price" value={marginBox.liq ? px(marginBox.liq) : "—"} cls="text-red-400" />
+              <Stat label={marginBox.add ? "Free to add" : "Removable"} value={marginBox.add ? usd(freeOf(marginBox.coin)) : "up to Hyperliquid's limit"} />
+            </div>
+            <div className="flex gap-1.5">
+              <input value={marginBox.amt} onChange={(e) => setMarginBox((b) => ({ ...b, amt: e.target.value.replace(/[^0-9.]/g, "") }))} inputMode="decimal" placeholder="USDC" className="flex-1 min-w-0 bg-[#040a07] border border-emerald-900/70 focus:border-emerald-400 rounded-lg px-2.5 py-2 text-sm text-white font-mono outline-none" />
+              {marginBox.add && <button type="button" onClick={() => setMarginBox((b) => ({ ...b, amt: String(Math.floor(freeOf(b.coin) * 100) / 100) }))} className="px-2 text-[11px] font-black text-emerald-300">Max</button>}
+            </div>
+            <p className="text-[10.5px] text-emerald-100/50">
+              {marginBox.add ? "More margin moves the liquidation price further away." : "Less margin brings the liquidation price closer. Hyperliquid keeps enough for the position's leverage."} No fee, no wallet popup.
+            </p>
+            <button type="button" disabled={Boolean(busy) || !(num(marginBox.amt) > 0)} onClick={saveMargin} className="w-full py-2.5 rounded-xl text-sm font-black text-black bg-emerald-500 disabled:opacity-40 inline-flex items-center justify-center gap-1.5">
+              {busy === "margin" && <Loader2 className="w-4 h-4 animate-spin" />} {marginBox.add ? "Add margin" : "Remove margin"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {calc && <FuturesCalculator market={market} coin={coin} mark={markNow} rate={rate} onClose={() => setCalc(false)} />}
+
       {/* review */}
       {review && (
         <div className="fixed inset-0 z-[80] bg-black/70 flex items-center justify-center p-4" onClick={() => !busy && setReview(null)}>
@@ -1461,11 +1843,11 @@ export default function HubFutures() {
               {[
                 ["Market", `${tk(review.coin)}-USD perpetual (Hyperliquid${review.name ? `, ${review.name}` : ""})`],
                 ["Direction", review.isLong ? "Long (profit if price rises)" : "Short (profit if price falls)"],
-                ["Order", review.kind === "market" ? "Market (fills now, max 2% from the mid price)" : `Limit at ${px(review.entry)}`],
+                ["Order", review.kind === "market" ? "Market (fills now, max 2% from the mid price)" : review.kind === "limit" ? `Limit at ${px(review.entry)}${review.postOnly ? " · post only" : ""}` : review.kind === "stopMarket" ? `Stop market: when the price ${review.stopDir || "reaches"} ${px(review.stop)}` : `Stop limit: when the price ${review.stopDir || "reaches"} ${px(review.stop)}, limit ${px(review.limit)}`],
+                ...(review.reduceOnly ? [["Reduce only", "Only shrinks or closes your position"]] : []),
                 ["Size", `${review.sizeCoin} ${tk(review.coin)} ≈ ${usd(review.notional)}${rate > 0 ? ` (${inr(review.notional, rate)})` : ""}`],
                 ["Leverage", `${review.lev}× ${review.cross ? "cross" : "isolated"}`],
-                ["Margin", usd(review.margin)],
-                [review.cross ? "Liq. price (if isolated)" : "Liquidation price", review.liq ? px(review.liq) : "—"],
+                ...(review.reduceOnly ? [] : [["Margin", usd(review.margin)], [review.cross ? "Liq. price (if isolated)" : "Liquidation price", review.liq ? px(review.liq) : "—"]]),
                 ...(review.tp ? [["Take profit", `${px(review.tp)} (${signedUsd(tpslOutcome({ isLong: review.isLong, entry: review.entry, size: review.sizeCoin, margin: review.margin, price: review.tp })?.pnl)})`]] : []),
                 ...(review.sl ? [["Stop loss", `${px(review.sl)} (${signedUsd(tpslOutcome({ isLong: review.isLong, entry: review.entry, size: review.sizeCoin, margin: review.margin, price: review.sl })?.pnl)})`]] : []),
                 ["Fees", `${usd(review.fees, 3)} (${review.feeRate.toFixed(3)}%)`],

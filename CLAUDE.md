@@ -210,6 +210,12 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   Trade history (`userFills`) tabs. ₹ uses `fx.js` (`useUsdInr`, open.er-api.com, shared with My wallet; no rate → $ only).
   Below 1280px a fixed Long/Short bar (`.fut-bar`, above the phone menu) opens the order box as a bottom sheet; `body.trade-bar-on` shrinks the AI button
   to an icon above it.
+- Exchange layout: on 1280px+ three columns (chart | order book/Trades tabs | account + order box), positions/orders below with tabs
+  Positions, Open orders, Order history (`historicalOrders`), Trade history (`userFills`), Funding (`userFunding`, 7 days). Order box: Cross/Isolated,
+  Buy/Long-Sell/Short, Market/Limit/Stop market/Stop limit (`stopWire` + `placeStopOrder`: tpsl "sl" for a buy above / sell below the mark,
+  "tp" otherwise), Post only (tif `Alo`), Reduce only, typed leverage (max = Hyperliquid's per market), `FuturesCalculator` (P&L, target, liq).
+  Isolated positions: add/remove margin (`marginAction`/`updateIsolatedMargin`, `ntli` = USDC × 1e6). Book grouping = `l2Book` `nSigFigs`.
+  Stop and margin actions were checked byte for byte against the Python SDK. The chart remounts per market + timeframe (`key`).
 - Phone EVM wallets: `walletConnect.js` (`@walletconnect/ethereum-provider`, loaded only when picked) is added to `evmWallets()` in `lifi.js` when
   `NEXT_PUBLIC_WC_PROJECT_ID` (free Reown project id, 32 hex) is set, so Futures, Options and the cross-chain box get it; `evmDisconnect` ends the session.
 - Site fee: Hyperliquid builder code, `NEXT_PUBLIC_HL_BUILDER` (fee wallet) and `NEXT_PUBLIC_HL_BUILDER_FEE` (percent, default 0.05, max 0.1).

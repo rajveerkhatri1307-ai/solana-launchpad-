@@ -146,7 +146,10 @@ export async function hlCandles(coin, interval = "15m", bars = 500) {
     .filter((k) => k.time > 0 && k.close > 0);
 }
 
-export const hlBook = (coin) => hlInfo({ type: "l2Book", coin }, 6000);
+// nSigFigs 2-5 groups the book into wider price steps (null = every price level)
+export const hlBook = (coin, nSigFigs = null) => hlInfo(nSigFigs ? { type: "l2Book", coin, nSigFigs } : { type: "l2Book", coin }, 6000);
+export const hlOrderHistory = (user) => hlInfo({ type: "historicalOrders", user }, 10000);
+export const hlFundingHistory = (user, startTime) => hlInfo({ type: "userFunding", user, startTime }, 10000);
 export const hlAccount = (user, dex = "") => hlInfo(dex ? { type: "clearinghouseState", user, dex } : { type: "clearinghouseState", user });
 export const hlOpenOrders = (user, dex = "") => hlInfo(dex ? { type: "frontendOpenOrders", user, dex } : { type: "frontendOpenOrders", user });
 export const hlSpotState = (user) => hlInfo({ type: "spotClearinghouseState", user });
@@ -461,6 +464,20 @@ export function triggerWire(market, { isBuy, size, triggerPx, tpsl }) {
   return { a: market.asset, b: isBuy, p: floatToWire(limit), s: floatToWire(sz), r: true, t: { trigger: { isMarket: true, triggerPx: floatToWire(trig), tpsl } } };
 }
 
+// Stop orders (stop market / stop limit): wake up when the mark price crosses triggerPx, then fill at market (p = worst
+// price, 10% past the trigger) or rest as a limit at limitPx. Hyperliquid names the side of the trigger: for a buy "sl"
+// fires when the price rises to it and "tp" when it falls to it; for a sell the other way round.
+export function stopWire(market, { isBuy, size, triggerPx, limitPx, isMarket, reduceOnly = false, mark }) {
+  const trig = roundPx(triggerPx, market.szDecimals);
+  const sz = roundSz(size, market.szDecimals);
+  if (!(trig > 0) || !(sz > 0)) throw new Error("The stop price or size is too small for this market.");
+  const above = trig > mark;
+  const tpsl = isBuy === above ? "sl" : "tp";
+  const p = isMarket ? roundPx(trig * (isBuy ? 1 + TPSL_SLIPPAGE : 1 - TPSL_SLIPPAGE), market.szDecimals) : roundPx(limitPx, market.szDecimals);
+  if (!(p > 0)) throw new Error("Enter a limit price for the stop limit order.");
+  return { a: market.asset, b: isBuy, p: floatToWire(p), s: floatToWire(sz), r: reduceOnly, t: { trigger: { isMarket, triggerPx: floatToWire(trig), tpsl } } };
+}
+
 // Builds the order action exactly like the SDK's order_wires_to_order_action
 export function orderAction(wires, grouping = "na", withFee = false) {
   const action = { type: "order", orders: wires, grouping };
@@ -490,6 +507,20 @@ export async function placeOrder(user, { market, isBuy, size, price, reduceOnly 
   const tpslErr = statuses.slice(1).find((x) => x?.error)?.error;
   return tpslErr ? { ...st, tpslError: plainHl(tpslErr) } : st;
 }
+
+export async function placeStopOrder(user, { market, isBuy, size, triggerPx, limitPx, isMarket, reduceOnly, withFee }) {
+  const mark = market.mark || market.mid;
+  const statuses = await sendOrders(user, [stopWire(market, { isBuy, size, triggerPx, limitPx, isMarket, reduceOnly, mark })], "na", withFee);
+  return statuses[0] || {};
+}
+
+// Add (+) or remove (−) margin on an isolated position, in USDC; key order as the SDK's update_isolated_margin
+export function marginAction(asset, usdc) {
+  const ntli = Math.round(usdc * 1e6);
+  if (!ntli) throw new Error("Enter an amount of USDC.");
+  return { type: "updateIsolatedMargin", asset, isBuy: true, ntli };
+}
+export const updateIsolatedMargin = (user, asset, usdc) => agentPost(user, marginAction(asset, usdc));
 
 // Take-profit / stop-loss on an open position ("positionTpsl"): they follow the position's size as it changes.
 export async function setPositionTpsl(user, { market, isLong, size, tp, sl, withFee }) {
