@@ -158,8 +158,8 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 
 ## Trade (top menu, section "trade")
 
-- `TradePage.js`: three tabs (Spot, Futures, Options; saved as `pr_trade_tab`, link `?trade=`), only the open one drawn. Futures has an exchange switch
-  Hyperliquid | Lighter (`pr_fut_venue_v1`, link `?venue=lighter`); each screen loads only when picked.
+- `TradePage.js`: three tabs (Spot, Futures, Options; saved as `pr_trade_tab`, link `?trade=`), only the open one drawn. Futures is Lighter only
+  (`LighterFutures.js`, loaded when opened; Hyperliquid was removed at the owner's request).
 - Spot (`TradeSpot.js`): market list (Solana coins by 24h volume and `isGenuine`, big coins by market cap, other chains; search via
   `useCoinSearch` from `HubChartLab.js`). Buy / Sell open the coin page with `tradeSide`, which switches its trade box to that side.
 - Options (`TradeOptions.js`): BTC, ETH, SOL, XRP, HYPE plus gold (XAUT), WTI oil, S&P 500, Nasdaq-100, NVDA, TSLA, GOOGL; the chain comes from Derive (`/api/derive-chain?sym=`, cached 8 s: `public/get_all_live_instruments` +
@@ -187,67 +187,9 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   premium at the signed price, max 5; sent as `extra_fee` in USDC, only with the referral code; paid every 4 weeks). Needs the Derive API
   Broker application. `extra_fee` and `referral_code` are not signed, but `max_fee` must cover the extra fee.
 
-## Futures (Hyperliquid)
-
-- Market groups (`HL_GROUPS` in `hyperliquid.js`): Crypto (main dex; its gold tokens PAXG/XAUT are listed under Gold & metals and use CoinDCX's commodity fee as their target) plus gold & metals, oil & energy, indices & ETFs, stocks and forex from the
-  HIP-3 dex `xyz` (trade.xyz). Coins are named `xyz:GOLD`; asset id = 100000 + perp_dex_index × 10000 + index (xyz = 110000+, from `perpDexs`;
-  checked against the Python SDK). Fee per market = base × deployer scale (×2 at scale 1) × 0.1 in growth mode (`feeMult`, Hyperliquid's formula).
-  `hlWalletView` reads both dexes, the spot state and `userAbstraction`: unified/portfolio accounts use one USDC balance (spot state); standard
-  accounts keep a balance per dex, moved with the wallet-signed `sendAsset` (`moveUsdc`, Move button; signature matches the SDK byte for byte).
-- Trade → Futures (`HubFutures.js`, loaded only when opened) + `hyperliquid.js`: perpetuals on Hyperliquid from the visitor's own EVM wallet
-  (EIP-6963 via `lifi.js`); the site never holds funds. Everything shown is Hyperliquid's own: markets (`metaAndAssetCtxs`), candles
-  (`candleSnapshot` + the `candle` WebSocket, polled every 10 s if blocked), order book, funding, open interest, positions and their `liquidationPx`.
-- Deposit: Arbitrum USDC transfer to Hyperliquid's bridge (min 5 USDC, test-run with `eth_estimateGas`); withdraw: `withdraw3` (Hyperliquid takes 1 USDC).
-- "Enable trading" (needs ≥$1 in the account): the wallet approves an agent key made in the browser (`pr_hl_agent_v1:<wallet>`, can trade, never
-  withdraw), which signs orders, cancels and leverage changes (L1 phantom-agent EIP-712, chainId 1337). Signing was checked against Hyperliquid's
-  official Python SDK: keep `actionHash` / `userTypedData` exactly as they are.
-- Market orders are IOC limits 2% from the mid (closing 3%, reduce-only); review screen with a risk tick; min $10 position per order (Hyperliquid's
-  `MinTradeNtl` rule, can't be lowered; the box shows it as margin = $10 ÷ leverage); leverage default 3×.
-- Take profit / stop loss: on open, the order goes with reduce-only market triggers (`placeOrder` `tp`/`sl`, grouping `normalTpsl`); on a position,
-  `setPositionTpsl` (grouping `positionTpsl`, follows the size), editing cancels only the changed trigger first. Trigger `p` = trigger ±10%
-  (`TPSL_SLIPPAGE`). A stop loss past the liquidation price (isolated) is refused. `closePositions` (Close all, one action per dex), `cancelOrders`
-  (Cancel all). Order wires (`limitWire`, `triggerWire`, `orderAction`) were checked byte for byte against the Python SDK (actions, hashes, signatures).
-- Screen: market list (search, favourites `pr_hl_fav_v1`, sort by volume/gainers/losers/OI/funding, $ and ₹), favourites strip, funding countdown
-  (hourly), order book (tap a price → limit), live trades tape (`recentTrades` + `trades` WebSocket, 5 s poll if blocked), Positions / Open orders /
-  Trade history (`userFills`) tabs. ₹ uses `fx.js` (`useUsdInr`, open.er-api.com, shared with My wallet; no rate → $ only).
-  Below 1280px a fixed Long/Short bar (`.fut-bar`, above the phone menu) opens the order box as a bottom sheet; `body.trade-bar-on` shrinks the AI button
-  to an icon above it.
-- Screen like an exchange's: open markets as tabs (`pr_hl_tabs_v1`, max 8; "Markets" opens the list), header with price, ₹, 24h %, oracle,
-  24h high/low (Hyperliquid 1h candles, `useDayRange`), volume, OI, next funding; one-tap Sell/qty/Buy above the chart (market order at best bid/ask
-  with the order box's leverage, through the same review); book view toggle (both / bids / asks). Order box: Cross/Isolated dropdown, leverage
-  popover, Long/Short, Market | Limit | Stop ▾, price −/+ ticks, size as margin (default; position = margin × leverage) / USD / coin / ₹ (live rate), 0-100% slider, "+ Add TP / SL"; account card
-  below it. Positions are a table on md+ (cards on phones); "Hide other markets" filters every bottom tab to the open market.
-- CoinDCX-style extras: book Total in $ or ₹ (tap the header; lakh/crore via `inrShort`), "Max Long/Short" (buying power) under the size,
-  account card Current value (₹ first) / Available / Locked margin / Unrealised P&L with Add (deposit) and Remove (withdraw), positions
-  table with sortable columns and an empty state, and a Transaction history tab (`hlLedger` = `userNonFundingLedgerUpdates`, 180 days,
-  read by `ledgerRow`: deposits, withdrawals, sends, spot↔perp, liquidations).
-  Under the chart: period buttons (`RANGES`: 1d = 96×15m, 7d = 168×1h, 1m = 180×4h, 3m = 90×1d, 1y = 365×1d; `AnalyzerChart`'s
-  `visibleBars` makes that many real candles fill the width) and the visitor's local clock with UTC offset (`ChartClock`).
-- Market logos (`HlLogo`): Hyperliquid's own icons `app.hyperliquid.xyz/coins/<coin>.svg` (crypto and every `xyz:` market), straight from
-  Hyperliquid, then through `/api/logo-proxy`; `kPEPE`-style markets fall back to the coin's icon, then a letter.
-- Exchange layout: on 1280px+ three columns (chart | order book/Trades tabs | account + order box), positions/orders below with tabs
-  Positions, Open orders, Order history (`historicalOrders`), Trade history (`userFills`), Funding (`userFunding`, 7 days). Order box: Cross/Isolated,
-  Buy/Long-Sell/Short, Market/Limit/Stop market/Stop limit (`stopWire` + `placeStopOrder`: tpsl "sl" for a buy above / sell below the mark,
-  "tp" otherwise), Post only (tif `Alo`), Reduce only, typed leverage (max = Hyperliquid's per market), `FuturesCalculator` (P&L, target, liq).
-  Isolated positions: add/remove margin (`marginAction`/`updateIsolatedMargin`, `ntli` = USDC × 1e6). Book grouping = `l2Book` `nSigFigs`.
-  Stop and margin actions were checked byte for byte against the Python SDK. The chart remounts per market + timeframe (`key`).
-- Phone EVM wallets: `walletConnect.js` (`@walletconnect/ethereum-provider`, loaded only when picked) is added to `evmWallets()` in `lifi.js` when
-  `NEXT_PUBLIC_WC_PROJECT_ID` (free Reown project id, 32 hex) is set, so Futures, Options and the cross-chain box get it; `evmDisconnect` ends the session.
-- Site fee: Hyperliquid builder code, `NEXT_PUBLIC_HL_BUILDER` (fee wallet) and `NEXT_PUBLIC_HL_BUILDER_FEE` (the most a trader approves, percent,
-  default 0.05, max 0.1). It is only charged when the builder account holds 100+ USDC on Hyperliquid (Hyperliquid's rule) and the visitor approved it
-  at Enable trading; otherwise orders carry no site fee. Per order the fee is `siteFeeTenths`: the trader's TOTAL (Hyperliquid's own rate for that
-  wallet × the market's `feeMult`, plus the site fee) is kept 1% under CoinDCX's futures fee with 18% GST (`CDCX`: 0.05% taker / 0.02% maker, commodity
-  0.01%; update it when CoinDCX changes), rounded down to 0.001%, never negative: where Hyperliquid alone costs more (e.g. gold) the site takes nothing.
-  Limit, Low fee and stop-limit orders use the maker target; market, stop-market, TP/SL and closes the taker one.
-- Lower fees: order type "Low fee" (`kind: "maker"`) = post-only (`Alo`) limit at the best bid (long) / ask (short), re-read when sent,
-  so it pays the maker fee (0.015% vs 0.045% at the base tier); the order box shows the saving and a market order offers "Save $x with a Low fee order".
-  Fee figures use the wallet's own Hyperliquid rates (`hlUserFees`: volume tier, staking and referral discounts) × the market's `feeMult`.
-  `NEXT_PUBLIC_HL_REFERRAL_CODE` (the owner's Hyperliquid referral code, needs $10,000 of their own volume to create): once trading is enabled,
-  a wallet with no referrer joins it (`setReferrer`, signed by the agent; `pr_hl_ref_v1:<wallet>`) for Hyperliquid's referral discount. All 15
-  order/account actions, including these, were checked byte for byte against the Python SDK.
-
 ## Futures (Lighter)
 
+- Trade → Futures = Lighter only (Hyperliquid's screen, `HubFutures.js`/`hyperliquid.js`, was removed; its builder-fee env vars are unused).
 - `LighterFutures.js` + `lighter.js`: perpetuals on Lighter (zk-rollup on Ethereum, API `mainnet.zklighter.elliot.ai`, CORS open) from the visitor's own
   EVM wallet. **Free**: Lighter Standard accounts pay 0% maker / 0% taker and the site adds NO fee (every order's integrator fields are 0; the owner
   asked to keep Lighter free for now). Market orders on Standard accounts wait ~300 ms (Lighter's rule; shown in the box).
@@ -268,8 +210,18 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   mode (`setLeverage`, sent before an order when the market's setting differs), isolated margin add/remove. After a market order `orderOutcome`
   reads the real result (`statusText` explains Lighter's cancel reasons). Review screen with a risk tick; min order = Lighter's `min_base_amount`
   and `min_quote_amount` ($10 position value).
+- Screen like an exchange's: open markets as tabs (`pr_lt_tabs_v1`), header (mark, ₹, 24h, index, high/low, volume, OI, funding countdown),
+  one-tap Sell / margin / Buy bar above the chart (market order through the same review), timeframes plus periods (`RANGES`, `visibleBars`) and
+  the local clock, order book (cumulative depth, both/bids/asks view, Total in $ or ₹ via `inrShort`, buy/sell balance, tap a price → limit),
+  trades tape; order box: Cross/Isolated dropdown, leverage popover (presets, slider, ± ), price −/+ one tick, size as margin $/USD/coin/₹ with a
+  0-100% slider, Max Long/Short, TP/SL with % chips and P&L, calculator (`FuturesCalculator`); account card (Current value ₹ first, Available,
+  Locked margin, Unrealised P&L, Add funds/Withdraw); bottom tabs Positions (sortable table on md+, cards on phones, Close all), Open orders,
+  Order history, Trade history, Funding, Deposits & withdrawals (`ltTransfers`: `deposit/history` + `withdraw/history`, auth token).
+  Below 1280px the `.fut-bar` Long/Short bar opens the order box as a bottom sheet (`body.trade-bar-on`).
 - All 19 order/account transactions (and the API-key message) were checked field by field against Lighter's official Python SDK
   (`lighter-sdk` 1.3.2): keep `orderArgs`, `tpslChild`, `setLeverage` (`Math.floor(10000 / leverage)`) and the order/cancel index handling as they are.
+- Phone EVM wallets: `walletConnect.js` (`@walletconnect/ethereum-provider`, loaded only when picked) is added to `evmWallets()` in `lifi.js` when
+  `NEXT_PUBLIC_WC_PROJECT_ID` (free Reown project id, 32 hex) is set, so Futures (Lighter), Options and the cross-chain box get it; `evmDisconnect` ends the session.
 
 ## King of the Hill
 

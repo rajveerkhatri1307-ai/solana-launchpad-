@@ -552,6 +552,25 @@ export async function ltOrderHistory(l1, ai, limit = 100) {
   return j.orders || [];
 }
 
+// Deposits and withdrawals of the account, newest first: { kind, id, amount, time (ms), status, type }
+export async function ltTransfers(l1, ai) {
+  const tok = await authToken(l1);
+  const h = { headers: { Authorization: tok } };
+  const [d, w] = await Promise.all([
+    getJson(`/api/v1/deposit/history?account_index=${ai}&l1_address=${l1}&filter=all`, h).catch(() => null),
+    getJson(`/api/v1/withdraw/history?account_index=${ai}&filter=all`, h).catch(() => null),
+  ]);
+  if (!d && !w) throw new Error("Lighter isn't answering right now.");
+  const ms = (t) => {
+    const n = Number(t) || 0;
+    return n < 1e12 ? n * 1000 : n;
+  };
+  return [
+    ...((d && d.deposits) || []).map((x) => ({ kind: "deposit", id: "d" + x.id, amount: Number(x.amount), time: ms(x.timestamp), status: x.status })),
+    ...((w && w.withdraws) || []).map((x) => ({ kind: "withdraw", id: "w" + x.id, amount: Number(x.amount), time: ms(x.timestamp), status: x.status, type: x.type })),
+  ].sort((a, b) => b.time - a.time);
+}
+
 // ---- orders (integrator account/fees always 0: no site fee) ----
 const ORDER = { LIMIT: 0, MARKET: 1, SL: 2, SL_LIMIT: 3, TP: 4, TP_LIMIT: 5 };
 const TIF = { IOC: 0, GTT: 1, POST: 2 };

@@ -10,7 +10,7 @@ export const WC_PROJECT_ID = (process.env.NEXT_PUBLIC_WC_PROJECT_ID || "").trim(
 export const WC_ON = /^[0-9a-f]{32}$/i.test(WC_PROJECT_ID);
 export const WC_NAME = "WalletConnect";
 
-// Arbitrum first (Hyperliquid deposits), Ethereum (Derive), then the chains the cross-chain box trades on
+// Arbitrum first (Lighter deposits), Ethereum (Derive), then the chains the cross-chain box trades on
 const CHAINS = [42161, 1, 8453, 56, 137, 10, 43114];
 const METHODS = [
   "eth_sendTransaction",
