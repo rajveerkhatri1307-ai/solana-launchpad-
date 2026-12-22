@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Search, Loader2, ShieldCheck } from "lucide-react";
 import { coinChain } from "./chains";
 import CoinTable from "./CoinTable";
@@ -108,8 +108,53 @@ function figures(raw) {
     if (own > 0) tx = c.txns.h24;
     else if (j?.stats24h && num(j.stats24h.numBuys) + num(j.stats24h.numSells) > 0) tx = { buys: num(j.stats24h.numBuys), sells: num(j.stats24h.numSells) };
     else return null;
-  } else if (!(c.cex?.supply > 0)) return null; // exchange coins: Supply column
+  } else {
+    if (!(c.cex?.supply > 0)) return null; // exchange coins: Supply column
+    const t = CEX_AGES.get(raw.baseToken?.address);
+    if (!(t > 0)) return null; // launch date not known (yet): no blank Age cell
+    return { c, price, h1, h24, vol, mcap, age: t, liq, tx };
+  }
   return { c, price, h1, h24, vol, mcap, age, liq, tx };
+}
+
+// Exchange coins' real launch dates (/api/coin-ages: CoinPaprika, CoinGecko, first trade day). 0 = no
+// source publishes one: such a coin isn't listed in Spot (its Age cell would be blank).
+const CEX_AGES = (globalThis.__ccSpotAges ||= new Map());
+function useCexAges(coins) {
+  const [v, setV] = useState(0);
+  const key = coins
+    .filter((c) => !coinChain(c) && !CEX_AGES.has(c.baseToken.address))
+    .slice(0, 120)
+    .map((c) => `${c.baseToken.address}|${c.baseToken.symbol || ""}|${c.baseToken.name || ""}`)
+    .join(",");
+  useEffect(() => {
+    if (!key) return undefined;
+    let dead = false, timer = 0;
+    const ask = () => {
+      const list = key.split(",").map((x) => {
+        const [id, symbol, name] = x.split("|");
+        return { id, symbol, name };
+      }).filter((c) => !CEX_AGES.has(c.id));
+      if (!list.length) return;
+      fetch("/api/coin-ages", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ coins: list }) })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (dead || !d) return;
+          for (const [id, t] of Object.entries(d.ages || {})) CEX_AGES.set(id, Number(t) > 0 ? Number(t) : 0);
+          setV((n) => n + 1);
+          if (d.pending > 0) timer = setTimeout(ask, 6000);
+        })
+        .catch(() => {
+          if (!dead) timer = setTimeout(ask, 20000);
+        });
+    };
+    ask();
+    return () => {
+      dead = true;
+      clearTimeout(timer);
+    };
+  }, [key]);
+  return v;
 }
 
 // The row the Market table draws: the coin with the verified figures filled in. A change over a shorter
@@ -172,6 +217,7 @@ export default function TradeSpot({ coins = [], onChart, watchlist = [], onToggl
     return out;
   }, [cands]);
   const statsV = useSpotStats(askMints);
+  const agesV = useCexAges(cands);
 
   const list = useMemo(() => {
     const rows = [];
@@ -200,7 +246,7 @@ export default function TradeSpot({ coins = [], onChart, watchlist = [], onToggl
     }[filter];
     return rows.sort(by);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cands, filter, q, statsV, quotesV]);
+  }, [cands, filter, q, statsV, quotesV, agesV]);
 
   const rows = useMemo(() => list.slice(0, q.trim() ? 60 : CAT_MAX).map(toRow), [list, q]);
 
