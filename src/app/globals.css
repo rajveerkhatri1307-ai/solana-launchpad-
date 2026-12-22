@@ -199,6 +199,7 @@ html.light .hero-glint { mix-blend-mode: normal; background: linear-gradient(90d
   .ctm th[data-col="liq"] { width: 96px !important; }
   .ctm th[data-col="tx"] { width: 92px !important; }
   .ctm th[data-col="btn"] { width: 92px !important; }
+  .ctm th[data-col="trade"] { width: 132px !important; }
   .ctm .ctm-c1, .ctm .ctm-c2 { position: sticky; z-index: 2; background: #08130e; }
   .ctm thead .ctm-c1, .ctm thead .ctm-c2 { background: #050d0a; z-index: 3; }
   .ctm .ctm-c1 { left: 0; padding-left: 6px !important; padding-right: 0 !important; }

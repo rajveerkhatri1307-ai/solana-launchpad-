@@ -363,7 +363,7 @@ export default function HomePage() {
           />
         )}
 
-        {section === "trade" && <TradePage allCoins={safeCoins} onChart={setChartCoin} />}
+        {section === "trade" && <TradePage allCoins={safeCoins} onChart={setChartCoin} watchlist={watchlist} onToggleWatch={toggleWatch} />}
 
         {(section === "tools" || section === "calculators") && <ToolsTab initialCat={section === "calculators" ? "sims" : "onchain"} />}
         {(section === "portfolio" || section === "pool") && (

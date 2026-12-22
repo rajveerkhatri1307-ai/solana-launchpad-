@@ -17,7 +17,7 @@ const TABS = [
 ];
 const KEY = "pr_trade_tab";
 
-export default function TradePage({ allCoins = [], onChart }) {
+export default function TradePage({ allCoins = [], onChart, watchlist = [], onToggleWatch }) {
   const [tab, setTabState] = useState("spot");
   useEffect(() => {
     try {
@@ -57,7 +57,7 @@ export default function TradePage({ allCoins = [], onChart }) {
           );
         })}
       </div>
-      {tab === "spot" && <TradeSpot coins={allCoins} onChart={onChart} />}
+      {tab === "spot" && <TradeSpot coins={allCoins} onChart={onChart} watchlist={watchlist} onToggleWatch={onToggleWatch} />}
       {tab === "futures" && <LighterFutures />}
       {tab === "options" && <TradeOptions />}
     </div>

@@ -457,7 +457,14 @@ function compactNum(n) {
   return v.toLocaleString("en-US", { maximumFractionDigits: 2 });
 }
 
-const CoinRow = memo(function CoinRow({ c, idx, show1h, show24 = true, cexCols = false, isWatched, isCopied, createdAt, sparkBase, formatMoney, onChart, onToggleWatch, onCopy, sparkW = 220, sparkH = 58 }) {
+// A coin younger than the column's window shows its real change over the shorter window it has lived (Spot)
+const WinTag = ({ w, full }) => (
+  <span title={`This coin is younger than ${full}, so this is its real change over the last ${w}`} className="ml-1 px-1 rounded bg-white/10 text-[10px] font-bold text-white/60 align-middle">
+    {w}
+  </span>
+);
+
+const CoinRow = memo(function CoinRow({ c, idx, show1h, show24 = true, cexCols = false, trade = false, isWatched, isCopied, createdAt, sparkBase, formatMoney, onChart, onToggleWatch, onCopy, sparkW = 220, sparkH = 58 }) {
   const handleCopyCa = onCopy;
   const addr = c.baseToken?.address || String(idx);
   const price = Number(c.priceUsd || 0);
@@ -637,6 +644,7 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, show24 = true, cexCols =
         <td className={`py-2.5 px-3 text-left font-medium whitespace-nowrap overflow-hidden text-ellipsis ${show24 ? "hidden md:table-cell " : ""}${h1 >= 0 ? "text-emerald-400" : "text-red-400"}`}>
           {hasLiveStats && h1Known ? (
             // flashes with each live price tick, like the 24h change
+            <>
             <span
               className={`py-0.5 rounded transition-colors duration-200 ${
                 flashDir === "up" ? "bg-emerald-500 text-black" : flashDir === "down" ? "bg-red-500 text-white" : ""
@@ -644,6 +652,8 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, show24 = true, cexCols =
             >
               {`${h1 >= 0 ? "+" : ""}${h1.toLocaleString("en-US", Math.abs(h1) >= 100 ? { minimumFractionDigits: 1, maximumFractionDigits: 1 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`}
             </span>
+            {c.pcWin?.h1 && <WinTag w={c.pcWin.h1} full="1h" />}
+            </>
           ) : (
             "—"
           )}
@@ -654,6 +664,7 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, show24 = true, cexCols =
       {show24 && (
       <td className="py-2.5 px-2 xl:px-3 text-left font-medium whitespace-nowrap overflow-hidden text-ellipsis">
         {hasLiveStats && h24Known ? (
+          <>
           <span
             title={h24 >= 1000 ? `${h24.toLocaleString("en-US", { maximumFractionDigits: 1 })}% in 24h (×${(1 + h24 / 100).toLocaleString("en-US", { maximumFractionDigits: 1 })})` : undefined}
             className={`py-0.5 rounded transition-colors duration-200 ${
@@ -668,6 +679,8 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, show24 = true, cexCols =
           >
             {`${up24 ? "+" : ""}${h24.toLocaleString("en-US", Math.abs(h24) >= 100 ? { minimumFractionDigits: 1, maximumFractionDigits: 1 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`}
           </span>
+          {c.pcWin?.h24 && <WinTag w={c.pcWin.h24} full="24h" />}
+          </>
         ) : (
           <span className="text-emerald-200/30">—</span>
         )}
@@ -735,6 +748,18 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, show24 = true, cexCols =
       </>
       )}
 
+      {trade ? (
+      <td className="py-2.5 pl-2 pr-3 text-right">
+        <div className="inline-flex items-center gap-1.5">
+          <button type="button" onClick={(e) => { e.stopPropagation(); if (onChart) onChart({ ...c, tradeSide: "buy" }); }} className="px-3 py-1.5 rounded-lg text-[12px] font-black text-white" style={{ background: "#16c784" }}>
+            Buy
+          </button>
+          <button type="button" onClick={(e) => { e.stopPropagation(); if (onChart) onChart({ ...c, tradeSide: "sell" }); }} className="px-3 py-1.5 rounded-lg text-[12px] font-black text-white" style={{ background: "#ea3943" }}>
+            Sell
+          </button>
+        </div>
+      </td>
+      ) : (
       <td className="py-2.5 pl-2 pr-4 text-right hidden sm:table-cell">
         <div className="inline-flex items-center gap-1.5">
           <button
@@ -759,6 +784,7 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, show24 = true, cexCols =
           </button>
         </div>
       </td>
+      )}
     </tr>
   );
 });
@@ -772,6 +798,7 @@ export default function CoinTable({
   show1h = false,
   show24 = true,
   cexCols = false,
+  trade = false, // Spot: Buy / Sell buttons instead of the copy and chart buttons
 }) {
   const watchSet = new Set(watchlist);
   const [copiedAddr, setCopiedAddr] = useState("");
@@ -1156,7 +1183,7 @@ export default function CoinTable({
               <th data-col="vol" className="py-2.5 px-3 font-medium hidden lg:table-cell w-[8%]">Volume 24h</th>
               <th data-col="liq" className="py-2.5 px-3 font-medium hidden xl:table-cell w-[8.5%]">{cexCols ? <span title="Coins in circulation (CoinGecko)">Supply</span> : "Liquidity"}</th>
               <th data-col="tx" className="py-2.5 px-3 font-medium hidden lg:table-cell w-[7.5%]">{cexCols ? <span title="How far the price is below its all-time high (CoinGecko)">From ATH</span> : "Trades 24h"}</th>
-              <th data-col="btn" className="py-3 pl-2 pr-4 font-medium text-right hidden sm:table-cell w-[92px]">Chart</th>
+              {trade ? <th data-col="trade" className="py-3 pl-2 pr-3 font-medium text-right w-[140px]">Trade</th> : <th data-col="btn" className="py-3 pl-2 pr-4 font-medium text-right hidden sm:table-cell w-[92px]">Chart</th>}
             </tr>
           </thead>
           <tbody ref={tbodyRef} className="divide-y divide-emerald-950/70">
@@ -1176,6 +1203,7 @@ export default function CoinTable({
                   show1h={show1h}
                   show24={show24}
                   cexCols={cexCols}
+                  trade={trade}
                   isWatched={watchSet.has(addr)}
                   isCopied={copiedAddr === addr}
                   createdAt={c.createdAt || resolvedAges[addr] || RESOLVED_AGES_CACHE.get(addr) || (resolvedAges[addr] === 0 || RESOLVED_AGES_CACHE.get(addr) === 0 ? 0 : null)}

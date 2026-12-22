@@ -1,24 +1,29 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Search, Loader2, ShieldCheck } from "lucide-react";
-import TokenLogo from "./TokenLogo";
-import { formatExactPrice } from "./chartHelpers";
-import { coinChain, chainLabel, gtNetworkOf } from "./chains";
-import { InteractiveMiniSparkline } from "./CoinTable";
-import { storedSparks, rememberSparks } from "./sparkStore";
-import { queueBrowserSparks } from "./browserSparklines";
+import { coinChain } from "./chains";
+import CoinTable from "./CoinTable";
 import { isGenuine } from "./coinQuality";
 import { useCoinSearch } from "./HubChartLab";
 import { withLiveQuote, useLiveQuotesVersion } from "./liveQuotes";
 import { jupStats, jupChange, jupVolume24, jupBorn, useSpotStats } from "./spotStats";
 
-// Spot trading: an exchange-style market list. Buy / Sell open the coin's own page (real chart, the
+const fmtMoney = (n) => {
+  const v = Number(n || 0);
+  if (!v) return "$0";
+  if (v >= 1e12) return "$" + (v / 1e12).toFixed(2) + "T";
+  if (v >= 1e9) return "$" + (v / 1e9).toFixed(2) + "B";
+  if (v >= 1e6) return "$" + (v / 1e6).toFixed(2) + "M";
+  if (v >= 1e3) return "$" + (v / 1e3).toFixed(1) + "K";
+  return "$" + (v >= 10 ? v.toFixed(0) : v.toFixed(2));
+};
+
+// Spot trading: the Market page's own table (CoinTable, with Change 1h and Change 24h, real 24h lines,
+// ATH bar, age, liquidity, trades) with Buy / Sell buttons. Buy / Sell open the coin's own page (real chart, the
 // Jupiter or cross-chain trade box) already switched to that side. Figures are the coin list's own (with the table's live price), else Jupiter's own record
 // of the coin (spotStats.js); a row missing any figure isn't shown, so the list never has a blank cell.
-const LONG = "#16c784", SHORT = "#ea3943";
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
-const usd = (n) => (n >= 1e9 ? `$${(n / 1e9).toFixed(2)}B` : n >= 1e6 ? `$${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `$${(n / 1e3).toFixed(1)}K` : n >= 10 ? `$${n.toFixed(0)}` : `$${n.toFixed(2)}`);
 const STABLE = /^(USD|EUR|DAI|FDUSD|TUSD|PYUSD|BUSD|USDE)/i;
 // Leave out dollar stablecoins (price pinned near $1) and wash-traded or collapsed coins
 // (24h volume over 50× the market cap, or down 95%+), which nobody should be pointed at
@@ -27,10 +32,6 @@ const tradeable = (c) => {
   if (STABLE.test(c.baseToken?.symbol || "") || (p > 0.97 && p < 1.03 && Math.abs(chg || 0) < 1)) return false;
   if (!(mc > 0) || vol > mc * 50) return false;
   return !(Number.isFinite(chg) && chg <= -95);
-};
-const ageText = (t) => {
-  const m = Math.max(0, (Date.now() - t) / 60000);
-  return m < 60 ? `${Math.floor(m)}m` : m < 1440 ? `${Math.floor(m / 60)}h` : m < 525600 ? `${Math.floor(m / 1440)}d` : `${Math.floor(m / 525600)}y`;
 };
 const keyOf = (c) => `${coinChain(c) || "cex"}:${c?.baseToken?.address || ""}`;
 // Categories like the home market table. Every list holds only coins that passed the safety check
@@ -97,89 +98,35 @@ function figures(raw) {
   const vol = num(c.volume?.h24) || jupVolume24(j);
   const mcap = mcapOf(c) || num(j?.mcap);
   if (!(price > 0) || !h1 || !h24 || !(vol > 0) || !(mcap > 0)) return null;
-  return { c, price, h1, h24, vol, mcap, age };
+  let liq = 0, tx = null;
+  if (ch) {
+    // the table's Age, Liquidity and Trades 24h columns: the list's own figures, else Jupiter's
+    if (!age) return null;
+    liq = num(c.liquidity?.usd) || num(j?.liquidity);
+    if (!(liq > 0) && !c.onCurve && c.dexId !== "pumpfun") return null;
+    const own = c.txns?.h24 ? num(c.txns.h24.buys) + num(c.txns.h24.sells) : 0;
+    if (own > 0) tx = c.txns.h24;
+    else if (j?.stats24h && num(j.stats24h.numBuys) + num(j.stats24h.numSells) > 0) tx = { buys: num(j.stats24h.numBuys), sells: num(j.stats24h.numSells) };
+    else return null;
+  } else if (!(c.cex?.supply > 0)) return null; // exchange coins: Supply column
+  return { c, price, h1, h24, vol, mcap, age, liq, tx };
 }
 
-const Pct = ({ x, full }) => (
-  <span title={x.w !== full ? `This coin is younger than ${full}, so this is its real change over the last ${x.w}` : undefined}>
-    <span className={`font-black ${x.v >= 0 ? "text-emerald-400" : "text-red-400"}`}>
-      {x.v >= 0 ? "+" : ""}
-      {Math.abs(x.v) >= 1000 ? Math.round(x.v).toLocaleString("en-US") : x.v.toFixed(2)}%
-    </span>
-    {x.w !== full && <span className="ml-1 px-1 rounded bg-white/10 text-[9.5px] font-bold text-white/60">{x.w}</span>}
-  </span>
-);
+// The row the Market table draws: the coin with the verified figures filled in. A change over a shorter
+// window than the column's (young coins) carries its window, shown as a tag.
+const toRow = (f) => ({
+  ...f.c,
+  priceUsd: f.price,
+  priceChange: { ...f.c.priceChange, h1: f.h1.v, h24: f.h24.v },
+  pcWin: { h1: f.h1.w !== "1h" ? f.h1.w : null, h24: f.h24.w !== "24h" ? f.h24.w : null },
+  volume: { ...f.c.volume, h24: f.vol },
+  marketCap: f.mcap,
+  liquidity: f.liq > 0 ? { ...f.c.liquidity, usd: f.liq } : f.c.liquidity,
+  txns: f.tx ? { ...f.c.txns, h24: f.tx } : f.c.txns,
+  createdAt: f.c.createdAt || (f.age ? f.age : undefined),
+});
 
-// Real 24h lines for the rows on screen: the server's shared line cache (recorded prices, pump.fun
-// trades, GeckoTerminal 5m candles, Binance for exchange coins), the same lines the market table draws;
-// other-chain coins from GeckoTerminal in this browser. Lines saved in this browser show at once and
-// the fresh ones replace them. A coin with no real line yet shows a loading bar, never a made-up one.
-function useSpotSparks(rows) {
-  const [sparks, setSparks] = useState(() => storedSparks());
-  const have = React.useRef(sparks);
-  have.current = sparks;
-  const key = rows.map((f) => keyOf(f.c)).join(",");
-  useEffect(() => {
-    if (!key) return undefined;
-    let dead = false;
-    const server = [], other = [];
-    for (const f of rows) {
-      const c = f.c, ch = coinChain(c), addr = c.baseToken.address;
-      if (!ch || ch === "solana") server.push({ addr, sym: c.baseToken.symbol || "", pair: c.pairAddress || "", sol: ch === "solana" });
-      else if (gtNetworkOf(ch)) other.push({ addr, pair: c.pairAddress || "", net: gtNetworkOf(ch) });
-    }
-    const missing = (addr) => !(have.current[addr]?.length >= 2);
-    const fromBrowser = (list) =>
-      queueBrowserSparks(list, (addr) => !dead && missing(addr), (addr, pts) => {
-        if (dead || !Array.isArray(pts) || pts.length < 2) return;
-        setSparks((p) => ({ ...p, [addr]: pts }));
-        rememberSparks({ [addr]: pts });
-      });
-    let round = 0;
-    const load = async () => {
-      round++;
-      try {
-        if (server.length) {
-          const r = await fetch("/api/sparklines", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items: server.map(({ sol, ...x }) => x) }) });
-          const j = r.ok ? await r.json() : null;
-          if (!dead && j?.sparks) {
-            setSparks((p) => ({ ...p, ...j.sparks }));
-            rememberSparks(j.sparks);
-            Object.assign(have.current, j.sparks);
-          }
-        }
-      } catch {}
-      // Solana coins the server has no line for yet (brand-new ones): the coin's own pool candles
-      // from GeckoTerminal, read by this browser, like the market table does
-      if (!dead && round >= 2) fromBrowser(server.filter((x) => x.sol && missing(x.addr)).map((x) => ({ addr: x.addr, pair: x.pair, net: "solana" })));
-    };
-    load();
-    if (other.length) fromBrowser(other);
-    // the server fills lines it didn't have in the background: ask again soon, then every minute
-    const t1 = setTimeout(load, 6000);
-    const t2 = setTimeout(load, 15000);
-    const id = setInterval(load, 60000);
-    return () => {
-      dead = true;
-      clearTimeout(t1);
-      clearTimeout(t2);
-      clearInterval(id);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
-  return sparks;
-}
-
-const DAY_S = 86400;
-function SpotSpark({ pts }) {
-  // only the coin's own recorded points from the last 24h
-  const now = Date.now() / 1000;
-  const day = Array.isArray(pts) ? pts.filter((p) => Array.isArray(p) && p[0] >= now - DAY_S && Number(p[1]) > 0) : [];
-  if (day.length < 2) return <div className="w-[110px] h-[34px] rounded bg-emerald-950/40 spark-shimmer" title="Loading the real 24h line" />;
-  return <InteractiveMiniSparkline w={110} h={34} points={day.map((p) => p[1])} times={day.map((p) => p[0])} up={day.at(-1)[1] >= day[0][1]} />;
-}
-
-export default function TradeSpot({ coins = [], onChart }) {
+export default function TradeSpot({ coins = [], onChart, watchlist = [], onToggleWatch }) {
   const [filter, setFilter] = useState(() => {
     try {
       const v = localStorage.getItem("pr_spot_cat_v1");
@@ -255,9 +202,7 @@ export default function TradeSpot({ coins = [], onChart }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cands, filter, q, statsV, quotesV]);
 
-  const open = (c, side) => onChart?.({ ...c, tradeSide: side });
-  const onScreen = useMemo(() => list.slice(0, q.trim() ? 60 : CAT_MAX), [list, q]);
-  const sparks = useSpotSparks(onScreen);
+  const rows = useMemo(() => list.slice(0, q.trim() ? 60 : CAT_MAX).map(toRow), [list, q]);
 
   return (
     <div className="space-y-3">
@@ -300,62 +245,10 @@ export default function TradeSpot({ coins = [], onChart }) {
         </span>
       </div>
 
-      <div className="bg-[#08130e] border border-emerald-900/70 rounded-2xl overflow-x-auto">
-        <table className="w-full text-[12px] min-w-[760px]">
-          <thead>
-            <tr className="text-left text-[10px] uppercase tracking-wide text-emerald-200/50 border-b border-emerald-950">
-              <th className="py-2.5 pl-3">Coin</th>
-              <th>Price</th>
-              <th>{filter === "new" && !q.trim() ? "Age" : "1h"}</th>
-              <th>24h</th>
-              <th className="hidden sm:table-cell">Volume 24h</th>
-              <th className="hidden sm:table-cell">Market cap</th>
-              <th>Last 24h</th>
-              <th className="text-right pr-3">Trade</th>
-            </tr>
-          </thead>
-          <tbody>
-            {onScreen.map((f) => {
-              const c = f.c;
-              const b = c.baseToken || {};
-              const ch = coinChain(c);
-              return (
-                <tr key={keyOf(c)} className="border-b border-emerald-950/70 hover:bg-emerald-500/5 cursor-pointer" onClick={() => open(c, "buy")}>
-                  <td className="py-2 pl-3">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <TokenLogo src={c.info?.imageUrl} mint={b.address} symbol={b.symbol} sizeClass="w-8 h-8 rounded-lg text-[10px] shrink-0" />
-                      <div className="min-w-0">
-                        <p className="font-black text-white truncate max-w-[180px]">{b.symbol || "?"}</p>
-                        <p className="text-[10.5px] text-emerald-200/45 truncate max-w-[180px]">
-                          {b.name || ""}
-                          {ch && ch !== "solana" ? ` · ${chainLabel(ch)}` : ""}
-                        </p>
-                      </div>
-                    </div>
-                  </td>
-                  <td className="font-mono text-white">{formatExactPrice(f.price)}</td>
-                  {filter === "new" && !q.trim() ? <td className="text-white/80">{ageText(f.age)}</td> : <td><Pct x={f.h1} full="1h" /></td>}
-                  <td><Pct x={f.h24} full="24h" /></td>
-                  <td className="hidden sm:table-cell text-white/80">{usd(f.vol)}</td>
-                  <td className="hidden sm:table-cell text-white/80">{usd(f.mcap)}</td>
-                  <td className="py-1.5 pr-2">
-                    <SpotSpark pts={sparks[f.c.baseToken.address]} />
-                  </td>
-                  <td className="pr-3">
-                    <div className="flex justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
-                      <button type="button" onClick={() => open(c, "buy")} className="px-3 py-1.5 rounded-lg text-[11px] font-black text-white" style={{ background: LONG }}>
-                        Buy
-                      </button>
-                      <button type="button" onClick={() => open(c, "sell")} className="px-3 py-1.5 rounded-lg text-[11px] font-black text-white" style={{ background: SHORT }}>
-                        Sell
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+      <div>
+        {rows.length > 0 && (
+          <CoinTable list={rows} formatMoney={fmtMoney} onChart={onChart} watchlist={watchlist} onToggleWatch={onToggleWatch} show1h show24 cexCols={!q.trim() && filter === "big"} trade />
+        )}
         {!list.length && <p className="text-xs text-emerald-200/50 p-4">{q.trim() ? (busy || cands.length ? "Searching…" : "No coin found (coins that fail the safety check or have no verified figures yet aren't shown).") : filter === "chains" ? "Search above for any coin on Ethereum, Base, BNB Chain and more: coins with $50K+ liquidity and a pool at least 3 days old are shown." : "Loading coins…"}</p>}
         {!q.trim() && list.length > 0 && (
           <p className="px-3 py-2.5 text-[11px] text-emerald-200/50 border-t border-emerald-950">
