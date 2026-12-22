@@ -25,6 +25,49 @@ const num = (v) => Number(String(v || "").replace(/,/g, "")) || 0;
 const WALLET_KEY = "pr_hl_wallet_v1";
 const FAV_KEY = "pr_hl_fav_v1";
 const tk = (c) => String(c || "").replace(/^[^:]+:/, ""); // "xyz:GOLD" → "GOLD"
+
+// Market icons are Hyperliquid's own (app.hyperliquid.xyz/coins/<coin>.svg covers crypto, gold, oil, stocks, indices and forex).
+// Tried straight from Hyperliquid, then through our logo proxy; "kPEPE"-style markets (1,000 units) use the coin's icon; else a letter.
+const HL_ICON = "https://app.hyperliquid.xyz/coins/";
+const LOGO_DEAD = new Set();
+function hlLogoUrls(coin) {
+  const names = [coin];
+  if (/^k[A-Z]/.test(coin)) names.push(coin.slice(1));
+  const out = [];
+  for (const n of names) {
+    const u = `${HL_ICON}${encodeURIComponent(n).replace(/%3A/g, ":")}.svg`;
+    out.push(u, `/api/logo-proxy?url=${encodeURIComponent(u)}`);
+  }
+  return out.filter((u) => !LOGO_DEAD.has(u));
+}
+function HlLogo({ coin, size = 20 }) {
+  const urls = useMemo(() => hlLogoUrls(String(coin || "")), [coin]);
+  const [i, setI] = useState(0);
+  useEffect(() => setI(0), [coin]);
+  const style = { width: size, height: size };
+  if (i >= urls.length) {
+    return (
+      <span style={{ ...style, fontSize: Math.round(size * 0.45) }} className="shrink-0 inline-grid place-items-center rounded-full bg-emerald-500/15 text-emerald-200 font-black">
+        {tk(coin).replace(/^k(?=[A-Z])/, "").slice(0, 1)}
+      </span>
+    );
+  }
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={urls[i]}
+      alt=""
+      loading="lazy"
+      decoding="async"
+      style={style}
+      className="shrink-0 rounded-full object-cover bg-white/5"
+      onError={() => {
+        LOGO_DEAD.add(urls[i]);
+        setI((n) => n + 1);
+      }}
+    />
+  );
+}
 const GROUP_FIRST = { crypto: "BTC", metals: "xyz:GOLD", energy: "xyz:CL", indices: "xyz:SP500" }; // otherwise the busiest
 const POOL_LABEL = { "": "Crypto", [XYZ_DEX]: "Gold & stocks", spot: "Spot" };
 const SORTS = [
@@ -334,10 +377,15 @@ function MarketPicker({ markets, coin, onPick, favs, toggleFav, onClose, rate })
               <Star className={`w-3.5 h-3.5 ${favs.includes(m.coin) ? "text-amber-300 fill-amber-300" : "text-emerald-200/30"}`} />
             </button>
             <button type="button" onClick={() => onPick(m)} className="text-left min-w-0">
-              <span className="font-black text-white">
-                {m.ticker} <span className="text-emerald-200/45 font-bold">{m.maxLeverage}×</span>
+              <span className="flex items-center gap-2 min-w-0">
+                <HlLogo coin={m.coin} size={22} />
+                <span className="min-w-0">
+                  <span className="font-black text-white">
+                    {m.ticker} <span className="text-emerald-200/45 font-bold">{m.maxLeverage}×</span>
+                  </span>
+                  {m.name ? <span className="block text-[10px] font-bold text-emerald-200/45 truncate">{m.name}</span> : null}
+                </span>
               </span>
-              {m.name ? <span className="block text-[10px] font-bold text-emerald-200/45 truncate">{m.name}</span> : null}
             </button>
             <button type="button" onClick={() => onPick(m)} className="text-right font-mono text-white/85">
               {px(m.mark)}
@@ -1168,7 +1216,8 @@ export default function HubFutures() {
           const m = markets.find((x) => x.coin === c);
           return (
             <div key={c} className={`shrink-0 flex items-center border-r border-emerald-900/70 ${c === coin ? "bg-emerald-500/10" : ""}`}>
-              <button type="button" onClick={() => m && pickMarket(m)} className={`pl-3 pr-1.5 py-2 text-xs font-black ${c === coin ? "text-white" : "text-emerald-100/60 hover:text-white"}`}>
+              <button type="button" onClick={() => m && pickMarket(m)} className={`inline-flex items-center gap-1.5 pl-3 pr-1.5 py-2 text-xs font-black ${c === coin ? "text-white" : "text-emerald-100/60 hover:text-white"}`}>
+                <HlLogo coin={c} size={16} />
                 {tk(c)}-USD <span className={`font-mono ${m?.chg24 >= 0 ? "text-emerald-400" : "text-red-400"}`}>{m ? px(m.mark) : ""}</span>
               </button>
               {openTabs.length > 1 && (
@@ -1195,6 +1244,7 @@ export default function HubFutures() {
           <button type="button" onClick={() => toggleFav(coin)} title={favs.includes(coin) ? "Remove from favourites" : "Add to favourites"}>
             <Star className={`w-5 h-5 ${favs.includes(coin) ? "text-amber-300 fill-amber-300" : "text-emerald-200/40"}`} />
           </button>
+          <HlLogo coin={coin} size={32} />
           <button type="button" data-group-tab="" onClick={() => setPick((v) => !v)} className="text-left">
             <span className="block font-black text-white text-lg leading-tight">{tk(coin)}-USD</span>
             <span className="block text-[10px] font-bold text-emerald-200/50">{market?.name ? `${market.name} · ` : ""}Perpetual · {market ? `${market.maxLeverage}×` : ""}</span>
@@ -1361,7 +1411,8 @@ export default function HubFutures() {
             className={`${sheet ? "fixed inset-x-0 bottom-0 z-[70] max-h-[88vh] overflow-y-auto rounded-t-2xl border-t border-emerald-500/40 shadow-2xl pb-[max(12px,env(safe-area-inset-bottom))]" : "hidden"} xl:static xl:block xl:max-h-none xl:overflow-visible xl:rounded-2xl xl:border xl:border-emerald-900/70 xl:shadow-none xl:z-auto xl:pb-3 bg-[#08130e] p-3 space-y-2.5`}
           >
             <div className="flex items-center justify-between xl:hidden">
-              <p className="font-black text-white text-sm">
+              <p className="font-black text-white text-sm flex items-center gap-1.5">
+                <HlLogo coin={coin} size={18} />
                 {tk(coin)}-USD <span className="font-mono text-emerald-200/70 text-xs">{px(market?.mark)}</span>
               </p>
               <button type="button" onClick={() => setSheet(false)} className="p-1 text-emerald-200/70" title="Close">
@@ -1714,8 +1765,11 @@ export default function HubFutures() {
                     return (
                       <tr key={p.coin} className="border-t border-emerald-950 align-middle">
                         <td className="py-2">
-                          <button type="button" onClick={() => m && pickMarket(m)} className="font-black text-white text-left">
-                            {tk(p.coin)}-USD <span className="block text-[10.5px]" style={{ color: long ? LONG : SHORT }}>{long ? "Long" : "Short"}</span>
+                          <button type="button" onClick={() => m && pickMarket(m)} className="font-black text-white text-left flex items-center gap-2">
+                            <HlLogo coin={p.coin} size={22} />
+                            <span>
+                              {tk(p.coin)}-USD <span className="block text-[10.5px]" style={{ color: long ? LONG : SHORT }}>{long ? "Long" : "Short"}</span>
+                            </span>
                           </button>
                         </td>
                         <td className="text-white/80">{p.leverage?.value}× <span className="text-emerald-200/45">{p.leverage?.type === "cross" ? "cross" : "isolated"}</span></td>
@@ -1762,7 +1816,8 @@ export default function HubFutures() {
                   return (
                     <div key={p.coin} className="bg-[#040a07] border border-emerald-900/60 rounded-xl p-2.5">
                       <div className="flex items-center justify-between gap-2">
-                        <button type="button" onClick={() => m && pickMarket(m)} className="font-black text-white text-sm text-left">
+                        <button type="button" onClick={() => m && pickMarket(m)} className="font-black text-white text-sm text-left inline-flex items-center gap-1.5 flex-wrap">
+                          <HlLogo coin={p.coin} size={18} />
                           {tk(p.coin)} <span style={{ color: long ? LONG : SHORT }}>{long ? "Long" : "Short"} {p.leverage?.value}×</span>
                           <span className="text-emerald-200/40 font-bold text-[11px]"> {p.leverage?.type === "cross" ? "cross" : "isolated"}</span>
                         </button>
@@ -1814,7 +1869,7 @@ export default function HubFutures() {
                   <tbody>
                     {plainOrders.map((o) => (
                       <tr key={o.oid} className="border-t border-emerald-950">
-                        <td className="py-1.5 font-black text-white">{tk(o.coin)}</td>
+                        <td className="py-1.5 font-black text-white"><span className="inline-flex items-center gap-1.5"><HlLogo coin={o.coin} size={16} />{tk(o.coin)}</span></td>
                         <td style={{ color: o.side === "B" ? LONG : SHORT }} className="font-black">{o.side === "B" ? "Buy" : "Sell"}{o.reduceOnly ? " · close" : ""}</td>
                         <td className="text-white/70">{o.orderType || "Limit"}</td>
                         <td className="font-mono text-white/85">{o.isTrigger && /market/i.test(o.orderType || "") ? "Market" : px(Number(o.limitPx))}</td>
@@ -1849,7 +1904,7 @@ export default function HubFutures() {
                       return (
                         <tr key={`${f.tid}-${f.oid}`} className="border-t border-emerald-950">
                           <td className="py-1.5 text-white/60">{new Date(f.time).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</td>
-                          <td className="font-black text-white">{tk(f.coin)}</td>
+                          <td className="font-black text-white"><span className="inline-flex items-center gap-1.5"><HlLogo coin={f.coin} size={16} />{tk(f.coin)}</span></td>
                           <td className="font-black" style={{ color: /long/i.test(f.dir) === /open/i.test(f.dir) ? LONG : SHORT }}>{f.dir || (f.side === "B" ? "Buy" : "Sell")}</td>
                           <td className="font-mono text-white/85">{px(Number(f.px))}</td>
                           <td className="font-mono text-white/85">{f.sz}</td>
@@ -1879,7 +1934,7 @@ export default function HubFutures() {
                     {ohShown.map(({ order: o, status, statusTimestamp }) => (
                       <tr key={`${o.oid}-${status}`} className="border-t border-emerald-950">
                         <td className="py-1.5 text-white/60">{new Date(statusTimestamp || o.timestamp).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</td>
-                        <td className="font-black text-white">{tk(o.coin)}</td>
+                        <td className="font-black text-white"><span className="inline-flex items-center gap-1.5"><HlLogo coin={o.coin} size={16} />{tk(o.coin)}</span></td>
                         <td className="font-black" style={{ color: o.side === "B" ? LONG : SHORT }}>{o.side === "B" ? "Buy" : "Sell"}{o.reduceOnly ? " · close" : ""}</td>
                         <td className="text-white/70">{o.orderType}{o.tif === "Alo" ? " · post only" : ""}</td>
                         <td className="font-mono text-white/85">{o.isTrigger && /market/i.test(o.orderType || "") ? "Market" : px(Number(o.limitPx))}</td>
@@ -1913,7 +1968,7 @@ export default function HubFutures() {
                       return (
                         <tr key={`${f.time}-${d.coin}-${i}`} className="border-t border-emerald-950">
                           <td className="py-1.5 text-white/60">{new Date(f.time).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</td>
-                          <td className="font-black text-white">{tk(d.coin)}</td>
+                          <td className="font-black text-white"><span className="inline-flex items-center gap-1.5"><HlLogo coin={d.coin} size={16} />{tk(d.coin)}</span></td>
                           <td className="font-mono" style={{ color: szi > 0 ? LONG : SHORT }}>{szi > 0 ? "Long" : "Short"} {Math.abs(szi)}</td>
                           <td className="font-mono text-white/70">{(Number(d.fundingRate) * 100).toFixed(4)}%</td>
                           <td className="font-mono text-right" style={{ color: pay >= 0 ? LONG : SHORT }}>{signedUsd(pay)}</td>

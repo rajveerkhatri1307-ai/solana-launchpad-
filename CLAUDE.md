@@ -215,6 +215,8 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   with the order box's leverage, through the same review); book view toggle (both / bids / asks). Order box: Cross/Isolated dropdown, leverage
   popover, Long/Short, Market | Limit | Stop ▾, price −/+ ticks, size in USD / coin / ₹ (live rate), 0-100% slider, "+ Add TP / SL"; account card
   below it. Positions are a table on md+ (cards on phones); "Hide other markets" filters every bottom tab to the open market.
+- Market logos (`HlLogo`): Hyperliquid's own icons `app.hyperliquid.xyz/coins/<coin>.svg` (crypto and every `xyz:` market), straight from
+  Hyperliquid, then through `/api/logo-proxy`; `kPEPE`-style markets fall back to the coin's icon, then a letter.
 - Exchange layout: on 1280px+ three columns (chart | order book/Trades tabs | account + order box), positions/orders below with tabs
   Positions, Open orders, Order history (`historicalOrders`), Trade history (`userFills`), Funding (`userFunding`, 7 days). Order box: Cross/Isolated,
   Buy/Long-Sell/Short, Market/Limit/Stop market/Stop limit (`stopWire` + `placeStopOrder`: tpsl "sl" for a buy above / sell below the mark,
