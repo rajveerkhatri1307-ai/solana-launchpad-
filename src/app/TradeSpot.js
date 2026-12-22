@@ -1,10 +1,13 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Search, Loader2, ShieldCheck } from "lucide-react";
 import TokenLogo from "./TokenLogo";
 import { formatExactPrice } from "./chartHelpers";
-import { coinChain, chainLabel } from "./chains";
+import { coinChain, chainLabel, gtNetworkOf } from "./chains";
+import { InteractiveMiniSparkline } from "./CoinTable";
+import { storedSparks, rememberSparks } from "./sparkStore";
+import { queueBrowserSparks } from "./browserSparklines";
 import { isGenuine } from "./coinQuality";
 import { useCoinSearch } from "./HubChartLab";
 import { withLiveQuote, useLiveQuotesVersion } from "./liveQuotes";
@@ -52,6 +55,8 @@ const pctOf = (c, k) => {
 };
 const mcapOf = (c) => num(c.marketCap) || num(c.fdv);
 const HOUR = 3600_000;
+// each category shows its top 30; every other coin is reached by search
+const CAT_MAX = 30;
 
 // Every figure a Spot row shows, from the coin list (with the table's live per-second price), else
 // Jupiter's own record of the coin. A coin younger than 24h has no 24h change: it shows its change
@@ -105,6 +110,75 @@ const Pct = ({ x, full }) => (
   </span>
 );
 
+// Real 24h lines for the rows on screen: the server's shared line cache (recorded prices, pump.fun
+// trades, GeckoTerminal 5m candles, Binance for exchange coins), the same lines the market table draws;
+// other-chain coins from GeckoTerminal in this browser. Lines saved in this browser show at once and
+// the fresh ones replace them. A coin with no real line yet shows a loading bar, never a made-up one.
+function useSpotSparks(rows) {
+  const [sparks, setSparks] = useState(() => storedSparks());
+  const have = React.useRef(sparks);
+  have.current = sparks;
+  const key = rows.map((f) => keyOf(f.c)).join(",");
+  useEffect(() => {
+    if (!key) return undefined;
+    let dead = false;
+    const server = [], other = [];
+    for (const f of rows) {
+      const c = f.c, ch = coinChain(c), addr = c.baseToken.address;
+      if (!ch || ch === "solana") server.push({ addr, sym: c.baseToken.symbol || "", pair: c.pairAddress || "", sol: ch === "solana" });
+      else if (gtNetworkOf(ch)) other.push({ addr, pair: c.pairAddress || "", net: gtNetworkOf(ch) });
+    }
+    const missing = (addr) => !(have.current[addr]?.length >= 2);
+    const fromBrowser = (list) =>
+      queueBrowserSparks(list, (addr) => !dead && missing(addr), (addr, pts) => {
+        if (dead || !Array.isArray(pts) || pts.length < 2) return;
+        setSparks((p) => ({ ...p, [addr]: pts }));
+        rememberSparks({ [addr]: pts });
+      });
+    let round = 0;
+    const load = async () => {
+      round++;
+      try {
+        if (server.length) {
+          const r = await fetch("/api/sparklines", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items: server.map(({ sol, ...x }) => x) }) });
+          const j = r.ok ? await r.json() : null;
+          if (!dead && j?.sparks) {
+            setSparks((p) => ({ ...p, ...j.sparks }));
+            rememberSparks(j.sparks);
+            Object.assign(have.current, j.sparks);
+          }
+        }
+      } catch {}
+      // Solana coins the server has no line for yet (brand-new ones): the coin's own pool candles
+      // from GeckoTerminal, read by this browser, like the market table does
+      if (!dead && round >= 2) fromBrowser(server.filter((x) => x.sol && missing(x.addr)).map((x) => ({ addr: x.addr, pair: x.pair, net: "solana" })));
+    };
+    load();
+    if (other.length) fromBrowser(other);
+    // the server fills lines it didn't have in the background: ask again soon, then every minute
+    const t1 = setTimeout(load, 6000);
+    const t2 = setTimeout(load, 15000);
+    const id = setInterval(load, 60000);
+    return () => {
+      dead = true;
+      clearTimeout(t1);
+      clearTimeout(t2);
+      clearInterval(id);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  return sparks;
+}
+
+const DAY_S = 86400;
+function SpotSpark({ pts }) {
+  // only the coin's own recorded points from the last 24h
+  const now = Date.now() / 1000;
+  const day = Array.isArray(pts) ? pts.filter((p) => Array.isArray(p) && p[0] >= now - DAY_S && Number(p[1]) > 0) : [];
+  if (day.length < 2) return <div className="w-[110px] h-[34px] rounded bg-emerald-950/40 spark-shimmer" title="Loading the real 24h line" />;
+  return <InteractiveMiniSparkline w={110} h={34} points={day.map((p) => p[1])} times={day.map((p) => p[0])} up={day.at(-1)[1] >= day[0][1]} />;
+}
+
 export default function TradeSpot({ coins = [], onChart }) {
   const [filter, setFilter] = useState(() => {
     try {
@@ -115,7 +189,6 @@ export default function TradeSpot({ coins = [], onChart }) {
     }
   });
   const [q, setQ] = useState("");
-  const [shown, setShown] = useState(60);
   const { results, busy } = useCoinSearch(q, coins);
 
   const quotesV = useLiveQuotesVersion();
@@ -183,6 +256,8 @@ export default function TradeSpot({ coins = [], onChart }) {
   }, [cands, filter, q, statsV, quotesV]);
 
   const open = (c, side) => onChart?.({ ...c, tradeSide: side });
+  const onScreen = useMemo(() => list.slice(0, q.trim() ? 60 : CAT_MAX), [list, q]);
+  const sparks = useSpotSparks(onScreen);
 
   return (
     <div className="space-y-3">
@@ -198,7 +273,6 @@ export default function TradeSpot({ coins = [], onChart }) {
                   localStorage.setItem("pr_spot_cat_v1", id);
                 } catch {}
                 setQ("");
-                setShown(60);
               }}
               className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-black ${!q && filter === id ? "bg-emerald-500 text-black" : "text-emerald-200/70 border border-emerald-900/70 hover:text-white"}`}
             >
@@ -227,7 +301,7 @@ export default function TradeSpot({ coins = [], onChart }) {
       </div>
 
       <div className="bg-[#08130e] border border-emerald-900/70 rounded-2xl overflow-x-auto">
-        <table className="w-full text-[12px] min-w-[640px]">
+        <table className="w-full text-[12px] min-w-[760px]">
           <thead>
             <tr className="text-left text-[10px] uppercase tracking-wide text-emerald-200/50 border-b border-emerald-950">
               <th className="py-2.5 pl-3">Coin</th>
@@ -236,11 +310,12 @@ export default function TradeSpot({ coins = [], onChart }) {
               <th>24h</th>
               <th className="hidden sm:table-cell">Volume 24h</th>
               <th className="hidden sm:table-cell">Market cap</th>
+              <th>Last 24h</th>
               <th className="text-right pr-3">Trade</th>
             </tr>
           </thead>
           <tbody>
-            {list.slice(0, shown).map((f) => {
+            {onScreen.map((f) => {
               const c = f.c;
               const b = c.baseToken || {};
               const ch = coinChain(c);
@@ -263,6 +338,9 @@ export default function TradeSpot({ coins = [], onChart }) {
                   <td><Pct x={f.h24} full="24h" /></td>
                   <td className="hidden sm:table-cell text-white/80">{usd(f.vol)}</td>
                   <td className="hidden sm:table-cell text-white/80">{usd(f.mcap)}</td>
+                  <td className="py-1.5 pr-2">
+                    <SpotSpark pts={sparks[f.c.baseToken.address]} />
+                  </td>
                   <td className="pr-3">
                     <div className="flex justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
                       <button type="button" onClick={() => open(c, "buy")} className="px-3 py-1.5 rounded-lg text-[11px] font-black text-white" style={{ background: LONG }}>
@@ -279,10 +357,10 @@ export default function TradeSpot({ coins = [], onChart }) {
           </tbody>
         </table>
         {!list.length && <p className="text-xs text-emerald-200/50 p-4">{q.trim() ? (busy || cands.length ? "Searching…" : "No coin found (coins that fail the safety check or have no verified figures yet aren't shown).") : filter === "chains" ? "Search above for any coin on Ethereum, Base, BNB Chain and more: coins with $50K+ liquidity and a pool at least 3 days old are shown." : "Loading coins…"}</p>}
-        {list.length > shown && (
-          <button type="button" onClick={() => setShown((n) => n + 60)} className="w-full py-2.5 text-xs font-black text-emerald-300 hover:text-white">
-            Show more
-          </button>
+        {!q.trim() && list.length > 0 && (
+          <p className="px-3 py-2.5 text-[11px] text-emerald-200/50 border-t border-emerald-950">
+            Top {Math.min(list.length, CAT_MAX)} in this list. Looking for another coin? Search any name, ticker or address above.
+          </p>
         )}
       </div>
     </div>

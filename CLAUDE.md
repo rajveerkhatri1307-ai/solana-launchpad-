@@ -176,6 +176,10 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   No blank cells: `figures()` takes the list's figure (with `withLiveQuote`), else Jupiter's own (`spotStats.js`, `tokens/v2/search`, 100
   coins a call, 60 s); a coin younger than 24h (or 1h) shows its real change over the longest window it has lived (6h/1h/5m, tagged), and a
   row still missing any figure isn't shown. Top gainers/losers use only true 24h changes, Movers only true 1h ones.
+  Each category shows only its top 30 (`CAT_MAX`); any other coin is reached by search (up to 60 hits). The Futures market picker
+  likewise shows the top 30 per group (Favourites: all), the rest by search.
+  Each Spot row has a real 24h small chart (`useSpotSparks`: `/api/sparklines`, asked again at 6 s and 15 s then every minute; brand-new Solana
+  coins and other chains from GeckoTerminal in the browser via `queueBrowserSparks`; lines kept with `sparkStore`); none yet = loading bar.
   Buy / Sell open the coin page with `tradeSide`, which switches its trade box to that side.
 - Options (`TradeOptions.js`): BTC, ETH, SOL, XRP, HYPE plus gold (XAUT), WTI oil, S&P 500, Nasdaq-100, NVDA, TSLA, GOOGL; the chain comes from Derive (`/api/derive-chain?sym=`, cached 8 s: `public/get_all_live_instruments` +
   `public/get_tickers` per expiry), falling back to Deribit (`/api/options-chain`, read-only) when Derive doesn't answer; calls/puts by expiry

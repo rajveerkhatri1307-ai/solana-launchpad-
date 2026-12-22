@@ -389,7 +389,9 @@ function MarketPicker({ markets, cur, onPick, favs, toggleFav, onClose, rate }) 
     let l = markets.filter((m) => (group === "all" ? true : group === "fav" ? favs.includes(m.sym) : m.group === group));
     if (s) l = l.filter((m) => m.sym.toLowerCase().includes(s) || m.name.toLowerCase().includes(s));
     const k = { vol: (m) => -m.vol, up: (m) => -(m.change ?? -1e9), down: (m) => m.change ?? 1e9, oi: (m) => -m.oi, funding: (m) => -Math.abs(m.funding ?? 0) }[sort];
-    return [...l].sort((a, b) => k(a) - k(b));
+    const sorted = [...l].sort((a, b) => k(a) - k(b));
+    // each group shows its top 30 (favourites: all of them); any other market is found by search
+    return s || group === "fav" ? sorted : sorted.slice(0, 30);
   }, [markets, q, group, sort, favs]);
   return (
     <div className="fixed inset-0 z-[80] bg-black/70 flex items-end sm:items-center justify-center sm:p-4" onClick={onClose}>
@@ -443,6 +445,7 @@ function MarketPicker({ markets, cur, onPick, favs, toggleFav, onClose, rate }) 
             </div>
           ))}
           {!list.length && <p className="p-6 text-center text-sm text-emerald-200/50">No market matches.</p>}
+          {!q.trim() && group !== "fav" && list.length >= 30 && <p className="px-3 py-2.5 text-center text-[11px] text-emerald-200/50">Top 30 in this group. Search above for any other market.</p>}
         </div>
       </div>
     </div>
