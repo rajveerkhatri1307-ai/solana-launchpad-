@@ -232,9 +232,12 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   Stop and margin actions were checked byte for byte against the Python SDK. The chart remounts per market + timeframe (`key`).
 - Phone EVM wallets: `walletConnect.js` (`@walletconnect/ethereum-provider`, loaded only when picked) is added to `evmWallets()` in `lifi.js` when
   `NEXT_PUBLIC_WC_PROJECT_ID` (free Reown project id, 32 hex) is set, so Futures, Options and the cross-chain box get it; `evmDisconnect` ends the session.
-- Site fee: Hyperliquid builder code, `NEXT_PUBLIC_HL_BUILDER` (fee wallet) and `NEXT_PUBLIC_HL_BUILDER_FEE` (percent, default 0.05, max 0.1).
-  It is only charged when the builder account holds 100+ USDC on Hyperliquid (Hyperliquid's rule) and the visitor approved it at Enable trading;
-  otherwise orders carry no site fee. Post-only orders carry the smaller `NEXT_PUBLIC_HL_BUILDER_FEE_MAKER` (default half the builder fee).
+- Site fee: Hyperliquid builder code, `NEXT_PUBLIC_HL_BUILDER` (fee wallet) and `NEXT_PUBLIC_HL_BUILDER_FEE` (the most a trader approves, percent,
+  default 0.05, max 0.1). It is only charged when the builder account holds 100+ USDC on Hyperliquid (Hyperliquid's rule) and the visitor approved it
+  at Enable trading; otherwise orders carry no site fee. Per order the fee is `siteFeeTenths`: the trader's TOTAL (Hyperliquid's own rate for that
+  wallet × the market's `feeMult`, plus the site fee) is kept 1% under CoinDCX's futures fee with 18% GST (`CDCX`: 0.05% taker / 0.02% maker, commodity
+  0.01%; update it when CoinDCX changes), rounded down to 0.001%, never negative: where Hyperliquid alone costs more (e.g. gold) the site takes nothing.
+  Limit, Low fee and stop-limit orders use the maker target; market, stop-market, TP/SL and closes the taker one.
 - Lower fees: order type "Low fee" (`kind: "maker"`) = post-only (`Alo`) limit at the best bid (long) / ask (short), re-read when sent,
   so it pays the maker fee (0.015% vs 0.045% at the base tier); the order box shows the saving and a market order offers "Save $x with a Low fee order".
   Fee figures use the wallet's own Hyperliquid rates (`hlUserFees`: volume tier, staking and referral discounts) × the market's `feeMult`.

@@ -8,7 +8,7 @@ import { evmWallets, evmConnect, ensureChain } from "./lifi";
 import { evmDisconnect } from "./walletConnect";
 import { useUsdInr, inr } from "./fx";
 import {
-  HL_WS, HL_FEE_ON, HL_FEE_PCT, HL_FEE_MAKER_PCT, HL_REFERRAL_CODE, HL_TAKER_PCT, HL_MAKER_PCT, hlUserFees, hlReferral, setReferrer, HL_INTERVALS, MIN_DEPOSIT, MIN_ORDER_USD, ARB_CHAIN,
+  HL_WS, HL_FEE_ON, HL_FEE_PCT, siteFeeTenths, cdcxPct, HL_REFERRAL_CODE, HL_TAKER_PCT, HL_MAKER_PCT, hlUserFees, hlReferral, setReferrer, HL_INTERVALS, MIN_DEPOSIT, MIN_ORDER_USD, ARB_CHAIN,
   hlMarkets, hlCandles, hlBook, hlWalletView, hlFills, hlRecentTrades, hlOrderHistory, hlFundingHistory, hlLedger,
   moveUsdc, HL_GROUPS, XYZ_DEX, savedAgent, forgetAgent, agentActive, enableAgent,
   builderReady, builderApproved, approveBuilder, withdrawUsdc, setLeverage, placeOrder, placeStopOrder, updateIsolatedMargin, setPositionTpsl, closePositions, marketPrice, cancelOrder, cancelOrders,
@@ -880,6 +880,10 @@ export default function HubFutures() {
     };
   }, [wallet, ready.agent]);
   const withFee = ready.feeOn && ready.feeOk;
+  // Hyperliquid's own fee for this wallet (volume tier; discounts not subtracted, so the total can only end lower) and the
+  // site fee that keeps the total 1% under CoinDCX's (siteFeeTenths), in tenths of a basis point
+  const hlPctFor = (m, maker) => (maker ? myFees?.maker ?? HL_MAKER_PCT : myFees?.taker ?? HL_TAKER_PCT) * (m?.feeMult || 1);
+  const siteFor = (m, maker) => (withFee && m ? siteFeeTenths(m, hlPctFor(m, maker), maker) : 0);
 
   const enable = async () => {
     if (!wallet) return;
@@ -923,12 +927,13 @@ export default function HubFutures() {
   const realNotional = sizeCoin * entry;
   const margin = lev > 0 ? realNotional / lev : 0;
   const liq = market ? estLiqPrice({ price: entry, isLong, leverage: lev, maxLeverage: market.maxLeverage }) : null;
-  const takerPct = (myFees?.taker ?? HL_TAKER_PCT) * (market?.feeMult || 1);
-  const makerPct = (myFees?.maker ?? HL_MAKER_PCT) * (market?.feeMult || 1);
+  const takerPct = hlPctFor(market, false), makerPct = hlPctFor(market, true);
   const isMakerOrder = kind === "maker" || (kind === "limit" && postOnly);
+  const restsInBook = kind === "maker" || kind === "limit" || kind === "stopLimit"; // these carry the maker-target site fee
   const hlRate = isMakerOrder || kind === "limit" ? makerPct : takerPct; // a limit that crosses, and stops, fill as takers
-  const feeRate = hlRate + (withFee ? (isMakerOrder ? HL_FEE_MAKER_PCT : HL_FEE_PCT) : 0);
-  const takerTotalPct = takerPct + (withFee ? HL_FEE_PCT : 0), makerTotalPct = makerPct + (withFee ? HL_FEE_MAKER_PCT : 0);
+  const feeRate = hlRate + siteFor(market, restsInBook) / 1000;
+  const takerTotalPct = takerPct + siteFor(market, false) / 1000, makerTotalPct = makerPct + siteFor(market, true) / 1000;
+  const cdcxNow = market ? cdcxPct(market, isMakerOrder || kind === "limit") : 0; // CoinDCX's fee for the same kind of order, GST included
   const fees = (realNotional * feeRate) / 100;
   const buyingPower = freeHere * lev;
   const tpslAllowed = !stopKind && !reduceOnly;
@@ -973,12 +978,12 @@ export default function HubFutures() {
       }
       let st;
       if (isStop(review.kind)) {
-        st = await placeStopOrder(wallet.user, { market, isBuy: review.isLong, size: review.sizeCoin, triggerPx: review.stop, limitPx: review.limit, isMarket: review.kind === "stopMarket", reduceOnly: review.reduceOnly, withFee });
+        st = await placeStopOrder(wallet.user, { market, isBuy: review.isLong, size: review.sizeCoin, triggerPx: review.stop, limitPx: review.limit, isMarket: review.kind === "stopMarket", reduceOnly: review.reduceOnly, fee: siteFor(market, review.kind === "stopLimit") });
       } else {
         // "Low fee" re-reads the book at the moment of sending so it joins the best price on its own side
         const ownBest = review.isLong ? bestBid : bestAsk;
         const price = review.kind === "market" ? marketPrice(mid || review.entry, review.isLong, 2) : review.kind === "maker" ? ownBest || review.entry : review.entry;
-        st = await placeOrder(wallet.user, { market, isBuy: review.isLong, size: review.sizeCoin, price, tif: review.kind === "market" ? "Ioc" : review.postOnly ? "Alo" : "Gtc", reduceOnly: review.reduceOnly, withFee, tp: review.tp, sl: review.sl });
+        st = await placeOrder(wallet.user, { market, isBuy: review.isLong, size: review.sizeCoin, price, tif: review.kind === "market" ? "Ioc" : review.postOnly ? "Alo" : "Gtc", reduceOnly: review.reduceOnly, fee: siteFor(market, review.kind !== "market"), tp: review.tp, sl: review.sl });
       }
       let text = isStop(review.kind)
         ? `Stop order placed: it ${review.isLong ? "buys" : "sells"} ${review.sizeCoin} ${tk(coin)} when the price ${review.stopDir || "reaches"} ${px(review.stop)}${review.kind === "stopLimit" ? `, as a limit at ${px(review.limit)}` : " at market"}.`
@@ -1016,7 +1021,7 @@ export default function HubFutures() {
     setBusy(`close:${p.coin}`);
     setMsg(null);
     try {
-      const [st] = await closePositions(wallet.user, [{ market: m, szi }], withFee);
+      const [st] = await closePositions(wallet.user, [{ market: m, szi }], (mk) => siteFor(mk, false));
       if (st?.error) throw new Error(st.error);
       setMsg({ ok: true, text: st?.filled ? `Closed ${st.filled.totalSz} ${tk(p.coin)} at ${px(Number(st.filled.avgPx))}.` : "Close order sent." });
       refreshAccount();
@@ -1034,7 +1039,7 @@ export default function HubFutures() {
     setBusy("closeall");
     setMsg(null);
     try {
-      const sts = await closePositions(wallet.user, items, withFee);
+      const sts = await closePositions(wallet.user, items, (mk) => siteFor(mk, false));
       const failed = sts.filter((s) => s?.error);
       setMsg(failed.length ? { ok: false, text: `${items.length - failed.length} closed; ${failed.length} didn't: ${plainHl(failed[0].error)}` } : { ok: true, text: `Closed ${items.length} position${items.length > 1 ? "s" : ""} at market.` });
       refreshAccount();
@@ -1108,7 +1113,7 @@ export default function HubFutures() {
       const drop = [...(tpChanged ? e.tpOrders : []), ...(slChanged ? e.slOrders : [])].map((o) => ({ asset: editMarket.asset, oid: o.oid }));
       if (drop.length) await cancelOrders(wallet.user, drop);
       const newTp = tpChanged ? num(e.tp) : 0, newSl = slChanged ? num(e.sl) : 0;
-      if (newTp > 0 || newSl > 0) await setPositionTpsl(wallet.user, { market: editMarket, isLong: e.isLong, size: e.size, tp: newTp, sl: newSl, withFee });
+      if (newTp > 0 || newSl > 0) await setPositionTpsl(wallet.user, { market: editMarket, isLong: e.isLong, size: e.size, tp: newTp, sl: newSl, fee: siteFor(editMarket, false) });
       setMsg({ ok: true, text: `${tk(e.coin)}: ${[num(e.tp) > 0 ? `take profit ${px(num(e.tp))}` : "no take profit", num(e.sl) > 0 ? `stop loss ${px(num(e.sl))}` : "no stop loss"].join(", ")}.` });
       setEditTpsl(null);
       refreshAccount();
@@ -1329,7 +1334,7 @@ export default function HubFutures() {
     const n = q * e;
     if (n < MIN_ORDER_USD) return setMsg({ ok: false, text: `Minimum order is $${MIN_ORDER_USD} (about ${roundSz(MIN_ORDER_USD / e, market.szDecimals) || "—"} ${tk(coin)}).` });
     if (n / lev > freeHere + 1e-9) return setMsg({ ok: false, text: "Not enough margin for that size at this leverage." });
-    const fr = HL_TAKER_PCT * (market.feeMult || 1) + (withFee ? HL_FEE_PCT : 0);
+    const fr = hlPctFor(market, false) + siteFor(market, false) / 1000;
     setAgree(false);
     setReview({ coin, name: market.name || "", isLong: long, kind: "market", entry: e, sizeCoin: q, notional: n, margin: n / lev, lev, cross, liq: estLiqPrice({ price: e, isLong: long, leverage: lev, maxLeverage: market.maxLeverage }), fees: (n * fr) / 100, feeRate: fr, tp: 0, sl: 0, stop: 0, limit: 0, postOnly: false, reduceOnly: false, stopDir: "" });
   };
@@ -1750,6 +1755,11 @@ export default function HubFutures() {
                   Save {usd((realNotional * (takerTotalPct - makerTotalPct)) / 100, 3)} with a Low fee order ({makerTotalPct.toFixed(3)}%) →
                 </button>
               )}
+              {cdcxNow > 0 && feeRate > 0 && feeRate < cdcxNow && (
+                <p className="text-[10.5px] text-emerald-300/80">
+                  {(((cdcxNow - feeRate) / cdcxNow) * 100).toFixed(0)}% less than CoinDCX ({cdcxNow.toFixed(4).replace(/0+$/, "")}% with GST)
+                </p>
+              )}
               {(myFees?.refDisc > 0 || myFees?.stakeDisc > 0) && (
                 <p className="text-[10.5px] text-emerald-300/80">
                   Hyperliquid also takes {[myFees.stakeDisc > 0 && `${myFees.stakeDisc.toFixed(0)}% off for your HYPE staking`, myFees.refDisc > 0 && `${myFees.refDisc.toFixed(0)}% off as a referred trader`].filter(Boolean).join(" and ")}.
@@ -1905,7 +1915,7 @@ export default function HubFutures() {
                   <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-2.5 space-y-1.5">
                     <p className="text-[11.5px] text-emerald-100/80">
                       One-time setup: your wallet approves a trading key kept in this browser (it can place and cancel orders, never withdraw)
-                      {ready.feeOn ? ` and CreateCrypto's ${HL_FEE_PCT}% fee` : ""}. {ready.feeOn ? "Two signatures, no gas." : "One signature, no gas."}
+                      {ready.feeOn ? " and CreateCrypto's fee (your total always stays under CoinDCX's)" : ""}. {ready.feeOn ? "Two signatures, no gas." : "One signature, no gas."}
                     </p>
                     <button type="button" disabled={busy === "enable"} onClick={enable} className="w-full inline-flex items-center justify-center gap-1.5 bg-emerald-500 hover:bg-emerald-400 text-black rounded-lg py-2 text-xs font-black disabled:opacity-50">
                       {busy === "enable" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Zap className="w-3.5 h-3.5" />} Enable trading
@@ -2255,7 +2265,7 @@ export default function HubFutures() {
           <li>Take profit / stop loss close the whole position at market when Hyperliquid's mark price reaches them; set them when you open a trade or later on the position.</li>
           <li>Funding is paid every hour between longs and shorts (shown above, with the time to the next payment).</li>
           <li>
-            Fees: Hyperliquid {+(HL_TAKER_PCT * (market?.feeMult || 1)).toFixed(4)}% (market) / {+(HL_MAKER_PCT * (market?.feeMult || 1)).toFixed(4)}% (limit) for this market{HL_FEE_ON ? ` + CreateCrypto ${HL_FEE_PCT}%` : ""} of the position size, per trade.
+            Fees: Hyperliquid {+(HL_TAKER_PCT * (market?.feeMult || 1)).toFixed(4)}% (market) / {+(HL_MAKER_PCT * (market?.feeMult || 1)).toFixed(4)}% (limit) for this market{HL_FEE_ON ? ", plus CreateCrypto's fee, set so the total stays 1% under CoinDCX's (GST included); none where Hyperliquid alone already costs more" : ""}, of the position size, per trade.
           </li>
           <li>Gold, silver, oil, indices, stocks and forex are Hyperliquid's XYZ markets (run by trade.xyz): prices follow the real market through an oracle, and some trade only with isolated margin. Outside the real market's hours their price can move less or gap.</li>
           <li>₹ amounts use the live US dollar to rupee rate; trades themselves are in USDC.</li>

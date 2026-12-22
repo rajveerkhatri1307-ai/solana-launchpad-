@@ -24,15 +24,27 @@ const feePct = Number(process.env.NEXT_PUBLIC_HL_BUILDER_FEE || "0.05"); // perc
 export const HL_FEE_PCT = Number.isFinite(feePct) && feePct > 0 && feePct <= 0.1 ? feePct : 0.05;
 export const HL_FEE_TENTHS_BPS = Math.round(HL_FEE_PCT * 1000); // 0.05% = 5 bps = 50 tenths of a bp
 export const HL_FEE_ON = /^0x[0-9a-f]{40}$/.test(HL_BUILDER);
-// Orders that only add to the book (post-only / "Low fee") pay a smaller site fee: NEXT_PUBLIC_HL_BUILDER_FEE_MAKER (percent), default half
-const makerPct = Number(process.env.NEXT_PUBLIC_HL_BUILDER_FEE_MAKER);
-export const HL_FEE_MAKER_PCT = Number.isFinite(makerPct) && makerPct >= 0 && makerPct <= HL_FEE_PCT ? makerPct : HL_FEE_PCT / 2;
-export const HL_FEE_MAKER_TENTHS_BPS = Math.round(HL_FEE_MAKER_PCT * 1000);
 // CreateCrypto's Hyperliquid referral code (needs $10,000 of the owner's own volume to create): a referred trader gets
 // Hyperliquid's referral discount on fees and the code owner a share of them. Off when empty.
 export const HL_REFERRAL_CODE = (process.env.NEXT_PUBLIC_HL_REFERRAL_CODE || "").trim(); // exactly as Hyperliquid shows it
 export const HL_TAKER_PCT = 0.045; // Hyperliquid's base taker fee (lowest tier)
 export const HL_MAKER_PCT = 0.015;
+
+// ---- Site fee policy: the trader's TOTAL fee (Hyperliquid's own + CreateCrypto's) stays 1% under CoinDCX's futures fee with GST ----
+// CoinDCX futures (coindcx.com/vip, Dec 2026): 0.05% taker / 0.02% maker on crypto, commodity futures 0.01% flat, plus 18% GST on fees.
+// CreateCrypto's fee is whatever room is left under that target after Hyperliquid's fee for this trader and market, rounded DOWN to
+// Hyperliquid's 0.001% step, never above HL_FEE_PCT (the most a trader approves at Enable trading) and never below 0: when Hyperliquid
+// alone already costs more (e.g. gold), the site takes nothing. Limit, Low fee and stop-limit orders use the maker target (they may
+// rest in the book); a limit that fills at once pays Hyperliquid's taker fee and still ends under CoinDCX's taker fee.
+export const CDCX = { taker: 0.05, maker: 0.02, commodity: 0.01, gst: 0.18 };
+export const CDCX_UNDER = 0.99; // 1% less than CoinDCX
+export const isCommodityMarket = (m) => m?.group === "metals" || m?.group === "energy";
+export const cdcxPct = (market, maker) => (isCommodityMarket(market) ? CDCX.commodity : maker ? CDCX.maker : CDCX.taker) * (1 + CDCX.gst);
+export function siteFeeTenths(market, hlPct, maker) {
+  if (!HL_FEE_ON) return 0;
+  const room = cdcxPct(market, maker) * CDCX_UNDER - hlPct; // in percent; 1 tenth of a basis point = 0.001%
+  return Math.max(0, Math.min(HL_FEE_TENTHS_BPS, Math.floor(room * 1000 + 1e-9)));
+}
 
 const AGENT_NAME = "pumproyal";
 const AGENT_KEY = "pr_hl_agent_v1:";
@@ -494,14 +506,15 @@ export function stopWire(market, { isBuy, size, triggerPx, limitPx, isMarket, re
 }
 
 // Builds the order action exactly like the SDK's order_wires_to_order_action
-export function orderAction(wires, grouping = "na", withFee = false, feeTenths = HL_FEE_TENTHS_BPS) {
+// fee = CreateCrypto's fee for this action in tenths of a basis point (siteFeeTenths); 0 = no site fee
+export function orderAction(wires, grouping = "na", fee = 0) {
   const action = { type: "order", orders: wires, grouping };
-  if (withFee) action.builder = { b: HL_BUILDER, f: feeTenths };
+  if (HL_FEE_ON && fee > 0) action.builder = { b: HL_BUILDER, f: Math.min(HL_FEE_TENTHS_BPS, Math.floor(fee)) };
   return action;
 }
 
-async function sendOrders(user, wires, grouping, withFee, feeTenths) {
-  const res = await agentPost(user, orderAction(wires, grouping, withFee, feeTenths));
+async function sendOrders(user, wires, grouping, fee) {
+  const res = await agentPost(user, orderAction(wires, grouping, fee));
   const statuses = res?.data?.statuses || [];
   const bad = statuses.find((st) => st?.error);
   if (bad && statuses[0]?.error) throw new Error(plainHl(bad.error));
@@ -511,22 +524,21 @@ async function sendOrders(user, wires, grouping, withFee, feeTenths) {
 // One order. Market = IOC at the mid ± slippage (Hyperliquid has no true market orders).
 // With tp / sl prices, the take-profit and stop-loss ride along ("normalTpsl"): they switch on once the order fills,
 // for the same size, and close the position at market when the mark price reaches them.
-export async function placeOrder(user, { market, isBuy, size, price, reduceOnly = false, tif = "Gtc", withFee, tp, sl }) {
+export async function placeOrder(user, { market, isBuy, size, price, reduceOnly = false, tif = "Gtc", fee = 0, tp, sl }) {
   const main = limitWire(market, { isBuy, size, price, reduceOnly, tif });
   const sz = Number(main.s);
   const extra = [];
   if (tp > 0) extra.push(triggerWire(market, { isBuy: !isBuy, size: sz, triggerPx: tp, tpsl: "tp" }));
   if (sl > 0) extra.push(triggerWire(market, { isBuy: !isBuy, size: sz, triggerPx: sl, tpsl: "sl" }));
-  // a post-only order only adds to the book, so it carries the smaller (maker) site fee
-  const statuses = await sendOrders(user, [main, ...extra], extra.length ? "normalTpsl" : "na", withFee, tif === "Alo" ? HL_FEE_MAKER_TENTHS_BPS : HL_FEE_TENTHS_BPS);
+  const statuses = await sendOrders(user, [main, ...extra], extra.length ? "normalTpsl" : "na", fee);
   const st = statuses[0] || {};
   const tpslErr = statuses.slice(1).find((x) => x?.error)?.error;
   return tpslErr ? { ...st, tpslError: plainHl(tpslErr) } : st;
 }
 
-export async function placeStopOrder(user, { market, isBuy, size, triggerPx, limitPx, isMarket, reduceOnly, withFee }) {
+export async function placeStopOrder(user, { market, isBuy, size, triggerPx, limitPx, isMarket, reduceOnly, fee = 0 }) {
   const mark = market.mark || market.mid;
-  const statuses = await sendOrders(user, [stopWire(market, { isBuy, size, triggerPx, limitPx, isMarket, reduceOnly, mark })], "na", withFee);
+  const statuses = await sendOrders(user, [stopWire(market, { isBuy, size, triggerPx, limitPx, isMarket, reduceOnly, mark })], "na", fee);
   return statuses[0] || {};
 }
 
@@ -539,26 +551,29 @@ export function marginAction(asset, usdc) {
 export const updateIsolatedMargin = (user, asset, usdc) => agentPost(user, marginAction(asset, usdc));
 
 // Take-profit / stop-loss on an open position ("positionTpsl"): they follow the position's size as it changes.
-export async function setPositionTpsl(user, { market, isLong, size, tp, sl, withFee }) {
+export async function setPositionTpsl(user, { market, isLong, size, tp, sl, fee = 0 }) {
   const wires = [];
   if (tp > 0) wires.push(triggerWire(market, { isBuy: !isLong, size, triggerPx: tp, tpsl: "tp" }));
   if (sl > 0) wires.push(triggerWire(market, { isBuy: !isLong, size, triggerPx: sl, tpsl: "sl" }));
   if (!wires.length) throw new Error("Enter a take-profit or stop-loss price.");
-  const statuses = await sendOrders(user, wires, "positionTpsl", withFee);
+  const statuses = await sendOrders(user, wires, "positionTpsl", fee);
   const err = statuses.find((x) => x?.error)?.error;
   if (err) throw new Error(plainHl(err));
   return statuses;
 }
 
-// Close several positions at market in one go (reduce-only IOC, 3% from the mid), one action per market group
-export async function closePositions(user, items, withFee) {
+// Close several positions at market in one go (reduce-only IOC, 3% from the mid), one action per market group.
+// feeFor(market) gives the site fee per market; one action carries one fee, so each group takes its lowest.
+export async function closePositions(user, items, feeFor = () => 0) {
   const byDex = {};
   for (const { market, szi } of items) {
     const isBuy = szi < 0;
-    (byDex[market.dex || ""] ||= []).push(limitWire(market, { isBuy, size: Math.abs(szi), price: marketPrice(market.mid || market.mark, isBuy, 3), reduceOnly: true, tif: "Ioc" }));
+    const g = (byDex[market.dex || ""] ||= { wires: [], fee: Infinity });
+    g.wires.push(limitWire(market, { isBuy, size: Math.abs(szi), price: marketPrice(market.mid || market.mark, isBuy, 3), reduceOnly: true, tif: "Ioc" }));
+    g.fee = Math.min(g.fee, feeFor(market) || 0);
   }
   const out = [];
-  for (const wires of Object.values(byDex)) out.push(...(await sendOrders(user, wires, "na", withFee)));
+  for (const g of Object.values(byDex)) out.push(...(await sendOrders(user, g.wires, "na", Number.isFinite(g.fee) ? g.fee : 0)));
   return out;
 }
 
