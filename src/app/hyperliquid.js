@@ -150,6 +150,8 @@ export async function hlCandles(coin, interval = "15m", bars = 500) {
 export const hlBook = (coin, nSigFigs = null) => hlInfo(nSigFigs ? { type: "l2Book", coin, nSigFigs } : { type: "l2Book", coin }, 6000);
 export const hlOrderHistory = (user) => hlInfo({ type: "historicalOrders", user }, 10000);
 export const hlFundingHistory = (user, startTime) => hlInfo({ type: "userFunding", user, startTime }, 10000);
+// Deposits, withdrawals, transfers and liquidations (everything that moved USDC except funding and trades)
+export const hlLedger = (user, startTime) => hlInfo({ type: "userNonFundingLedgerUpdates", user, startTime }, 10000);
 export const hlAccount = (user, dex = "") => hlInfo(dex ? { type: "clearinghouseState", user, dex } : { type: "clearinghouseState", user });
 export const hlOpenOrders = (user, dex = "") => hlInfo(dex ? { type: "frontendOpenOrders", user, dex } : { type: "frontendOpenOrders", user });
 export const hlSpotState = (user) => hlInfo({ type: "spotClearinghouseState", user });

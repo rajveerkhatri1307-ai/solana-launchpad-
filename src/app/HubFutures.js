@@ -9,7 +9,8 @@ import { evmDisconnect } from "./walletConnect";
 import { useUsdInr, inr } from "./fx";
 import {
   HL_WS, HL_FEE_ON, HL_FEE_PCT, HL_TAKER_PCT, HL_MAKER_PCT, HL_INTERVALS, MIN_DEPOSIT, MIN_ORDER_USD, ARB_CHAIN,
-  hlMarkets, hlCandles, hlBook, hlWalletView, hlFills, hlRecentTrades, hlOrderHistory, hlFundingHistory, moveUsdc, HL_GROUPS, XYZ_DEX, savedAgent, forgetAgent, agentActive, enableAgent,
+  hlMarkets, hlCandles, hlBook, hlWalletView, hlFills, hlRecentTrades, hlOrderHistory, hlFundingHistory, hlLedger,
+  moveUsdc, HL_GROUPS, XYZ_DEX, savedAgent, forgetAgent, agentActive, enableAgent,
   builderReady, builderApproved, approveBuilder, withdrawUsdc, setLeverage, placeOrder, placeStopOrder, updateIsolatedMargin, setPositionTpsl, closePositions, marketPrice, cancelOrder, cancelOrders,
   estLiqPrice, arbUsdcBalance, depositTx, roundSz, plainHl,
 } from "./hyperliquid";
@@ -95,6 +96,36 @@ const levChips = (max) => {
   return l.slice(-6);
 };
 const TABS_KEY = "pr_hl_tabs_v1";
+// Indian short form for rupee totals: ₹2.4K, ₹3.1L (lakh), ₹1.2Cr (crore)
+const inrShort = (v) => {
+  const a = Math.abs(v);
+  if (!(a > 0)) return "₹0";
+  if (a >= 1e7) return `₹${(v / 1e7).toFixed(2)}Cr`;
+  if (a >= 1e5) return `₹${(v / 1e5).toFixed(2)}L`;
+  if (a >= 1e3) return `₹${(v / 1e3).toFixed(1)}K`;
+  return `₹${v.toFixed(0)}`;
+};
+// What each Hyperliquid ledger entry means for this account, in plain words, and its signed USDC amount
+function ledgerRow(d, me) {
+  const n = (x) => Number(x || 0);
+  switch (d?.type) {
+    case "deposit": return { what: "Deposit (from Arbitrum)", amt: n(d.usdc) };
+    case "withdraw": return { what: "Withdrawal (to Arbitrum)", amt: -n(d.usdc), fee: n(d.fee) };
+    case "accountClassTransfer": return { what: d.toPerp ? "Spot → Futures" : "Futures → Spot", amt: d.toPerp ? n(d.usdc) : -n(d.usdc) };
+    case "send": {
+      const val = n(d.usdcValue || d.amount), out = String(d.user || "").toLowerCase() === me;
+      if (String(d.user || "").toLowerCase() === String(d.destination || "").toLowerCase()) return { what: `Moved between balances${d.sourceDex || d.destinationDex ? ` (${d.sourceDex || "crypto"} → ${d.destinationDex || "crypto"})` : ""}`, amt: 0, moved: val };
+      return out ? { what: `Sent to ${String(d.destination).slice(0, 6)}…${String(d.destination).slice(-4)}`, amt: -val, fee: n(d.fee) } : { what: `Received from ${String(d.user).slice(0, 6)}…${String(d.user).slice(-4)}`, amt: val };
+    }
+    case "internalTransfer": return String(d.user || "").toLowerCase() === me ? { what: "Sent (internal)", amt: -n(d.usdc), fee: n(d.fee) } : { what: "Received (internal)", amt: n(d.usdc) };
+    case "spotTransfer": return String(d.user || "").toLowerCase() === me ? { what: `Sent ${d.token}`, amt: -n(d.usdcValue), fee: n(d.fee) } : { what: `Received ${d.token}`, amt: n(d.usdcValue) };
+    case "liquidation": return { what: "Liquidation", amt: -n(d.accountValue) };
+    case "vaultDeposit": return { what: "Vault deposit", amt: -n(d.usdc) };
+    case "vaultWithdraw": return { what: "Vault withdrawal", amt: n(d.netWithdrawnUsd || d.usdc) };
+    case "subAccountTransfer": return String(d.user || "").toLowerCase() === me ? { what: "To sub-account", amt: -n(d.usdc) } : { what: "From sub-account", amt: n(d.usdc) };
+    default: return { what: String(d?.type || "Other"), amt: n(d?.usdc) };
+  }
+}
 // Size units: position value in USD, the coin, rupees, or the margin put in ($ of your own money; position = margin × leverage).
 // Hyperliquid's $10 minimum is on the position value, so at 10× a $1 margin is enough.
 const UNITS = [["margin", "Margin $"], ["usd", "USD"], ["coin", "COIN"], ["inr", "₹"]];
@@ -512,6 +543,9 @@ export default function HubFutures() {
   const [levOpen, setLevOpen] = useState(false);
   const [hideOther, setHideOther] = useState(false);
   const [quickQty, setQuickQty] = useState("");
+  const [bookCcy, setBookCcy] = useState("usd");
+  const [ledger, setLedger] = useState(null);
+  const [posSort, setPosSort] = useState({ key: "", dir: -1 });
   const rate = useUsdInr();
   const phone = useIsPhone();
 
@@ -720,10 +754,14 @@ export default function HubFutures() {
 
   // Order history and funding payments: Hyperliquid's own records, while their tab is open
   useEffect(() => {
-    if (!wallet || (tab !== "orderHistory" && tab !== "funding")) return;
+    if (!wallet || (tab !== "orderHistory" && tab !== "funding" && tab !== "ledger")) return;
     let dead = false;
     const run = () =>
-      tab === "orderHistory"
+      tab === "ledger"
+        ? hlLedger(wallet.user, Date.now() - 180 * 86400_000)
+            .then((l) => !dead && setLedger(Array.isArray(l) ? [...l].sort((a, b) => b.time - a.time).slice(0, 200) : []))
+            .catch(() => !dead && setLedger((x) => x || []))
+        : tab === "orderHistory"
         ? hlOrderHistory(wallet.user)
             .then((h) => !dead && setOrderHist(Array.isArray(h) ? h.slice(0, 100) : []))
             .catch(() => !dead && setOrderHist((x) => x || []))
@@ -755,6 +793,7 @@ export default function HubFutures() {
     setFills(null);
     setOrderHist(null);
     setFundHist(null);
+    setLedger(null);
     setReady({ agent: false, feeOn: false, feeOk: false, checked: false });
     try {
       localStorage.removeItem(WALLET_KEY);
@@ -1149,7 +1188,33 @@ export default function HubFutures() {
     return { tp: mine.find(isTp), sl: mine.find(isSl) };
   };
   const only = (list, key = (x) => x.coin) => (hideOther ? (list || []).filter((x) => key(x) === coin) : list || []);
-  const posShown = only(positions);
+  const POS_KEYS = {
+    lev: (p) => Number(p.leverage?.value || 0),
+    margin: (p) => Number(p.marginUsed || 0),
+    size: (p) => Number(p.positionValue || 0),
+    pnl: (p) => Number(p.unrealizedPnl || 0),
+    roe: (p) => Number(p.returnOnEquity || 0),
+    name: (p) => tk(p.coin),
+  };
+  const posShown = (() => {
+    const l = only(positions);
+    const f = POS_KEYS[posSort.key];
+    if (!f) return l;
+    return [...l].sort((a, b) => {
+      const x = f(a), y = f(b);
+      return (typeof x === "string" ? x.localeCompare(y) : x - y) * posSort.dir;
+    });
+  })();
+  const sortBy = (key) => setPosSort((s) => ({ key, dir: s.key === key ? -s.dir : -1 }));
+  const SortTh = ({ k, children, className = "" }) => (
+    <th className={className}>
+      <button type="button" onClick={() => sortBy(k)} className="inline-flex items-center gap-0.5 uppercase hover:text-white">
+        {children}
+        <span className="text-[9px]">{posSort.key === k ? (posSort.dir < 0 ? "▼" : "▲") : "⇅"}</span>
+      </button>
+    </th>
+  );
+  const ledgerShown = ledger == null ? null : ledger.map((x) => ({ ...x, row: ledgerRow(x.delta, wallet?.user || "") }));
   const plainOrders = only(orders);
   const fillsShown = fills == null ? null : only(fills);
   const ohShown = orderHist == null ? null : only(orderHist, (x) => x.order?.coin);
@@ -1353,14 +1418,16 @@ export default function HubFutures() {
               <div className="grid grid-cols-3 text-[10px] font-bold text-emerald-200/45 mb-1">
                 <span>Price</span>
                 <span className="text-right">Size ({tk(coin)})</span>
-                <span className="text-right">Total</span>
+                <button type="button" onClick={() => rate > 0 && setBookCcy((c) => (c === "usd" ? "inr" : "usd"))} title={rate > 0 ? "Show totals in $ or ₹" : undefined} className="text-right font-bold hover:text-white">
+                  Total ({bookCcy === "inr" && rate > 0 ? "₹" : "$"}){rate > 0 ? " ⇄" : ""}
+                </button>
               </div>
               {asks.map((l, i) => (
                 <button type="button" key={`a${i}`} onClick={() => { setKind("limit"); setLimitPx(String(Number(l.px))); }} title="Use this price for a limit order" className="relative w-full grid grid-cols-3 text-[11px] font-mono py-[1px] text-left hover:bg-white/5">
                   <span className="absolute inset-y-0 right-0 bg-red-500/10" style={{ width: `${((Number(l.sz) * Number(l.px)) / maxLvl) * 100}%` }} />
                   <span className="relative" style={{ color: SHORT }}>{px(Number(l.px))}</span>
                   <span className="relative text-right text-white/80">{Number(l.sz)}</span>
-                  <span className="relative text-right text-white/50">{usd(Number(l.sz) * Number(l.px), 0)}</span>
+                  <span className="relative text-right text-white/50">{bookCcy === "inr" && rate > 0 ? inrShort(Number(l.sz) * Number(l.px) * rate) : usd(Number(l.sz) * Number(l.px), 0)}</span>
                 </button>
               ))}
               <div className="flex items-center justify-between text-[11px] my-1 px-0.5">
@@ -1372,7 +1439,7 @@ export default function HubFutures() {
                   <span className="absolute inset-y-0 right-0 bg-emerald-500/10" style={{ width: `${((Number(l.sz) * Number(l.px)) / maxLvl) * 100}%` }} />
                   <span className="relative" style={{ color: LONG }}>{px(Number(l.px))}</span>
                   <span className="relative text-right text-white/80">{Number(l.sz)}</span>
-                  <span className="relative text-right text-white/50">{usd(Number(l.sz) * Number(l.px), 0)}</span>
+                  <span className="relative text-right text-white/50">{bookCcy === "inr" && rate > 0 ? inrShort(Number(l.sz) * Number(l.px) * rate) : usd(Number(l.sz) * Number(l.px), 0)}</span>
                 </button>
               ))}
               {bidShare != null && (
@@ -1552,6 +1619,12 @@ export default function HubFutures() {
                   min ${MIN_ORDER_USD} position = ${(minMarginUsd || MIN_ORDER_USD / lev).toFixed(2)} margin at {lev}×
                 </span>
               </div>
+              <div className="flex justify-end text-[10.5px] text-emerald-100/50">
+                Max {isLong ? "Long" : "Short"}:{" "}
+                <b className="ml-1 text-white/80">
+                  {wallet && hasFunds && buyingPower > 0 ? `${usd(buyingPower * 0.98)}${rate > 0 ? ` · ${inr(buyingPower * 0.98, rate)}` : ""} at ${lev}×` : "—"}
+                </b>
+              </div>
             </div>
             {/* % of buying power, 0-100 with five stops */}
             <div className="relative pt-1">
@@ -1631,10 +1704,26 @@ export default function HubFutures() {
                     <LogOut className="w-4 h-4" />
                   </button>
                 </div>
-                <div className="grid grid-cols-3 gap-2">
-                  <Stat label="Equity" value={usd(equity)} sub={rate > 0 && equity > 0 ? inr(equity, rate) : undefined} />
-                  <Stat label="Available" value={usd(freeHere)} sub={split ? `${POOL_LABEL[market?.dex || ""]} balance` : undefined} />
-                  <Stat label="Unrealised P&L" value={positions.length ? signedUsd(upnl) : "—"} cls={upnl > 0 ? "text-emerald-400" : upnl < 0 ? "text-red-400" : "text-white"} sub={`Margin used ${usd(marginUsed)}`} />
+                <div className="text-[12px] space-y-1.5">
+                  <div className="flex justify-between items-baseline">
+                    <span className="font-black text-white">Current value</span>
+                    <span className="text-right">
+                      <b className="font-mono text-white text-sm">{rate > 0 ? inr(equity, rate) : usd(equity)}</b>
+                      {rate > 0 && <span className="block text-[10.5px] text-emerald-100/50 font-mono">{usd(equity)}</span>}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-emerald-200/55">Available{split ? ` (${POOL_LABEL[market?.dex || ""]})` : ""}</span>
+                    <b className="font-mono text-white">{usd(freeHere)}{rate > 0 ? ` · ${inr(freeHere, rate)}` : ""}</b>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-emerald-200/55">Locked margin</span>
+                    <b className="font-mono text-white">{usd(marginUsed)}{rate > 0 && marginUsed > 0 ? ` · ${inr(marginUsed, rate)}` : ""}</b>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-emerald-200/55">Unrealised P&L</span>
+                    <b className={`font-mono ${upnl > 0 ? "text-emerald-400" : upnl < 0 ? "text-red-400" : "text-white"}`}>{positions.length ? signedUsd(upnl) : "—"}</b>
+                  </div>
                 </div>
                 {split && (acct.groups[""].value > 0 || acct.groups[XYZ_DEX].value > 0 || acct.spotUsdc >= 0.01) && (
                   <p className="text-[10.5px] text-emerald-100/55">
@@ -1655,10 +1744,10 @@ export default function HubFutures() {
                 )}
                 <div className={`grid ${split ? "grid-cols-3" : "grid-cols-2"} gap-1.5`}>
                   <button type="button" onClick={() => { setMoneyBox(moneyBox === "deposit" ? "" : "deposit"); setAmt(""); }} className="inline-flex items-center justify-center gap-1 bg-emerald-500/15 border border-emerald-500/40 rounded-lg py-1.5 text-xs font-black text-emerald-200">
-                    <ArrowDownToLine className="w-3.5 h-3.5" /> Deposit
+                    <ArrowDownToLine className="w-3.5 h-3.5" /> Add
                   </button>
                   <button type="button" disabled={!hasFunds} onClick={() => { setMoneyBox(moneyBox === "withdraw" ? "" : "withdraw"); setAmt(""); }} className="inline-flex items-center justify-center gap-1 bg-[#040a07] border border-emerald-900/70 rounded-lg py-1.5 text-xs font-black text-emerald-200 disabled:opacity-40">
-                    <ArrowUpFromLine className="w-3.5 h-3.5" /> Withdraw
+                    <ArrowUpFromLine className="w-3.5 h-3.5" /> Remove
                   </button>
                   {split && (
                     <button type="button" disabled={!hasFunds} onClick={() => (moneyBox === "move" ? setMoneyBox("") : openMove(acct.groups[otherDex]?.free >= 0.01 ? otherDex : market?.dex || ""))} className="inline-flex items-center justify-center gap-1 bg-[#040a07] border border-emerald-900/70 rounded-lg py-1.5 text-xs font-black text-emerald-200 disabled:opacity-40">
@@ -1734,6 +1823,7 @@ export default function HubFutures() {
               {[
                 ["positions", `Active positions${posShown.length ? ` (${posShown.length})` : ""}`],
                 ["orders", `Open orders${plainOrders.length ? ` (${plainOrders.length})` : ""}`],
+                ["ledger", "Transaction history"],
                 ["orderHistory", "Order history"],
                 ["history", "Trades"],
                 ["funding", "Funding"],
@@ -1759,12 +1849,12 @@ export default function HubFutures() {
             )}
           </div>
 
-          {tab === "positions" && posShown.length > 0 && (
+          {tab === "positions" && (
             <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-[11.5px] min-w-[900px]">
                 <thead>
                   <tr className="text-left text-[10px] uppercase text-emerald-200/50">
-                    <th className="py-1">Name / side</th><th>Leverage</th><th>Margin</th><th>Size</th><th>Active P&L</th><th>ROE</th><th>Avg. entry</th><th>Mark</th><th>Liq. price</th><th>TP / SL</th><th className="text-right">Close position</th>
+                    <SortTh k="name" className="py-1">Name / side</SortTh><SortTh k="lev">Leverage</SortTh><SortTh k="margin">Margin</SortTh><SortTh k="size">Size</SortTh><SortTh k="pnl">Active P&L</SortTh><SortTh k="roe">ROE</SortTh><th>Avg. entry</th><th>Mark</th><th>Liq. price</th><th>TP / SL</th><th className="text-right">Close position</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1812,6 +1902,14 @@ export default function HubFutures() {
                       </tr>
                     );
                   })}
+                  {posShown.length === 0 && (
+                    <tr>
+                      <td colSpan={11} className="py-10 text-center">
+                        <p className="font-black text-white text-sm">No active positions</p>
+                        <p className="text-[11.5px] text-emerald-100/50">{hideOther ? `Your ${tk(coin)} position will be shown here.` : "Your active positions will be shown here."}</p>
+                      </td>
+                    </tr>
+                  )}
                 </tbody>
               </table>
             </div>
@@ -1867,7 +1965,7 @@ export default function HubFutures() {
                 })}
               </div>
             ) : (
-              <p className="text-[11.5px] text-emerald-100/50">{hideOther ? `No open ${tk(coin)} position.` : "No open positions."}</p>
+              <p className="md:hidden text-[11.5px] text-emerald-100/50">{hideOther ? `No open ${tk(coin)} position.` : "No open positions."}</p>
             ))}
 
           {tab === "orders" &&
@@ -1959,6 +2057,35 @@ export default function HubFutures() {
               </div>
             ) : (
               <p className="text-[11.5px] text-emerald-100/50">No orders yet.</p>
+            ))}
+
+          {tab === "ledger" &&
+            (ledgerShown == null ? (
+              <p className="text-[11.5px] text-emerald-100/50 flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading Hyperliquid's records…</p>
+            ) : ledgerShown.length ? (
+              <div className="overflow-x-auto">
+                <p className="text-[10.5px] text-emerald-100/45 mb-1">Deposits, withdrawals and transfers of this wallet on Hyperliquid, last 180 days.</p>
+                <table className="w-full text-[11.5px] min-w-[560px]">
+                  <thead>
+                    <tr className="text-left text-[10px] uppercase text-emerald-200/50"><th className="py-1">Time</th><th>Type</th><th className="text-right">Amount (USDC)</th><th className="text-right">Fee</th></tr>
+                  </thead>
+                  <tbody>
+                    {ledgerShown.map(({ time, hash, row }, i) => (
+                      <tr key={`${hash}:${i}`} className="border-t border-emerald-950">
+                        <td className="py-1.5 text-white/70 whitespace-nowrap">{new Date(time).toLocaleString([], { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}</td>
+                        <td className="text-white font-bold">{row.what}</td>
+                        <td className="text-right font-mono font-black" style={{ color: row.amt > 0 ? LONG : row.amt < 0 ? SHORT : undefined }}>
+                          {row.amt ? signedUsd(row.amt) : row.moved ? usd(row.moved) : "—"}
+                          {rate > 0 && (row.amt || row.moved) ? <span className="block text-[10px] text-emerald-100/45 font-normal">{inr(Math.abs(row.amt || row.moved), rate)}</span> : null}
+                        </td>
+                        <td className="text-right font-mono text-white/60">{row.fee ? usd(row.fee, 2) : "—"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p className="text-[11.5px] text-emerald-100/50">No deposits, withdrawals or transfers in the last 180 days.</p>
             ))}
 
           {tab === "funding" &&
