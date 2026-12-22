@@ -30,7 +30,6 @@ html.light .bg-black\/25 { background-color: rgba(15, 23, 42, 0.05); }
 html.light .bg-black\/30 { background-color: rgba(15, 23, 42, 0.06); }
 html.light .bg-black\/40 { background-color: rgba(15, 23, 42, 0.22); }
 html.light .bg-black\/50 { background-color: rgba(15, 23, 42, 0.275); }
-html.light .bg-black\/60 { background-color: rgba(15, 23, 42, 0.33); }
 html.light .bg-black\/70 { background-color: rgba(15, 23, 42, 0.385); }
 html.light .bg-black\/75 { background-color: rgba(15, 23, 42, 0.413); }
 html.light .bg-black\/80 { background-color: rgba(15, 23, 42, 0.44); }
@@ -341,6 +340,3 @@ html.light .hover\:text-yellow-300:hover { color: rgb(161, 98, 7); }
 html.light .hover\:text-yellow-400:hover { color: rgb(161, 98, 7); }
 html.light .hover\:to-emerald-200:hover { --tw-gradient-to: rgb(165, 243, 252) var(--tw-gradient-to-position); }
 html.light .odd\:bg-white\/\[0\.02\]:nth-child(odd) { background-color: rgba(15, 23, 42, 0.012); }
-@media (min-width: 1280px) {
-html.light .xl\:border-emerald-900\/70 { border-color: rgba(165, 243, 252, 0.7); }
-}

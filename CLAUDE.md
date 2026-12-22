@@ -215,9 +215,13 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   the local clock, order book (cumulative depth, both/bids/asks view, Total in $ or ₹ via `inrShort`, buy/sell balance, tap a price → limit),
   trades tape; order box: Cross/Isolated dropdown, leverage popover (presets, slider, ± ), price −/+ one tick, size as margin $/USD/coin/₹ with a
   0-100% slider, Max Long/Short, TP/SL with % chips and P&L, calculator (`FuturesCalculator`); account card (Current value ₹ first, Available,
-  Locked margin, Unrealised P&L, Add funds/Withdraw); bottom tabs Positions (sortable table on md+, cards on phones, Close all), Open orders,
-  Order history, Trade history, Funding, Deposits & withdrawals (`ltTransfers`: `deposit/history` + `withdraw/history`, auth token).
-  Below 1280px the `.fut-bar` Long/Short bar opens the order box as a bottom sheet (`body.trade-bar-on`).
+  Locked margin, Unrealised P&L, margin ratio, positions value, Add funds/Withdraw); bottom tabs Positions (exchange-style table on md+: instrument
+  with side bar, size, entry, mark, liq., margin, P&L (ROE), TP / SL from the reduce-only trigger orders (`tpslByMarket`) with Edit, Limit / Market
+  close; cards on phones; Close all), Open orders, Order history, Trade history, Funding, Deposits & withdrawals (`ltTransfers`:
+  `deposit/history` + `withdraw/history`, auth token). Limit close = reduce-only limit order for the whole position (`limitClose`).
+  Two layouts (`useIsWide`, 1280px): wide = chart | book | account + order form (`orderForm(false)`); narrower = exchange-app layout with the
+  chart folded on phones (Chart button), the order form (`orderForm(true)`: Buy/Sell, order-type dropdown, Avbl, price, size + unit, 0-100%,
+  Cost/Max/liq./fee) beside a compact book with funding, then the account card. No bottom sheet or fixed Long/Short bar any more.
 - All 19 order/account transactions (and the API-key message) were checked field by field against Lighter's official Python SDK
   (`lighter-sdk` 1.3.2): keep `orderArgs`, `tpslChild`, `setLeverage` (`Math.floor(10000 / leverage)`) and the order/cancel index handling as they are.
 - Phone EVM wallets: `walletConnect.js` (`@walletconnect/ethereum-provider`, loaded only when picked) is added to `evmWallets()` in `lifi.js` when

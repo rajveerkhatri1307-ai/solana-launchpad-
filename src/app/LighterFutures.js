@@ -29,7 +29,7 @@ const FAV_KEY = "pr_lt_fav_v1";
 const TABS_KEY = "pr_lt_tabs_v1";
 const RES_SEC = { "1m": 60, "5m": 300, "15m": 900, "30m": 1800, "1h": 3600, "4h": 14400, "12h": 43200, "1d": 86400 };
 const SORTS = [["vol", "Volume"], ["up", "Gainers"], ["down", "Losers"], ["oi", "Open interest"], ["funding", "Funding"]];
-const KINDS = [["market", "Market"], ["limit", "Limit"], ["stopMarket", "Stop market"], ["stopLimit", "Stop limit"]];
+const KINDS = [["limit", "Limit"], ["market", "Market"], ["stopMarket", "Stop market"], ["stopLimit", "Stop limit"]];
 const UNITS = [["margin", "Margin $"], ["usd", "USD"], ["coin", "COIN"], ["inr", "₹"]];
 
 // Market icons: Hyperliquid's own icon set (crypto by ticker, stocks/metals under xyz:), else a letter
@@ -65,6 +65,17 @@ function LtLogo({ sym, group, size = 20 }) {
   );
 }
 
+function useIsWide() {
+  const [wide, setWide] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia("(min-width: 1280px)");
+    const on = () => setWide(mq.matches);
+    on();
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
+  return wide;
+}
 function useIsPhone() {
   const [phone, setPhone] = useState(false);
   useEffect(() => {
@@ -241,7 +252,7 @@ const inrShort = (v) => {
 };
 
 // Take profit / stop loss inputs with %-from-entry chips and the P&L at each price
-function TpslInputs({ isLong, entry, size, margin, tp, setTp, sl, setSl }) {
+function TpslInputs({ isLong, entry, size, margin, tp, setTp, sl, setSl, compact = false }) {
   const chip = (target, move) => {
     if (!(entry > 0)) return;
     const up = target === "tp" ? isLong : !isLong;
@@ -264,13 +275,13 @@ function TpslInputs({ isLong, entry, size, margin, tp, setTp, sl, setSl }) {
         </div>
         <div className="flex gap-1">
           <input value={value} onChange={(e) => set(e.target.value.replace(/[^0-9.]/g, ""))} inputMode="decimal" placeholder={`${label} price`} className="flex-1 min-w-0 bg-black/40 border border-emerald-900/70 focus:border-emerald-400 rounded-lg px-2 py-1.5 text-xs text-white font-mono outline-none" />
-          {[2, 5, 10].map((mv) => (
+          {!compact && [2, 5, 10].map((mv) => (
             <button key={mv} type="button" onClick={() => chip(target, mv)} title={`${mv}% ${(target === "tp") === isLong ? "above" : "below"} the entry`} className="px-1.5 rounded-md text-[10px] font-black text-emerald-200/70 border border-emerald-900/70 hover:text-white">
               {(target === "tp") === isLong ? "+" : "−"}
               {mv}%
             </button>
           ))}
-          {value && (
+          {value && !compact && (
             <button type="button" onClick={() => set("")} title="Clear" className="px-1 text-emerald-200/50 hover:text-white">
               <X className="w-3.5 h-3.5" />
             </button>
@@ -449,6 +460,10 @@ export default function LighterFutures() {
   const [openTabs, setOpenTabs] = useState(["BTC", "XAU", "ETH"]);
   const rate = useUsdInr();
   const phone = useIsPhone();
+  const wide = useIsWide(); // 1280px+: chart | book | order box; narrower: order form beside a compact book (exchange-app layout)
+  const [chartOpen, setChartOpen] = useState(null); // phones start with the chart folded
+  const showChart = chartOpen ?? !phone;
+  const [limitClose, setLimitClose] = useState(null); // { p, price }
 
   // wallet + account
   const [wallets, setWallets] = useState([]);
@@ -478,7 +493,6 @@ export default function LighterFutures() {
   const [slPx, setSlPx] = useState("");
   const [review, setReview] = useState(null);
   const [agree, setAgree] = useState(false);
-  const [sheet, setSheet] = useState(false);
 
   // bottom tabs
   const [tab, setTab] = useState("positions");
@@ -579,7 +593,7 @@ export default function LighterFutures() {
       else if (editTpsl) setEditTpsl(null);
       else if (marginBox) setMarginBox(null);
       else if (moneyBox) setMoneyBox("");
-      else if (sheet) setSheet(false);
+      else if (limitClose) setLimitClose(null);
       else if (pick) setPick(false);
     };
     window.addEventListener("keydown", key);
@@ -728,6 +742,22 @@ export default function LighterFutures() {
   const available = acct?.available || 0;
   const value = acct?.value || acct?.collateral || 0;
   const hasFunds = value >= 1;
+  // cross margin ratio = maintenance margin of the cross positions ÷ account value (Lighter liquidates at 100%)
+  const crossMM = positions.filter((p) => !p.isolated).reduce((t, p) => t + Math.abs(p.size) * (marketsById[p.marketId]?.mark || p.entry) * (marketsById[p.marketId]?.mmf || 0), 0);
+  const marginRatio = value > 0 && positions.length ? (crossMM / value) * 100 : null;
+  // the take-profit / stop-loss trigger prices already set on each market (reduce-only trigger orders)
+  const tpslByMarket = useMemo(() => {
+    const out = {};
+    for (const o of orders) {
+      if (!o.reduce_only) continue;
+      const t = String(o.type || "");
+      const k = /take-profit/.test(t) ? "tp" : /stop-loss/.test(t) ? "sl" : null;
+      if (!k) continue;
+      const id = Number(o.market_index);
+      (out[id] = out[id] || {})[k] = Number(o.trigger_price);
+    }
+    return out;
+  }, [orders]);
   const posHere = positions.find((p) => p.marketId === m?.id);
 
   // ---- order box figures ----
@@ -822,7 +852,6 @@ export default function LighterFutures() {
       const price = r.kind === "market" ? (r.isLong ? bestAsk || mark : bestBid || mark) : r.kind === "stopMarket" ? 0 : r.refPx;
       const sent = await placeOrder(wallet.user, m, { isLong: r.isLong, size: r.size, kind: r.kind, price, trigger: r.kind.startsWith("stop") ? (r.kind === "stopMarket" ? r.refPx : r.trigger) : 0, postOnly: r.postOnly, reduceOnly: r.reduceOnly, tp: r.tp, sl: r.sl, ref: mark });
       setReview(null);
-      setSheet(false);
       setSizeIn("");
       say(true, "Sent to Lighter. Checking the result…");
       if (r.kind === "market") {
@@ -960,154 +989,197 @@ export default function LighterFutures() {
       </div>
     );
   };
-  const orderBox = (
-    <div className="space-y-2.5">
-      {!wallet ? (
-        <div className="space-y-2">
-          <p className="text-[12.5px] text-emerald-100/80 font-bold">Connect an Ethereum wallet to trade on Lighter. Your money stays in your own Lighter account.</p>
-          {walletButtons}
-        </div>
-      ) : ai === undefined ? (
-        <p className="text-[12px] text-emerald-200/60 flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" /> Looking up your Lighter account…</p>
-      ) : ai === null ? (
-        <div className="space-y-2 rounded-xl bg-emerald-500/5 border border-emerald-900/60 p-3">
-          <p className="text-[12.5px] text-white font-black">No Lighter account for this wallet yet</p>
-          <p className="text-[11.5px] text-emerald-200/65">Your first deposit (at least {MIN_DEPOSIT} USDC on Arbitrum or Base) creates it. It appears here by itself in about 15-20 minutes.</p>
-          <button type="button" onClick={() => { setAmt(""); setMoneyBox("deposit"); }} className="w-full py-2 rounded-xl bg-emerald-500 text-black text-sm font-black">Deposit USDC</button>
-        </div>
-      ) : !keyOk ? (
-        <div className="space-y-2 rounded-xl bg-emerald-500/5 border border-emerald-900/60 p-3">
-          <p className="text-[12.5px] text-white font-black">Enable trading (one signature)</p>
-          <p className="text-[11.5px] text-emerald-200/65">Your wallet signs once to give this browser a trading key for your Lighter account. The key can place and cancel orders and withdraw only to your own wallet; it can't send money anywhere else. It stays encrypted on this device.</p>
-          <button type="button" disabled={Boolean(busy)} onClick={enable} className="w-full py-2 rounded-xl bg-emerald-500 text-black text-sm font-black disabled:opacity-50 flex items-center justify-center gap-2">
-            {busy === "enable" ? <Loader2 className="w-4 h-4 animate-spin" /> : <Zap className="w-4 h-4" />} Enable trading
-          </button>
-        </div>
-      ) : null}
+  // what the wallet needs before it can trade (null once trading is enabled)
+  const accountNotice = !wallet ? (
+    <div className="space-y-2">
+      <p className="text-[12.5px] text-emerald-100/80 font-bold">Connect an Ethereum wallet to trade on Lighter. Your money stays in your own Lighter account.</p>
+      {walletButtons}
+    </div>
+  ) : ai === undefined ? (
+    <p className="text-[12px] text-emerald-200/60 flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" /> Looking up your Lighter account…</p>
+  ) : ai === null ? (
+    <div className="space-y-2 rounded-xl bg-emerald-500/5 border border-emerald-900/60 p-3">
+      <p className="text-[12.5px] text-white font-black">No Lighter account for this wallet yet</p>
+      <p className="text-[11.5px] text-emerald-200/65">Your first deposit (at least {MIN_DEPOSIT} USDC on Arbitrum or Base) creates it. It appears here by itself in about 15-20 minutes.</p>
+      <button type="button" onClick={() => { setAmt(""); setMoneyBox("deposit"); }} className="w-full py-2 rounded-xl bg-emerald-500 text-black text-sm font-black">Deposit USDC</button>
+    </div>
+  ) : !keyOk ? (
+    <div className="space-y-2 rounded-xl bg-emerald-500/5 border border-emerald-900/60 p-3">
+      <p className="text-[12.5px] text-white font-black">Enable trading (one signature)</p>
+      <p className="text-[11.5px] text-emerald-200/65">Your wallet signs once to give this browser a trading key for your Lighter account. The key can place and cancel orders and withdraw only to your own wallet; it can't send money anywhere else. It stays encrypted on this device.</p>
+      <button type="button" disabled={Boolean(busy)} onClick={enable} className="w-full py-2 rounded-xl bg-emerald-500 text-black text-sm font-black disabled:opacity-50 flex items-center justify-center gap-2">
+        {busy === "enable" ? <Loader2 className="w-4 h-4 animate-spin" /> : <Zap className="w-4 h-4" />} Enable trading
+      </button>
+    </div>
+  ) : null;
 
-      {/* margin mode + leverage */}
-      <div className="relative flex items-center gap-1.5">
-        <select value={isolated ? "iso" : "cross"} onChange={(e) => setIsolated(e.target.value === "iso")} aria-label="Margin mode" className="bg-black/40 border border-emerald-900/70 rounded-lg px-2 py-1.5 text-[12px] font-black text-white outline-none">
-          <option value="cross">Cross</option>
-          <option value="iso">Isolated</option>
-        </select>
-        <button type="button" onClick={() => setLevOpen((o) => !o)} aria-label="Leverage" className="flex items-center gap-1 bg-black/40 border border-emerald-900/70 rounded-lg px-2.5 py-1.5 text-[12px] font-black text-white">
-          {lev}× <ChevronDown className="w-3.5 h-3.5 text-emerald-300" />
-        </button>
-        <span className="ml-auto text-[10.5px] font-black text-emerald-300 bg-emerald-500/10 rounded-md px-1.5 py-1">0% fee</span>
-        <button type="button" onClick={() => setCalc(true)} title="Futures calculator" aria-label="Futures calculator" className="p-1.5 rounded-lg bg-black/40 border border-emerald-900/70 text-emerald-200 hover:text-white">
-          <Calculator className="w-4 h-4" />
-        </button>
-        {levOpen && (
-          <div className="absolute left-0 right-0 top-full mt-1 z-30 rounded-xl border border-emerald-500/40 bg-[#08130e] shadow-2xl p-3 space-y-2.5">
-            <div className="flex items-center justify-between">
-              <span className="text-[12px] font-black text-white">Leverage</span>
-              <span className="text-[10.5px] text-emerald-200/55">max {m?.maxLev || "—"}× on {m?.sym}</span>
+  // The order form, laid out like an exchange's: compact = the half-width form of the phone/tablet layout
+  const orderForm = (compact) => {
+    const lbl = compact ? "text-[10px]" : "text-[11px]";
+    const inputCls = `w-full bg-black/40 border border-emerald-900/70 rounded-lg ${compact ? "px-2 py-1.5 text-[12.5px]" : "px-3 py-2 text-sm"} font-mono text-white outline-none focus:border-emerald-500`;
+    const maxHere = isLong ? maxLong : maxShort;
+    const unitList = UNITS.filter(([u]) => u !== "inr" || rate > 0);
+    return (
+      <div className={compact ? "space-y-2" : "space-y-2.5"}>
+        {/* margin mode + leverage */}
+        <div className="relative flex items-center gap-1.5">
+          <select value={isolated ? "iso" : "cross"} onChange={(e) => setIsolated(e.target.value === "iso")} aria-label="Margin mode" className={`flex-1 min-w-0 bg-black/40 border border-emerald-900/70 rounded-lg px-2 ${compact ? "py-1 text-[11.5px]" : "py-1.5 text-[12px]"} font-black text-white outline-none`}>
+            <option value="cross">Cross</option>
+            <option value="iso">Isolated</option>
+          </select>
+          <button type="button" onClick={() => setLevOpen((o) => !o)} aria-label="Leverage" className={`flex-1 flex items-center justify-center gap-1 bg-black/40 border border-emerald-900/70 rounded-lg px-2 ${compact ? "py-1 text-[11.5px]" : "py-1.5 text-[12px]"} font-black text-white`}>
+            {lev}× <ChevronDown className="w-3.5 h-3.5 text-emerald-300" />
+          </button>
+          {!compact && (
+            <>
+              <span className="text-[10.5px] font-black text-emerald-300 bg-emerald-500/10 rounded-md px-1.5 py-1 whitespace-nowrap">0% fee</span>
+              <button type="button" onClick={() => setCalc(true)} title="Futures calculator" aria-label="Futures calculator" className="p-1.5 rounded-lg bg-black/40 border border-emerald-900/70 text-emerald-200 hover:text-white">
+                <Calculator className="w-4 h-4" />
+              </button>
+            </>
+          )}
+          {levOpen && (
+            <div className={`${compact ? "fixed inset-x-3 top-1/4 z-[80]" : "absolute left-0 right-0 top-full mt-1 z-30"} rounded-xl border border-emerald-500/40 bg-[#08130e] shadow-2xl p-3 space-y-2.5`}>
+              <div className="flex items-center justify-between">
+                <span className="text-[12px] font-black text-white">Leverage</span>
+                <span className="text-[10.5px] text-emerald-200/55">max {m?.maxLev || "—"}× on {m?.sym}</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button type="button" onClick={() => setLev((l) => Math.max(1, l - 1))} aria-label="Less leverage" className="p-2 rounded-lg bg-black/40 text-emerald-200"><Minus className="w-4 h-4" /></button>
+                <input value={lev} onChange={(e) => setLev(Math.max(1, Math.min(m?.maxLev || 1, Math.round(num(e.target.value)) || 1)))} inputMode="numeric" aria-label="Leverage number" className="flex-1 min-w-0 bg-black/40 border border-emerald-900/70 rounded-lg px-2 py-1.5 text-center text-base font-black text-white outline-none" />
+                <button type="button" onClick={() => setLev((l) => Math.min(m?.maxLev || 1, l + 1))} aria-label="More leverage" className="p-2 rounded-lg bg-black/40 text-emerald-200"><Plus className="w-4 h-4" /></button>
+              </div>
+              <input type="range" min={1} max={m?.maxLev || 1} value={lev} onChange={(e) => setLev(Number(e.target.value))} className="w-full accent-emerald-500" aria-label="Leverage slider" />
+              <div className="flex flex-wrap gap-1">
+                {[...new Set([1, 2, 3, 5, 10, 20, 25, 50, m?.maxLev || 1])].filter((x) => x <= (m?.maxLev || 1)).sort((a, b) => a - b).map((x) => (
+                  <button key={x} type="button" onClick={() => setLev(x)} className={`px-2 py-0.5 rounded-md text-[11px] font-black ${lev === x ? "bg-emerald-500 text-black" : "bg-black/40 text-emerald-200/75"}`}>{x}×</button>
+                ))}
+              </div>
+              {lev >= 10 && <p className="text-[10.5px] text-yellow-300/90">At {lev}× a {(100 / lev).toFixed(1)}% move against you can wipe out the margin.</p>}
+              <button type="button" onClick={() => setLevOpen(false)} className="w-full py-1.5 rounded-lg bg-emerald-500 text-black text-[12px] font-black">Done</button>
             </div>
-            <div className="flex items-center gap-1.5">
-              <button type="button" onClick={() => setLev((l) => Math.max(1, l - 1))} aria-label="Less leverage" className="p-2 rounded-lg bg-black/40 text-emerald-200"><Minus className="w-4 h-4" /></button>
-              <input value={lev} onChange={(e) => setLev(Math.max(1, Math.min(m?.maxLev || 1, Math.round(num(e.target.value)) || 1)))} inputMode="numeric" aria-label="Leverage number" className="flex-1 min-w-0 bg-black/40 border border-emerald-900/70 rounded-lg px-2 py-1.5 text-center text-base font-black text-white outline-none" />
-              <button type="button" onClick={() => setLev((l) => Math.min(m?.maxLev || 1, l + 1))} aria-label="More leverage" className="p-2 rounded-lg bg-black/40 text-emerald-200"><Plus className="w-4 h-4" /></button>
-            </div>
-            <input type="range" min={1} max={m?.maxLev || 1} value={lev} onChange={(e) => setLev(Number(e.target.value))} className="w-full accent-emerald-500" aria-label="Leverage slider" />
-            <div className="flex flex-wrap gap-1">
-              {[...new Set([1, 2, 3, 5, 10, 20, 25, 50, m?.maxLev || 1])].filter((x) => x <= (m?.maxLev || 1)).sort((a, b) => a - b).map((x) => (
-                <button key={x} type="button" onClick={() => setLev(x)} className={`px-2 py-0.5 rounded-md text-[11px] font-black ${lev === x ? "bg-emerald-500 text-black" : "bg-black/40 text-emerald-200/75"}`}>{x}×</button>
-              ))}
-            </div>
-            {lev >= 10 && <p className="text-[10.5px] text-yellow-300/90">At {lev}× a {(100 / lev).toFixed(1)}% move against you can wipe out the margin.</p>}
-            <button type="button" onClick={() => setLevOpen(false)} className="w-full py-1.5 rounded-lg bg-emerald-500 text-black text-[12px] font-black">Done</button>
+          )}
+        </div>
+
+        {/* Buy / Sell */}
+        <div className="grid grid-cols-2 gap-1 p-0.5 rounded-xl bg-black/30">
+          <button type="button" onClick={() => setSide("long")} className={`${compact ? "py-1.5 text-[12.5px]" : "py-2 text-sm"} rounded-lg font-black ${isLong ? "text-white" : "text-emerald-200/60"}`} style={isLong ? { background: LONG } : undefined}>{compact ? "Buy" : "Buy / Long"}</button>
+          <button type="button" onClick={() => setSide("short")} className={`${compact ? "py-1.5 text-[12.5px]" : "py-2 text-sm"} rounded-lg font-black ${!isLong ? "text-white" : "text-emerald-200/60"}`} style={!isLong ? { background: SHORT } : undefined}>{compact ? "Sell" : "Sell / Short"}</button>
+        </div>
+
+        {/* order type */}
+        {compact ? (
+          <select value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Order type" className="w-full bg-black/40 border border-emerald-900/70 rounded-lg px-2 py-1.5 text-[12px] font-black text-white outline-none">
+            {KINDS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+          </select>
+        ) : (
+          <div className="flex gap-3 border-b border-emerald-900/60">
+            {KINDS.map(([id, label]) => (
+              <button key={id} type="button" onClick={() => setKind(id)} className={`pb-1.5 -mb-px border-b-2 text-[12px] font-black whitespace-nowrap ${kind === id ? "text-white border-emerald-400" : "text-emerald-200/55 border-transparent hover:text-white"}`}>{label}</button>
+            ))}
           </div>
         )}
-      </div>
-      <div className="grid grid-cols-2 gap-1.5">
-        <button type="button" onClick={() => setSide("long")} className={`py-2 rounded-xl text-sm font-black ${isLong ? "text-white" : "bg-black/30 text-emerald-200/60"}`} style={isLong ? { background: LONG } : undefined}>Buy / Long</button>
-        <button type="button" onClick={() => setSide("short")} className={`py-2 rounded-xl text-sm font-black ${!isLong ? "text-white" : "bg-black/30 text-emerald-200/60"}`} style={!isLong ? { background: SHORT } : undefined}>Sell / Short</button>
-      </div>
-      <div className="flex gap-1 overflow-x-auto no-scrollbar">
-        {KINDS.map(([id, label]) => (
-          <button key={id} type="button" onClick={() => setKind(id)} className={`px-2.5 py-1 rounded-lg text-[11.5px] font-black whitespace-nowrap ${kind === id ? "bg-white text-black" : "bg-black/30 text-emerald-200/70 hover:text-white"}`}>
-            {label}
-          </button>
-        ))}
-      </div>
-      {(kind === "stopMarket" || kind === "stopLimit") && (
-        <label className="block">
-          <span className="text-[11px] font-bold text-emerald-200/55">Trigger price (mark {px(mark)})</span>
-          {priceField(stopPx, setStopPx, "Trigger price")}
-        </label>
-      )}
-      {(kind === "limit" || kind === "stopLimit") && (
-        <label className="block">
-          <span className="text-[11px] font-bold text-emerald-200/55">{kind === "stopLimit" ? "Limit price after the trigger" : "Limit price"}</span>
-          <div className="flex gap-1 mt-0.5">
-            {priceField(limitPx, setLimitPx, "Limit price")}
-            <button type="button" onClick={() => setLimitPx(String(isLong ? bestBid || mark : bestAsk || mark))} className="px-2 rounded-lg bg-emerald-500/10 text-[11px] font-black text-emerald-200">{isLong ? "Bid" : "Ask"}</button>
-          </div>
-        </label>
-      )}
-      <div>
-        <div className="flex items-center justify-between">
-          <span className="text-[11px] font-bold text-emerald-200/55">Size</span>
-          <div className="flex gap-0.5">
-            {UNITS.filter(([u]) => u !== "inr" || rate > 0).map(([u, l]) => (
-              <button key={u} type="button" onClick={() => { setUnit(u); setSizeIn(""); }} className={`px-1.5 py-0.5 rounded text-[10.5px] font-black ${unit === u ? "bg-emerald-500 text-black" : "text-emerald-200/60"}`}>
-                {u === "coin" ? m?.sym || "COIN" : l}
-              </button>
+
+        {/* available */}
+        <div className={`flex items-center justify-between ${lbl} font-bold`}>
+          <span className="text-emerald-200/50">Avbl</span>
+          <span className="flex items-center gap-1 font-mono text-white">
+            {usd(available)}
+            {wallet && ai != null && (
+              <button type="button" onClick={() => { setAmt(""); setMoneyBox("deposit"); }} title="Add funds" aria-label="Add funds" className="text-emerald-300"><Plus className="w-3 h-3" /></button>
+            )}
+          </span>
+        </div>
+
+        {/* prices */}
+        {(kind === "stopMarket" || kind === "stopLimit") && (
+          <label className="block">
+            <span className={`${lbl} font-bold text-emerald-200/55`}>Trigger price{compact ? "" : ` (mark ${px(mark)})`}</span>
+            {priceField(stopPx, setStopPx, "Trigger price")}
+          </label>
+        )}
+        {(kind === "limit" || kind === "stopLimit") ? (
+          <label className="block">
+            <span className={`${lbl} font-bold text-emerald-200/55`}>{kind === "stopLimit" ? "Limit price" : "Price"} (USD)</span>
+            <div className="flex gap-1">
+              {priceField(limitPx, setLimitPx, "Limit price")}
+              {!compact && <button type="button" onClick={() => setLimitPx(String(isLong ? bestBid || mark : bestAsk || mark))} className="px-2 mt-0.5 rounded-lg bg-emerald-500/10 text-[11px] font-black text-emerald-200">{isLong ? "Bid" : "Ask"}</button>}
+            </div>
+          </label>
+        ) : kind === "market" ? (
+          <div className={`${inputCls} text-center !font-sans font-bold text-emerald-200/50`}>Market price</div>
+        ) : null}
+
+        {/* size */}
+        <div>
+          {compact ? (
+            <div className="flex items-stretch bg-black/40 border border-emerald-900/70 focus-within:border-emerald-500 rounded-lg">
+              <input value={sizeIn} onChange={(e) => setSizeIn(e.target.value.replace(/[^0-9.]/g, ""))} inputMode="decimal" placeholder={unit === "margin" ? "Margin in $" : unit === "coin" ? "Quantity" : unit === "inr" ? "Value in ₹" : "Value in $"} aria-label="Size" className="flex-1 min-w-0 bg-transparent px-2 py-1.5 text-[12.5px] font-mono text-white outline-none" />
+              <select value={unit} onChange={(e) => { setUnit(e.target.value); setSizeIn(""); }} aria-label="Size unit" className="bg-transparent text-[10.5px] font-black text-emerald-200 outline-none pr-1">
+                {unitList.map(([u, l]) => <option key={u} value={u}>{u === "coin" ? m?.sym || "COIN" : u === "margin" ? "Margin" : l}</option>)}
+              </select>
+            </div>
+          ) : (
+            <>
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-bold text-emerald-200/55">Size</span>
+                <div className="flex gap-0.5">
+                  {unitList.map(([u, l]) => (
+                    <button key={u} type="button" onClick={() => { setUnit(u); setSizeIn(""); }} className={`px-1.5 py-0.5 rounded text-[10.5px] font-black ${unit === u ? "bg-emerald-500 text-black" : "text-emerald-200/60"}`}>{u === "coin" ? m?.sym || "COIN" : l}</button>
+                  ))}
+                </div>
+              </div>
+              <input value={sizeIn} onChange={(e) => setSizeIn(e.target.value.replace(/[^0-9.]/g, ""))} inputMode="decimal" placeholder={unit === "margin" ? "Margin in $" : unit === "coin" ? `Amount of ${m?.sym || "coin"}` : unit === "inr" ? "Value in ₹" : "Position value in $"} className={`${inputCls} mt-0.5`} />
+            </>
+          )}
+          <input type="range" min={0} max={100} step={1} value={sizePct} onChange={(e) => (Number(e.target.value) > 0 ? setPctOf(Number(e.target.value)) : setSizeIn(""))} disabled={!(available > 0)} className="w-full mt-2 accent-emerald-500 disabled:opacity-40" aria-label="Size as % of buying power" />
+          <div className="flex justify-between mt-0.5">
+            {[0, 25, 50, 75, 100].map((p) => (
+              <button key={p} type="button" onClick={() => (p ? setPctOf(p) : setSizeIn(""))} disabled={!(available > 0)} className={`text-[10px] font-black disabled:opacity-40 ${sizePct >= p && p ? "text-emerald-300" : "text-emerald-200/45 hover:text-white"}`}>{p}%</button>
             ))}
           </div>
         </div>
-        <input value={sizeIn} onChange={(e) => setSizeIn(e.target.value)} inputMode="decimal" placeholder={unit === "margin" ? "Margin in $" : unit === "coin" ? `Amount of ${m?.sym || "coin"}` : unit === "inr" ? "Value in ₹" : "Position value in $"} className="w-full mt-0.5 bg-black/40 border border-emerald-900/70 rounded-lg px-3 py-2 text-sm font-mono text-white outline-none focus:border-emerald-500" />
-        <input type="range" min={0} max={100} step={1} value={sizePct} onChange={(e) => (Number(e.target.value) > 0 ? setPctOf(Number(e.target.value)) : setSizeIn(""))} disabled={!(available > 0)} className="w-full mt-2 accent-emerald-500 disabled:opacity-40" aria-label="Size as % of buying power" />
-        <div className="flex gap-1 mt-1">
-          {[10, 25, 50, 75, 100].map((p) => (
-            <button key={p} type="button" onClick={() => setPctOf(p)} disabled={!(available > 0)} className="flex-1 py-1 rounded-md bg-black/30 text-[10.5px] font-black text-emerald-200/70 hover:text-white disabled:opacity-40">{p}%</button>
-          ))}
+
+        {/* options */}
+        <div className={`flex flex-wrap gap-x-3 gap-y-1 ${compact ? "text-[11px]" : "text-[11.5px]"} font-bold text-emerald-200/75`}>
+          {(kind === "market" || kind === "limit") && !reduceOnly && (
+            <label className="flex items-center gap-1.5"><input type="checkbox" checked={tpslOn} onChange={(e) => setTpslOn(e.target.checked)} className="accent-emerald-500" /> TP / SL</label>
+          )}
+          <label className="flex items-center gap-1.5"><input type="checkbox" checked={reduceOnly} onChange={(e) => setReduceOnly(e.target.checked)} className="accent-emerald-500" /> Reduce only</label>
+          {kind === "limit" && (
+            <label className="flex items-center gap-1.5"><input type="checkbox" checked={postOnly} onChange={(e) => setPostOnly(e.target.checked)} className="accent-emerald-500" /> Post only</label>
+          )}
         </div>
-        <p className="text-[10.5px] text-emerald-200/45 mt-1 font-mono">
-          {size > 0 ? `${size} ${m?.sym} · value ${usd(notional)} · margin ${usd(marginNeed)}` : `Min $${m?.minQuote || 10} position value`}
-        </p>
-        {wallet && ai != null && (
-          <div className="flex justify-between text-[10.5px] font-mono mt-0.5">
-            <span className="text-emerald-200/50">Max Long <b style={{ color: LONG }}>{usd(maxLong)}</b></span>
-            <span className="text-emerald-200/50">Max Short <b style={{ color: SHORT }}>{usd(maxShort)}</b></span>
-          </div>
+        {tpslOn && (kind === "market" || kind === "limit") && !reduceOnly && (
+          <TpslInputs compact={compact} isLong={isLong} entry={refPx} size={size} margin={marginNeed} tp={tpPx} setTp={setTpPx} sl={slPx} setSl={setSlPx} />
+        )}
+
+        {/* cost / max / liquidation / fee */}
+        <div className={`${lbl} font-mono space-y-0.5`}>
+          <p className="flex justify-between"><span className="text-emerald-200/50 font-sans font-bold">Cost</span><span className="text-white">{usd(marginNeed)}</span></p>
+          {compact ? (
+            <p className="flex justify-between"><span className="text-emerald-200/50 font-sans font-bold">Max</span><span className="text-white">{usd(maxHere)}</span></p>
+          ) : (
+            <p className="flex justify-between"><span className="text-emerald-200/50">Max Long <b style={{ color: LONG }}>{usd(maxLong)}</b></span><span className="text-emerald-200/50">Max Short <b style={{ color: SHORT }}>{usd(maxShort)}</b></span></p>
+          )}
+          {size > 0 && <p className="flex justify-between"><span className="text-emerald-200/50 font-sans font-bold">Size</span><span className="text-white">{size} {m?.sym}</span></p>}
+          {liq > 0 && <p className="flex justify-between"><span className="text-emerald-200/50 font-sans font-bold">Est. liq. price</span><span className="text-yellow-300/90">{px(liq)}</span></p>}
+          <p className="flex justify-between"><span className="text-emerald-200/50 font-sans font-bold">Fee</span><span className="text-emerald-300 font-black">{compact ? "0%" : "$0.00 (0% · free on Lighter)"}</span></p>
+        </div>
+        {!compact && kind === "market" && <p className="text-[10.5px] text-emerald-200/45">Market orders on free accounts wait about 0.3 s before they trade (Lighter's rule); limit orders are instant.</p>}
+
+        <button type="button" disabled={!wallet || !keyOk || Boolean(problem) || Boolean(busy)} onClick={openReview} className={`w-full ${compact ? "py-2 text-[13px]" : "py-2.5 text-sm"} rounded-xl font-black text-white disabled:opacity-45`} style={{ background: isLong ? LONG : SHORT }}>
+          {isLong ? "Buy / Long" : "Sell / Short"}{compact ? "" : ` ${m?.sym || ""}`}
+        </button>
+        {wallet && keyOk && problem && sizeIn && <p className="text-[11px] text-yellow-300/90">{problem}</p>}
+        {msg && (
+          <p className={`text-[12px] font-bold flex items-start gap-1.5 ${msg.ok ? "text-emerald-300" : "text-red-300"}`}>
+            {msg.ok ? <Check className="w-4 h-4 shrink-0" /> : <ShieldAlert className="w-4 h-4 shrink-0" />} {msg.text}
+          </p>
         )}
       </div>
-      <div className="flex flex-wrap gap-x-3 gap-y-1">
-        {kind === "limit" && (
-          <label className="flex items-center gap-1.5 text-[11.5px] font-bold text-emerald-200/75">
-            <input type="checkbox" checked={postOnly} onChange={(e) => setPostOnly(e.target.checked)} className="accent-emerald-500" /> Post only
-          </label>
-        )}
-        <label className="flex items-center gap-1.5 text-[11.5px] font-bold text-emerald-200/75">
-          <input type="checkbox" checked={reduceOnly} onChange={(e) => setReduceOnly(e.target.checked)} className="accent-emerald-500" /> Reduce only
-        </label>
-        {(kind === "market" || kind === "limit") && !reduceOnly && (
-          <label className="flex items-center gap-1.5 text-[11.5px] font-bold text-emerald-200/75">
-            <input type="checkbox" checked={tpslOn} onChange={(e) => setTpslOn(e.target.checked)} className="accent-emerald-500" /> TP / SL
-          </label>
-        )}
-      </div>
-      {tpslOn && (kind === "market" || kind === "limit") && !reduceOnly && (
-        <TpslInputs isLong={isLong} entry={refPx} size={size} margin={marginNeed} tp={tpPx} setTp={setTpPx} sl={slPx} setSl={setSlPx} />
-      )}
-      <div className="rounded-lg bg-black/25 px-2.5 py-1.5 text-[11px] text-emerald-200/65 space-y-0.5">
-        <p className="flex justify-between"><span>Fee</span><span className="font-black text-emerald-300">$0.00 (0% · free on Lighter)</span></p>
-        {liq > 0 && <p className="flex justify-between"><span>Est. liquidation</span><span className="font-mono text-white">{px(liq)}</span></p>}
-        {kind === "market" && <p className="text-[10.5px] text-emerald-200/45">Market orders on free accounts wait about 0.3 s before they trade (Lighter's rule); limit orders are instant.</p>}
-      </div>
-      <button type="button" disabled={!wallet || !keyOk || Boolean(problem) || Boolean(busy)} onClick={openReview} className="w-full py-2.5 rounded-xl text-sm font-black text-white disabled:opacity-45" style={{ background: isLong ? LONG : SHORT }}>
-        {isLong ? "Buy / Long" : "Sell / Short"} {m?.sym || ""}
-      </button>
-      {wallet && keyOk && problem && sizeIn && <p className="text-[11px] text-yellow-300/90">{problem}</p>}
-      {msg && (
-        <p className={`text-[12px] font-bold flex items-start gap-1.5 ${msg.ok ? "text-emerald-300" : "text-red-300"}`}>
-          {msg.ok ? <Check className="w-4 h-4 shrink-0" /> : <ShieldAlert className="w-4 h-4 shrink-0" />} {msg.text}
-        </p>
-      )}
-    </div>
-  );
+    );
+  };
 
   const accountCard = wallet && (
     <div className="rounded-2xl border border-emerald-900/70 bg-[#08130e] p-3 space-y-2">
@@ -1120,6 +1192,8 @@ export default function LighterFutures() {
         <Stat label="Available" value={usd(available)} sub={rate > 0 ? inr(available, rate) : ""} />
         <Stat label="Locked margin" value={usd(acct?.imr || 0)} />
         <Stat label="Unrealised P&L" value={signedUsd(upnl)} sub={rate > 0 && upnl ? inr(upnl, rate) : ""} cls={upnl >= 0 ? "text-emerald-400" : "text-red-400"} />
+        <Stat label="Margin ratio" value={marginRatio == null ? "—" : `${marginRatio.toFixed(2)}%`} sub="liquidation at 100%" cls={marginRatio == null ? "text-white" : marginRatio < 50 ? "text-emerald-400" : marginRatio < 80 ? "text-yellow-300" : "text-red-400"} />
+        <Stat label="Positions value" value={usd(positions.reduce((t, p) => t + Math.abs(p.size) * (marketsById[p.marketId]?.mark || p.entry), 0))} />
       </div>
       <div className="grid grid-cols-2 gap-1.5">
         <button type="button" onClick={() => { setAmt(""); setMoneyBox("deposit"); }} className="py-1.5 rounded-lg bg-emerald-500/15 text-[12px] font-black text-emerald-200 flex items-center justify-center gap-1"><ArrowDownToLine className="w-3.5 h-3.5" /> Add funds</button>
@@ -1151,7 +1225,7 @@ export default function LighterFutures() {
   }, [mid]);
 
   return (
-    <div className="space-y-2 pb-20 xl:pb-0">
+    <div className="space-y-2 pb-2">
       {/* open markets as tabs */}
       <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
         <button type="button" onClick={() => setPick(true)} className="shrink-0 flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-500 text-black text-[12px] font-black"><Search className="w-3.5 h-3.5" /> Markets</button>
@@ -1184,6 +1258,14 @@ export default function LighterFutures() {
             <Star className={`w-4 h-4 ${favs.includes(m.sym) ? "fill-yellow-400 text-yellow-400" : "text-emerald-200/30"}`} />
           </button>
         )}
+        {!wide && (
+          <div className="ml-auto flex items-center gap-1 order-first md:order-none w-full md:w-auto justify-end -mb-1 md:mb-0">
+            <button type="button" onClick={() => setChartOpen(!showChart)} aria-label={showChart ? "Hide chart" : "Show chart"} className={`flex items-center gap-1 px-2 py-1 rounded-lg text-[11.5px] font-black border border-emerald-900/70 ${showChart ? "bg-white/10 text-white" : "bg-black/30 text-emerald-200/70"}`}>
+              Chart <ChevronDown className={`w-3.5 h-3.5 transition-transform ${showChart ? "rotate-180" : ""}`} />
+            </button>
+            <button type="button" onClick={() => setCalc(true)} title="Futures calculator" aria-label="Futures calculator" className="p-1.5 rounded-lg bg-black/30 border border-emerald-900/70 text-emerald-200"><Calculator className="w-4 h-4" /></button>
+          </div>
+        )}
         <div>
           <p className={`text-xl font-black font-mono ${(m?.change ?? 0) >= 0 ? "text-emerald-400" : "text-red-400"}`}>{px(mark)}</p>
           {rate > 0 && mark > 0 && <p className="text-[10.5px] font-mono text-emerald-200/45">{inr(mark, rate, 2)}</p>}
@@ -1199,8 +1281,8 @@ export default function LighterFutures() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_300px_340px] gap-2">
-        {/* chart */}
+      {wide ? (
+        <div className="grid grid-cols-[minmax(0,1fr)_300px_340px] gap-2">
         <div className="rounded-2xl border border-emerald-900/70 bg-[#08130e] p-2 min-w-0">
           {/* one-tap market order (phones use the fixed Long/Short bar instead) */}
           <div className="hidden md:flex items-stretch gap-1.5 mb-2">
@@ -1236,7 +1318,6 @@ export default function LighterFutures() {
           </div>
         </div>
 
-        {/* order book / trades */}
         <div className="rounded-2xl border border-emerald-900/70 bg-[#08130e] p-2 min-w-0">
           <div className="flex items-center justify-between mb-1.5">
             <div className="flex gap-1">
@@ -1317,24 +1398,131 @@ export default function LighterFutures() {
           )}
         </div>
 
-        {/* account + order box (bottom sheet on phones/tablets) */}
-        <div className="space-y-2 min-w-0">
-          <div className="hidden xl:block">{accountCard}</div>
-          {sheet && <div className="fixed inset-0 z-[65] bg-black/60 xl:hidden" onClick={() => setSheet(false)} />}
-          <div className={`${sheet ? "fixed inset-x-0 bottom-0 z-[70] max-h-[88vh] overflow-y-auto rounded-t-2xl border-t border-emerald-500/40 shadow-2xl pb-[max(12px,env(safe-area-inset-bottom))]" : "hidden"} xl:static xl:block xl:max-h-none xl:overflow-visible xl:rounded-2xl xl:border xl:border-emerald-900/70 xl:shadow-none xl:z-auto bg-[#08130e] p-3`}>
-            {sheet && (
-              <div className="flex justify-between items-center mb-2 xl:hidden">
-                <span className="text-sm font-black text-white">{m?.sym}-USD · Lighter</span>
-                <button type="button" onClick={() => setSheet(false)} aria-label="Close"><X className="w-5 h-5 text-emerald-200/70" /></button>
-              </div>
-            )}
-            {orderBox}
+          <div className="space-y-2 min-w-0">
+            {accountCard}
+            <div className="rounded-2xl border border-emerald-900/70 bg-[#08130e] p-3 space-y-2.5">
+              {accountNotice}
+              {orderForm(false)}
+            </div>
           </div>
         </div>
-      </div>
+      ) : (
+        <>
+          {showChart && (
+          <div className="rounded-2xl border border-emerald-900/70 bg-[#08130e] p-2 min-w-0">
+            {/* one-tap market order (phones use the fixed Long/Short bar instead) */}
+            <div className="hidden md:flex items-stretch gap-1.5 mb-2">
+              <button type="button" onClick={() => quick(false)} disabled={!keyOk || !(num(quickAmt) > 0) || Boolean(busy)} className="flex-1 rounded-lg py-1.5 text-white font-black text-[12px] leading-tight disabled:opacity-50" style={{ background: SHORT }}>
+                Sell / Short<span className="block font-mono text-[10.5px] opacity-85">{px(bestBid)}</span>
+              </button>
+              <label className="w-[38%] sm:w-44 flex flex-col justify-center bg-black/40 border border-emerald-900/70 rounded-lg px-2">
+                <span className="text-[9.5px] font-bold text-emerald-200/50">Margin $ · {lev}× {isolated ? "isolated" : "cross"}</span>
+                <input value={quickAmt} onChange={(e) => setQuickAmt(e.target.value.replace(/[^0-9.]/g, ""))} inputMode="decimal" placeholder={keyOk ? "Amount" : "Enable trading first"} aria-label="Quick trade margin" className="bg-transparent text-sm font-mono font-black text-white text-center outline-none placeholder:text-[11px] placeholder:font-sans placeholder:font-bold" />
+              </label>
+              <button type="button" onClick={() => quick(true)} disabled={!keyOk || !(num(quickAmt) > 0) || Boolean(busy)} className="flex-1 rounded-lg py-1.5 text-white font-black text-[12px] leading-tight disabled:opacity-50" style={{ background: LONG }}>
+                Buy / Long<span className="block font-mono text-[10.5px] opacity-85">{px(bestAsk)}</span>
+              </button>
+            </div>
+            <div className="flex items-center gap-1 mb-1.5 overflow-x-auto no-scrollbar">
+              {LT_INTERVALS.map((r) => (
+                <button key={r} type="button" onClick={() => { setRes(r); setRange(null); }} className={`px-2 py-0.5 rounded-md text-[11.5px] font-black ${res === r && !range ? "bg-emerald-500 text-black" : "text-emerald-200/60 hover:text-white"}`}>{r}</button>
+              ))}
+              <span className="mx-1 h-4 w-px bg-emerald-900/80 shrink-0" />
+              <span className="text-[10px] font-bold text-emerald-200/40 shrink-0">Range</span>
+              {Object.keys(RANGES).map((k) => (
+                <button key={k} type="button" title={`Last ${k}`} onClick={() => { setRange(k); setRes(RANGES[k][0]); }} className={`px-2 py-0.5 rounded-md text-[11.5px] font-black ${range === k ? "bg-white text-black" : "text-emerald-200/60 hover:text-white"}`}>{k.toUpperCase()}</button>
+              ))}
+            </div>
+            {m ? (
+              <AnalyzerChart key={`lt:${m.id}:${res}:${range || ""}`} candles={candles} loading={loading} intervalSec={RES_SEC[res]} visibleBars={range ? RANGES[range][1] : 0} height={phone ? 320 : 540} storageKey={`lab:lt:${m.sym}`} title={`${m.sym}-USD${m.name ? ` (${m.name})` : ""} · Lighter`} emptyText="Loading Lighter candles…" />
+            ) : (
+              <p className="text-sm text-emerald-200/50 p-6">Loading Lighter markets…</p>
+            )}
+            <div className="flex items-center justify-between mt-1 px-1 text-[10.5px] text-emerald-200/45">
+              <span>Prices and candles from Lighter · mark {px(mark)}</span>
+              <ChartClock />
+            </div>
+          </div>
 
-      <div className="xl:hidden">{accountCard}</div>
-      {!wallet && msg && !sheet && <p className={`text-[12px] font-bold ${msg.ok ? "text-emerald-300" : "text-red-300"}`}>{msg.text}</p>}
+          )}
+          {accountNotice && <div className="rounded-2xl border border-emerald-900/70 bg-[#08130e] p-3">{accountNotice}</div>}
+          {/* exchange-app layout: order form | order book */}
+          <div className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] md:grid-cols-2 gap-2 items-start">
+            <div className="rounded-2xl border border-emerald-900/70 bg-[#08130e] p-2.5 min-w-0">{orderForm(true)}</div>
+            <div className="rounded-2xl border border-emerald-900/70 bg-[#08130e] p-2 min-w-0 text-[10.5px] font-mono">
+              <div className="flex items-center justify-between font-sans">
+                <div className="flex gap-0.5">
+                  {[["book", "Book"], ["trades", "Trades"]].map(([id, l]) => (
+                    <button key={id} type="button" onClick={() => setBookTab(id)} className={`px-1.5 py-0.5 rounded-md text-[10.5px] font-black ${bookTab === id ? "bg-white/10 text-white" : "text-emerald-200/55"}`}>{l}</button>
+                  ))}
+                </div>
+                <span className="text-right leading-tight">
+                  <span className={`block text-[10px] font-black font-mono ${(m?.funding ?? 0) >= 0 ? "text-emerald-300" : "text-red-300"}`}>{m?.funding != null ? `${m.funding >= 0 ? "+" : ""}${m.funding.toFixed(4)}%` : "—"}</span>
+                  <span className="block text-[9px] text-emerald-200/45 font-mono"><FundingCountdown /></span>
+                </span>
+              </div>
+              {bookTab === "book" ? (
+                <>
+                  <div className="grid grid-cols-2 text-[9.5px] text-emerald-200/40 font-sans pt-1 pb-0.5">
+                    <span>Price</span>
+                    <span className="text-right">Size ({m?.sym || ""})</span>
+                  </div>
+                  {(() => {
+                    const n = bookView === "both" ? 7 : 15;
+                    const asksC = askRows.slice(0, n), bidsC = bidRows.slice(0, n);
+                    const maxC = Math.max(1e-12, asksC.at(-1)?.cum || 0, bidsC.at(-1)?.cum || 0);
+                    const line = (l, ask) => (
+                      <button key={(ask ? "a" : "b") + l.px} type="button" onClick={() => { setKind("limit"); setLimitPx(String(l.px)); }} className="relative w-full grid grid-cols-2 py-[1.5px] hover:bg-white/5">
+                        <span className={`absolute inset-y-0 right-0 ${ask ? "bg-red-500/10" : "bg-emerald-500/10"}`} style={{ width: `${(l.cum / maxC) * 100}%` }} />
+                        <span className={`relative text-left ${ask ? "text-red-400" : "text-emerald-400"}`}>{px(l.px)}</span>
+                        <span className="relative text-right text-emerald-100/80">{l.sz}</span>
+                      </button>
+                    );
+                    return (
+                      <>
+                        {[...asksC].reverse().map((l) => line(l, true))}
+                        <div className="py-1 my-0.5 border-y border-emerald-900/50 text-center">
+                          <span className={`block text-[13px] font-black ${lastUp == null ? "text-white" : lastUp ? "text-emerald-400" : "text-red-400"}`}>{px(trades[0]?.px || mid)}</span>
+                          <span className="block text-[9.5px] text-emerald-200/45">Mark {px(mark)}</span>
+                        </div>
+                        {bidsC.map((l) => line(l, false))}
+                      </>
+                    );
+                  })()}
+                  {!book && <p className="p-3 text-center text-emerald-200/45 font-sans">Connecting…</p>}
+                  <div className="flex items-center justify-between gap-1 mt-1.5 font-sans">
+                    <div className="flex gap-0.5">
+                      {[["both", "Bids and asks"], ["bids", "Bids only"], ["asks", "Asks only"]].map(([v, t]) => (
+                        <button key={v} type="button" title={t} aria-label={t} onClick={() => setBookView(v)} className={`w-5 h-5 rounded flex flex-col justify-center gap-[2px] px-0.5 ${bookView === v ? "bg-white/10" : "opacity-60"}`}>
+                          {v !== "bids" && <span className="h-[2px] rounded-sm" style={{ background: SHORT }} />}
+                          {v !== "bids" && v !== "both" && <span className="h-[2px] rounded-sm" style={{ background: SHORT }} />}
+                          {v !== "asks" && <span className="h-[2px] rounded-sm" style={{ background: LONG }} />}
+                          {v !== "asks" && v !== "both" && <span className="h-[2px] rounded-sm" style={{ background: LONG }} />}
+                        </button>
+                      ))}
+                    </div>
+                    <select value={bookStep} onChange={(e) => setBookStep(Number(e.target.value))} className="min-w-0 max-w-[60%] bg-black/40 text-[10px] text-emerald-100 rounded px-0.5 py-0.5 outline-none" aria-label="Price grouping">
+                      {stepOpts.map((st) => <option key={st} value={st}>{st ? px(st) : "No group"}</option>)}
+                    </select>
+                  </div>
+                </>
+              ) : (
+                <div className="pt-1">
+                  <div className="grid grid-cols-2 text-[9.5px] text-emerald-200/40 font-sans pb-0.5"><span>Price</span><span className="text-right">Size</span></div>
+                  {trades.slice(0, 17).map((t) => (
+                    <div key={t.id} className="grid grid-cols-2 py-[1.5px]">
+                      <span className={t.buy ? "text-emerald-400" : "text-red-400"}>{px(t.px)}{t.liq ? " ⚡" : ""}</span>
+                      <span className="text-right text-emerald-100/80">{t.sz}</span>
+                    </div>
+                  ))}
+                  {!trades.length && <p className="p-3 text-center text-emerald-200/45 font-sans">Loading…</p>}
+                </div>
+              )}
+            </div>
+          </div>
+          {accountCard}
+        </>
+      )}
 
       {/* positions / orders / history */}
       <div className="rounded-2xl border border-emerald-900/70 bg-[#08130e] p-2">
@@ -1363,9 +1551,9 @@ export default function LighterFutures() {
               const pm = marketsById[p.marketId];
               const mk = pm?.mark || 0;
               const margin = p.isolated ? p.margin : p.lev > 0 ? (Math.abs(p.size) * p.entry) / p.lev : 0;
-              return { p, pm, mk, margin, value: Math.abs(p.size) * mk || p.value, roe: margin > 0 ? (p.upnl / margin) * 100 : null, sym: pm?.sym || p.sym };
+              return { p, pm, mk, margin, value: Math.abs(p.size) * mk || p.value, roe: margin > 0 ? (p.upnl / margin) * 100 : null, sym: pm?.sym || p.sym, tpsl: tpslByMarket[p.marketId] || {} };
             });
-            const key = { market: (r) => r.sym, value: (r) => r.value, pnl: (r) => r.p.upnl, roe: (r) => r.roe ?? 0, entry: (r) => r.p.entry, liq: (r) => r.p.liq || 0, margin: (r) => r.margin }[posSort.k];
+            const key = { market: (r) => r.sym, value: (r) => r.value, pnl: (r) => r.p.upnl, entry: (r) => r.p.entry, liq: (r) => r.p.liq || 0, margin: (r) => r.margin }[posSort.k];
             rows.sort((x, y) => {
               const a = key(x), b = key(y);
               return (typeof a === "string" ? a.localeCompare(b) : a - b) * posSort.d;
@@ -1379,14 +1567,16 @@ export default function LighterFutures() {
               ) : (
                 label
               );
-            const actions = (r) =>
+            const tpslText = (r) => (r.tpsl.tp || r.tpsl.sl ? `${r.tpsl.tp ? px(r.tpsl.tp) : "—"} / ${r.tpsl.sl ? px(r.tpsl.sl) : "—"}` : "— / —");
+            const editTp = (r) => setEditTpsl({ p: r.p, tp: r.tpsl.tp ? String(r.tpsl.tp) : "", sl: r.tpsl.sl ? String(r.tpsl.sl) : "" });
+            const closeBtns = (r, big) =>
               keyOk && (
-                <>
-                  <button type="button" onClick={() => setEditTpsl({ p: r.p, tp: "", sl: "" })} className="px-2 py-0.5 rounded bg-white/5 text-[11px] font-black text-emerald-100 mr-1">TP/SL</button>
-                  <button type="button" disabled={Boolean(busy)} onClick={() => doClose(r.p)} className="px-2 py-0.5 rounded bg-red-500/15 text-[11px] font-black text-red-300 disabled:opacity-40">
-                    {busy === "close:" + r.p.marketId ? <Loader2 className="w-3 h-3 animate-spin inline" /> : "Close"}
+                <div className={`flex ${big ? "gap-1.5" : "gap-1 justify-end"}`}>
+                  <button type="button" disabled={Boolean(busy)} onClick={() => setLimitClose({ p: r.p, price: String(r.mk || r.p.entry) })} className={`${big ? "flex-1 py-1.5 text-[12px]" : "px-2 py-0.5 text-[11px]"} rounded-lg bg-white/5 font-black text-emerald-100 disabled:opacity-40`}>Limit</button>
+                  <button type="button" disabled={Boolean(busy)} onClick={() => doClose(r.p)} className={`${big ? "flex-1 py-1.5 text-[12px]" : "px-2 py-0.5 text-[11px]"} rounded-lg bg-red-500/15 font-black text-red-300 disabled:opacity-40`}>
+                    {busy === "close:" + r.p.marketId ? <Loader2 className="w-3 h-3 animate-spin inline" /> : big ? "Market close" : "Market"}
                   </button>
-                </>
+                </div>
               );
             if (!rows.length)
               return (
@@ -1397,60 +1587,88 @@ export default function LighterFutures() {
               );
             return (
               <>
-                {/* phones: cards */}
+                {/* phones: one card per position */}
                 <div className="md:hidden space-y-2">
                   {rows.map((r) => (
                     <div key={r.p.marketId} className="rounded-xl border border-emerald-900/60 bg-black/20 p-2.5 space-y-2">
-                      <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-1.5">
                         <button type="button" onClick={() => openMarket(r.sym)} className="flex items-center gap-1.5 font-black text-white text-[13px]">
-                          <LtLogo sym={r.sym} group={r.pm?.group} size={18} /> {r.sym}
-                          <span className="text-[10px] font-black px-1 rounded text-white" style={{ background: r.p.isLong ? LONG : SHORT }}>{r.p.isLong ? "LONG" : "SHORT"}</span>
-                          <span className="text-[10px] text-emerald-200/50">{r.p.lev}× {r.p.isolated ? "isolated" : "cross"}</span>
+                          <LtLogo sym={r.sym} group={r.pm?.group} size={18} /> {r.sym}-USD
                         </button>
-                        <span className={`font-mono font-black text-[13px] ${r.p.upnl >= 0 ? "text-emerald-400" : "text-red-400"}`}>{signedUsd(r.p.upnl)}{r.roe != null && <span className="text-[10.5px]"> ({pct(r.roe, 1)})</span>}</span>
+                        <span className="text-[10px] font-black px-1.5 py-0.5 rounded text-white" style={{ background: r.p.isLong ? LONG : SHORT }}>{r.p.isLong ? "Long" : "Short"}</span>
+                        <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-white/5 text-emerald-100">{r.p.lev}× {r.p.isolated ? "Isolated" : "Cross"}</span>
                       </div>
-                      <div className="grid grid-cols-3 gap-x-2 gap-y-1 text-[11px] font-mono">
-                        {[["Size", `${Math.abs(r.p.size)}`], ["Value", usd(r.value)], ["Margin", usd(r.margin)], ["Entry", px(r.p.entry)], ["Mark", px(r.mk)], ["Liq.", px(r.p.liq)]].map(([k, v]) => (
-                          <div key={k}><p className="text-[9.5px] font-sans font-bold text-emerald-200/45">{k}</p><p className={k === "Liq." ? "text-yellow-300/90" : "text-white"}>{v}</p></div>
+                      <div className="flex items-end justify-between">
+                        <div>
+                          <p className="text-[9.5px] font-bold text-emerald-200/45">Unrealised P&L (USD)</p>
+                          <p className={`text-[17px] font-black font-mono ${r.p.upnl >= 0 ? "text-emerald-400" : "text-red-400"}`}>{signedUsd(r.p.upnl)}</p>
+                          {rate > 0 && <p className="text-[10px] font-mono text-emerald-200/45">{inr(r.p.upnl, rate)}</p>}
+                        </div>
+                        <div className="text-right">
+                          <p className="text-[9.5px] font-bold text-emerald-200/45">ROE</p>
+                          <p className={`text-[17px] font-black font-mono ${(r.roe ?? 0) >= 0 ? "text-emerald-400" : "text-red-400"}`}>{r.roe != null ? pct(r.roe) : "—"}</p>
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-3 gap-x-2 gap-y-1.5 text-[11px] font-mono">
+                        {[[`Size (${r.sym})`, `${Math.abs(r.p.size)}`], ["Margin (USD)", usd(r.margin)], ["Value (USD)", usd(r.value)], ["Entry price", px(r.p.entry)], ["Mark price", px(r.mk)], ["Liq. price", px(r.p.liq)]].map(([k, v]) => (
+                          <div key={k}><p className="text-[9.5px] font-sans font-bold text-emerald-200/45">{k}</p><p className={k === "Liq. price" ? "text-yellow-300/90" : "text-white"}>{v}</p></div>
                         ))}
                       </div>
-                      <div className="flex justify-end gap-1">
-                        {r.p.isolated && keyOk && <button type="button" onClick={() => setMarginBox({ p: r.p, add: true, amt: "" })} className="px-2 py-0.5 rounded bg-white/5 text-[11px] font-black text-emerald-100 mr-1">Margin ±</button>}
-                        {actions(r)}
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="font-bold text-emerald-200/50">TP / SL <span className="font-mono text-white">{tpslText(r)}</span></span>
+                        {r.p.isolated && keyOk && <button type="button" onClick={() => setMarginBox({ p: r.p, add: true, amt: "" })} className="font-black text-emerald-300">Margin ±</button>}
                       </div>
+                      {keyOk && (
+                        <div className="flex gap-1.5">
+                          <button type="button" onClick={() => editTp(r)} className="flex-1 py-1.5 rounded-lg bg-white/5 text-[12px] font-black text-emerald-100">TP / SL</button>
+                          <div className="flex-[2]">{closeBtns(r, true)}</div>
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>
                 {/* wider screens: sortable table */}
                 <div className="hidden md:block overflow-x-auto">
-                  <table className="w-full text-[12px] font-mono min-w-[760px]">
+                  <table className="w-full text-[12px] font-mono min-w-[900px]">
                     <thead>
                       <tr className="text-[10px] uppercase text-emerald-200/40 text-left">
-                        {[["Market", "market"], ["Size"], ["Value", "value"], ["Entry", "entry"], ["Mark"], ["Liq. price", "liq"], ["P&L (ROE)", "pnl"], ["Margin", "margin"], [""]].map(([h, k]) => (
-                          <th key={h || "x"} className="px-1.5 py-1 font-bold">{head(h, k)}</th>
+                        {[["Instrument", "market"], ["Size"], ["Entry price", "entry"], ["Mark price"], ["Liq. price", "liq"], ["Margin", "margin"], ["Unrealised P&L (ROE)", "pnl"], ["TP / SL"], ["Close position"]].map(([h, k]) => (
+                          <th key={h} className={`px-1.5 py-1 font-bold ${h === "Close position" ? "text-right" : ""}`}>{head(h, k)}</th>
                         ))}
                       </tr>
                     </thead>
                     <tbody>
                       {rows.map((r) => (
-                        <tr key={r.p.marketId} className="border-t border-emerald-900/40">
-                          <td className="px-1.5 py-1.5">
-                            <button type="button" onClick={() => openMarket(r.sym)} className="flex items-center gap-1.5 font-sans font-black text-white">
-                              <span className="w-1 h-6 rounded" style={{ background: r.p.isLong ? LONG : SHORT }} />
-                              {r.sym} <span className="text-[10px] text-emerald-200/50">{r.p.lev}× {r.p.isolated ? "isolated" : "cross"}</span>
+                        <tr key={r.p.marketId} className="border-t border-emerald-900/40 align-middle">
+                          <td className="px-1.5 py-2">
+                            <button type="button" onClick={() => openMarket(r.sym)} className="flex items-center gap-1.5 font-sans font-black text-white text-left">
+                              <span className="w-1 h-8 rounded" style={{ background: r.p.isLong ? LONG : SHORT }} />
+                              <span>
+                                {r.sym}-USD
+                                <span className="block text-[10px] font-bold" style={{ color: r.p.isLong ? LONG : SHORT }}>{r.p.isLong ? "Long" : "Short"} · <span className="text-emerald-200/55">{r.p.lev}× {r.p.isolated ? "Isolated" : "Cross"}</span></span>
+                              </span>
                             </button>
                           </td>
-                          <td className={r.p.isLong ? "text-emerald-400 px-1.5" : "text-red-400 px-1.5"}>{r.p.size}</td>
-                          <td className="px-1.5">{usd(r.value)}</td>
+                          <td className="px-1.5">
+                            <span className={r.p.isLong ? "text-emerald-400" : "text-red-400"}>{Math.abs(r.p.size)} {r.sym}</span>
+                            <span className="block text-[10.5px] text-emerald-200/50">{usd(r.value)}</span>
+                          </td>
                           <td className="px-1.5">{px(r.p.entry)}</td>
                           <td className="px-1.5">{px(r.mk)}</td>
                           <td className="px-1.5 text-yellow-300/90">{px(r.p.liq)}</td>
-                          <td className={`px-1.5 ${r.p.upnl >= 0 ? "text-emerald-400" : "text-red-400"}`}>{signedUsd(r.p.upnl)} {r.roe != null && `(${pct(r.roe, 1)})`}</td>
                           <td className="px-1.5">
                             {usd(r.margin)}
                             {r.p.isolated && keyOk && <button type="button" onClick={() => setMarginBox({ p: r.p, add: true, amt: "" })} className="ml-1 text-emerald-300 font-sans font-black text-[10.5px]">±</button>}
                           </td>
-                          <td className="px-1.5 whitespace-nowrap text-right font-sans">{actions(r)}</td>
+                          <td className={`px-1.5 ${r.p.upnl >= 0 ? "text-emerald-400" : "text-red-400"}`}>
+                            {signedUsd(r.p.upnl)}
+                            <span className="block text-[10.5px]">{r.roe != null ? pct(r.roe) : "—"}</span>
+                          </td>
+                          <td className="px-1.5">
+                            <span className="text-[11px]">{tpslText(r)}</span>
+                            {keyOk && <button type="button" onClick={() => editTp(r)} className="ml-1 text-emerald-300 font-sans font-black text-[10.5px]">Edit</button>}
+                          </td>
+                          <td className="px-1.5 whitespace-nowrap text-right font-sans">{closeBtns(r, false)}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -1571,17 +1789,32 @@ export default function LighterFutures() {
         )}
       </div>
 
-      {/* phones/tablets: fixed Long/Short bar */}
-      {!sheet && (
-        <div className="fut-bar xl:hidden fixed inset-x-0 z-[45] px-2 pb-1.5 pt-1.5 bg-[#050d0a] border-t border-emerald-900/70 grid grid-cols-2 gap-2">
-          <button type="button" onClick={() => { setSide("long"); setSheet(true); }} className="py-2.5 rounded-xl text-sm font-black text-white leading-tight" style={{ background: LONG }}>
-            Long{bestAsk > 0 && <span className="block text-[10px] font-bold opacity-80 font-mono">{px(bestAsk)}</span>}
-          </button>
-          <button type="button" onClick={() => { setSide("short"); setSheet(true); }} className="py-2.5 rounded-xl text-sm font-black text-white leading-tight" style={{ background: SHORT }}>
-            Short{bestBid > 0 && <span className="block text-[10px] font-bold opacity-80 font-mono">{px(bestBid)}</span>}
-          </button>
-        </div>
-      )}
+      {/* close a position with a reduce-only limit order */}
+      {limitClose && (() => {
+        const p = limitClose.p, pm = marketsById[p.marketId];
+        const price = num(limitClose.price);
+        const pnl = price > 0 ? (price - p.entry) * Math.abs(p.size) * (p.isLong ? 1 : -1) : null;
+        return (
+          <div className="fixed inset-0 z-[85] bg-black/70 flex items-end sm:items-center justify-center sm:p-4" onClick={() => !busy && setLimitClose(null)}>
+            <div className="w-full sm:max-w-sm bg-[#08130e] border border-emerald-900/70 rounded-t-2xl sm:rounded-2xl p-4 space-y-2.5" onClick={(e) => e.stopPropagation()}>
+              <p className="text-base font-black text-white">Limit close · {pm?.sym} {p.isLong ? "long" : "short"} {Math.abs(p.size)}</p>
+              <p className="text-[11.5px] text-emerald-200/60 font-mono">Entry {px(p.entry)} · mark {px(pm?.mark)}</p>
+              <input value={limitClose.price} onChange={(e) => setLimitClose({ ...limitClose, price: e.target.value.replace(/[^0-9.]/g, "") })} inputMode="decimal" placeholder="Close price" aria-label="Close price" className="w-full bg-black/40 border border-emerald-900/70 rounded-lg px-3 py-2 text-sm font-mono text-white outline-none" />
+              {pnl != null && <p className="text-[12px] font-mono">P&L at this price: <b style={{ color: pnl >= 0 ? LONG : SHORT }}>{signedUsd(pnl)}</b></p>}
+              <p className="text-[11px] text-emerald-200/50">A reduce-only limit order for the whole position. It waits in the book until the price is reached (within 5% of the market price, Lighter's rule).</p>
+              <div className="grid grid-cols-2 gap-2">
+                <button type="button" onClick={() => setLimitClose(null)} className="py-2 rounded-xl bg-white/5 text-sm font-black text-emerald-100">Cancel</button>
+                <button type="button" disabled={!(price > 0) || Boolean(busy)} onClick={() => run("limitClose", async () => {
+                  await placeOrder(wallet.user, pm, { isLong: !p.isLong, size: Math.abs(p.size), kind: "limit", price, reduceOnly: true, postOnly: false, ref: pm.mark });
+                  setLimitClose(null);
+                  say(true, `Limit close placed at ${px(price)}. It shows under Open orders.`);
+                  setTimeout(refreshOrders, 1500);
+                })} className="py-2 rounded-xl bg-emerald-500 text-black text-sm font-black disabled:opacity-45">{busy === "limitClose" ? "Placing…" : "Place order"}</button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {calc && <FuturesCalculator m={m} mark={mark} rate={rate} onClose={() => setCalc(false)} />}
       {pick && <MarketPicker markets={markets} cur={sym} onPick={openMarket} favs={favs} toggleFav={toggleFav} onClose={() => setPick(false)} rate={rate} />}
