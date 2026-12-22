@@ -121,7 +121,9 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   `backdrop-blur` on the sticky header/phone bar (animated children made the blur re-render every frame).
 - Continuous animations must move only `transform`/`opacity` (no animated SVG attributes, box-shadow, filters or
   background-position on many elements): the old per-row sparkline ping kept the page repainting. `AmbientGlow.js`
-  (site illumination) follows this rule; its CSS lives in `globals.css`.
+  (site illumination, night and day palettes: drifting aurora ribbons, still edge flames, a sweeping light beam, runners tracing the screen
+  edges, rising embers, glowing rim) follows this rule; its CSS lives in `globals.css`. Phones and reduce-motion get the still picture
+  (`.amb-desk` layers hidden). Full-screen fading layers were tried and cost too much on weak computers: keep the flames still.
 - Mini charts on screen are live: rows subscribe to the shared clock only while on screen (`isOnScreen`), their line
   runs to the current time (moved every 5 s) at the live price, and `.spark-live` (an HTML dot, transform/opacity only) pulses at the
   end. `useEverySecondPrices` fetches on-screen rows two polls out of three, the rest in rotation (every 1 s; 2 s on phones).

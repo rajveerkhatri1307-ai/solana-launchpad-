@@ -105,16 +105,18 @@ body {
 }
 
 /* Site-wide illumination (AmbientGlow.js): transform/opacity-only animations */
-.amb-root > *:not(.amb-static) { will-change: transform; }
-@keyframes ambSurge { 0%,100% { transform: scale(1) translateY(0); opacity: .8 } 35% { transform: scale(1.2,1.36) translateY(14px); opacity: 1 } 70% { transform: scale(.95,1.14) translateY(-6px); opacity: .86 } }
-@keyframes ambSurgeUp { 0%,100% { transform: scale(1) translateY(0); opacity: .8 } 35% { transform: scale(1.2,1.36) translateY(-14px); opacity: 1 } 70% { transform: scale(.95,1.14) translateY(6px); opacity: .86 } }
-@keyframes ambSide { 0%,100% { transform: scale(1) translateX(0); opacity: .78 } 40% { transform: scale(1.3,1.2) translateX(16px); opacity: 1 } 75% { transform: scale(.95,1.08) translateX(-5px); opacity: .85 } }
-@keyframes ambSideR { 0%,100% { transform: scale(1) translateX(0); opacity: .78 } 40% { transform: scale(1.3,1.2) translateX(-16px); opacity: 1 } 75% { transform: scale(.95,1.08) translateX(5px); opacity: .85 } }
-@keyframes ambRim { 0%,100% { opacity: .6 } 50% { opacity: 1 } }
-@keyframes ambSweep { 0% { transform: translateX(-60vw) skewX(-18deg); opacity: 0 } 20% { opacity: .9 } 60% { opacity: .9 } 100% { transform: translateX(160vw) skewX(-18deg); opacity: 0 } }
-@keyframes ambDrift { 0%,100% { transform: translate3d(-6%,0,0) scale(1) } 50% { transform: translate3d(6%,3%,0) scale(1.12) } }
-@keyframes ambEmber { 0% { transform: translate3d(0,0,0) scale(.6); opacity: 0 } 12% { opacity: 1 } 80% { opacity: .8 } 100% { transform: translate3d(18px,-78vh,0) scale(1); opacity: 0 } }
-@media (prefers-reduced-motion: reduce) { .amb-root > * { animation: none !important; } }
+.amb-move { will-change: transform, opacity; }
+@keyframes ambRibbonA { 0%,100% { transform: translate3d(-4%,0,0) rotate(-4deg) scale(1,1); opacity: .85 } 50% { transform: translate3d(10%,22px,0) rotate(5deg) scale(1.15,1.3); opacity: 1 } }
+@keyframes ambRibbonB { 0%,100% { transform: translate3d(5%,0,0) rotate(4deg) scale(1,1); opacity: .8 } 50% { transform: translate3d(-12%,26px,0) rotate(-6deg) scale(1.2,1.25); opacity: 1 } }
+@keyframes ambRibbonC { 0%,100% { transform: translate3d(-6%,0,0) rotate(3deg) scale(1,1); opacity: .8 } 50% { transform: translate3d(8%,-24px,0) rotate(-4deg) scale(1.12,1.35); opacity: 1 } }
+@keyframes ambBreathe { 0%,100% { opacity: .7 } 50% { opacity: 1 } }
+@keyframes ambSweep { 0% { transform: translate3d(-40vw,0,0) skewX(-18deg); opacity: 0 } 15% { opacity: 1 } 55% { opacity: 1 } 70%,100% { transform: translate3d(130vw,0,0) skewX(-18deg); opacity: 0 } }
+@keyframes ambRunX { from { transform: translate3d(-36vw,0,0) } to { transform: translate3d(102vw,0,0) } }
+@keyframes ambRunXr { from { transform: translate3d(102vw,0,0) } to { transform: translate3d(-36vw,0,0) } }
+@keyframes ambRunY { from { transform: translate3d(0,-36vh,0) } to { transform: translate3d(0,102vh,0) } }
+@keyframes ambRunYr { from { transform: translate3d(0,102vh,0) } to { transform: translate3d(0,-36vh,0) } }
+@keyframes ambEmber { 0% { transform: translate3d(0,0,0) scale(.6); opacity: 0 } 10% { opacity: 1 } 75% { opacity: .85 } 100% { transform: translate3d(24px,-92vh,0) scale(1.1); opacity: 0 } }
+@media (prefers-reduced-motion: reduce) { .amb-root, .amb-root * { animation: none !important; } .amb-desk { display: none; } }
 
 /* Launch form: live animated coin preview (transform/opacity only) */
 .lc-float { animation: lcFloat 3.6s ease-in-out infinite; }
@@ -150,7 +152,7 @@ html.light ::-webkit-scrollbar-thumb:hover { background: #06b6d4; }
 html.light ::selection { background: #06b6d4; color: #fff; }
 html.light .callout-scroll { scrollbar-color: rgba(6, 182, 212, 0.4) transparent; }
 html.light .callout-scroll::-webkit-scrollbar-thumb { background: rgba(6, 182, 212, 0.4); }
-html.light .amb-root { opacity: 0.55; }
+html.light .amb-root { opacity: 1; }
 html.light .king-inner {
   background: radial-gradient(120% 140% at 0% 0%, rgba(250, 204, 21, 0.18), transparent 55%),
     radial-gradient(120% 140% at 100% 100%, rgba(6, 182, 212, 0.14), transparent 55%), linear-gradient(90deg, #ffffff, #f0fbfd 50%, #ffffff);
@@ -231,7 +233,8 @@ html.light .hero-glint { mix-blend-mode: normal; background: linear-gradient(90d
 /* Phones: decorative motion off (big rotating/drifting layers cost phones the most); the live
    chart pulse, the ticker and the create button's ring keep moving */
 @media (max-width: 767px) {
-  .amb-root > * { animation: none !important; }
+  .amb-root, .amb-root * { animation: none !important; }
+  .amb-desk { display: none; }
   .hero-rim, .king-aura::before, .king-shine, .king-crown { animation: none !important; }
   .lc-glow, .lc-shine, .lcb-glow, .lcb-shine { animation: none !important; }
 }

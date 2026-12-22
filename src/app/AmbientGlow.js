@@ -1,53 +1,157 @@
 "use client";
 
 import React from "react";
-import { useTheme, cyanize } from "./theme";
+import { useTheme } from "./theme";
 
-// Site-wide illumination: emerald-and-gold aurora flames around the screen edges and a glowing rim,
-// painted once (static), plus one slow drifting wash. Many big animated layers over the whole page
-// made phones lag, so only the wash moves.
+// Site-wide illumination ("unreal" mode), two palettes: night = emerald, mint, gold and a touch of violet on
+// black; day = cyan, sky, amber and soft violet on white. Every moving layer animates only transform or
+// opacity (the compositor moves pre-painted layers; nothing is repainted per frame):
+//  - aurora ribbons drifting and bending across the top and bottom
+//  - edge flames painted once (still)
+//  - a light beam sweeping across the screen
+//  - light runners tracing the four screen edges
+//  - embers rising from the bottom
+// Phones and "reduce motion" get the still picture (globals.css), and the runners, beam and embers are hidden there.
 
-const FLAMES = [
-  // [position classes, size, gradient, animation]
-  ["-top-24 left-[8%]", "w-[460px] h-[270px]", "radial-gradient(ellipse at top, rgba(16,185,129,0.62) 0%, rgba(251,191,36,0.3) 40%, rgba(4,10,7,0) 74%)", "ambSurge 2.7s ease-in-out infinite"],
-  ["-top-28 left-1/2 -ml-[310px]", "w-[620px] h-[300px]", "radial-gradient(ellipse at top, rgba(110,231,183,0.7) 0%, rgba(16,185,129,0.34) 45%, rgba(4,10,7,0) 76%)", "ambSurge 3.4s ease-in-out infinite 0.5s"],
-  ["-top-24 right-[8%]", "w-[460px] h-[270px]", "radial-gradient(ellipse at top, rgba(20,184,166,0.6) 0%, rgba(251,191,36,0.28) 40%, rgba(4,10,7,0) 74%)", "ambSurge 3.0s ease-in-out infinite 1.1s"],
-  ["-bottom-24 left-[10%]", "w-[500px] h-[280px]", "radial-gradient(ellipse at bottom, rgba(16,185,129,0.64) 0%, rgba(245,158,11,0.3) 42%, rgba(4,10,7,0) 75%)", "ambSurgeUp 3.1s ease-in-out infinite 0.4s"],
-  ["-bottom-28 left-1/2 -ml-[330px]", "w-[660px] h-[310px]", "radial-gradient(ellipse at bottom, rgba(52,211,153,0.7) 0%, rgba(5,150,105,0.36) 48%, rgba(4,10,7,0) 76%)", "ambSurgeUp 2.6s ease-in-out infinite 1.0s"],
-  ["-bottom-24 right-[10%]", "w-[500px] h-[280px]", "radial-gradient(ellipse at bottom, rgba(20,184,166,0.62) 0%, rgba(251,191,36,0.3) 42%, rgba(4,10,7,0) 75%)", "ambSurgeUp 3.6s ease-in-out infinite 0.8s"],
-  ["top-[14%] -left-28", "w-[290px] h-[460px]", "radial-gradient(ellipse at left, rgba(16,185,129,0.64) 0%, rgba(251,191,36,0.28) 42%, rgba(4,10,7,0) 75%)", "ambSide 2.9s ease-in-out infinite 0.3s"],
-  ["bottom-[14%] -left-28", "w-[290px] h-[460px]", "radial-gradient(ellipse at left, rgba(52,211,153,0.62) 0%, rgba(20,184,166,0.3) 45%, rgba(4,10,7,0) 75%)", "ambSide 3.7s ease-in-out infinite 1.2s"],
-  ["top-[14%] -right-28", "w-[290px] h-[460px]", "radial-gradient(ellipse at right, rgba(52,211,153,0.64) 0%, rgba(251,191,36,0.28) 42%, rgba(4,10,7,0) 75%)", "ambSideR 3.2s ease-in-out infinite 0.6s"],
-  ["bottom-[14%] -right-28", "w-[290px] h-[460px]", "radial-gradient(ellipse at right, rgba(16,185,129,0.62) 0%, rgba(20,184,166,0.3) 45%, rgba(4,10,7,0) 75%)", "ambSideR 2.8s ease-in-out infinite 1.4s"],
+const PAL = {
+  dark: {
+    a: "16,185,129", // emerald
+    b: "110,231,183", // mint
+    c: "45,212,191", // teal
+    g: "251,191,36", // gold
+    v: "139,92,246", // violet accent
+    hot: "236,253,245",
+    rim: "inset 0 0 140px rgba(16,185,129,0.42), inset 0 0 44px rgba(251,191,36,0.22), inset 0 0 6px rgba(110,231,183,0.5)",
+  },
+  light: {
+    a: "6,182,212", // cyan
+    b: "56,189,248", // sky
+    c: "34,211,238", // bright cyan
+    g: "245,158,11", // amber
+    v: "167,139,250", // soft violet
+    hot: "255,255,255",
+    rim: "inset 0 0 140px rgba(6,182,212,0.30), inset 0 0 44px rgba(245,158,11,0.16), inset 0 0 6px rgba(56,189,248,0.45)",
+  },
+};
+
+const rgba = (rgb, a) => `rgba(${rgb},${a})`;
+
+function ribbons(p, k) {
+  // [style, animation]; k scales alpha (day uses a little less so text stays crisp on white)
+  return [
+    [
+      { top: "-170px", left: "-15%", width: "80%", height: "380px", background: `radial-gradient(50% 50% at 30% 50%, ${rgba(p.a, 0.55 * k)}, transparent 70%), radial-gradient(40% 45% at 70% 55%, ${rgba(p.c, 0.42 * k)}, transparent 72%)` },
+      "ambRibbonA 19s ease-in-out infinite",
+    ],
+    [
+      { top: "-190px", right: "-15%", width: "75%", height: "400px", background: `radial-gradient(50% 50% at 60% 50%, ${rgba(p.g, 0.38 * k)}, transparent 70%), radial-gradient(42% 46% at 30% 45%, ${rgba(p.v, 0.3 * k)}, transparent 72%)` },
+      "ambRibbonB 23s ease-in-out infinite",
+    ],
+    [
+      { bottom: "-200px", left: "5%", width: "90%", height: "400px", background: `radial-gradient(48% 50% at 35% 50%, ${rgba(p.b, 0.46 * k)}, transparent 70%), radial-gradient(40% 46% at 75% 50%, ${rgba(p.g, 0.3 * k)}, transparent 72%)` },
+      "ambRibbonC 21s ease-in-out infinite",
+    ],
+  ];
+}
+
+function flames(p, k) {
+  const f = (at, c1, c2, a1, a2) => `radial-gradient(ellipse at ${at}, ${rgba(c1, a1 * k)} 0%, ${rgba(c2, a2 * k)} 42%, transparent 74%)`;
+  return {
+    top: [
+      ["-top-24 left-[6%] w-[480px] h-[280px]", f("top", p.a, p.g, 0.7, 0.32)],
+      ["-top-28 left-1/2 -ml-[330px] w-[660px] h-[320px]", f("top", p.b, p.a, 0.78, 0.38)],
+      ["-top-24 right-[6%] w-[480px] h-[280px]", f("top", p.c, p.v, 0.68, 0.3)],
+      ["top-[12%] -left-32 w-[320px] h-[480px]", f("left", p.a, p.g, 0.66, 0.3)],
+      ["top-[12%] -right-32 w-[320px] h-[480px]", f("right", p.b, p.v, 0.64, 0.28)],
+    ],
+    bottom: [
+      ["-bottom-24 left-[8%] w-[520px] h-[290px]", f("bottom", p.a, p.g, 0.72, 0.34)],
+      ["-bottom-28 left-1/2 -ml-[350px] w-[700px] h-[330px]", f("bottom", p.b, p.c, 0.8, 0.4)],
+      ["-bottom-24 right-[8%] w-[520px] h-[290px]", f("bottom", p.c, p.g, 0.7, 0.34)],
+      ["bottom-[12%] -left-32 w-[320px] h-[480px]", f("left", p.b, p.c, 0.64, 0.3)],
+      ["bottom-[12%] -right-32 w-[320px] h-[480px]", f("right", p.a, p.v, 0.64, 0.3)],
+    ],
+  };
+}
+
+// fixed positions/timings so the server and browser draw the same embers
+const EMBERS = [
+  [6, 3, 9.5, 0], [14, 2, 12, 3.1], [22, 4, 10.5, 6.2], [31, 2, 13, 1.4], [39, 3, 11, 8.3], [47, 2, 14, 4.6],
+  [55, 4, 10, 2.2], [63, 2, 12.5, 7.4], [71, 3, 11.5, 0.8], [79, 2, 13.5, 5.3], [87, 4, 10.8, 9.1], [94, 2, 12.2, 3.7],
 ];
 
 export default function AmbientGlow() {
   const light = useTheme() === "light";
-  const paint = (css) => (light ? cyanize(css) : css);
+  const p = light ? PAL.light : PAL.dark;
+  const k = light ? 0.75 : 1;
+  const fl = flames(p, k);
+  const runner = (dir) =>
+    `linear-gradient(${dir}, transparent, ${rgba(p.a, 0.9)} 30%, ${rgba(p.hot, 0.95)} 50%, ${rgba(p.g, 0.85)} 70%, transparent)`;
+  const runnerGlow = `0 0 14px 3px ${rgba(p.a, light ? 0.45 : 0.7)}, 0 0 34px 8px ${rgba(p.b, light ? 0.22 : 0.35)}`;
+
   return (
     <div aria-hidden="true" className="amb-root pointer-events-none fixed inset-0 z-[1] overflow-hidden">
-
-      {/* Aurora wash drifting across the top */}
-      <div
-        className="absolute -top-40 left-[-10%] w-[120%] h-[420px]"
-        style={{
-          background: paint("radial-gradient(40% 60% at 25% 30%, rgba(16,185,129,0.28), transparent 70%), radial-gradient(35% 55% at 70% 25%, rgba(251,191,36,0.18), transparent 70%), radial-gradient(30% 50% at 50% 10%, rgba(45,212,191,0.22), transparent 70%)"),
-          animation: "ambDrift 14s ease-in-out infinite",
-        }}
-      />
-
-      {FLAMES.map(([pos, size, bg, anim], i) => (
-        <div key={i} className={`amb-static absolute ${pos} ${size} rounded-full`} style={{ background: paint(bg), opacity: 0.85 }} />
+      {/* aurora ribbons */}
+      {ribbons(p, k).map(([style, anim], i) => (
+        <div key={"r" + i} className="amb-move absolute rounded-full" style={{ ...style, animation: anim }} />
       ))}
 
-      {/* Glowing rim around the whole screen (opacity-only flicker) */}
+      {/* edge flames: painted once (still: two full-screen fading layers cost too much on weaker computers) */}
+      <div className="absolute inset-0">
+        {fl.top.map(([cls, bg], i) => (
+          <div key={"t" + i} className={`absolute ${cls} rounded-full`} style={{ background: bg }} />
+        ))}
+      </div>
+      <div className="absolute inset-0">
+        {fl.bottom.map(([cls, bg], i) => (
+          <div key={"b" + i} className={`absolute ${cls} rounded-full`} style={{ background: bg }} />
+        ))}
+      </div>
+
+      {/* light beam sweeping across the screen */}
       <div
-        className="amb-static absolute inset-0"
+        className="amb-move amb-desk absolute -top-[10%] left-0 h-[120%] w-[26vw]"
         style={{
-          boxShadow: paint("inset 0 0 110px rgba(16,185,129,0.38), inset 0 0 36px rgba(251,191,36,0.2)"),
-          opacity: 0.85,
+          background: `linear-gradient(90deg, transparent, ${rgba(p.hot, light ? 0.22 : 0.05)} 35%, ${rgba(p.b, light ? 0.16 : 0.1)} 50%, ${rgba(p.hot, light ? 0.22 : 0.05)} 65%, transparent)`,
+          animation: "ambSweep 13s ease-in-out infinite 2s",
         }}
       />
+
+      {/* light runners tracing the four screen edges */}
+      <div className="amb-desk absolute top-0 left-0 right-0 h-[2px] overflow-hidden">
+        <span className="amb-move absolute top-0 left-0 h-full w-[34vw] rounded-full" style={{ background: runner("90deg"), boxShadow: runnerGlow, animation: "ambRunX 7s linear infinite" }} />
+      </div>
+      <div className="amb-desk absolute bottom-0 left-0 right-0 h-[2px] overflow-hidden">
+        <span className="amb-move absolute top-0 left-0 h-full w-[34vw] rounded-full" style={{ background: runner("90deg"), boxShadow: runnerGlow, animation: "ambRunXr 7s linear infinite 3.5s" }} />
+      </div>
+      <div className="amb-desk absolute top-0 bottom-0 left-0 w-[2px] overflow-hidden">
+        <span className="amb-move absolute top-0 left-0 w-full h-[34vh] rounded-full" style={{ background: runner("180deg"), boxShadow: runnerGlow, animation: "ambRunYr 5.5s linear infinite 1.7s" }} />
+      </div>
+      <div className="amb-desk absolute top-0 bottom-0 right-0 w-[2px] overflow-hidden">
+        <span className="amb-move absolute top-0 left-0 w-full h-[34vh] rounded-full" style={{ background: runner("180deg"), boxShadow: runnerGlow, animation: "ambRunY 5.5s linear infinite 5.2s" }} />
+      </div>
+
+      {/* embers rising from the bottom */}
+      {EMBERS.map(([left, size, dur, delay], i) => {
+        const c = i % 3 === 0 ? p.g : i % 3 === 1 ? p.b : p.a;
+        return (
+          <span
+            key={"e" + i}
+            className="amb-move amb-desk absolute bottom-[-12px] rounded-full"
+            style={{
+              left: `${left}%`,
+              width: size,
+              height: size,
+              background: rgba(c, 0.95),
+              boxShadow: `0 0 ${size * 3}px ${size}px ${rgba(c, light ? 0.45 : 0.6)}`,
+              animation: `ambEmber ${dur}s linear infinite ${delay}s`,
+            }}
+          />
+        );
+      })}
+
+      {/* glowing rim around the whole screen */}
+      <div className="absolute inset-0" style={{ boxShadow: p.rim }} />
     </div>
   );
 }
