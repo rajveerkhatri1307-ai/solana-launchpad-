@@ -200,7 +200,8 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 - "Enable trading" (needs ≥$1 in the account): the wallet approves an agent key made in the browser (`pr_hl_agent_v1:<wallet>`, can trade, never
   withdraw), which signs orders, cancels and leverage changes (L1 phantom-agent EIP-712, chainId 1337). Signing was checked against Hyperliquid's
   official Python SDK: keep `actionHash` / `userTypedData` exactly as they are.
-- Market orders are IOC limits 2% from the mid (closing 3%, reduce-only); review screen with a risk tick; min $10 per order; leverage default 3×.
+- Market orders are IOC limits 2% from the mid (closing 3%, reduce-only); review screen with a risk tick; min $10 position per order (Hyperliquid's
+  `MinTradeNtl` rule, can't be lowered; the box shows it as margin = $10 ÷ leverage); leverage default 3×.
 - Take profit / stop loss: on open, the order goes with reduce-only market triggers (`placeOrder` `tp`/`sl`, grouping `normalTpsl`); on a position,
   `setPositionTpsl` (grouping `positionTpsl`, follows the size), editing cancels only the changed trigger first. Trigger `p` = trigger ±10%
   (`TPSL_SLIPPAGE`). A stop loss past the liquidation price (isolated) is refused. `closePositions` (Close all, one action per dex), `cancelOrders`
@@ -213,7 +214,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 - Screen like an exchange's: open markets as tabs (`pr_hl_tabs_v1`, max 8; "Markets" opens the list), header with price, ₹, 24h %, oracle,
   24h high/low (Hyperliquid 1h candles, `useDayRange`), volume, OI, next funding; one-tap Sell/qty/Buy above the chart (market order at best bid/ask
   with the order box's leverage, through the same review); book view toggle (both / bids / asks). Order box: Cross/Isolated dropdown, leverage
-  popover, Long/Short, Market | Limit | Stop ▾, price −/+ ticks, size in USD / coin / ₹ (live rate), 0-100% slider, "+ Add TP / SL"; account card
+  popover, Long/Short, Market | Limit | Stop ▾, price −/+ ticks, size as margin (default; position = margin × leverage) / USD / coin / ₹ (live rate), 0-100% slider, "+ Add TP / SL"; account card
   below it. Positions are a table on md+ (cards on phones); "Hide other markets" filters every bottom tab to the open market.
 - Market logos (`HlLogo`): Hyperliquid's own icons `app.hyperliquid.xyz/coins/<coin>.svg` (crypto and every `xyz:` market), straight from
   Hyperliquid, then through `/api/logo-proxy`; `kPEPE`-style markets fall back to the coin's icon, then a letter.

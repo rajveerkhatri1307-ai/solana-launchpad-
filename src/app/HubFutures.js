@@ -95,7 +95,9 @@ const levChips = (max) => {
   return l.slice(-6);
 };
 const TABS_KEY = "pr_hl_tabs_v1";
-const UNITS = [["usd", "USD"], ["coin", "COIN"], ["inr", "₹"]];
+// Size units: position value in USD, the coin, rupees, or the margin put in ($ of your own money; position = margin × leverage).
+// Hyperliquid's $10 minimum is on the position value, so at 10× a $1 margin is enough.
+const UNITS = [["margin", "Margin $"], ["usd", "USD"], ["coin", "COIN"], ["inr", "₹"]];
 const isTp = (o) => o?.isTrigger && /take profit/i.test(o.orderType || "");
 const isSl = (o) => o?.isTrigger && /stop/i.test(o.orderType || "");
 const timeAgo = (t) => {
@@ -506,7 +508,7 @@ export default function HubFutures() {
   const [favs, setFavs] = useState([]);
   const [openTabs, setOpenTabs] = useState(["BTC", "ETH"]);
   const [bookView, setBookView] = useState("both");
-  const [sizeUnit, setSizeUnit] = useState("usd");
+  const [sizeUnit, setSizeUnit] = useState("margin");
   const [levOpen, setLevOpen] = useState(false);
   const [hideOther, setHideOther] = useState(false);
   const [quickQty, setQuickQty] = useState("");
@@ -803,8 +805,13 @@ export default function HubFutures() {
   const stopKind = isStop(kind);
   const entry = kind === "limit" || kind === "stopLimit" ? num(limitPx) : kind === "stopMarket" ? num(stopPx) : isLong ? bestAsk || mid : bestBid || mid;
   // size typed in USD, in the coin, or in rupees (converted at the live rate; trades are in USDC)
-  const notional = sizeUnit === "coin" ? num(sizeUsd) * entry : sizeUnit === "inr" ? (rate > 0 ? num(sizeUsd) / rate : 0) : num(sizeUsd);
-  const sizeCoin = market && entry > 0 ? roundSz(notional / entry, market.szDecimals) : 0;
+  const notional =
+    sizeUnit === "coin" ? num(sizeUsd) * entry : sizeUnit === "inr" ? (rate > 0 ? num(sizeUsd) / rate : 0) : sizeUnit === "margin" ? num(sizeUsd) * lev : num(sizeUsd);
+  // Smallest size Hyperliquid accepts: $10 at the order's price (a market sell is sent 2% under the mid), rounded UP to the coin's size step.
+  const minCoin = market && entry > 0 ? Math.ceil((MIN_ORDER_USD / (entry * (kind === "market" && !isLong ? 0.98 : 1))) * 10 ** market.szDecimals - 1e-9) / 10 ** market.szDecimals : 0;
+  const minMarginUsd = minCoin * entry / lev;
+  // Rounding the size down could drop a $10 order to $9.55; when what was typed reaches $10, use at least the minimum size.
+  const sizeCoin = market && entry > 0 ? Math.max(roundSz(notional / entry, market.szDecimals), notional >= MIN_ORDER_USD ? minCoin : 0) : 0;
   const realNotional = sizeCoin * entry;
   const margin = lev > 0 ? realNotional / lev : 0;
   const liq = market ? estLiqPrice({ price: entry, isLong, leverage: lev, maxLeverage: market.maxLeverage }) : null;
@@ -820,7 +827,7 @@ export default function HubFutures() {
   const sizeErr = !notional
     ? ""
     : realNotional < MIN_ORDER_USD
-      ? `Minimum order is $${MIN_ORDER_USD}.`
+      ? `Hyperliquid's minimum is a $${MIN_ORDER_USD} position: $${(minMarginUsd || MIN_ORDER_USD / lev).toFixed(2)} margin at ${lev}×.`
       : wallet && hasFunds && !reduceOnly && margin > freeHere + 1e-9
         ? split && freeOther > 0
           ? `Not enough USDC in your ${POOL_LABEL[market?.dex || ""]} balance: move some there first (Move button above).`
@@ -1153,6 +1160,7 @@ export default function HubFutures() {
     if (!(u > 0)) return setSizeUsd("");
     if (sizeUnit === "coin") setSizeUsd(entry > 0 && market ? String(roundSz(u / entry, market.szDecimals)) : "");
     else if (sizeUnit === "inr") setSizeUsd(rate > 0 ? String(Math.floor(u * rate)) : "");
+    else if (sizeUnit === "margin") setSizeUsd(String(Math.floor((u / lev) * 100) / 100));
     else setSizeUsd(String(Math.floor(u)));
   };
   const sizePct = buyingPower > 0 && notional > 0 ? Math.min(100, Math.round((notional / (buyingPower * 0.98)) * 100)) : 0;
@@ -1537,10 +1545,12 @@ export default function HubFutures() {
               <div className="flex justify-between text-[10.5px] text-emerald-100/50 mt-0.5">
                 <span>
                   ≈ {sizeCoin ? `${sizeCoin} ${tk(coin)}` : `0 ${tk(coin)}`}
-                  {notional > 0 ? ` · ${usd(realNotional)}` : ""}
+                  {notional > 0 ? ` · ${usd(realNotional)}${sizeUnit === "margin" ? " position" : ""}` : ""}
                   {rate > 0 && notional > 0 && sizeUnit !== "inr" ? ` · ${inr(realNotional, rate)}` : ""}
                 </span>
-                <span>min ${MIN_ORDER_USD}</span>
+                <span title={`Hyperliquid's minimum is a $${MIN_ORDER_USD} position; your margin is that ÷ leverage`}>
+                  min ${MIN_ORDER_USD} position = ${(minMarginUsd || MIN_ORDER_USD / lev).toFixed(2)} margin at {lev}×
+                </span>
               </div>
             </div>
             {/* % of buying power, 0-100 with five stops */}
