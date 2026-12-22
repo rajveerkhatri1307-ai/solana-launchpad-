@@ -228,6 +228,9 @@ function Stat({ label, value, sub, cls = "text-white" }) {
 
 // Chart periods: that many real candles fill the chart's width
 const RANGES = { "1d": ["15m", 96], "7d": ["1h", 168], "1m": ["4h", 180], "3m": ["1d", 90], "1y": ["1d", 365] };
+// Periods are shown as "Last 24h / 7 days…" so they can't be mistaken for the candle sizes (1d candles vs the
+// last day, 1m candles vs the last month): same keys, clearer words. The candle size in use stays highlighted.
+const RANGE_LABEL = { "1d": "24h", "7d": "7 days", "1m": "30 days", "3m": "90 days", "1y": "1 year" };
 // The visitor's local time and UTC offset, like an exchange's chart footer
 function ChartClock() {
   const [t, setT] = useState(null);
@@ -1302,12 +1305,12 @@ export default function LighterFutures() {
           </div>
           <div className="flex items-center gap-1 mb-1.5 overflow-x-auto no-scrollbar">
             {LT_INTERVALS.map((r) => (
-              <button key={r} type="button" onClick={() => { setRes(r); setRange(null); }} className={`px-2 py-0.5 rounded-md text-[11.5px] font-black ${res === r && !range ? "bg-emerald-500 text-black" : "text-emerald-200/60 hover:text-white"}`}>{r}</button>
+              <button key={r} type="button" onClick={() => { setRes(r); setRange(null); }} title={`${r} candles`} className={`px-2 py-0.5 rounded-md text-[11.5px] font-black border ${res === r && !range ? "bg-emerald-500 text-black border-emerald-500" : res === r ? "border-emerald-500/70 text-emerald-200" : "border-transparent text-emerald-200/60 hover:text-white"}`}>{r}</button>
             ))}
             <span className="mx-1 h-4 w-px bg-emerald-900/80 shrink-0" />
-            <span className="text-[10px] font-bold text-emerald-200/40 shrink-0">Range</span>
+            <span className="text-[10px] font-bold text-emerald-200/40 shrink-0">Last</span>
             {Object.keys(RANGES).map((k) => (
-              <button key={k} type="button" title={`Last ${k}`} onClick={() => { setRange(k); setRes(RANGES[k][0]); }} className={`px-2 py-0.5 rounded-md text-[11.5px] font-black ${range === k ? "bg-white text-black" : "text-emerald-200/60 hover:text-white"}`}>{k.toUpperCase()}</button>
+              <button key={k} type="button" title={`Last ${RANGE_LABEL[k]} in ${RANGES[k][0]} candles`} onClick={() => { setRange(k); setRes(RANGES[k][0]); }} className={`px-2 py-0.5 rounded-md text-[11.5px] font-black whitespace-nowrap ${range === k ? "bg-white text-black" : "text-emerald-200/60 hover:text-white"}`}>{RANGE_LABEL[k]}</button>
             ))}
           </div>
           {m ? (
@@ -1428,12 +1431,12 @@ export default function LighterFutures() {
             </div>
             <div className="flex items-center gap-1 mb-1.5 overflow-x-auto no-scrollbar">
               {LT_INTERVALS.map((r) => (
-                <button key={r} type="button" onClick={() => { setRes(r); setRange(null); }} className={`px-2 py-0.5 rounded-md text-[11.5px] font-black ${res === r && !range ? "bg-emerald-500 text-black" : "text-emerald-200/60 hover:text-white"}`}>{r}</button>
+                <button key={r} type="button" onClick={() => { setRes(r); setRange(null); }} title={`${r} candles`} className={`px-2 py-0.5 rounded-md text-[11.5px] font-black border ${res === r && !range ? "bg-emerald-500 text-black border-emerald-500" : res === r ? "border-emerald-500/70 text-emerald-200" : "border-transparent text-emerald-200/60 hover:text-white"}`}>{r}</button>
               ))}
               <span className="mx-1 h-4 w-px bg-emerald-900/80 shrink-0" />
-              <span className="text-[10px] font-bold text-emerald-200/40 shrink-0">Range</span>
+              <span className="text-[10px] font-bold text-emerald-200/40 shrink-0">Last</span>
               {Object.keys(RANGES).map((k) => (
-                <button key={k} type="button" title={`Last ${k}`} onClick={() => { setRange(k); setRes(RANGES[k][0]); }} className={`px-2 py-0.5 rounded-md text-[11.5px] font-black ${range === k ? "bg-white text-black" : "text-emerald-200/60 hover:text-white"}`}>{k.toUpperCase()}</button>
+                <button key={k} type="button" title={`Last ${RANGE_LABEL[k]} in ${RANGES[k][0]} candles`} onClick={() => { setRange(k); setRes(RANGES[k][0]); }} className={`px-2 py-0.5 rounded-md text-[11.5px] font-black whitespace-nowrap ${range === k ? "bg-white text-black" : "text-emerald-200/60 hover:text-white"}`}>{RANGE_LABEL[k]}</button>
               ))}
             </div>
             {m ? (

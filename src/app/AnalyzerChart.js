@@ -667,7 +667,7 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-mono text-emerald-200/80 min-h-[18px]">
         {r ? (
           <>
-            <span className="text-emerald-200/50">{intervalSec >= 86400 ? dayTime(r.time) : new Date(r.time * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: intervalSec < 60 ? "2-digit" : undefined })}</span>
+            <span className="text-emerald-200/50">{intervalSec >= 86400 ? `${dayTime(r.time)} (UTC day)` : new Date(r.time * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: intervalSec < 60 ? "2-digit" : undefined })}</span>
             <span>O <b className="text-white">{fmtVal(r.open)}</b></span>
             <span>H <b className="text-emerald-400">{fmtVal(r.high)}</b></span>
             <span>L <b className="text-red-400">{fmtVal(r.low)}</b></span>

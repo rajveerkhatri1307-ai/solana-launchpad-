@@ -232,7 +232,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   reads the real result (`statusText` explains Lighter's cancel reasons). Review screen with a risk tick; min order = Lighter's `min_base_amount`
   and `min_quote_amount` ($10 position value).
 - Screen like an exchange's: open markets as tabs (`pr_lt_tabs_v1`), header (mark, ₹, 24h, index, high/low, volume, OI, funding countdown),
-  one-tap Sell / margin / Buy bar above the chart (market order through the same review), timeframes plus periods (`RANGES`, `visibleBars`) and
+  one-tap Sell / margin / Buy bar above the chart (market order through the same review), timeframes plus periods (`RANGES`, `visibleBars`; labelled "Last 24h / 7 days / 30 days / 90 days / 1 year" by `RANGE_LABEL` so they aren't confused with candle sizes, and the candle size in use stays outlined) and
   the local clock, order book (cumulative depth, both/bids/asks view, Total in $ or ₹ via `inrShort`, buy/sell balance, tap a price → limit),
   trades tape; order box: Cross/Isolated dropdown, leverage popover (presets, slider, ± ), price −/+ one tick, size as margin $/USD/coin/₹ with a
   0-100% slider, Max Long/Short, TP/SL with % chips and P&L, calculator (`FuturesCalculator`); account card (Current value ₹ first, Available,
