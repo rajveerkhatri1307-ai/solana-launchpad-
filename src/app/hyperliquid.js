@@ -24,6 +24,13 @@ const feePct = Number(process.env.NEXT_PUBLIC_HL_BUILDER_FEE || "0.05"); // perc
 export const HL_FEE_PCT = Number.isFinite(feePct) && feePct > 0 && feePct <= 0.1 ? feePct : 0.05;
 export const HL_FEE_TENTHS_BPS = Math.round(HL_FEE_PCT * 1000); // 0.05% = 5 bps = 50 tenths of a bp
 export const HL_FEE_ON = /^0x[0-9a-f]{40}$/.test(HL_BUILDER);
+// Orders that only add to the book (post-only / "Low fee") pay a smaller site fee: NEXT_PUBLIC_HL_BUILDER_FEE_MAKER (percent), default half
+const makerPct = Number(process.env.NEXT_PUBLIC_HL_BUILDER_FEE_MAKER);
+export const HL_FEE_MAKER_PCT = Number.isFinite(makerPct) && makerPct >= 0 && makerPct <= HL_FEE_PCT ? makerPct : HL_FEE_PCT / 2;
+export const HL_FEE_MAKER_TENTHS_BPS = Math.round(HL_FEE_MAKER_PCT * 1000);
+// CreateCrypto's Hyperliquid referral code (needs $10,000 of the owner's own volume to create): a referred trader gets
+// Hyperliquid's referral discount on fees and the code owner a share of them. Off when empty.
+export const HL_REFERRAL_CODE = (process.env.NEXT_PUBLIC_HL_REFERRAL_CODE || "").trim(); // exactly as Hyperliquid shows it
 export const HL_TAKER_PCT = 0.045; // Hyperliquid's base taker fee (lowest tier)
 export const HL_MAKER_PCT = 0.015;
 
@@ -214,6 +221,9 @@ export const hlFills = (user) => hlInfo({ type: "userFills", user });
 export const hlRecentTrades = (coin) => hlInfo({ type: "recentTrades", coin }, 6000);
 export const hlMaxBuilderFee = (user, builder) => hlInfo({ type: "maxBuilderFee", user, builder });
 export const hlAgents = (user) => hlInfo({ type: "extraAgents", user });
+// The trader's own fee rates (volume tier) and active staking / referral discounts, from Hyperliquid
+export const hlUserFees = (user) => hlInfo({ type: "userFees", user });
+export const hlReferral = (user) => hlInfo({ type: "referral", user });
 
 // ---- Number rules (Hyperliquid rejects prices/sizes that break them) ----
 // Same as the SDK's float_to_wire: 8 decimals, trailing zeros removed.
@@ -447,6 +457,9 @@ async function agentPost(user, action) {
 }
 
 export const setLeverage = (user, asset, leverage, isCross) => agentPost(user, { type: "updateLeverage", asset, isCross, leverage });
+// Joins CreateCrypto's referral code (key order as the SDK's set_referrer)
+export const setReferrerAction = (code) => ({ type: "setReferrer", code });
+export const setReferrer = (user, code) => agentPost(user, setReferrerAction(code));
 
 // Order wires, key for key as the SDK's order_request_to_order_wire / order_type_to_wire (the action hash depends on it)
 export function limitWire(market, { isBuy, size, price, reduceOnly = false, tif = "Gtc" }) {
@@ -481,14 +494,14 @@ export function stopWire(market, { isBuy, size, triggerPx, limitPx, isMarket, re
 }
 
 // Builds the order action exactly like the SDK's order_wires_to_order_action
-export function orderAction(wires, grouping = "na", withFee = false) {
+export function orderAction(wires, grouping = "na", withFee = false, feeTenths = HL_FEE_TENTHS_BPS) {
   const action = { type: "order", orders: wires, grouping };
-  if (withFee) action.builder = { b: HL_BUILDER, f: HL_FEE_TENTHS_BPS };
+  if (withFee) action.builder = { b: HL_BUILDER, f: feeTenths };
   return action;
 }
 
-async function sendOrders(user, wires, grouping, withFee) {
-  const res = await agentPost(user, orderAction(wires, grouping, withFee));
+async function sendOrders(user, wires, grouping, withFee, feeTenths) {
+  const res = await agentPost(user, orderAction(wires, grouping, withFee, feeTenths));
   const statuses = res?.data?.statuses || [];
   const bad = statuses.find((st) => st?.error);
   if (bad && statuses[0]?.error) throw new Error(plainHl(bad.error));
@@ -504,7 +517,8 @@ export async function placeOrder(user, { market, isBuy, size, price, reduceOnly 
   const extra = [];
   if (tp > 0) extra.push(triggerWire(market, { isBuy: !isBuy, size: sz, triggerPx: tp, tpsl: "tp" }));
   if (sl > 0) extra.push(triggerWire(market, { isBuy: !isBuy, size: sz, triggerPx: sl, tpsl: "sl" }));
-  const statuses = await sendOrders(user, [main, ...extra], extra.length ? "normalTpsl" : "na", withFee);
+  // a post-only order only adds to the book, so it carries the smaller (maker) site fee
+  const statuses = await sendOrders(user, [main, ...extra], extra.length ? "normalTpsl" : "na", withFee, tif === "Alo" ? HL_FEE_MAKER_TENTHS_BPS : HL_FEE_TENTHS_BPS);
   const st = statuses[0] || {};
   const tpslErr = statuses.slice(1).find((x) => x?.error)?.error;
   return tpslErr ? { ...st, tpslError: plainHl(tpslErr) } : st;

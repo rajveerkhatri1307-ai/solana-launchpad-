@@ -8,7 +8,7 @@ import { evmWallets, evmConnect, ensureChain } from "./lifi";
 import { evmDisconnect } from "./walletConnect";
 import { useUsdInr, inr } from "./fx";
 import {
-  HL_WS, HL_FEE_ON, HL_FEE_PCT, HL_TAKER_PCT, HL_MAKER_PCT, HL_INTERVALS, MIN_DEPOSIT, MIN_ORDER_USD, ARB_CHAIN,
+  HL_WS, HL_FEE_ON, HL_FEE_PCT, HL_FEE_MAKER_PCT, HL_REFERRAL_CODE, HL_TAKER_PCT, HL_MAKER_PCT, hlUserFees, hlReferral, setReferrer, HL_INTERVALS, MIN_DEPOSIT, MIN_ORDER_USD, ARB_CHAIN,
   hlMarkets, hlCandles, hlBook, hlWalletView, hlFills, hlRecentTrades, hlOrderHistory, hlFundingHistory, hlLedger,
   moveUsdc, HL_GROUPS, XYZ_DEX, savedAgent, forgetAgent, agentActive, enableAgent,
   builderReady, builderApproved, approveBuilder, withdrawUsdc, setLeverage, placeOrder, placeStopOrder, updateIsolatedMargin, setPositionTpsl, closePositions, marketPrice, cancelOrder, cancelOrders,
@@ -562,6 +562,7 @@ export default function HubFutures() {
   const [bookCcy, setBookCcy] = useState("usd");
   const [ledger, setLedger] = useState(null);
   const [posSort, setPosSort] = useState({ key: "", dir: -1 });
+  const [myFees, setMyFees] = useState(null); // this wallet's Hyperliquid rates and discounts
   const rate = useUsdInr();
   const phone = useIsPhone();
 
@@ -659,6 +660,7 @@ export default function HubFutures() {
     const key = (e) => {
       if (e.key !== "Escape" || busy) return;
       if (review) setReview(null);
+      else if (calc) setCalc(false);
       else if (editTpsl) setEditTpsl(null);
       else if (sheet) setSheet(false);
       else if (pick) setPick(false);
@@ -829,6 +831,54 @@ export default function HubFutures() {
   const freeOther = split ? acct.groups[otherDex]?.free || 0 : 0;
   const hasFunds = equity >= 1 || (acct?.spotUsdc || 0) >= 1; // Hyperliquid refuses actions from accounts that never deposited; dust (<$1) counts as empty
   const tradeReady = ready.agent && (!ready.feeOn || ready.feeOk);
+
+  // The wallet's own Hyperliquid fee rates (volume tier) and active discounts, re-read every 5 minutes
+  useEffect(() => {
+    if (!wallet) return setMyFees(null);
+    let dead = false;
+    const run = () =>
+      hlUserFees(wallet.user)
+        .then((f) => {
+          if (dead || !f) return;
+          const r = (x) => (Number.isFinite(Number(x)) ? Number(x) * 100 : null);
+          setMyFees({
+            taker: r(f.userCrossRate) ?? HL_TAKER_PCT,
+            maker: r(f.userAddRate) ?? HL_MAKER_PCT,
+            refDisc: Number(f.activeReferralDiscount || 0) * 100,
+            stakeDisc: Number(f.activeStakingDiscount?.discount || 0) * 100,
+          });
+        })
+        .catch(() => {});
+    run();
+    const id = setInterval(run, 300000);
+    return () => {
+      dead = true;
+      clearInterval(id);
+    };
+  }, [wallet]);
+
+  // CreateCrypto's Hyperliquid referral (when set): joined once trading is enabled, for Hyperliquid's referral fee discount.
+  // Best effort and silent: an account that already has a referrer, or that Hyperliquid won't let join, is left as it is.
+  useEffect(() => {
+    if (!HL_REFERRAL_CODE || !wallet || !ready.agent) return;
+    const k = `pr_hl_ref_v1:${wallet.user}`;
+    try {
+      if (localStorage.getItem(k)) return;
+    } catch {}
+    let dead = false;
+    hlReferral(wallet.user)
+      .then(async (r) => {
+        if (dead || !r) return;
+        if (!r.referredBy) await setReferrer(wallet.user, HL_REFERRAL_CODE).catch(() => {});
+        try {
+          localStorage.setItem(k, "1");
+        } catch {}
+      })
+      .catch(() => {});
+    return () => {
+      dead = true;
+    };
+  }, [wallet, ready.agent]);
   const withFee = ready.feeOn && ready.feeOk;
 
   const enable = async () => {
@@ -858,7 +908,10 @@ export default function HubFutures() {
   const bestAsk = Number(book?.levels?.[1]?.[0]?.px || 0), bestBid = Number(book?.levels?.[0]?.[0]?.px || 0);
   const mid = bestAsk && bestBid ? (bestAsk + bestBid) / 2 : market?.mid || 0;
   const stopKind = isStop(kind);
-  const entry = kind === "limit" || kind === "stopLimit" ? num(limitPx) : kind === "stopMarket" ? num(stopPx) : isLong ? bestAsk || mid : bestBid || mid;
+  // "Low fee": a post-only limit at the best price on your own side of the book (best bid to buy, best ask to sell), so it
+  // never crosses the spread and pays Hyperliquid's maker fee (0.015% at the base tier) instead of the taker fee (0.045%)
+  const entry =
+    kind === "limit" || kind === "stopLimit" ? num(limitPx) : kind === "stopMarket" ? num(stopPx) : kind === "maker" ? (isLong ? bestBid : bestAsk) || mid : isLong ? bestAsk || mid : bestBid || mid;
   // size typed in USD, in the coin, or in rupees (converted at the live rate; trades are in USDC)
   const notional =
     sizeUnit === "coin" ? num(sizeUsd) * entry : sizeUnit === "inr" ? (rate > 0 ? num(sizeUsd) / rate : 0) : sizeUnit === "margin" ? num(sizeUsd) * lev : num(sizeUsd);
@@ -870,8 +923,12 @@ export default function HubFutures() {
   const realNotional = sizeCoin * entry;
   const margin = lev > 0 ? realNotional / lev : 0;
   const liq = market ? estLiqPrice({ price: entry, isLong, leverage: lev, maxLeverage: market.maxLeverage }) : null;
-  const hlRate = (kind === "limit" ? HL_MAKER_PCT : HL_TAKER_PCT) * (market?.feeMult || 1); // stops may fill as takers
-  const feeRate = hlRate + (withFee ? HL_FEE_PCT : 0);
+  const takerPct = (myFees?.taker ?? HL_TAKER_PCT) * (market?.feeMult || 1);
+  const makerPct = (myFees?.maker ?? HL_MAKER_PCT) * (market?.feeMult || 1);
+  const isMakerOrder = kind === "maker" || (kind === "limit" && postOnly);
+  const hlRate = isMakerOrder || kind === "limit" ? makerPct : takerPct; // a limit that crosses, and stops, fill as takers
+  const feeRate = hlRate + (withFee ? (isMakerOrder ? HL_FEE_MAKER_PCT : HL_FEE_PCT) : 0);
+  const takerTotalPct = takerPct + (withFee ? HL_FEE_PCT : 0), makerTotalPct = makerPct + (withFee ? HL_FEE_MAKER_PCT : 0);
   const fees = (realNotional * feeRate) / 100;
   const buyingPower = freeHere * lev;
   const tpslAllowed = !stopKind && !reduceOnly;
@@ -893,7 +950,7 @@ export default function HubFutures() {
 
   const openReview = () => {
     setAgree(false);
-    setReview({ coin, name: market?.name || "", isLong, kind, entry, sizeCoin, notional: realNotional, margin, lev, cross, liq, fees, feeRate, tp, sl, stop: num(stopPx), limit: num(limitPx), postOnly: kind === "limit" && postOnly, reduceOnly, stopDir });
+    setReview({ coin, name: market?.name || "", isLong, kind, entry, sizeCoin, notional: realNotional, margin, lev, cross, liq, fees, feeRate, tp, sl, stop: num(stopPx), limit: num(limitPx), postOnly: isMakerOrder, reduceOnly, stopDir });
   };
   // The order button: when trading isn't possible yet, it takes the visitor to the step that's missing
   const orderButton = () => {
@@ -918,7 +975,9 @@ export default function HubFutures() {
       if (isStop(review.kind)) {
         st = await placeStopOrder(wallet.user, { market, isBuy: review.isLong, size: review.sizeCoin, triggerPx: review.stop, limitPx: review.limit, isMarket: review.kind === "stopMarket", reduceOnly: review.reduceOnly, withFee });
       } else {
-        const price = review.kind === "market" ? marketPrice(mid || review.entry, review.isLong, 2) : review.entry;
+        // "Low fee" re-reads the book at the moment of sending so it joins the best price on its own side
+        const ownBest = review.isLong ? bestBid : bestAsk;
+        const price = review.kind === "market" ? marketPrice(mid || review.entry, review.isLong, 2) : review.kind === "maker" ? ownBest || review.entry : review.entry;
         st = await placeOrder(wallet.user, { market, isBuy: review.isLong, size: review.sizeCoin, price, tif: review.kind === "market" ? "Ioc" : review.postOnly ? "Alo" : "Gtc", reduceOnly: review.reduceOnly, withFee, tp: review.tp, sl: review.sl });
       }
       let text = isStop(review.kind)
@@ -926,7 +985,9 @@ export default function HubFutures() {
         : st.filled
         ? `${review.isLong ? "Long" : "Short"} opened: ${st.filled.totalSz} ${tk(coin)} at ${px(Number(st.filled.avgPx))}.`
         : st.resting
-          ? `Limit order placed at ${px(review.entry)}. It fills if the price gets there.`
+          ? review.kind === "maker"
+            ? `Low-fee order placed at ${px(review.isLong ? bestBid || review.entry : bestAsk || review.entry)}: it fills when someone trades with it, at the maker fee. Cancel it under Open orders if the price runs away.`
+            : `Limit order placed at ${px(review.entry)}. It fills if the price gets there.`
           : "Order sent.";
       if (review.tp || review.sl) text += st.tpslError ? ` Take profit / stop loss weren't set: ${st.tpslError}` : ` ${[review.tp && `Take profit ${px(review.tp)}`, review.sl && `stop loss ${px(review.sl)}`].filter(Boolean).join(", ")} set.`;
       setMsg({ ok: !st.tpslError, text });
@@ -1583,9 +1644,10 @@ export default function HubFutures() {
               ))}
             </div>
             <div className="flex items-center gap-4 text-[12.5px] font-black">
-              {[["market", "Market"], ["limit", "Limit"]].map(([id, label]) => (
-                <button key={id} type="button" onClick={() => setKind(id)} className={kind === id ? "text-white" : "text-emerald-200/50 hover:text-white"}>
+              {[["market", "Market"], ["limit", "Limit"], ["maker", "Low fee"]].map(([id, label]) => (
+                <button key={id} type="button" onClick={() => setKind(id)} title={id === "maker" ? "Post-only order at the best price on your side: maker fee, about a third of the market-order fee" : undefined} className={`${kind === id ? "text-white" : "text-emerald-200/50 hover:text-white"} ${id === "maker" ? "inline-flex items-center gap-1" : ""}`}>
                   {label}
+                  {id === "maker" && <span className="text-[9px] font-black px-1 rounded bg-emerald-500/20 text-emerald-300">−{Math.round((1 - makerTotalPct / takerTotalPct) * 100)}%</span>}
                 </button>
               ))}
               <select value={stopKind ? kind : ""} onChange={(e) => e.target.value && setKind(e.target.value)} className={`appearance-none bg-transparent outline-none font-black cursor-pointer ${stopKind ? "text-white" : "text-emerald-200/50"}`} aria-label="Stop order type">
@@ -1613,6 +1675,16 @@ export default function HubFutures() {
             )}
             {kind === "market" ? (
               <div className="flex items-center bg-[#040a07] border border-emerald-900/50 rounded-lg px-2.5 py-2 text-sm text-emerald-100/45">Market price</div>
+            ) : kind === "maker" ? (
+              <div className="bg-[#040a07] border border-emerald-900/50 rounded-lg px-2.5 py-2 text-[11.5px] text-emerald-100/70">
+                <span className="flex justify-between">
+                  <span>{isLong ? "Best bid" : "Best ask"} (joins the book)</span>
+                  <b className="font-mono text-white">{entry ? px(entry) : "…"}</b>
+                </span>
+                <span className="block text-[10.5px] text-emerald-100/50 mt-0.5">
+                  Waits for someone to trade with it, so it may not fill at once. Fee {makerTotalPct.toFixed(3)}% instead of {takerTotalPct.toFixed(3)}% for a market order.
+                </span>
+              </div>
             ) : (
               <div className="flex items-stretch bg-[#040a07] border border-emerald-900/70 focus-within:border-emerald-400 rounded-lg">
                 <input value={limitPx} onChange={(e) => setLimitPx(e.target.value.replace(/[^0-9.]/g, ""))} inputMode="decimal" placeholder={`Limit price${mid ? ` (${px(mid)})` : ""}`} className="flex-1 min-w-0 bg-transparent px-2.5 py-2 text-sm text-white font-mono outline-none" />
@@ -1672,7 +1744,17 @@ export default function HubFutures() {
                 <b className="font-mono" style={{ color: SHORT }}>{sizeCoin && liq && !reduceOnly ? px(liq) : "—"}</b>
               </div>
               <div className="flex justify-between"><span className="text-emerald-200/55">{kind === "market" ? "Est. entry" : "Entry"}</span><b className="font-mono text-white">{px(entry)}</b></div>
-              <div className="flex justify-between"><span className="text-emerald-200/55">Fees ({feeRate.toFixed(3)}%)</span><b className="font-mono text-white">{fees ? usd(fees, 3) : "—"}</b></div>
+              <div className="flex justify-between"><span className="text-emerald-200/55">Fees ({feeRate.toFixed(3)}%{isMakerOrder ? " maker" : kind === "limit" ? " if it rests" : ""})</span><b className="font-mono text-white">{fees ? usd(fees, 3) : "—"}</b></div>
+              {kind === "market" && realNotional > 0 && takerTotalPct > makerTotalPct && (
+                <button type="button" onClick={() => setKind("maker")} className="w-full text-left text-[10.5px] text-emerald-300 hover:text-white">
+                  Save {usd((realNotional * (takerTotalPct - makerTotalPct)) / 100, 3)} with a Low fee order ({makerTotalPct.toFixed(3)}%) →
+                </button>
+              )}
+              {(myFees?.refDisc > 0 || myFees?.stakeDisc > 0) && (
+                <p className="text-[10.5px] text-emerald-300/80">
+                  Hyperliquid also takes {[myFees.stakeDisc > 0 && `${myFees.stakeDisc.toFixed(0)}% off for your HYPE staking`, myFees.refDisc > 0 && `${myFees.refDisc.toFixed(0)}% off as a referred trader`].filter(Boolean).join(" and ")}.
+                </p>
+              )}
             </div>
             {tpslAllowed && !tpslOn && (
               <button type="button" onClick={() => setTpslOn(true)} className="w-full py-2 rounded-lg border border-emerald-900/70 text-xs font-black text-white hover:border-emerald-400/60">
@@ -2276,7 +2358,7 @@ export default function HubFutures() {
               {[
                 ["Market", `${tk(review.coin)}-USD perpetual (Hyperliquid${review.name ? `, ${review.name}` : ""})`],
                 ["Direction", review.isLong ? "Long (profit if price rises)" : "Short (profit if price falls)"],
-                ["Order", review.kind === "market" ? "Market (fills now, max 2% from the mid price)" : review.kind === "limit" ? `Limit at ${px(review.entry)}${review.postOnly ? " · post only" : ""}` : review.kind === "stopMarket" ? `Stop market: when the price ${review.stopDir || "reaches"} ${px(review.stop)}` : `Stop limit: when the price ${review.stopDir || "reaches"} ${px(review.stop)}, limit ${px(review.limit)}`],
+                ["Order", review.kind === "market" ? "Market (fills now, max 2% from the mid price)" : review.kind === "maker" ? `Low fee: post-only at the best ${review.isLong ? "bid" : "ask"} (${px(review.entry)}), maker fee; it waits until someone trades with it` : review.kind === "limit" ? `Limit at ${px(review.entry)}${review.postOnly ? " · post only" : ""}` : review.kind === "stopMarket" ? `Stop market: when the price ${review.stopDir || "reaches"} ${px(review.stop)}` : `Stop limit: when the price ${review.stopDir || "reaches"} ${px(review.stop)}, limit ${px(review.limit)}`],
                 ...(review.reduceOnly ? [["Reduce only", "Only shrinks or closes your position"]] : []),
                 ["Size", `${review.sizeCoin} ${tk(review.coin)} ≈ ${usd(review.notional)}${rate > 0 ? ` (${inr(review.notional, rate)})` : ""}`],
                 ["Leverage", `${review.lev}× ${review.cross ? "cross" : "isolated"}`],

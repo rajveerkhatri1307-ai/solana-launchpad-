@@ -234,7 +234,13 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   `NEXT_PUBLIC_WC_PROJECT_ID` (free Reown project id, 32 hex) is set, so Futures, Options and the cross-chain box get it; `evmDisconnect` ends the session.
 - Site fee: Hyperliquid builder code, `NEXT_PUBLIC_HL_BUILDER` (fee wallet) and `NEXT_PUBLIC_HL_BUILDER_FEE` (percent, default 0.05, max 0.1).
   It is only charged when the builder account holds 100+ USDC on Hyperliquid (Hyperliquid's rule) and the visitor approved it at Enable trading;
-  otherwise orders carry no site fee.
+  otherwise orders carry no site fee. Post-only orders carry the smaller `NEXT_PUBLIC_HL_BUILDER_FEE_MAKER` (default half the builder fee).
+- Lower fees: order type "Low fee" (`kind: "maker"`) = post-only (`Alo`) limit at the best bid (long) / ask (short), re-read when sent,
+  so it pays the maker fee (0.015% vs 0.045% at the base tier); the order box shows the saving and a market order offers "Save $x with a Low fee order".
+  Fee figures use the wallet's own Hyperliquid rates (`hlUserFees`: volume tier, staking and referral discounts) × the market's `feeMult`.
+  `NEXT_PUBLIC_HL_REFERRAL_CODE` (the owner's Hyperliquid referral code, needs $10,000 of their own volume to create): once trading is enabled,
+  a wallet with no referrer joins it (`setReferrer`, signed by the agent; `pr_hl_ref_v1:<wallet>`) for Hyperliquid's referral discount. All 15
+  order/account actions, including these, were checked byte for byte against the Python SDK.
 
 ## King of the Hill
 
