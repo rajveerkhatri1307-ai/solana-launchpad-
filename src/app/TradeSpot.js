@@ -7,12 +7,15 @@ import { formatExactPrice } from "./chartHelpers";
 import { coinChain, chainLabel } from "./chains";
 import { isGenuine } from "./coinQuality";
 import { useCoinSearch } from "./HubChartLab";
+import { withLiveQuote, useLiveQuotesVersion } from "./liveQuotes";
+import { jupStats, jupChange, jupVolume24, jupBorn, useSpotStats } from "./spotStats";
 
 // Spot trading: an exchange-style market list. Buy / Sell open the coin's own page (real chart, the
-// Jupiter or cross-chain trade box) already switched to that side. Every figure is the coin list's own.
+// Jupiter or cross-chain trade box) already switched to that side. Figures are the coin list's own (with the table's live price), else Jupiter's own record
+// of the coin (spotStats.js); a row missing any figure isn't shown, so the list never has a blank cell.
 const LONG = "#16c784", SHORT = "#ea3943";
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
-const usd = (n) => (!n ? "—" : n >= 1e9 ? `$${(n / 1e9).toFixed(2)}B` : n >= 1e6 ? `$${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `$${(n / 1e3).toFixed(1)}K` : `$${n.toFixed(0)}`);
+const usd = (n) => (n >= 1e9 ? `$${(n / 1e9).toFixed(2)}B` : n >= 1e6 ? `$${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `$${(n / 1e3).toFixed(1)}K` : n >= 10 ? `$${n.toFixed(0)}` : `$${n.toFixed(2)}`);
 const STABLE = /^(USD|EUR|DAI|FDUSD|TUSD|PYUSD|BUSD|USDE)/i;
 // Leave out dollar stablecoins (price pinned near $1) and wash-traded or collapsed coins
 // (24h volume over 50× the market cap, or down 95%+), which nobody should be pointed at
@@ -48,6 +51,59 @@ const pctOf = (c, k) => {
   return v != null && Number.isFinite(Number(v)) ? Number(v) : null;
 };
 const mcapOf = (c) => num(c.marketCap) || num(c.fdv);
+const HOUR = 3600_000;
+
+// Every figure a Spot row shows, from the coin list (with the table's live per-second price), else
+// Jupiter's own record of the coin. A coin younger than 24h has no 24h change: it shows its change
+// over the longest real window it has lived through (6h, 1h or 5m), tagged with that window.
+// Returns null when any shown figure is missing, and the row is left out (never a blank cell).
+function figures(raw) {
+  const ch = coinChain(raw);
+  const c = ch === "solana" ? withLiveQuote(raw) : raw;
+  const j = ch === "solana" ? jupStats(raw.baseToken?.address) : undefined;
+  const price = num(c.priceUsd);
+  const age = born(c) || jupBorn(j);
+  const ageH = age ? (Date.now() - age) / HOUR : null;
+  const pick = (win, key) => pctOf(c, key) ?? jupChange(j, win);
+  let h1 = null;
+  if (ageH == null || ageH >= 1) {
+    const v = pick("1h", "h1");
+    if (v != null) h1 = { v, w: "1h" };
+  } else {
+    const v = pick("5m", "m5");
+    if (v != null) h1 = { v, w: "5m" };
+  }
+  let h24 = null;
+  const own24 = pctOf(c, "h24");
+  if (own24 != null && (ageH == null || ageH >= 24)) h24 = { v: own24, w: "24h" };
+  else if (ageH != null && ageH >= 24) {
+    const v = jupChange(j, "24h");
+    if (v != null) h24 = { v, w: "24h" };
+  } else if (ageH != null) {
+    for (const [win, key, need] of [["6h", "h6", 6], ["1h", "h1", 1], ["5m", "m5", 0]]) {
+      if (ageH < need) continue;
+      const v = pick(win, key);
+      if (v != null) {
+        h24 = { v, w: win };
+        break;
+      }
+    }
+  }
+  const vol = num(c.volume?.h24) || jupVolume24(j);
+  const mcap = mcapOf(c) || num(j?.mcap);
+  if (!(price > 0) || !h1 || !h24 || !(vol > 0) || !(mcap > 0)) return null;
+  return { c, price, h1, h24, vol, mcap, age };
+}
+
+const Pct = ({ x, full }) => (
+  <span title={x.w !== full ? `This coin is younger than ${full}, so this is its real change over the last ${x.w}` : undefined}>
+    <span className={`font-black ${x.v >= 0 ? "text-emerald-400" : "text-red-400"}`}>
+      {x.v >= 0 ? "+" : ""}
+      {Math.abs(x.v) >= 1000 ? Math.round(x.v).toLocaleString("en-US") : x.v.toFixed(2)}%
+    </span>
+    {x.w !== full && <span className="ml-1 px-1 rounded bg-white/10 text-[9.5px] font-bold text-white/60">{x.w}</span>}
+  </span>
+);
 
 export default function TradeSpot({ coins = [], onChart }) {
   const [filter, setFilter] = useState(() => {
@@ -62,39 +118,69 @@ export default function TradeSpot({ coins = [], onChart }) {
   const [shown, setShown] = useState(60);
   const { results, busy } = useCoinSearch(q, coins);
 
-  const list = useMemo(() => {
-    if (q.trim()) return results;
+  const quotesV = useLiveQuotesVersion();
+  // the coins of this tab (or search) that pass the category's rules, before figures are checked
+  const cands = useMemo(() => {
     const seen = new Set();
-    const out = coins.filter((c) => {
+    const src = q.trim() ? results : coins;
+    return src.filter((c) => {
       const a = c?.baseToken?.address;
       if (!a || !(num(c.priceUsd) > 0)) return false;
       const ch = coinChain(c);
-      let ok;
-      if (filter === "big") ok = (!ch && !STABLE.test(c.baseToken?.symbol || "")) || (ch === "solana" && isGenuine(c) && tradeable(c) && mcapOf(c) >= 1e6);
-      else if (filter === "chains") ok = ch && ch !== "solana" && tradeable(c);
-      else ok = ch === "solana" && isGenuine(c) && tradeable(c);
-      if (ok && filter === "movers") ok = pctOf(c, "h1") != null;
-      if (ok && (filter === "gainers" || filter === "losers")) ok = pctOf(c, "h24") != null;
-      if (ok && filter === "new") ok = born(c) > 0;
+      let ok = true;
+      if (!q.trim()) {
+        if (filter === "big") ok = (!ch && !STABLE.test(c.baseToken?.symbol || "")) || (ch === "solana" && isGenuine(c) && tradeable(c) && mcapOf(c) >= 1e6);
+        else if (filter === "chains") ok = ch && ch !== "solana" && tradeable(c);
+        else ok = ch === "solana" && isGenuine(c) && tradeable(c);
+      }
       if (!ok) return false;
       const k = keyOf(c);
       if (seen.has(k)) return false;
       seen.add(k);
       return true;
     });
+  }, [coins, filter, q, results]);
+  // Solana coins near the top that miss a figure ask Jupiter for its own record
+  const askMints = useMemo(() => {
+    const out = [];
+    for (const c of cands) {
+      if (coinChain(c) !== "solana") continue;
+      const pc = c.priceChange || {};
+      if (pc.h1 == null || pc.h24 == null || !num(c.volume?.h24) || !mcapOf(c) || !born(c)) out.push(c.baseToken.address);
+      if (out.length >= 300) break;
+    }
+    return out;
+  }, [cands]);
+  const statsV = useSpotStats(askMints);
+
+  const list = useMemo(() => {
+    const rows = [];
+    for (const c of cands) {
+      const f = figures(c);
+      if (!f) continue;
+      if (!q.trim()) {
+        if (filter === "movers" && f.h1.w !== "1h") continue;
+        if ((filter === "gainers" || filter === "losers") && f.h24.w !== "24h") continue;
+        if (filter === "new" && !f.age) continue;
+      }
+      rows.push(f);
+    }
+    if (q.trim()) return rows;
+    const trades = (f) => num(f.c.txns?.h24?.buys) + num(f.c.txns?.h24?.sells);
     const by = {
       // most real trades in 24h, then volume: where the action is right now
-      trending: (x, y) => num(y.txns?.h24?.buys) + num(y.txns?.h24?.sells) - (num(x.txns?.h24?.buys) + num(x.txns?.h24?.sells)) || num(y.volume?.h24) - num(x.volume?.h24),
-      new: (x, y) => born(y) - born(x),
-      gainers: (x, y) => pctOf(y, "h24") - pctOf(x, "h24"),
-      losers: (x, y) => pctOf(x, "h24") - pctOf(y, "h24"),
-      movers: (x, y) => Math.abs(pctOf(y, "h1")) - Math.abs(pctOf(x, "h1")),
-      volume: (x, y) => num(y.volume?.h24) - num(x.volume?.h24),
-      big: (x, y) => mcapOf(y) - mcapOf(x),
-      chains: (x, y) => num(y.volume?.h24) - num(x.volume?.h24),
+      trending: (x, y) => trades(y) - trades(x) || y.vol - x.vol,
+      new: (x, y) => y.age - x.age,
+      gainers: (x, y) => y.h24.v - x.h24.v,
+      losers: (x, y) => x.h24.v - y.h24.v,
+      movers: (x, y) => Math.abs(y.h1.v) - Math.abs(x.h1.v),
+      volume: (x, y) => y.vol - x.vol,
+      big: (x, y) => y.mcap - x.mcap,
+      chains: (x, y) => y.vol - x.vol,
     }[filter];
-    return out.sort(by);
-  }, [coins, filter, q, results]);
+    return rows.sort(by);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cands, filter, q, statsV, quotesV]);
 
   const open = (c, side) => onChart?.({ ...c, tradeSide: side });
 
@@ -136,7 +222,7 @@ export default function TradeSpot({ coins = [], onChart }) {
         <ShieldCheck className="w-3.5 h-3.5 text-emerald-300 shrink-0 mt-0.5" />
         <span>
           Spot trades run from your own wallet: Solana coins through Jupiter with 0% CreateCrypto brokerage, other chains and real BTC/ETH through LI.FI.
-          Every trade is test-run before your wallet signs, and you see the exact price first. Coins that can&apos;t be sold, have a freeze or mint switch left on, or are flagged as scams are never listed.
+          Every trade is test-run before your wallet signs, and you see the exact price first. Coins that can&apos;t be sold, have a freeze or mint switch left on, or are flagged as scams are never listed. Every figure is real; a small 6h/1h/5m tag means the coin is younger than the column&apos;s window, so it shows its change over that shorter time.
         </span>
       </div>
 
@@ -146,7 +232,7 @@ export default function TradeSpot({ coins = [], onChart }) {
             <tr className="text-left text-[10px] uppercase tracking-wide text-emerald-200/50 border-b border-emerald-950">
               <th className="py-2.5 pl-3">Coin</th>
               <th>Price</th>
-              <th>{filter === "new" ? "Age" : "1h"}</th>
+              <th>{filter === "new" && !q.trim() ? "Age" : "1h"}</th>
               <th>24h</th>
               <th className="hidden sm:table-cell">Volume 24h</th>
               <th className="hidden sm:table-cell">Market cap</th>
@@ -154,11 +240,10 @@ export default function TradeSpot({ coins = [], onChart }) {
             </tr>
           </thead>
           <tbody>
-            {list.slice(0, shown).map((c) => {
+            {list.slice(0, shown).map((f) => {
+              const c = f.c;
               const b = c.baseToken || {};
               const ch = coinChain(c);
-              const chg = c.priceChange?.h24;
-              const has = chg != null && Number.isFinite(Number(chg));
               return (
                 <tr key={keyOf(c)} className="border-b border-emerald-950/70 hover:bg-emerald-500/5 cursor-pointer" onClick={() => open(c, "buy")}>
                   <td className="py-2 pl-3">
@@ -173,15 +258,11 @@ export default function TradeSpot({ coins = [], onChart }) {
                       </div>
                     </div>
                   </td>
-                  <td className="font-mono text-white">{num(c.priceUsd) > 0 ? formatExactPrice(num(c.priceUsd)) : "—"}</td>
-                  {filter === "new" ? (
-                    <td className="text-white/80">{born(c) ? ageText(born(c)) : "—"}</td>
-                  ) : (
-                    <td className={`font-black ${pctOf(c, "h1") == null ? "text-emerald-200/40" : pctOf(c, "h1") >= 0 ? "text-emerald-400" : "text-red-400"}`}>{pctOf(c, "h1") == null ? "—" : `${pctOf(c, "h1") >= 0 ? "+" : ""}${pctOf(c, "h1").toFixed(2)}%`}</td>
-                  )}
-                  <td className={`font-black ${!has ? "text-emerald-200/40" : Number(chg) >= 0 ? "text-emerald-400" : "text-red-400"}`}>{has ? `${Number(chg) >= 0 ? "+" : ""}${Number(chg).toFixed(2)}%` : "—"}</td>
-                  <td className="hidden sm:table-cell text-white/80">{usd(num(c.volume?.h24))}</td>
-                  <td className="hidden sm:table-cell text-white/80">{usd(num(c.marketCap) || num(c.fdv))}</td>
+                  <td className="font-mono text-white">{formatExactPrice(f.price)}</td>
+                  {filter === "new" && !q.trim() ? <td className="text-white/80">{ageText(f.age)}</td> : <td><Pct x={f.h1} full="1h" /></td>}
+                  <td><Pct x={f.h24} full="24h" /></td>
+                  <td className="hidden sm:table-cell text-white/80">{usd(f.vol)}</td>
+                  <td className="hidden sm:table-cell text-white/80">{usd(f.mcap)}</td>
                   <td className="pr-3">
                     <div className="flex justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
                       <button type="button" onClick={() => open(c, "buy")} className="px-3 py-1.5 rounded-lg text-[11px] font-black text-white" style={{ background: LONG }}>
@@ -197,7 +278,7 @@ export default function TradeSpot({ coins = [], onChart }) {
             })}
           </tbody>
         </table>
-        {!list.length && <p className="text-xs text-emerald-200/50 p-4">{q.trim() ? (busy ? "Searching…" : "No coin found (coins that fail the safety check aren't shown).") : filter === "chains" ? "Search above for any coin on Ethereum, Base, BNB Chain and more: coins with $50K+ liquidity and a pool at least 3 days old are shown." : "Loading coins…"}</p>}
+        {!list.length && <p className="text-xs text-emerald-200/50 p-4">{q.trim() ? (busy || cands.length ? "Searching…" : "No coin found (coins that fail the safety check or have no verified figures yet aren't shown).") : filter === "chains" ? "Search above for any coin on Ethereum, Base, BNB Chain and more: coins with $50K+ liquidity and a pool at least 3 days old are shown." : "Loading coins…"}</p>}
         {list.length > shown && (
           <button type="button" onClick={() => setShown((n) => n + 60)} className="w-full py-2.5 text-xs font-black text-emerald-300 hover:text-white">
             Show more

@@ -173,6 +173,9 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 - Spot (`TradeSpot.js`): market list in categories (`FILTERS`, saved as `pr_spot_cat_v1`): Trending (most 24h trades, then volume), New
   (with age), Top gainers, Movers 1h, Top volume, Top losers (Solana coins passing `isGenuine` + `tradeable`), Big market cap (exchange coins
   without stablecoins, plus Solana coins over $1M), Other chains; 1h column (Age on New); search via `useCoinSearch` from `HubChartLab.js`.
+  No blank cells: `figures()` takes the list's figure (with `withLiveQuote`), else Jupiter's own (`spotStats.js`, `tokens/v2/search`, 100
+  coins a call, 60 s); a coin younger than 24h (or 1h) shows its real change over the longest window it has lived (6h/1h/5m, tagged), and a
+  row still missing any figure isn't shown. Top gainers/losers use only true 24h changes, Movers only true 1h ones.
   Buy / Sell open the coin page with `tradeSide`, which switches its trade box to that side.
 - Options (`TradeOptions.js`): BTC, ETH, SOL, XRP, HYPE plus gold (XAUT), WTI oil, S&P 500, Nasdaq-100, NVDA, TSLA, GOOGL; the chain comes from Derive (`/api/derive-chain?sym=`, cached 8 s: `public/get_all_live_instruments` +
   `public/get_tickers` per expiry), falling back to Deribit (`/api/options-chain`, read-only) when Derive doesn't answer; calls/puts by expiry
