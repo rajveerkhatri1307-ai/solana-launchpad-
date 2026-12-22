@@ -1,7 +1,9 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { Search, Loader2, ShieldCheck } from "lucide-react";
+import { Search, Loader2, ShieldCheck, TrendingUp, Flame, Zap, Sparkles, Info, X } from "lucide-react";
+import TokenLogo from "./TokenLogo";
+import { formatExactPrice } from "./chartHelpers";
 import { coinChain } from "./chains";
 import CoinTable from "./CoinTable";
 import { isGenuine } from "./coinQuality";
@@ -26,6 +28,7 @@ const fmtMoney = (n) => {
 // Jupiter or cross-chain trade box) already switched to that side. Figures are the coin list's own (with the table's live price), else Jupiter's own record
 // of the coin (spotStats.js); a row missing any figure isn't shown, so the list never has a blank cell.
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+const pctTxt = (v) => `${v >= 0 ? "+" : ""}${Math.abs(v) >= 1000 ? Math.round(v).toLocaleString("en-US") : v.toFixed(2)}%`;
 const STABLE = /^(USD|EUR|DAI|FDUSD|TUSD|PYUSD|BUSD|USDE)/i;
 // Leave out dollar stablecoins (price pinned near $1) and wash-traded or collapsed coins
 // (24h volume over 50× the market cap, or down 95%+), which nobody should be pointed at
@@ -271,10 +274,60 @@ export default function TradeSpot({ coins = [], onChart, watchlist = [], onToggl
 
   const rows = useMemo(() => list.slice(0, q.trim() ? 60 : CAT_MAX).map(toRow), [list, q]);
   const liveCoins = useMemo(() => rows.filter((c) => coinChain(c) === "solana"), [rows]);
+  // Overview cards above the list, from every listed Solana coin (whatever tab is open): the biggest true
+  // 24h gain, the most money traded, the biggest 1h rise and the newest coin. Real figures only; a card
+  // with no coin yet isn't drawn.
+  const highlights = useMemo(() => {
+    let gain = null, vol = null, hot = null, fresh = null;
+    for (const c of coins) {
+      if (coinChain(c) !== "solana" || !isGenuine(c) || !tradeable(c)) continue;
+      const f = figures(c);
+      if (!f) continue;
+      if (f.h24.w === "24h" && (!gain || f.h24.v > gain.h24.v)) gain = f;
+      if (!vol || f.vol > vol.vol) vol = f;
+      if (f.h1.w === "1h" && f.h1.v > 0 && (!hot || f.h1.v > hot.h1.v)) hot = f;
+      if (f.age && (!fresh || f.age > fresh.age)) fresh = f;
+    }
+    return [
+      gain && { id: "gain", label: "Top gainer 24h", Icon: TrendingUp, f: gain, stat: pctTxt(gain.h24.v), up: gain.h24.v >= 0 },
+      hot && { id: "hot", label: "Hottest 1h", Icon: Flame, f: hot, stat: pctTxt(hot.h1.v), up: true },
+      vol && { id: "vol", label: "Most traded 24h", Icon: Zap, f: vol, stat: fmtMoney(vol.vol), up: null },
+      fresh && { id: "new", label: "Newest", Icon: Sparkles, f: fresh, stat: `${pctTxt(fresh.h24.v)} ${fresh.h24.w}`, up: fresh.h24.v >= 0 },
+    ].filter(Boolean);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [coins, statsV, quotesV, agesV]);
+  const [showInfo, setShowInfo] = useState(false);
   useEverySecondPrices(liveCoins, onSecond);
 
   return (
     <div className="space-y-3">
+      {highlights.length > 0 && (
+        <div className="flex md:grid md:grid-cols-4 gap-2 overflow-x-auto no-scrollbar snap-x -mx-1 px-1">
+          {highlights.map(({ id, label, Icon, f, stat, up }) => {
+            const sym = f.c.baseToken?.symbol || "";
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => onChart?.(toRow(f))}
+                className="snap-start shrink-0 w-[240px] md:w-auto text-left bg-[#08130e] hover:bg-[#0b1a13] border border-emerald-900/70 hover:border-emerald-500/50 rounded-2xl p-3 transition-colors"
+              >
+                <span className="flex items-center gap-1.5 text-[10.5px] font-black uppercase tracking-wide text-emerald-200/50">
+                  <Icon className="w-3.5 h-3.5 text-emerald-300" /> {label}
+                </span>
+                <span className="mt-2 flex items-center gap-2.5">
+                  <TokenLogo src={f.c.info?.imageUrl} mint={f.c.baseToken?.address} symbol={sym} sizeClass="w-9 h-9 rounded-lg text-xs shrink-0" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[14px] font-black text-white truncate">{f.c.baseToken?.name || sym}</span>
+                    <span className="block text-[11.5px] font-mono text-emerald-100/60 truncate">{formatExactPrice(f.price)}</span>
+                  </span>
+                  <span className={`shrink-0 text-[14px] font-black font-mono ${up == null ? "text-white" : up ? "text-emerald-400" : "text-red-400"}`}>{stat}</span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
       <div className="bg-[#08130e] border border-emerald-900/70 rounded-2xl p-3 flex flex-col md:flex-row md:items-center gap-2">
         <div className="flex gap-1 overflow-x-auto no-scrollbar">
           {FILTERS.map(([id, label]) => (
@@ -306,13 +359,24 @@ export default function TradeSpot({ coins = [], onChart, watchlist = [], onToggl
         </label>
       </div>
 
-      <div className="flex items-start gap-2 text-[11px] text-emerald-100/60 px-1">
-        <ShieldCheck className="w-3.5 h-3.5 text-emerald-300 shrink-0 mt-0.5" />
-        <span>
+      <div className="flex items-center gap-x-3 gap-y-1 flex-wrap text-[11px] font-bold text-emerald-100/70 px-1">
+        <span className="inline-flex items-center gap-1"><ShieldCheck className="w-3.5 h-3.5 text-emerald-300" /> 0% brokerage</span>
+        <span className="text-emerald-900">•</span>
+        <span>Scam &amp; honeypot checked</span>
+        <span className="text-emerald-900">•</span>
+        <span>Real live figures</span>
+        <span className="text-emerald-900">•</span>
+        <span>Your own wallet</span>
+        <button type="button" onClick={() => setShowInfo((v) => !v)} className="inline-flex items-center gap-1 text-emerald-300/80 hover:text-white">
+          {showInfo ? <X className="w-3.5 h-3.5" /> : <Info className="w-3.5 h-3.5" />} {showInfo ? "Close" : "How it works"}
+        </button>
+      </div>
+      {showInfo && (
+        <p className="text-[11px] leading-relaxed text-emerald-100/60 px-1 -mt-1">
           Spot trades run from your own wallet: Solana coins through Jupiter with 0% CreateCrypto brokerage, other chains and real BTC/ETH through LI.FI.
           Every trade is test-run before your wallet signs, and you see the exact price first. Coins that can&apos;t be sold, have a freeze or mint switch left on, or are flagged as scams are never listed. Every figure is real; a small 6h/1h/5m tag means the coin is younger than the column&apos;s window, so it shows its change over that shorter time.
-        </span>
-      </div>
+        </p>
+      )}
 
       <div>
         {rows.length > 0 && (

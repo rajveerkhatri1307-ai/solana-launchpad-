@@ -1276,7 +1276,7 @@ export default function LighterFutures() {
           <p className={`text-xl font-black font-mono ${(m?.change ?? 0) >= 0 ? "text-emerald-400" : "text-red-400"}`}>{px(mark)}</p>
           {rate > 0 && mark > 0 && <p className="text-[10.5px] font-mono text-emerald-200/45">{inr(mark, rate, 2)}</p>}
         </div>
-        <div className="w-full md:w-auto flex items-center gap-x-5 overflow-x-auto no-scrollbar [&>*]:shrink-0">
+        <div className="w-full md:w-auto grid grid-cols-3 gap-x-3 gap-y-2 md:flex md:items-center md:gap-x-5 md:overflow-x-auto no-scrollbar md:[&>*]:shrink-0">
           <Stat label="24h change" value={pct(m?.change)} cls={(m?.change ?? 0) >= 0 ? "text-emerald-400" : "text-red-400"} />
           <Stat label="Index" value={px(m?.index)} />
           <Stat label="24h high" value={px(m?.high)} />
@@ -1451,7 +1451,29 @@ export default function LighterFutures() {
           </div>
 
           )}
-          {accountNotice && <div className="rounded-2xl border border-emerald-900/70 bg-[#08130e] p-3">{accountNotice}</div>}
+          {/* phones/tablets: no wallet yet = one compact row (wallet buttons side by side) so the order form stays on screen */}
+          {!wallet ? (
+            <div className="rounded-2xl border border-emerald-900/70 bg-[#08130e] px-3 py-2 flex items-center gap-2 flex-wrap">
+              <p className="flex-1 min-w-[150px] text-[12px] font-bold text-emerald-100/80 flex items-center gap-1.5"><Wallet className="w-4 h-4 text-emerald-300 shrink-0" /> Connect an Ethereum wallet to trade</p>
+              {wallets.length ? (
+                wallets.slice(0, 3).map((w) => (
+                  <button key={w.name} type="button" onClick={() => connect(w)} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-500 text-black text-[12px] font-black">
+                    {w.icon ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={w.icon} alt="" className="w-4 h-4 rounded" />
+                    ) : (
+                      <Wallet className="w-4 h-4" />
+                    )}
+                    {w.name}
+                  </button>
+                ))
+              ) : (
+                <p className="w-full text-[11px] text-emerald-200/55">No Ethereum wallet found: install MetaMask, Rabby, Trust or Phantom, or open this page in your wallet&apos;s browser.</p>
+              )}
+            </div>
+          ) : (
+            accountNotice && <div className="rounded-2xl border border-emerald-900/70 bg-[#08130e] p-3">{accountNotice}</div>
+          )}
           {/* exchange-app layout: order form | order book */}
           <div className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] md:grid-cols-2 gap-2 items-start">
             <div className="rounded-2xl border border-emerald-900/70 bg-[#08130e] p-2.5 min-w-0">{orderForm(true)}</div>

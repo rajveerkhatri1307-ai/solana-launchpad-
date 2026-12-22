@@ -696,7 +696,7 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, show24 = true, cexCols =
           >
             <span className="flex items-baseline gap-1 min-w-0">
               <span className="font-medium text-white truncate">{formatMoney(realAthMcap)}</span>
-              {athIsDayHigh && <span className="text-[9px] font-bold text-emerald-200/40 shrink-0">24h</span>}
+              {athIsDayHigh && athRatioPct < 97 && <span className="text-[9px] font-bold text-emerald-200/40 shrink-0">24h</span>}
               {athRatioPct >= 97 && <span className="text-[9px] font-black text-amber-300 shrink-0">ATH</span>}
             </span>
             {/* pump.fun-style bar: how close the market cap is to its high right now */}
@@ -1170,8 +1170,8 @@ export default function CoinTable({
           <thead>
             <tr className="border-b border-emerald-900/60 text-[12px] sm:text-[14px] 2xl:text-[15px] font-medium text-emerald-200/55 bg-[#050d0a] whitespace-nowrap">
               <th data-col="star" className="ctm-c1 py-3 pl-2 sm:pl-4 pr-1 w-[30px] sm:w-[4%]"></th>
-              <th data-col="coin" className={`ctm-c2 py-2.5 px-3 font-medium w-[48%] ${show1h && show24 ? "sm:w-[22%] md:w-[15%]" : "sm:w-[22%]"}`}>Coin</th>
-              <th data-col="spark" className="py-2.5 px-3 font-medium hidden sm:table-cell w-[11%]">Last 24h</th>
+              <th data-col="coin" className={`ctm-c2 py-2.5 px-3 font-medium w-[48%] ${trade ? "sm:w-[22%] md:w-[18%]" : show1h && show24 ? "sm:w-[22%] md:w-[15%]" : "sm:w-[22%]"}`}>Coin</th>
+              <th data-col="spark" className={`py-2.5 px-3 font-medium hidden sm:table-cell ${trade ? "w-[10%]" : "w-[11%]"}`}>Last 24h</th>
               <th data-col="mcap" className="py-2.5 px-3 font-medium w-[24%] sm:w-[8.5%]">Market cap</th>
               {show1h && (
                 <th data-col="pct" className={`py-2.5 px-3 font-medium w-[22%] sm:w-[8.5%] ${show24 ? "hidden md:table-cell" : ""}`}><span className="sm:hidden">1h</span><span className="hidden sm:inline">Change 1h</span></th>
@@ -1180,11 +1180,11 @@ export default function CoinTable({
                 <th data-col="pct" className="py-2.5 px-3 font-medium w-[22%] sm:w-[8.5%]"><span className="sm:hidden">24h</span><span className="hidden sm:inline">Change 24h</span></th>
               )}
               <th data-col="ath" className="py-2.5 px-3 font-medium hidden md:table-cell w-[9%]" title="All-time high market cap, and how close the coin is to it now">ATH</th>
-              <th data-col="age" className="py-2.5 px-2 lg:px-3 font-medium hidden sm:table-cell w-[7.5%]">Age</th>
+              <th data-col="age" className={`py-2.5 px-2 lg:px-3 font-medium hidden sm:table-cell ${trade ? "w-[7.5%]" : "w-[7.5%]"}`}>Age</th>
               <th data-col="vol" className="py-2.5 px-3 font-medium hidden lg:table-cell w-[8%]">Volume 24h</th>
               <th data-col="liq" className="py-2.5 px-3 font-medium hidden xl:table-cell w-[8.5%]">{cexCols ? <span title="Coins in circulation (CoinGecko)">Supply</span> : "Liquidity"}</th>
               <th data-col="tx" className="py-2.5 px-3 font-medium hidden lg:table-cell w-[7.5%]">{cexCols ? <span title="How far the price is below its all-time high (CoinGecko)">From ATH</span> : "Trades 24h"}</th>
-              {trade ? <th data-col="trade" className="py-3 pl-2 pr-3 font-medium text-right w-[140px]">Trade</th> : <th data-col="btn" className="py-3 pl-2 pr-4 font-medium text-right hidden sm:table-cell w-[92px]">Chart</th>}
+              {trade ? <th data-col="trade" className="py-3 pl-2 pr-3 font-medium text-right w-[128px]">Trade</th> : <th data-col="btn" className="py-3 pl-2 pr-4 font-medium text-right hidden sm:table-cell w-[92px]">Chart</th>}
             </tr>
           </thead>
           <tbody ref={tbodyRef} className="divide-y divide-emerald-950/70">
