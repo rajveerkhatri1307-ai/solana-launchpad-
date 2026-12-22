@@ -85,8 +85,10 @@ const XYZ_NAMES = {
   XYZ100: "Nasdaq-100", SP500: "S&P 500", JP225: "Nikkei 225", KR200: "KOSPI 200", NIFTY: "Nifty 50",
   JPY: "US dollar in yen", EUR: "Euro in US dollars", GBP: "Pound in US dollars",
 };
+// Gold-backed tokens on Hyperliquid's main dex trade like gold: listed with the metals and compared with CoinDCX's commodity fee
+const GOLD_TOKENS = new Set(["PAXG", "XAUT"]);
 function groupOf(dex, ticker) {
-  if (!dex) return "crypto";
+  if (!dex) return GOLD_TOKENS.has(ticker) ? "metals" : "crypto";
   if (METALS.has(ticker)) return "metals";
   if (ENERGY.has(ticker)) return "energy";
   if (FX.has(ticker)) return "fx";
@@ -127,7 +129,7 @@ async function dexMarkets(dex) {
         coin: u.name,
         dex,
         ticker,
-        name: dex ? XYZ_NAMES[ticker] || "" : "",
+        name: dex ? XYZ_NAMES[ticker] || "" : GOLD_TOKENS.has(ticker) ? "Gold (token)" : "",
         group: groupOf(dex, ticker),
         feeMult: feeMultOf(u, dex),
         asset: off + i,

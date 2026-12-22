@@ -188,7 +188,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 
 ## Futures (Hyperliquid)
 
-- Market groups (`HL_GROUPS` in `hyperliquid.js`): Crypto (main dex) plus gold & metals, oil & energy, indices & ETFs, stocks and forex from the
+- Market groups (`HL_GROUPS` in `hyperliquid.js`): Crypto (main dex; its gold tokens PAXG/XAUT are listed under Gold & metals and use CoinDCX's commodity fee as their target) plus gold & metals, oil & energy, indices & ETFs, stocks and forex from the
   HIP-3 dex `xyz` (trade.xyz). Coins are named `xyz:GOLD`; asset id = 100000 + perp_dex_index × 10000 + index (xyz = 110000+, from `perpDexs`;
   checked against the Python SDK). Fee per market = base × deployer scale (×2 at scale 1) × 0.1 in growth mode (`feeMult`, Hyperliquid's formula).
   `hlWalletView` reads both dexes, the spot state and `userAbstraction`: unified/portfolio accounts use one USDC balance (spot state); standard
