@@ -250,3 +250,14 @@ html.light .hero-glint { mix-blend-mode: normal; background: linear-gradient(90d
 @keyframes aiOrb { 0%, 100% { opacity: 0.55; transform: scale(1); } 50% { opacity: 1; transform: scale(1.08); } }
 .ai-orb { animation: aiOrb 4s ease-in-out infinite; will-change: transform, opacity; }
 @media (max-width: 767px), (prefers-reduced-motion: reduce) { .ai-orb { animation: none; } }
+
+/* Futures: the Long / Short bar sits above the phone menu (and at the bottom on tablets); while a page with it is
+   open, the AI button shrinks to an icon and moves above the bar so it never covers the chart or the buttons. */
+.fut-bar { bottom: 0; padding-bottom: max(6px, env(safe-area-inset-bottom)); }
+@media (max-width: 767px) { .fut-bar { bottom: var(--mnav-h, 58px); padding-bottom: 6px; } }
+@media (max-width: 1279px) {
+  body.trade-bar-on .copilot-fab { bottom: calc(var(--mnav-h, 0px) + 72px); padding: 10px; }
+  body.trade-bar-on .copilot-fab .copilot-label { display: none; }
+}
+@media (min-width: 768px) and (max-width: 1279px) { body.trade-bar-on .copilot-fab { bottom: 76px; } }
+@media (max-width: 767px) { body.trade-bar-on .copilot-fab { bottom: calc(var(--mnav-h, 58px) + 70px); } }

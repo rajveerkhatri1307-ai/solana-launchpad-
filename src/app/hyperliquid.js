@@ -206,6 +206,7 @@ export async function hlWalletView(user) {
   return view;
 }
 export const hlFills = (user) => hlInfo({ type: "userFills", user });
+export const hlRecentTrades = (coin) => hlInfo({ type: "recentTrades", coin }, 6000);
 export const hlMaxBuilderFee = (user, builder) => hlInfo({ type: "maxBuilderFee", user, builder });
 export const hlAgents = (user) => hlInfo({ type: "extraAgents", user });
 
@@ -442,26 +443,82 @@ async function agentPost(user, action) {
 
 export const setLeverage = (user, asset, leverage, isCross) => agentPost(user, { type: "updateLeverage", asset, isCross, leverage });
 
-// One order. Market = IOC at the mid ± slippage (Hyperliquid has no true market orders).
-export async function placeOrder(user, { market, isBuy, size, price, reduceOnly = false, tif = "Gtc", withFee }) {
+// Order wires, key for key as the SDK's order_request_to_order_wire / order_type_to_wire (the action hash depends on it)
+export function limitWire(market, { isBuy, size, price, reduceOnly = false, tif = "Gtc" }) {
   const px = roundPx(price, market.szDecimals);
   const sz = roundSz(size, market.szDecimals);
   if (!(sz > 0)) throw new Error("The size is too small for this market.");
-  const action = {
-    type: "order",
-    orders: [{ a: market.asset, b: isBuy, p: floatToWire(px), s: floatToWire(sz), r: reduceOnly, t: { limit: { tif } } }],
-    grouping: "na",
-  };
+  return { a: market.asset, b: isBuy, p: floatToWire(px), s: floatToWire(sz), r: reduceOnly, t: { limit: { tif } } };
+}
+// Take-profit / stop-loss: a reduce-only market order that wakes up when the mark price reaches triggerPx.
+// p is the worst fill allowed once triggered: 10% past the trigger, like Hyperliquid's own market triggers.
+export const TPSL_SLIPPAGE = 0.1;
+export function triggerWire(market, { isBuy, size, triggerPx, tpsl }) {
+  const trig = roundPx(triggerPx, market.szDecimals);
+  const sz = roundSz(size, market.szDecimals);
+  if (!(trig > 0) || !(sz > 0)) throw new Error("Take-profit / stop-loss price or size is too small for this market.");
+  const limit = roundPx(trig * (isBuy ? 1 + TPSL_SLIPPAGE : 1 - TPSL_SLIPPAGE), market.szDecimals);
+  return { a: market.asset, b: isBuy, p: floatToWire(limit), s: floatToWire(sz), r: true, t: { trigger: { isMarket: true, triggerPx: floatToWire(trig), tpsl } } };
+}
+
+// Builds the order action exactly like the SDK's order_wires_to_order_action
+export function orderAction(wires, grouping = "na", withFee = false) {
+  const action = { type: "order", orders: wires, grouping };
   if (withFee) action.builder = { b: HL_BUILDER, f: HL_FEE_TENTHS_BPS };
-  const res = await agentPost(user, action);
-  const st = res?.data?.statuses?.[0];
-  if (st?.error) throw new Error(plainHl(st.error));
-  return st || {};
+  return action;
+}
+
+async function sendOrders(user, wires, grouping, withFee) {
+  const res = await agentPost(user, orderAction(wires, grouping, withFee));
+  const statuses = res?.data?.statuses || [];
+  const bad = statuses.find((st) => st?.error);
+  if (bad && statuses[0]?.error) throw new Error(plainHl(bad.error));
+  return statuses;
+}
+
+// One order. Market = IOC at the mid ± slippage (Hyperliquid has no true market orders).
+// With tp / sl prices, the take-profit and stop-loss ride along ("normalTpsl"): they switch on once the order fills,
+// for the same size, and close the position at market when the mark price reaches them.
+export async function placeOrder(user, { market, isBuy, size, price, reduceOnly = false, tif = "Gtc", withFee, tp, sl }) {
+  const main = limitWire(market, { isBuy, size, price, reduceOnly, tif });
+  const sz = Number(main.s);
+  const extra = [];
+  if (tp > 0) extra.push(triggerWire(market, { isBuy: !isBuy, size: sz, triggerPx: tp, tpsl: "tp" }));
+  if (sl > 0) extra.push(triggerWire(market, { isBuy: !isBuy, size: sz, triggerPx: sl, tpsl: "sl" }));
+  const statuses = await sendOrders(user, [main, ...extra], extra.length ? "normalTpsl" : "na", withFee);
+  const st = statuses[0] || {};
+  const tpslErr = statuses.slice(1).find((x) => x?.error)?.error;
+  return tpslErr ? { ...st, tpslError: plainHl(tpslErr) } : st;
+}
+
+// Take-profit / stop-loss on an open position ("positionTpsl"): they follow the position's size as it changes.
+export async function setPositionTpsl(user, { market, isLong, size, tp, sl, withFee }) {
+  const wires = [];
+  if (tp > 0) wires.push(triggerWire(market, { isBuy: !isLong, size, triggerPx: tp, tpsl: "tp" }));
+  if (sl > 0) wires.push(triggerWire(market, { isBuy: !isLong, size, triggerPx: sl, tpsl: "sl" }));
+  if (!wires.length) throw new Error("Enter a take-profit or stop-loss price.");
+  const statuses = await sendOrders(user, wires, "positionTpsl", withFee);
+  const err = statuses.find((x) => x?.error)?.error;
+  if (err) throw new Error(plainHl(err));
+  return statuses;
+}
+
+// Close several positions at market in one go (reduce-only IOC, 3% from the mid), one action per market group
+export async function closePositions(user, items, withFee) {
+  const byDex = {};
+  for (const { market, szi } of items) {
+    const isBuy = szi < 0;
+    (byDex[market.dex || ""] ||= []).push(limitWire(market, { isBuy, size: Math.abs(szi), price: marketPrice(market.mid || market.mark, isBuy, 3), reduceOnly: true, tif: "Ioc" }));
+  }
+  const out = [];
+  for (const wires of Object.values(byDex)) out.push(...(await sendOrders(user, wires, "na", withFee)));
+  return out;
 }
 
 export const marketPrice = (mid, isBuy, slippagePct = 2) => mid * (isBuy ? 1 + slippagePct / 100 : 1 - slippagePct / 100);
 
 export const cancelOrder = (user, asset, oid) => agentPost(user, { type: "cancel", cancels: [{ a: asset, o: oid }] });
+export const cancelOrders = (user, list) => agentPost(user, { type: "cancel", cancels: list.map(({ asset, oid }) => ({ a: asset, o: oid })) });
 
 // Liquidation price for a new isolated position (Hyperliquid's published formula; maintenance margin is
 // half the initial margin at the market's max leverage). Cross positions use the whole account, so they

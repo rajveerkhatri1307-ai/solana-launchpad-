@@ -140,7 +140,7 @@ function Countdown({ lastTime, intervalSec }) {
   return <span title="Time until this candle closes" className="text-emerald-200/50">Next candle in <b className="text-emerald-200">{txt}</b></span>;
 }
 
-export default function AnalyzerChart({ candles: rawCandles, loading, supplyMultiplier = 0, intervalSec = 60, showPanes = false, emptyText = "", storageKey = "", title = "", onAlertAt }) {
+export default function AnalyzerChart({ candles: rawCandles, loading, supplyMultiplier = 0, intervalSec = 60, showPanes = false, emptyText = "", storageKey = "", title = "", onAlertAt, height = 420 }) {
   const [style, setStyle] = useState("candles");
   const [typeOpen, setTypeOpen] = useState(false);
   const [scaleMode, setScaleMode] = useState(0);
@@ -209,7 +209,7 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
     };
   }, [full]);
   const paneTotal = PANES.reduce((sum, p) => sum + (panes[p.id] ? PANE_H[p.id] + 18 : 0), 0);
-  const mainH = full ? Math.max(260, vh - 150 - paneTotal) : 420;
+  const mainH = full ? Math.max(260, vh - 150 - paneTotal) : height;
 
   // Create charts once
   useEffect(() => {

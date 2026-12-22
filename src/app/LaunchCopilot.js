@@ -554,11 +554,11 @@ export default function LaunchCopilot({ onOpenCreate, onNavigate, onOpenChart, s
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="fixed bottom-16 md:bottom-4 right-4 z-40 inline-flex items-center gap-2 bg-emerald-500 hover:bg-emerald-400 text-black font-black text-xs px-4 py-2.5 rounded-full shadow-xl shadow-emerald-500/30 transition hover:scale-105"
+        className="copilot-fab fixed bottom-16 md:bottom-4 right-4 z-40 inline-flex items-center gap-2 bg-emerald-500 hover:bg-emerald-400 text-black font-black text-xs px-4 py-2.5 rounded-full shadow-xl shadow-emerald-500/30 transition hover:scale-105"
       >
         <Bot className="w-4 h-4" />
-        <span>Ask CreateCrypto AI</span>
-        <span className="w-2 h-2 rounded-full bg-black/70 animate-pulse" />
+        <span className="copilot-label">Ask CreateCrypto AI</span>
+        <span className="copilot-label w-2 h-2 rounded-full bg-black/70 animate-pulse" />
       </button>
     );
   }

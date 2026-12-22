@@ -1,4 +1,5 @@
 "use client";
+import { WC_ON, wcWallet } from "./walletConnect";
 
 // Cross-chain and other-blockchain trading through LI.FI (li.quest): coins on Ethereum, Base,
 // BNB Chain, Arbitrum… and real BTC, from the visitor's own wallets. Solana-side payments are
@@ -154,7 +155,7 @@ export function lifiPlain(e) {
   return m.slice(0, 200) || "The trade failed.";
 }
 
-// ---- EVM wallets (EIP-6963 discovery, window.ethereum fallback) ----
+// ---- EVM wallets (EIP-6963 discovery, window.ethereum fallback, WalletConnect for phones) ----
 export function evmWallets() {
   return new Promise((resolve) => {
     if (typeof window === "undefined") return resolve([]);
@@ -173,6 +174,8 @@ export function evmWallets() {
         const name = e.isPhantom ? "Phantom" : e.isTrust || e.isTrustWallet ? "Trust Wallet" : e.isCoinbaseWallet ? "Coinbase Wallet" : e.isMetaMask ? "MetaMask" : "Browser wallet";
         list.push({ name, icon: "", provider: e });
       }
+      // Phone wallets through WalletConnect (MetaMask, Trust… from Chrome/Safari), when the site has a project id
+      if (WC_ON) list.push(wcWallet());
       resolve(list);
     }, 350);
   });

@@ -201,6 +201,17 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   withdraw), which signs orders, cancels and leverage changes (L1 phantom-agent EIP-712, chainId 1337). Signing was checked against Hyperliquid's
   official Python SDK: keep `actionHash` / `userTypedData` exactly as they are.
 - Market orders are IOC limits 2% from the mid (closing 3%, reduce-only); review screen with a risk tick; min $10 per order; leverage default 3×.
+- Take profit / stop loss: on open, the order goes with reduce-only market triggers (`placeOrder` `tp`/`sl`, grouping `normalTpsl`); on a position,
+  `setPositionTpsl` (grouping `positionTpsl`, follows the size), editing cancels only the changed trigger first. Trigger `p` = trigger ±10%
+  (`TPSL_SLIPPAGE`). A stop loss past the liquidation price (isolated) is refused. `closePositions` (Close all, one action per dex), `cancelOrders`
+  (Cancel all). Order wires (`limitWire`, `triggerWire`, `orderAction`) were checked byte for byte against the Python SDK (actions, hashes, signatures).
+- Screen: market list (search, favourites `pr_hl_fav_v1`, sort by volume/gainers/losers/OI/funding, $ and ₹), favourites strip, funding countdown
+  (hourly), order book (tap a price → limit), live trades tape (`recentTrades` + `trades` WebSocket, 5 s poll if blocked), Positions / Open orders /
+  Trade history (`userFills`) tabs. ₹ uses `fx.js` (`useUsdInr`, open.er-api.com, shared with My wallet; no rate → $ only).
+  Below 1280px a fixed Long/Short bar (`.fut-bar`, above the phone menu) opens the order box as a bottom sheet; `body.trade-bar-on` shrinks the AI button
+  to an icon above it.
+- Phone EVM wallets: `walletConnect.js` (`@walletconnect/ethereum-provider`, loaded only when picked) is added to `evmWallets()` in `lifi.js` when
+  `NEXT_PUBLIC_WC_PROJECT_ID` (free Reown project id, 32 hex) is set, so Futures, Options and the cross-chain box get it; `evmDisconnect` ends the session.
 - Site fee: Hyperliquid builder code, `NEXT_PUBLIC_HL_BUILDER` (fee wallet) and `NEXT_PUBLIC_HL_BUILDER_FEE` (percent, default 0.05, max 0.1).
   It is only charged when the builder account holds 100+ USDC on Hyperliquid (Hyperliquid's rule) and the visitor approved it at Enable trading;
   otherwise orders carry no site fee.

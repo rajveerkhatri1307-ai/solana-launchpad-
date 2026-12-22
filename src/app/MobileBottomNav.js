@@ -1,10 +1,21 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useRef } from "react";
 import { Home, BarChart2, Wrench, Coins, ArrowLeftRight } from "lucide-react";
 import CreateCoinButton from "./CreateCoinButton";
 
 export default function MobileBottomNav({ section, setSection, onOpenCreate }) {
+  // Its real height, for bars that sit just above it (the Futures Long/Short bar)
+  const navRef = useRef(null);
+  useEffect(() => {
+    const el = navRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const set = () => document.documentElement.style.setProperty("--mnav-h", `${Math.round(el.getBoundingClientRect().height)}px`);
+    set();
+    const ro = new ResizeObserver(set);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   const items = [
     { id: "market", label: "Home", icon: Home },
     { id: "trade", label: "Trade", icon: ArrowLeftRight },
@@ -37,7 +48,7 @@ export default function MobileBottomNav({ section, setSection, onOpenCreate }) {
 
   // Two equal halves with the create button exactly in the middle of the bar
   return (
-    <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-[#050d0a] border-t border-emerald-900/70 px-1 py-1.5">
+    <nav ref={navRef} className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-[#050d0a] border-t border-emerald-900/70 px-1 py-1.5">
       <div className="flex items-end gap-0.5">
         <div className="flex-1 flex gap-0.5">{left.map(btn)}</div>
         <div className="w-16 shrink-0 flex flex-col items-center justify-end">

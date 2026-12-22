@@ -1,5 +1,6 @@
 "use client";
 
+import { usdInr } from "./fx";
 import React, { useCallback, useEffect, useState } from "react";
 import { Wallet, RefreshCw, ArrowUpRight, ArrowDownRight, Clock } from "lucide-react";
 import { UpiButton } from "./BuyWithUpi";
@@ -46,17 +47,6 @@ const each = (v) => {
 const pct = (p) => (Number.isFinite(p) ? `${p >= 0 ? "+" : ""}${p.toFixed(2)}%` : "—");
 const tone = (p) => (!Number.isFinite(p) || p === 0 ? "text-emerald-200/60" : p > 0 ? "text-emerald-400" : "text-red-400");
 
-// Live USD -> INR rate (open.er-api.com), kept 30 min. No rate -> $ only (never a made-up rate).
-let FX = { rate: 0, at: 0 };
-async function usdInr() {
-  if (FX.rate > 0 && Date.now() - FX.at < 30 * 60_000) return FX.rate;
-  try {
-    const d = await (await fetch("https://open.er-api.com/v6/latest/USD")).json();
-    const r = Number(d?.rates?.INR);
-    if (r > 0) FX = { rate: r, at: Date.now() };
-  } catch {}
-  return FX.rate;
-}
 
 // Coins Jupiter doesn't price yet: coins launched on this site (real on-chain curve/pool price from
 // /api/curve, x live SOL/USD), then DexScreener (most-liquid pool where the coin is the base token).
