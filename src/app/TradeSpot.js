@@ -6,7 +6,9 @@ import { coinChain } from "./chains";
 import CoinTable from "./CoinTable";
 import { isGenuine } from "./coinQuality";
 import { useCoinSearch } from "./HubChartLab";
-import { withLiveQuote, useLiveQuotesVersion } from "./liveQuotes";
+import { withLiveQuote, useLiveQuotesVersion, putQuotes } from "./liveQuotes";
+import { useEverySecondPrices, computeLiveGrowthRates } from "./useEverySecondPrices";
+import { useLiveExchangeStream } from "./useLiveExchangeStream";
 import { jupStats, jupChange, jupVolume24, jupBorn, useSpotStats } from "./spotStats";
 
 const fmtMoney = (n) => {
@@ -37,14 +39,11 @@ const keyOf = (c) => `${coinChain(c) || "cex"}:${c?.baseToken?.address || ""}`;
 // Categories like the home market table. Every list holds only coins that passed the safety check
 // (coinSafety.js, applied to the coin list before it reaches this page) and the quality check.
 const FILTERS = [
-  ["trending", "Trending"],
-  ["new", "New"],
   ["gainers", "Top gainers"],
+  ["new", "New"],
   ["movers", "Movers 1h"],
-  ["volume", "Top volume"],
   ["losers", "Top losers"],
   ["big", "Big market cap"],
-  ["chains", "Other chains"],
 ];
 const born = (c) => {
   const t = c.createdAt || c.pairCreatedAt;
@@ -56,16 +55,27 @@ const pctOf = (c, k) => {
 };
 const mcapOf = (c) => num(c.marketCap) || num(c.fdv);
 const HOUR = 3600_000;
-// each category shows its top 30; every other coin is reached by search
-const CAT_MAX = 30;
+// each category shows its top 25; every other coin is reached by search
+const CAT_MAX = 25;
 
 // Every figure a Spot row shows, from the coin list (with the table's live per-second price), else
 // Jupiter's own record of the coin. A coin younger than 24h has no 24h change: it shows its change
 // over the longest real window it has lived through (6h, 1h or 5m), tagged with that window.
 // Returns null when any shown figure is missing, and the row is left out (never a blank cell).
+// Binance's live ticks for exchange coins (the Market page's own feed), by ticker
+const CEX_TICKS = (globalThis.__ccSpotTicks ||= {});
+function withCexTick(c) {
+  const t = CEX_TICKS[(c.baseToken?.symbol || "").toUpperCase()];
+  const ref = num(c.priceUsd);
+  // only the same coin: a shared ticker far from this coin's own price is ignored
+  if (!t || !(t.price > 0) || !(ref > 0) || Math.abs(t.price / ref - 1) >= 0.1) return c;
+  const h1 = c.priceChange?.h1 != null && Number(c.priceChange.h1) > -100 ? Number(((t.price / (ref / (1 + Number(c.priceChange.h1) / 100)) - 1) * 100).toFixed(2)) : null;
+  return { ...c, priceUsd: t.price, priceChange: { ...c.priceChange, h24: Number(Number(t.pct24).toFixed(2)), h1 } };
+}
+
 function figures(raw) {
   const ch = coinChain(raw);
-  const c = ch === "solana" ? withLiveQuote(raw) : raw;
+  const c = ch === "solana" ? withLiveQuote(raw) : !ch ? withCexTick(raw) : raw;
   const j = ch === "solana" ? jupStats(raw.baseToken?.address) : undefined;
   const price = num(c.priceUsd);
   const age = born(c) || jupBorn(j);
@@ -175,9 +185,9 @@ export default function TradeSpot({ coins = [], onChart, watchlist = [], onToggl
   const [filter, setFilter] = useState(() => {
     try {
       const v = localStorage.getItem("pr_spot_cat_v1");
-      return FILTERS.some(([id]) => id === v) ? v : "trending";
+      return FILTERS.some(([id]) => id === v) ? v : "gainers";
     } catch {
-      return "trending";
+      return "gainers";
     }
   });
   const [q, setQ] = useState("");
@@ -195,7 +205,6 @@ export default function TradeSpot({ coins = [], onChart, watchlist = [], onToggl
       let ok = true;
       if (!q.trim()) {
         if (filter === "big") ok = (!ch && !STABLE.test(c.baseToken?.symbol || "")) || (ch === "solana" && isGenuine(c) && tradeable(c) && mcapOf(c) >= 1e6);
-        else if (filter === "chains") ok = ch && ch !== "solana" && tradeable(c);
         else ok = ch === "solana" && isGenuine(c) && tradeable(c);
       }
       if (!ok) return false;
@@ -218,6 +227,23 @@ export default function TradeSpot({ coins = [], onChart, watchlist = [], onToggl
   }, [cands]);
   const statsV = useSpotStats(askMints);
   const agesV = useCexAges(cands);
+  // Live prices like the Market page: every second for the Solana rows on screen (DexScreener, shared
+  // through liveQuotes so the price/1h/24h cells flash green or red on each real move), Binance's
+  // stream for exchange coins
+  const [tickV, setTickV] = useState(0);
+  const onCexTicks = React.useCallback((u) => {
+    Object.assign(CEX_TICKS, u);
+    setTickV((n) => n + 1);
+  }, []);
+  useLiveExchangeStream(onCexTicks);
+  const onSecond = React.useCallback((updates) => {
+    const out = {};
+    for (const [mint, d] of Object.entries(updates)) {
+      const g = computeLiveGrowthRates(mint, d.priceUsd, d.h24 ?? null, d.h1 ?? null);
+      out[mint] = { ...d, h24: g.h24, h1: g.h1 };
+    }
+    putQuotes(out);
+  }, []);
 
   const list = useMemo(() => {
     const rows = [];
@@ -232,23 +258,20 @@ export default function TradeSpot({ coins = [], onChart, watchlist = [], onToggl
       rows.push(f);
     }
     if (q.trim()) return rows;
-    const trades = (f) => num(f.c.txns?.h24?.buys) + num(f.c.txns?.h24?.sells);
     const by = {
-      // most real trades in 24h, then volume: where the action is right now
-      trending: (x, y) => trades(y) - trades(x) || y.vol - x.vol,
       new: (x, y) => y.age - x.age,
       gainers: (x, y) => y.h24.v - x.h24.v,
       losers: (x, y) => x.h24.v - y.h24.v,
       movers: (x, y) => Math.abs(y.h1.v) - Math.abs(x.h1.v),
-      volume: (x, y) => y.vol - x.vol,
       big: (x, y) => y.mcap - x.mcap,
-      chains: (x, y) => y.vol - x.vol,
     }[filter];
     return rows.sort(by);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cands, filter, q, statsV, quotesV, agesV]);
+  }, [cands, filter, q, statsV, quotesV, agesV, tickV]);
 
   const rows = useMemo(() => list.slice(0, q.trim() ? 60 : CAT_MAX).map(toRow), [list, q]);
+  const liveCoins = useMemo(() => rows.filter((c) => coinChain(c) === "solana"), [rows]);
+  useEverySecondPrices(liveCoins, onSecond);
 
   return (
     <div className="space-y-3">
@@ -295,7 +318,7 @@ export default function TradeSpot({ coins = [], onChart, watchlist = [], onToggl
         {rows.length > 0 && (
           <CoinTable list={rows} formatMoney={fmtMoney} onChart={onChart} watchlist={watchlist} onToggleWatch={onToggleWatch} show1h show24 cexCols={!q.trim() && filter === "big"} trade />
         )}
-        {!list.length && <p className="text-xs text-emerald-200/50 p-4">{q.trim() ? (busy || cands.length ? "Searching…" : "No coin found (coins that fail the safety check or have no verified figures yet aren't shown).") : filter === "chains" ? "Search above for any coin on Ethereum, Base, BNB Chain and more: coins with $50K+ liquidity and a pool at least 3 days old are shown." : "Loading coins…"}</p>}
+        {!list.length && <p className="text-xs text-emerald-200/50 p-4">{q.trim() ? (busy || cands.length ? "Searching…" : "No coin found (coins that fail the safety check or have no verified figures yet aren't shown).") : "Loading coins…"}</p>}
         {!q.trim() && list.length > 0 && (
           <p className="px-3 py-2.5 text-[11px] text-emerald-200/50 border-t border-emerald-950">
             Top {Math.min(list.length, CAT_MAX)} in this list. Looking for another coin? Search any name, ticker or address above.

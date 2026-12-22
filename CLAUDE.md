@@ -170,13 +170,14 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 
 - `TradePage.js`: three tabs (Spot, Futures, Options; saved as `pr_trade_tab`, link `?trade=`), only the open one drawn. Futures is Lighter only
   (`LighterFutures.js`, loaded when opened; Hyperliquid was removed at the owner's request).
-- Spot (`TradeSpot.js`): market list in categories (`FILTERS`, saved as `pr_spot_cat_v1`): Trending (most 24h trades, then volume), New
-  (with age), Top gainers, Movers 1h, Top volume, Top losers (Solana coins passing `isGenuine` + `tradeable`), Big market cap (exchange coins
-  without stablecoins, plus Solana coins over $1M), Other chains; 1h column (Age on New); search via `useCoinSearch` from `HubChartLab.js`.
+- Spot (`TradeSpot.js`): market list in categories (`FILTERS`, saved as `pr_spot_cat_v1`): Top gainers (the default), New, Movers 1h, Top losers
+  (Solana coins passing `isGenuine` + `tradeable`), Big market cap (exchange coins without stablecoins, plus Solana coins over $1M); other-chain
+  coins only by search (`useCoinSearch` from `HubChartLab.js`). Live like the Market page: `useEverySecondPrices` for the Solana rows on screen
+  (`putQuotes`, so cells flash on each real move) and `useLiveExchangeStream` (Binance) for exchange coins (`withCexTick`).
   No blank cells: `figures()` takes the list's figure (with `withLiveQuote`), else Jupiter's own (`spotStats.js`, `tokens/v2/search`, 100
   coins a call, 60 s); a coin younger than 24h (or 1h) shows its real change over the longest window it has lived (6h/1h/5m, tagged), and a
   row still missing any figure isn't shown. Top gainers/losers use only true 24h changes, Movers only true 1h ones.
-  Each category shows only its top 30 (`CAT_MAX`); any other coin is reached by search (up to 60 hits). The Futures market picker
+  Each category shows only its top 25 (`CAT_MAX`); any other coin is reached by search (up to 60 hits). The Futures market picker
   likewise shows the top 30 per group (Favourites: all), the rest by search.
   The list is drawn by the Market page's own `CoinTable` (`trade` prop: Buy / Sell instead of copy/chart; Change 1h and 24h, real 24h lines,
   ATH, age, volume, liquidity/trades or supply/from-ATH on Big market cap); `toRow` passes the verified figures, `pcWin` tags a shorter window.

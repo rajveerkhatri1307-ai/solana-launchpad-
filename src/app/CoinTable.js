@@ -457,9 +457,10 @@ function compactNum(n) {
   return v.toLocaleString("en-US", { maximumFractionDigits: 2 });
 }
 
-// A coin younger than the column's window shows its real change over the shorter window it has lived (Spot)
+// A coin younger than the column's window shows its real change over the shorter window it has lived (Spot);
+// the tag sits under the figure so a narrow column never cuts it off
 const WinTag = ({ w, full }) => (
-  <span title={`This coin is younger than ${full}, so this is its real change over the last ${w}`} className="ml-1 px-1 rounded bg-white/10 text-[10px] font-bold text-white/60 align-middle">
+  <span title={`This coin is younger than ${full}, so this is its real change over the last ${w}`} className="block w-fit mt-0.5 px-1 rounded bg-white/10 text-[10px] leading-tight font-bold text-white/60">
     {w}
   </span>
 );
