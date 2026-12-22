@@ -6,6 +6,9 @@ import AnalyzerChart from "./AnalyzerChart";
 import { formatExactPrice } from "./chartHelpers";
 import { evmWallets, evmConnect, ensureChain, evmBalance } from "./lifi";
 import { evmDisconnect } from "./walletConnect";
+import FuturesMoney, { noteDeposit, noteWithdraw } from "./FuturesMoney";
+import { ethUsdc, ethBalance } from "./cctp";
+import { UPI_ON, openUpi } from "./onmeta";
 import { useUsdInr, inr } from "./fx";
 import {
   LT_GROUPS, LT_INTERVALS, DEPOSIT_CHAINS, MIN_DEPOSIT, MIN_WITHDRAW, MARKET_SLIPPAGE,
@@ -18,6 +21,8 @@ import {
 
 // Futures on Lighter from the visitor's own wallet, free: Lighter's Standard accounts pay 0% maker and 0% taker,
 // and the site adds nothing. Every figure is Lighter's own (markets, candles, order book, trades, funding, positions, liquidation prices).
+// "Buy USDC with UPI" in the deposit window: only once Onmeta confirms USDC on Base for our key
+const FUT_UPI = process.env.NEXT_PUBLIC_ONMETA_FUTURES === "1";
 const LONG = "#16c784", SHORT = "#ea3943";
 const usd = (n, d = 2) => (n == null || !Number.isFinite(n) ? "—" : Math.abs(n) >= 1e9 ? `$${(n / 1e9).toFixed(2)}B` : Math.abs(n) >= 1e6 ? `$${(n / 1e6).toFixed(2)}M` : Math.abs(n) >= 1e4 ? `$${(n / 1e3).toFixed(1)}K` : `$${n.toFixed(d)}`);
 const signedUsd = (n) => (Number.isFinite(n) ? `${n >= 0 ? "+" : "−"}${usd(Math.abs(n))}` : "—");
@@ -522,6 +527,7 @@ export default function LighterFutures() {
   const [depChain, setDepChain] = useState(DEPOSIT_CHAINS[0]);
   const [depAddr, setDepAddr] = useState("");
   const [depBal, setDepBal] = useState(null);
+  const [depEth, setDepEth] = useState(null); // ETH on the deposit network (for its network fee)
   const [amt, setAmt] = useState("");
   const [wDelay, setWDelay] = useState(0);
 
@@ -918,6 +924,8 @@ export default function LighterFutures() {
     let dead = false;
     setDepAddr("");
     setDepBal(null);
+    setDepEth(null);
+    ethBalance(depChain.id, wallet.user).then((b) => !dead && setDepEth(b)).catch(() => {});
     ltDepositAddress(depChain.id, wallet.user).then((a) => !dead && setDepAddr(a)).catch((e) => !dead && say(false, plainLt(e?.message)));
     evmBalance(depChain.id, wallet.user, depChain.usdc).then((b) => !dead && setDepBal(Number(b) / 1e6)).catch(() => {});
     return () => {
@@ -937,19 +945,22 @@ export default function LighterFutures() {
       const tx = usdcTransferTx(wallet.user, depChain.usdc, depAddr, a);
       await wallet.provider.request({ method: "eth_estimateGas", params: [tx] }); // test-run: a failing transfer is never sent
       const hash = await wallet.provider.request({ method: "eth_sendTransaction", params: [tx] });
+      noteDeposit(wallet.user, a, acct?.collateral ?? 0); // the robot follows it until Lighter credits it
       setAmt("");
       setMoneyBox("");
-      say(true, `Sent ${a} USDC on ${depChain.name} (transaction ${String(hash).slice(0, 10)}…). Lighter credits it in about 15-20 minutes.`);
+      say(true, `Sent ${a} USDC on ${depChain.name} (transaction ${String(hash).slice(0, 10)}…). Lighter credits it in about 15-20 minutes; progress shows on your account card.`);
     });
   const sendWithdraw = () =>
     run("withdraw", async () => {
       const a = num(amt);
       if (!(a >= MIN_WITHDRAW)) throw new Error(`The smallest withdrawal is ${MIN_WITHDRAW} USDC.`);
       if (a > available + 1e-6) throw new Error(`${usd(available)} is free to withdraw.`);
+      const ethBefore = await ethUsdc(wallet.user).catch(() => null);
       await withdraw(wallet.user, a);
+      noteWithdraw(wallet.user, a, ethBefore); // the robot watches for it on Ethereum, then offers "Move to Base"
       setAmt("");
       setMoneyBox("");
-      say(true, `Withdrawal of ${a} USDC sent. It arrives at your wallet address on Ethereum${wDelay ? ` in about ${Math.ceil(wDelay / 60)} minutes` : ""}.`);
+      say(true, `Withdrawal of ${a} USDC sent. It arrives at your wallet address on Ethereum${wDelay ? ` in about ${Math.ceil(wDelay / 60)} minutes` : ""}; progress shows on your account card.`);
       setTimeout(refreshAcct, 2500);
     });
 
@@ -1210,6 +1221,7 @@ export default function LighterFutures() {
         <button type="button" onClick={() => { setAmt(""); setMoneyBox("deposit"); }} className="py-1.5 rounded-lg bg-emerald-500/15 text-[12px] font-black text-emerald-200 flex items-center justify-center gap-1"><ArrowDownToLine className="w-3.5 h-3.5" /> Add funds</button>
         <button type="button" disabled={!keyOk || !hasFunds} onClick={() => { setAmt(""); setMoneyBox("withdraw"); }} className="py-1.5 rounded-lg bg-emerald-500/15 text-[12px] font-black text-emerald-200 flex items-center justify-center gap-1 disabled:opacity-40"><ArrowUpFromLine className="w-3.5 h-3.5" /> Withdraw</button>
       </div>
+      <FuturesMoney wallet={wallet} collateral={acct?.collateral} />
     </div>
   );
 
@@ -1961,17 +1973,28 @@ export default function LighterFutures() {
                   )}
                   <p className="text-[10.5px] text-emerald-200/50">Only USDC on {depChain.name}. It reaches your Lighter account in about 15-20 minutes (Circle's bridge). Min {MIN_DEPOSIT} USDC. You can also send to it from an exchange (withdraw USDC on the {depChain.name} network).</p>
                 </div>
+                {UPI_ON && FUT_UPI && depChain.id === 8453 && (
+                  <button type="button" onClick={() => openUpi({ evm: { address: wallet.user, chainId: "8453", token: "USDC" } })} className="w-full py-2 rounded-xl bg-orange-500/15 border border-orange-400/40 text-orange-200 text-[12.5px] font-black">
+                    Buy USDC with UPI (lands in this wallet on Base)
+                  </button>
+                )}
                 <label className="block">
-                  <span className="text-[11px] font-bold text-emerald-200/55">Send from this wallet {depBal != null && `(you have ${depBal.toFixed(2)} USDC on ${depChain.name})`}</span>
+                  <span className="flex justify-between gap-2 text-[11px] font-bold text-emerald-200/55">
+                    <span>Send from this wallet {depBal != null && `(you have ${depBal.toFixed(2)} USDC on ${depChain.name})`}</span>
+                    {depBal > 0 && <button type="button" onClick={() => setAmt(String(Math.floor(depBal * 100) / 100))} className="text-emerald-300 font-black">Max</button>}
+                  </span>
                   <input value={amt} onChange={(e) => setAmt(e.target.value)} inputMode="decimal" placeholder={`USDC, min ${MIN_DEPOSIT}`} className="w-full mt-0.5 bg-black/40 border border-emerald-900/70 rounded-lg px-3 py-2 text-sm font-mono text-white outline-none" />
                 </label>
+                {depEth === 0 && depBal > 0 && (
+                  <p className="text-[11px] text-yellow-300/90">Your wallet has no ETH on {depChain.name} for the network fee (a few paise). Add a little ETH on {depChain.name}, or use MetaMask, which may let you pay the fee in USDC.</p>
+                )}
                 <button type="button" onClick={sendDeposit} disabled={!depAddr || !(num(amt) >= MIN_DEPOSIT) || Boolean(busy)} className="w-full py-2.5 rounded-xl bg-emerald-500 text-black text-sm font-black disabled:opacity-45 flex items-center justify-center gap-2">
                   {busy === "deposit" && <Loader2 className="w-4 h-4 animate-spin" />} Send {num(amt) > 0 ? `${num(amt)} USDC` : ""}
                 </button>
               </>
             ) : (
               <>
-                <p className="text-[12px] text-emerald-200/70">{usd(available)} is free to withdraw. It goes to your own wallet address ({wallet.user.slice(0, 6)}…{wallet.user.slice(-4)}) as USDC on Ethereum{wDelay ? `, in about ${Math.ceil(wDelay / 60)} minutes` : ""}. Min {MIN_WITHDRAW} USDC.</p>
+                <p className="text-[12px] text-emerald-200/70">{usd(available)} is free to withdraw. It goes to your own wallet address ({wallet.user.slice(0, 6)}…{wallet.user.slice(-4)}) as USDC on Ethereum{wDelay ? `, in about ${Math.ceil(wDelay / 60)} minutes` : ""}. Min {MIN_WITHDRAW} USDC. When it arrives, your account card offers to move it to Base (Circle's bridge, no bridge fee) so you can sell it for rupees.</p>
                 <input value={amt} onChange={(e) => setAmt(e.target.value)} inputMode="decimal" placeholder="USDC" className="w-full bg-black/40 border border-emerald-900/70 rounded-lg px-3 py-2 text-sm font-mono text-white outline-none" />
                 <button type="button" onClick={() => setAmt(String(Math.floor(available * 100) / 100))} className="text-[11px] font-black text-emerald-300">Max</button>
                 <button type="button" onClick={sendWithdraw} disabled={!(num(amt) >= MIN_WITHDRAW) || Boolean(busy)} className="w-full py-2.5 rounded-xl bg-emerald-500 text-black text-sm font-black disabled:opacity-45 flex items-center justify-center gap-2">

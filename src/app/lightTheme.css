@@ -218,6 +218,7 @@ html.light .text-gray-400 { color: rgb(100, 116, 139); }
 html.light .text-gray-500 { color: rgb(100, 116, 139); }
 html.light .text-lime-300 { color: rgb(14, 116, 144); }
 html.light .text-orange-100\/85 { color: rgba(124, 45, 18, 0.85); }
+html.light .text-orange-200 { color: rgb(154, 52, 18); }
 html.light .text-orange-300 { color: rgb(194, 65, 12); }
 html.light .text-orange-400 { color: rgb(194, 65, 12); }
 html.light .text-red-100 { color: rgb(127, 29, 29); }

@@ -37,13 +37,17 @@ export default function BuyWithUpi() {
   const [state, setState] = useState("idle"); // idle | loading | ready | done | error
   const [err, setErr] = useState("");
   const [mounted, setMounted] = useState(false);
+  const [evm, setEvm] = useState(null); // Futures: { address, chainId: "8453", token: "USDC" } (USDC on Base to an EVM wallet)
   const widget = useRef(null);
-  const addr = publicKey?.toBase58() || "";
+  const addr = evm?.address || publicKey?.toBase58() || "";
+  const token = evm?.token || "SOL";
 
   useEffect(() => setMounted(true), []);
   useEffect(() => {
     const on = (e) => {
       setAmount(Number(e.detail?.amountInr) > 0 ? Math.ceil(Number(e.detail.amountInr)) : null);
+      const x = e.detail?.evm;
+      setEvm(x && /^0x[0-9a-fA-F]{40}$/.test(x.address || "") ? { address: x.address, chainId: String(x.chainId), token: String(x.token || "USDC") } : null);
       setOpen(true);
     };
     window.addEventListener("pr:upi", on);
@@ -52,8 +56,8 @@ export default function BuyWithUpi() {
 
   // Needs a connected wallet: that address is where the SOL goes (Onmeta doesn't let people type one)
   useEffect(() => {
-    if (open && !addr) setVisible(true);
-  }, [open, addr, setVisible]);
+    if (open && !addr && !evm) setVisible(true);
+  }, [open, addr, evm, setVisible]);
 
   useEffect(() => {
     if (!open || !addr || !UPI_ON) return;
@@ -72,8 +76,8 @@ export default function BuyWithUpi() {
           walletAddress: addr,
           fiatType: "inr",
           ...(amount ? { fiatAmount: amount } : {}),
-          chainId: SOLANA_CHAIN_ID,
-          tokenSymbol: "SOL",
+          chainId: evm?.chainId || SOLANA_CHAIN_ID,
+          tokenSymbol: token,
           paymentMethod: "INR_UPI",
           theme: document.documentElement.classList.contains("light") ? "light" : "dark",
           metaData: { source: "createcrypto" },
@@ -97,7 +101,7 @@ export default function BuyWithUpi() {
       if (box) box.innerHTML = "";
       widget.current = null;
     };
-  }, [open, addr, amount]);
+  }, [open, addr, amount, evm, token]);
 
   if (!UPI_ON || !open || !mounted || !addr) return null;
 
@@ -112,7 +116,7 @@ export default function BuyWithUpi() {
           <div className="min-w-0 flex-1">
             <h2 className="text-white font-black text-sm leading-tight">Add money with UPI</h2>
             <p className="text-[10.5px] text-emerald-200/60 truncate">
-              SOL goes straight to your wallet {addr.slice(0, 4)}…{addr.slice(-4)}
+              {evm ? `USDC on Base` : "SOL"} goes straight to your wallet {addr.slice(0, 4)}…{addr.slice(-4)}
             </p>
           </div>
           <button type="button" onClick={() => setOpen(false)} aria-label="Close" className="w-7 h-7 grid place-items-center rounded-full bg-white/5 hover:bg-white/10 text-emerald-100/70 hover:text-white">
@@ -123,7 +127,7 @@ export default function BuyWithUpi() {
         {state === "done" && (
           <div className="mx-3 mt-3 flex items-start gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-100">
             <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-            Payment done. Your SOL is on its way to your wallet and usually arrives within minutes.
+            Payment done. Your {token} is on its way to your wallet and usually arrives within minutes.
           </div>
         )}
         {state === "loading" && (

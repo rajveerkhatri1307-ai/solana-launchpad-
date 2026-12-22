@@ -22,8 +22,8 @@ export const TPSL_SLIPPAGE = 0.05; // TP/SL triggers: worst fill 5% past the tri
 export const ORDER_DAYS = 28;
 
 export const DEPOSIT_CHAINS = [
+  { id: 8453, name: "Base", usdc: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" }, // first: Phantom supports Base, not Arbitrum
   { id: 42161, name: "Arbitrum", usdc: "0xaf88d065e77c8cC2239327C5EDb3A432268e5831" },
-  { id: 8453, name: "Base", usdc: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" },
 ];
 
 // Lighter's own market groups (strategy_index)

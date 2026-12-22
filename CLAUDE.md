@@ -223,9 +223,16 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   REST is limited to 60 requests/min per IP, so live data comes from ONE shared WebSocket (`ltSubscribe`): `market_stats/all` (partial),
   `order_book/{id}`, `trade/{id}`, `candle/{id}/{res}` (only extends real REST history; REST poll every 15 s while the stream is down) and
   `account_all/{account}`. Funding (`funding_rate`) is % per hour, paid hourly.
-- Account: `accountsByL1Address` (none until the first deposit). Deposit: USDC on Arbitrum or Base to the wallet's own Lighter intent address
-  (`createIntentAddress`, CCTP, min 5 USDC, ~15-20 min; works from exchanges too), sent from the wallet after `eth_estimateGas`. Withdraw: secure
-  withdrawal of USDC to the wallet's own address on Ethereum (min 1, `withdrawalDelay` ~27 min).
+- Account: `accountsByL1Address` (none until the first deposit). Deposit: USDC on Base (listed first: Phantom has Base, not Arbitrum) or Arbitrum to the
+  wallet's own Lighter intent address (`createIntentAddress`, CCTP, min 5 USDC, ~15-20 min; works from exchanges too), sent from the wallet after
+  `eth_estimateGas`; the window has Max, warns when the wallet has no ETH on that network, and (only with `NEXT_PUBLIC_ONMETA_FUTURES=1`, once Onmeta
+  confirms USDC on Base) a "Buy USDC with UPI" button (`openUpi({ evm })`, `BuyWithUpi.js` takes an EVM address, chain and token). Withdraw: secure
+  withdrawal of USDC to the wallet's own address on Ethereum (min 1, `withdrawalDelay` ~27 min; Lighter pays out only on Ethereum).
+- Money robot (`FuturesMoney.js`, on the account card): follows each deposit (collateral rise), withdrawal (USDC arriving on Ethereum) and bridge on
+  this device (`pr_lt_flow_v1`, `pr_cctp_v1`) and shows the next tap. "Move to Base" = Circle CCTP V2 Standard transfer from the visitor's wallet
+  (`cctp.js`: approve exact amount + `depositForBurn` to their own address, domain 6, maxFee from Circle's fee API, which is 0 for Standard; then
+  `receiveMessage` on Base once `/api/cctp` (relay of `iris-api.circle.com`) has the attestation; "Nonce already used" = already on Base). Users sign
+  every step and pay the networks' fees; the site holds nothing and pays nothing (the owner chose not to fund a gas robot).
 - "Enable trading": the browser makes an API key (index `LT_KEY_INDEX` 141) with Lighter's official signer (lighter-go v1.0.16 compiled to WASM:
   `public/lighter/lighter-signer.wasm.gz` + Go's `wasm_exec.js`, loaded only when needed), the wallet `personal_sign`s Lighter's
   "Register Lighter Account" message (ChangePubKey, `L1Sig`). The key never leaves the browser: AES-GCM encrypted with a non-extractable key in
