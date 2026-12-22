@@ -54,6 +54,18 @@ export function localTick(time, tickType) {
   const hm = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
   return tickType === 4 ? `${hm}:${pad2(d.getSeconds())}` : hm;
 }
+// Daily and longer candles are one calendar day (Binance, Lighter and GeckoTerminal open them at 00:00 UTC):
+// they show only that day's date, read in UTC, never a clock time like "05:30" or the previous day west of UTC
+export function dayTick(time, tickType) {
+  const d = new Date(Number(time) * 1000);
+  if (tickType === 0) return String(d.getUTCFullYear());
+  if (tickType === 1) return MONTHS[d.getUTCMonth()];
+  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`;
+}
+export function dayTime(time) {
+  const d = new Date(Number(time) * 1000);
+  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} '${String(d.getUTCFullYear()).slice(2)}`;
+}
 export function localTime(time) {
   const d = new Date(Number(time) * 1000);
   return `${d.getDate()} ${MONTHS[d.getMonth()]} '${String(d.getFullYear()).slice(2)}  ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
@@ -210,6 +222,12 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
   }, [full]);
   const paneTotal = PANES.reduce((sum, p) => sum + (panes[p.id] ? PANE_H[p.id] + 18 : 0), 0);
   const mainH = full ? Math.max(260, vh - 150 - paneTotal) : height;
+  const mainHRef = useRef(mainH);
+  mainHRef.current = mainH;
+  useEffect(() => {
+    markHighLow();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mainH]);
 
   // Create charts once
   useEffect(() => {
@@ -282,6 +300,7 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
     const resize = () => {
       const w = mainEl.current?.clientWidth;
       if (w) all.forEach((c) => c.applyOptions({ width: w }));
+      markHighLow();
     };
     const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(resize) : null;
     ro?.observe(mainEl.current);
@@ -318,9 +337,10 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
   useEffect(() => {
     const { main } = charts.current;
     if (!main) return;
-    const tv = { timeVisible: intervalSec < 86400, secondsVisible: intervalSec < 60 };
+    const daily = intervalSec >= 86400;
+    const tv = { timeVisible: !daily, secondsVisible: intervalSec < 60, tickMarkFormatter: daily ? dayTick : localTick };
     const bottom = [...PANES].reverse().find((p) => panes[p.id])?.id || "main";
-    ["main", ...PANES.map((p) => p.id)].forEach((id) => charts.current[id]?.applyOptions({ timeScale: { ...tv, visible: id === bottom } }));
+    ["main", ...PANES.map((p) => p.id)].forEach((id) => charts.current[id]?.applyOptions({ timeScale: { ...tv, visible: id === bottom }, localization: { timeFormatter: daily ? dayTime : localTime } }));
   }, [panes, intervalSec]);
 
   useEffect(() => {
@@ -450,6 +470,9 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
   // (like Binance). Read from the real candles shown; redrawn when the view moves.
   const hlFrame = useRef(0);
   const lastMarkTarget = useRef(null);
+  // the H / L price texts, drawn as labels kept inside the chart (the library centres marker text on the
+  // candle, so a high or low near either edge was cut off: "84,878.10" without its "H $")
+  const [hlLabels, setHlLabels] = useState([]);
   function markHighLow() {
     if (hlFrame.current) return;
     hlFrame.current = requestAnimationFrame(() => {
@@ -463,7 +486,10 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
       if (lastMarkTarget.current && lastMarkTarget.current !== target) lastMarkTarget.current.setMarkers([]);
       lastMarkTarget.current = target;
       const range = main.timeScale().getVisibleLogicalRange();
-      if (!range || list.length < 3) return target.setMarkers([]);
+      if (!range || list.length < 3) {
+        setHlLabels([]);
+        return target.setMarkers([]);
+      }
       const from = Math.max(0, Math.floor(range.from));
       const to = Math.min(list.length - 1, Math.ceil(range.to));
       let hi = -1, lo = -1;
@@ -471,14 +497,33 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
         if (hi < 0 || list[i].high > list[hi].high) hi = i;
         if (lo < 0 || list[i].low < list[lo].low) lo = i;
       }
-      if (hi < 0 || lo < 0 || list[hi].high === list[lo].low) return target.setMarkers([]);
+      if (hi < 0 || lo < 0 || list[hi].high === list[lo].low) {
+        setHlLabels([]);
+        return target.setMarkers([]);
+      }
       const lineLike = st === "line" || st === "area" || st === "baseline";
       const f = fmtRef.current;
+      const hiP = lineLike ? list[hi].close : list[hi].high;
+      const loP = lineLike ? list[lo].close : list[lo].low;
       const marks = [
-        { time: list[hi].time, position: "aboveBar", color: "#9ca3af", shape: "arrowDown", size: 0.6, text: `H ${f(lineLike ? list[hi].close : list[hi].high)}` },
-        { time: list[lo].time, position: "belowBar", color: "#9ca3af", shape: "arrowUp", size: 0.6, text: `L ${f(lineLike ? list[lo].close : list[lo].low)}` },
+        { time: list[hi].time, position: "aboveBar", color: "#9ca3af", shape: "arrowDown", size: 0.6 },
+        { time: list[lo].time, position: "belowBar", color: "#9ca3af", shape: "arrowUp", size: 0.6 },
       ].sort((a, b) => a.time - b.time);
       target.setMarkers(marks);
+      const ts = main.timeScale();
+      const paneW = ts.width();
+      const H = mainHRef.current;
+      const place = (i, price, text, above) => {
+        const cx = ts.timeToCoordinate(list[i].time);
+        const cy = target.priceToCoordinate(price);
+        if (cx == null || cy == null) return null;
+        const w = text.length * 6.7 + 6;
+        let left = Math.max(2, Math.min(paneW - w - 2, cx - w / 2));
+        const top = Math.max(0, Math.min(H - 18, above ? cy - 30 : cy + 16));
+        if (top < 44 && left < 50) left = 50; // clear of the corner full-screen button
+        return { text, left, top, key: above ? "h" : "l" };
+      };
+      setHlLabels([place(hi, hiP, `H ${f(hiP)}`, true), place(lo, loP, `L ${f(loP)}`, false)].filter(Boolean));
     });
   }
   useEffect(() => () => hlFrame.current && cancelAnimationFrame(hlFrame.current), []);
@@ -622,7 +667,7 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-mono text-emerald-200/80 min-h-[18px]">
         {r ? (
           <>
-            <span className="text-emerald-200/50">{new Date(r.time * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: intervalSec < 60 ? "2-digit" : undefined })}</span>
+            <span className="text-emerald-200/50">{intervalSec >= 86400 ? dayTime(r.time) : new Date(r.time * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: intervalSec < 60 ? "2-digit" : undefined })}</span>
             <span>O <b className="text-white">{fmtVal(r.open)}</b></span>
             <span>H <b className="text-emerald-400">{fmtVal(r.high)}</b></span>
             <span>L <b className="text-red-400">{fmtVal(r.low)}</b></span>
@@ -675,7 +720,13 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
           </div>
         )}
         <div className="relative">
-          <div ref={mainEl} className="w-full" style={{ height: mainH }} />
+          <div ref={mainEl} className="w-full" style={{ height: mainH }} onWheel={() => markHighLow()} onPointerUp={() => markHighLow()} />
+          {candles.length > 0 &&
+            hlLabels.map((l) => (
+              <span key={l.key} className="absolute z-[5] pointer-events-none whitespace-nowrap font-mono text-[11px] leading-none text-gray-400" style={{ left: l.left, top: l.top }}>
+                {l.text}
+              </span>
+            ))}
           {candles.length > 0 && (
             <DrawingLayer
               chartRef={charts}
