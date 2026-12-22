@@ -59,8 +59,9 @@ function HlLogo({ coin, size = 20 }) {
       alt=""
       loading="lazy"
       decoding="async"
-      style={style}
-      className="shrink-0 rounded-full object-cover bg-white/5"
+      // a light circle behind every icon: several of Hyperliquid's (ETH, XRP, NEAR…) are dark grey and vanish on the dark theme
+      style={{ ...style, background: "#eef3f1", padding: Math.max(1, Math.round(size * 0.06)) }}
+      className="shrink-0 rounded-full object-contain"
       onError={() => {
         LOGO_DEAD.add(urls[i]);
         setI((n) => n + 1);
