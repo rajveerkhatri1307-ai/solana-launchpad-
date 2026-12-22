@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { PublicKey } from "@solana/web3.js";
+import { checkCoins, checkCoinNow } from "../coinSafety";
 import { withRpc } from "../solanaRpc";
 import { readMetadata } from "../../tools/solanaTools";
 import { fromDexPair, cleanLogo } from "../../searchMappers";
@@ -129,7 +130,12 @@ async function state() {
   const now = Date.now();
   const slots = schedule().filter((s) => s.expiresAt > now);
   const cur = slots.find((s) => s.startsAt <= now) || null;
-  const coin = cur ? await coinFor(cur.mint) : null;
+  let coin = cur ? await coinFor(cur.mint) : null;
+  // a paid king that has since failed the safety check (honeypot, can't be sold, flagged) isn't shown
+  if (coin) {
+    const sv = (await checkCoins([{ mint: cur.mint }]).catch(() => ({})))[cur.mint];
+    if (sv && !sv.ok) coin = null;
+  }
   return {
     priceSol: THRONE_LAMPORTS / 1e9,
     treasury: TREASURY,
@@ -144,6 +150,8 @@ export async function GET(request) {
   const mint = new URL(request.url).searchParams.get("mint");
   if (mint != null) {
     if (!MINT_RE.test(mint.trim())) return NextResponse.json({ coin: null, error: "Enter a valid Solana token address." }, { status: 400 });
+    const sv = await checkCoinNow(mint.trim()).catch(() => null);
+    if (sv && !sv.ok) return NextResponse.json({ coin: null, error: `This coin can't be crowned: ${sv.why}.` });
     return NextResponse.json({ coin: await coinFor(mint.trim()) });
   }
   try {

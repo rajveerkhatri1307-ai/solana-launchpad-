@@ -48,7 +48,7 @@ const routeOf = (o) =>
 // CreateCrypto's own fee on every trade: 0.25%, always in SOL, sent straight to the treasury wallet
 // by a plain SOL transfer inside the same transaction (one signature). Buys: 0.25% of the SOL paid.
 // Sells: 0.25% of the SOL the trade is guaranteed to return (its minimum), so never more than 0.25%.
-export const SITE_FEE_BPS = 25;
+export const SITE_FEE_BPS = 0; // spot is free (0% brokerage) at the owner's request; the fee code stays for a later change
 export const NO_SELL_MSG =
   "Buying is blocked: no market can buy this coin back right now (Jupiter has no sell route), so you couldn't sell it. This happens with pump.fun coins whose curve holds no real SOL.";
 const siteFee = (lamports) => (BigInt(lamports) * BigInt(SITE_FEE_BPS)) / 10000n;

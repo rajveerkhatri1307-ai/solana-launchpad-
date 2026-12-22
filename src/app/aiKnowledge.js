@@ -40,7 +40,7 @@ export function getCopilotReply(rawInput, { solPrice = 0 } = {}) {
   }
   if (/(buy|sell|trade|swap|kharid|bech)/.test(low) && !/launch|create/.test(low)) {
     return A(
-      "Open any coin, tap the green **Buy** or red **Sell** bar at the bottom, and use its trade box, from your own wallet (the site never holds funds):\n- **Solana coins:** Buy/Sell through **Jupiter** (market or limit orders), 0.25% CreateCrypto fee (on limit orders it's paid when you place them)\n- **BTC, ETH, XRP, BNB, DOGE…:** their **Solana version** through Jupiter (backed 1:1, same price)\n- **Coins on Ethereum, Base, BNB Chain and 30+ other networks, and real BTC/ETH/BNB:** the **cross-chain box** (LI.FI): pay with SOL or the chain's own coin; LI.FI charges 0.25% plus CreateCrypto's 0.25%\nEvery trade shows a review screen first and is test-run before your wallet asks. Coins that can't be sold back have no trade box.",
+      "Open any coin, tap the green **Buy** or red **Sell** bar at the bottom, and use its trade box, from your own wallet (the site never holds funds):\n- **Solana coins:** Buy/Sell through **Jupiter** (market or limit orders), **0% CreateCrypto brokerage** (you pay only the pool's own fee and the tiny network fee; Jupiter takes 0.1% when a limit order fills)\n- **BTC, ETH, XRP, BNB, DOGE…:** their **Solana version** through Jupiter (backed 1:1, same price)\n- **Coins on Ethereum, Base, BNB Chain and 30+ other networks, and real BTC/ETH/BNB:** the **cross-chain box** (LI.FI): pay with SOL or the chain's own coin; LI.FI charges 0.25% plus CreateCrypto's 0.25%\nEvery trade shows a review screen first and is test-run before your wallet asks. Coins that can't be sold back have no trade box.",
       []
     );
   }

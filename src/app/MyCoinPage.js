@@ -295,7 +295,7 @@ export default function MyCoinPage({ coin, cv, solUsd, held, isCreator, onBack, 
         <button type="button" onClick={() => copy(mint, "ca")} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#040a07] border border-emerald-800 text-emerald-300 font-bold text-[11px]">
           {copied === "ca" ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />} {copied === "ca" ? "Copied" : "Copy contract address"}
         </button>
-        {publicKey && (
+        {publicKey && REF_SHARE_BPS > 0 && (
           <p className="w-full text-[10px] text-emerald-200/60">
             Your links carry your wallet: you get {(REF_SHARE_BPS / 100).toFixed(2)}% of every trade people make in CreateCrypto's Buy/Sell box for 30 days after they open your link, sent straight to your wallet.
           </p>

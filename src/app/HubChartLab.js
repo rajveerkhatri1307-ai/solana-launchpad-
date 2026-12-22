@@ -16,6 +16,7 @@ import { useLiveCandleStream, applyLiveTickToCandles, TF_SECONDS } from "./useLi
 import { cleanCandles, ema, rsi, bollinger, atr, keyLevels, technicalRead } from "./analyzerMath";
 import { formatExactPrice } from "./chartHelpers";
 import { coinChain, gtNetworkOf, chainLabel } from "./chains";
+import { useSafeCoins } from "./coinSafety";
 
 const fp = (v) => (Number.isFinite(v) && v > 0 ? formatExactPrice(v) : "—");
 const pct = (v, d = 2) => (Number.isFinite(v) ? `${v >= 0 ? "+" : ""}${v.toFixed(d)}%` : "—");
@@ -122,6 +123,7 @@ export function useCoinSearch(q, coins) {
       setBusy(false);
     };
   }, [q]);
+  const remoteSafe = useSafeCoins(remote.list);
   const results = useMemo(() => {
     const s = q.trim().toLowerCase();
     if (!s) return [];
@@ -131,7 +133,7 @@ export function useCoinSearch(q, coins) {
     });
     const seen = new Set();
     const all = [];
-    for (const c of [...local, ...(remote.q === q.trim() ? remote.list : [])]) {
+    for (const c of [...local, ...(remote.q === q.trim() ? remoteSafe : [])]) {
       const k = keyOf(c);
       if (!c?.baseToken?.address || seen.has(k)) continue;
       seen.add(k);
@@ -145,7 +147,7 @@ export function useCoinSearch(q, coins) {
     };
     const size = (c) => Number(c.marketCap || c.fdv || 0) + Number(c.volume?.h24 || 0);
     return all.sort((a, b) => rank(b) - rank(a) || Boolean(a.suspect) - Boolean(b.suspect) || size(b) - size(a)).slice(0, 10);
-  }, [q, coins, remote]);
+  }, [q, coins, remote, remoteSafe]);
   return { results, busy };
 }
 

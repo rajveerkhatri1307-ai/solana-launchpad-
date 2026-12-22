@@ -22,15 +22,42 @@ const tradeable = (c) => {
   if (!(mc > 0) || vol > mc * 50) return false;
   return !(Number.isFinite(chg) && chg <= -95);
 };
+const ageText = (t) => {
+  const m = Math.max(0, (Date.now() - t) / 60000);
+  return m < 60 ? `${Math.floor(m)}m` : m < 1440 ? `${Math.floor(m / 60)}h` : m < 525600 ? `${Math.floor(m / 1440)}d` : `${Math.floor(m / 525600)}y`;
+};
 const keyOf = (c) => `${coinChain(c) || "cex"}:${c?.baseToken?.address || ""}`;
+// Categories like the home market table. Every list holds only coins that passed the safety check
+// (coinSafety.js, applied to the coin list before it reaches this page) and the quality check.
 const FILTERS = [
-  ["solana", "Solana coins"],
-  ["big", "Big coins"],
+  ["trending", "Trending"],
+  ["new", "New"],
+  ["gainers", "Top gainers"],
+  ["movers", "Movers 1h"],
+  ["volume", "Top volume"],
+  ["losers", "Top losers"],
+  ["big", "Big market cap"],
   ["chains", "Other chains"],
 ];
+const born = (c) => {
+  const t = c.createdAt || c.pairCreatedAt;
+  return Number(t) || Date.parse(t || "") || 0;
+};
+const pctOf = (c, k) => {
+  const v = c.priceChange?.[k];
+  return v != null && Number.isFinite(Number(v)) ? Number(v) : null;
+};
+const mcapOf = (c) => num(c.marketCap) || num(c.fdv);
 
 export default function TradeSpot({ coins = [], onChart }) {
-  const [filter, setFilter] = useState("solana");
+  const [filter, setFilter] = useState(() => {
+    try {
+      const v = localStorage.getItem("pr_spot_cat_v1");
+      return FILTERS.some(([id]) => id === v) ? v : "trending";
+    } catch {
+      return "trending";
+    }
+  });
   const [q, setQ] = useState("");
   const [shown, setShown] = useState(60);
   const { results, busy } = useCoinSearch(q, coins);
@@ -42,14 +69,31 @@ export default function TradeSpot({ coins = [], onChart }) {
       const a = c?.baseToken?.address;
       if (!a || !(num(c.priceUsd) > 0)) return false;
       const ch = coinChain(c);
-      const ok = filter === "solana" ? ch === "solana" && isGenuine(c) && tradeable(c) : filter === "big" ? !ch : ch && ch !== "solana";
+      let ok;
+      if (filter === "big") ok = (!ch && !STABLE.test(c.baseToken?.symbol || "")) || (ch === "solana" && isGenuine(c) && tradeable(c) && mcapOf(c) >= 1e6);
+      else if (filter === "chains") ok = ch && ch !== "solana" && tradeable(c);
+      else ok = ch === "solana" && isGenuine(c) && tradeable(c);
+      if (ok && filter === "movers") ok = pctOf(c, "h1") != null;
+      if (ok && (filter === "gainers" || filter === "losers")) ok = pctOf(c, "h24") != null;
+      if (ok && filter === "new") ok = born(c) > 0;
       if (!ok) return false;
       const k = keyOf(c);
       if (seen.has(k)) return false;
       seen.add(k);
       return true;
     });
-    return out.sort((a, b) => (filter === "big" ? num(b.marketCap || b.fdv) - num(a.marketCap || a.fdv) : num(b.volume?.h24) - num(a.volume?.h24)));
+    const by = {
+      // most real trades in 24h, then volume: where the action is right now
+      trending: (x, y) => num(y.txns?.h24?.buys) + num(y.txns?.h24?.sells) - (num(x.txns?.h24?.buys) + num(x.txns?.h24?.sells)) || num(y.volume?.h24) - num(x.volume?.h24),
+      new: (x, y) => born(y) - born(x),
+      gainers: (x, y) => pctOf(y, "h24") - pctOf(x, "h24"),
+      losers: (x, y) => pctOf(x, "h24") - pctOf(y, "h24"),
+      movers: (x, y) => Math.abs(pctOf(y, "h1")) - Math.abs(pctOf(x, "h1")),
+      volume: (x, y) => num(y.volume?.h24) - num(x.volume?.h24),
+      big: (x, y) => mcapOf(y) - mcapOf(x),
+      chains: (x, y) => num(y.volume?.h24) - num(x.volume?.h24),
+    }[filter];
+    return out.sort(by);
   }, [coins, filter, q, results]);
 
   const open = (c, side) => onChart?.({ ...c, tradeSide: side });
@@ -64,6 +108,9 @@ export default function TradeSpot({ coins = [], onChart }) {
               type="button"
               onClick={() => {
                 setFilter(id);
+                try {
+                  localStorage.setItem("pr_spot_cat_v1", id);
+                } catch {}
                 setQ("");
                 setShown(60);
               }}
@@ -88,8 +135,8 @@ export default function TradeSpot({ coins = [], onChart }) {
       <div className="flex items-start gap-2 text-[11px] text-emerald-100/60 px-1">
         <ShieldCheck className="w-3.5 h-3.5 text-emerald-300 shrink-0 mt-0.5" />
         <span>
-          Spot trades run from your own wallet: Solana coins through Jupiter (CreateCrypto fee 0.25%), other chains and real BTC/ETH through LI.FI.
-          Every trade is test-run before your wallet signs, and you see the exact price first.
+          Spot trades run from your own wallet: Solana coins through Jupiter with 0% CreateCrypto brokerage, other chains and real BTC/ETH through LI.FI.
+          Every trade is test-run before your wallet signs, and you see the exact price first. Coins that can&apos;t be sold, have a freeze or mint switch left on, or are flagged as scams are never listed.
         </span>
       </div>
 
@@ -99,6 +146,7 @@ export default function TradeSpot({ coins = [], onChart }) {
             <tr className="text-left text-[10px] uppercase tracking-wide text-emerald-200/50 border-b border-emerald-950">
               <th className="py-2.5 pl-3">Coin</th>
               <th>Price</th>
+              <th>{filter === "new" ? "Age" : "1h"}</th>
               <th>24h</th>
               <th className="hidden sm:table-cell">Volume 24h</th>
               <th className="hidden sm:table-cell">Market cap</th>
@@ -126,6 +174,11 @@ export default function TradeSpot({ coins = [], onChart }) {
                     </div>
                   </td>
                   <td className="font-mono text-white">{num(c.priceUsd) > 0 ? formatExactPrice(num(c.priceUsd)) : "—"}</td>
+                  {filter === "new" ? (
+                    <td className="text-white/80">{born(c) ? ageText(born(c)) : "—"}</td>
+                  ) : (
+                    <td className={`font-black ${pctOf(c, "h1") == null ? "text-emerald-200/40" : pctOf(c, "h1") >= 0 ? "text-emerald-400" : "text-red-400"}`}>{pctOf(c, "h1") == null ? "—" : `${pctOf(c, "h1") >= 0 ? "+" : ""}${pctOf(c, "h1").toFixed(2)}%`}</td>
+                  )}
                   <td className={`font-black ${!has ? "text-emerald-200/40" : Number(chg) >= 0 ? "text-emerald-400" : "text-red-400"}`}>{has ? `${Number(chg) >= 0 ? "+" : ""}${Number(chg).toFixed(2)}%` : "—"}</td>
                   <td className="hidden sm:table-cell text-white/80">{usd(num(c.volume?.h24))}</td>
                   <td className="hidden sm:table-cell text-white/80">{usd(num(c.marketCap) || num(c.fdv))}</td>
@@ -144,7 +197,7 @@ export default function TradeSpot({ coins = [], onChart }) {
             })}
           </tbody>
         </table>
-        {!list.length && <p className="text-xs text-emerald-200/50 p-4">{q.trim() ? (busy ? "Searching…" : "No coin found.") : "Loading coins…"}</p>}
+        {!list.length && <p className="text-xs text-emerald-200/50 p-4">{q.trim() ? (busy ? "Searching…" : "No coin found (coins that fail the safety check aren't shown).") : filter === "chains" ? "Search above for any coin on Ethereum, Base, BNB Chain and more: coins with $50K+ liquidity and a pool at least 3 days old are shown." : "Loading coins…"}</p>}
         {list.length > shown && (
           <button type="button" onClick={() => setShown((n) => n + 60)} className="w-full py-2.5 text-xs font-black text-emerald-300 hover:text-white">
             Show more

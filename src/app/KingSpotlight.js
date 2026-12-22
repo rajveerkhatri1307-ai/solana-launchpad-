@@ -107,7 +107,7 @@ export default function KingSpotlight({ allCoins = [], onChart }) {
     try {
       // 1. The coin must be real: a live market, or an on-chain name and logo
       const chk = await fetch(`/api/king-throne?mint=${encodeURIComponent(mint)}`, { cache: "no-store" }).then((r) => r.json()).catch(() => null);
-      if (!chk?.coin) throw new Error("No real Solana coin found at that address. Check the CA and try again.");
+      if (!chk?.coin) throw new Error(chk?.error || "No real Solana coin found at that address. Check the CA and try again.");
       setPreview(chk.coin);
 
       // 2. Enough SOL for 1 SOL + network fee

@@ -379,11 +379,20 @@ export default function WalletHoldings({ onChart }) {
         const msg = encodeURIComponent(`Launch and trade Solana coins on CreateCrypto: ${link}`);
         return (
           <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 p-3">
-            <p className="font-black text-amber-200 text-xs">Refer & earn {(REF_SHARE_BPS / 100).toFixed(2)}% of their trades</p>
-            <p className="text-[10px] text-amber-100/70 mt-0.5">
-              Share your link. For 30 days after someone opens it, {(REF_SHARE_BPS / 100).toFixed(2)}% of every trade they make in CreateCrypto's Buy/Sell box is sent
-              straight to this wallet, inside their trade. Nothing to claim.
-            </p>
+            {REF_SHARE_BPS > 0 ? (
+              <>
+                <p className="font-black text-amber-200 text-xs">Refer & earn {(REF_SHARE_BPS / 100).toFixed(2)}% of their trades</p>
+                <p className="text-[10px] text-amber-100/70 mt-0.5">
+                  Share your link. For 30 days after someone opens it, {(REF_SHARE_BPS / 100).toFixed(2)}% of every trade they make in CreateCrypto's Buy/Sell box is sent
+                  straight to this wallet, inside their trade. Nothing to claim.
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="font-black text-amber-200 text-xs">Invite friends</p>
+                <p className="text-[10px] text-amber-100/70 mt-0.5">Share CreateCrypto with your link: 0% brokerage on spot and futures, coin launches from your own wallet.</p>
+              </>
+            )}
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
               <button
                 type="button"

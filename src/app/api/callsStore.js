@@ -9,6 +9,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { PublicKey } from "@solana/web3.js";
+import { checkCoins, checkCoinNow } from "./coinSafety";
 import { withRpc } from "./solanaRpc";
 
 export const CALLS_REF = "EB28w3TyQADQAEKrCDj86ZpLGTrqg9rS8bvWMy9EGAFB";
@@ -190,7 +191,9 @@ export async function callsView({ limit = 120 } = {}) {
   await readCalls();
   const list = counted().filter((c) => Date.now() - c.at < WINDOW_MS);
   const prices = await pricesNow(list.map((c) => c.mint));
-  const latest = list.slice(-limit).reverse();
+  // calls on coins that have since failed the safety check are left out of the board
+  const safety = await checkCoins([...new Set(list.map((c) => c.mint))].map((mint) => ({ mint }))).catch(() => ({}));
+  const latest = list.filter((c) => safety[c.mint]?.ok !== false).slice(-limit).reverse();
   await Promise.all([...new Set(latest.map((c) => c.mint))].map((m) => metaOf(m)));
   const view = (c) => {
     const now = prices[c.mint] || null;
@@ -242,6 +245,8 @@ export async function nextCallAt(wallet) {
 // A coin can be called only if it has a real price right now
 export async function checkCoin(mint) {
   if (!isMint(mint)) return null;
+  const sv = await checkCoinNow(mint).catch(() => null);
+  if (sv && !sv.ok) return null; // honeypot, can't be sold or flagged: can't be called
   const prices = await pricesNow([mint]);
   if (!(prices[mint] > 0)) return null;
   const meta = await metaOf(mint);

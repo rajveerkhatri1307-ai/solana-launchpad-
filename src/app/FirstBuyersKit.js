@@ -64,7 +64,7 @@ export default function FirstBuyersKit({ mint, creator, symbol, pageUrl, shareTe
     { id: "pic", icon: ImageIcon, title: "Share the coin picture (Instagram story, status)", sub: "A picture with your logo and live market cap gets more taps than a bare link.", run: onShareCard, cta: "Share picture" },
     { id: "call", icon: Megaphone, title: "Call it on CreateCrypto", sub: "Your call goes to everyone who follows you and is scored on the real price.", href: `/?hub=callouts&call=${mint}`, cta: "Call it", same: true },
     { id: "pin", icon: Pin, title: "Pin the link in your own community", sub: "Your Telegram channel, Discord, YouTube or Instagram bio.", run: onCopyLink, cta: "Copy link" },
-    { id: "ref", icon: Link2, title: "Ask 3 friends to share your link", sub: `Anyone can earn ${(REF_SHARE_BPS / 100).toFixed(2)}% of the trades their own link brings: tell them to open the coin and share it from there.`, run: onCopyLink, cta: "Copy link" },
+    { id: "ref", icon: Link2, title: "Ask 3 friends to share your link", sub: REF_SHARE_BPS > 0 ? `Anyone can earn ${(REF_SHARE_BPS / 100).toFixed(2)}% of the trades their own link brings: tell them to open the coin and share it from there.` : "More people sharing means more buyers. Trading on CreateCrypto is free (0% brokerage), so it is an easy ask.", run: onCopyLink, cta: "Copy link" },
   ];
 
   const n = buyers?.n ?? null;

@@ -4,6 +4,7 @@ import { isGenuine } from "./coinQuality";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fetchSolanaCoins } from "./fetchSolanaCoins";
+import { useSafeCoins } from "./coinSafety";
 import Navbar from "./Navbar";
 import LiveTicker from "./LiveTicker";
 import { withLiveQuote, useLiveQuotesVersion } from "./liveQuotes";
@@ -314,17 +315,19 @@ export default function HomePage() {
     return () => clearInterval(id);
   }, [loadCoins, applyCoinBatch, showCreate, chartCoin]);
 
+  // every list on the site gets only coins that passed the safety check (coinSafety.js)
+  const safeCoins = useSafeCoins(allCoins);
   const quotesVersion = useLiveQuotesVersion();
   const hotCoins = useMemo(
     () =>
       // the table's live figures (same pool, same second) when it has them
-      allCoins.map(withLiveQuote)
+      safeCoins.map(withLiveQuote)
         // same coins as the Trending tab: real priced coins that pass the quality check
         .filter((c) => Number(c.priceUsd || 0) > 0 && c.priceChange?.h24 != null && (c.isRoyalVerified || isGenuine(c)))
         .sort((a, b) => Number(b.priceChange.h24) - Number(a.priceChange.h24))
         .slice(0, 20),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [allCoins, quotesVersion]
+    [safeCoins, quotesVersion]
   );
 
   return (
@@ -341,7 +344,7 @@ export default function HomePage() {
 
         {section === "market" && (
           <MarketTerminal
-            allCoins={allCoins}
+            allCoins={safeCoins}
             loading={loading}
             refreshing={refreshing}
             onRefresh={() => loadCoins(true)}
@@ -354,13 +357,13 @@ export default function HomePage() {
 
         {section === "home" && (
           <HomeHubPage
-            allCoins={allCoins}
+            allCoins={safeCoins}
             onChart={setChartCoin}
             onGoToTable={() => setSection("market")}
           />
         )}
 
-        {section === "trade" && <TradePage allCoins={allCoins} onChart={setChartCoin} />}
+        {section === "trade" && <TradePage allCoins={safeCoins} onChart={setChartCoin} />}
 
         {(section === "tools" || section === "calculators") && <ToolsTab initialCat={section === "calculators" ? "sims" : "onchain"} />}
         {(section === "portfolio" || section === "pool") && (
@@ -395,7 +398,7 @@ export default function HomePage() {
         onAddAlert={addAlert}
         onDeleteAlert={deleteAlert}
       />
-      <LaunchCopilot onOpenCreate={() => setShowCreate(true)} onNavigate={setSection} onOpenChart={setChartCoin} section={section} allCoins={allCoins} focusCoin={chartCoin} />
+      <LaunchCopilot onOpenCreate={() => setShowCreate(true)} onNavigate={setSection} onOpenChart={setChartCoin} section={section} allCoins={safeCoins} focusCoin={chartCoin} />
     </div>
   );
 }

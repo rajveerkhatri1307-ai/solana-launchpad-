@@ -3,13 +3,13 @@
 import { PublicKey } from "@solana/web3.js";
 
 // Referral rewards: a visitor who opens a link with ?ref=<Solana wallet> is remembered for 30 days
-// (first link wins). On their trades in the site's Buy/Sell box, REF_SHARE_BPS of the 0.25% site fee
+// (first link wins). On their trades in the site's Buy/Sell box, REF_SHARE_BPS of the site fee
 // goes straight to that wallet as a SOL transfer in the same transaction (no custody, no claim).
 // A wallet never earns from its own trades.
 
 const KEY = "pr_ref_v1";
 const DAYS = 30;
-export const REF_SHARE_BPS = 10; // 0.10% of each trade, out of the 0.25% site fee
+export const REF_SHARE_BPS = 0; // spot is free (0% site fee), so there is nothing to share; 10 (0.10%) when the 0.25% fee was on
 
 const valid = (a) => {
   try {

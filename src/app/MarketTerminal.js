@@ -15,6 +15,7 @@ import CoinGrid from "./CoinGrid";
 import PriceVerifiedBadge from "./PriceVerifiedBadge";
 import { usePriceVerifier } from "./priceVerifier";
 import { binanceJson } from "./binance";
+import { useSafeCoins } from "./coinSafety";
 
 const FILTERS = [
   { id: "trending", label: "Trending", icon: Flame },
@@ -76,7 +77,9 @@ export default function MarketTerminal({
   // which rebuilt their DOM (and restarted their chart animations) many times a second
   const orderRef = useRef({ key: "", pos: new Map() });
   const [localListedPools, setLocalListedPools] = useState([]);
-  const [remoteHits, setRemoteHits] = useState([]);
+  const [remoteHitsAll, setRemoteHits] = useState([]);
+  // search hits and old local pools pass the same safety check as every other list
+  const remoteHits = useSafeCoins(remoteHitsAll);
   const [searchingRemote, setSearchingRemote] = useState(false);
   // Rows shown: the list keeps growing as the visitor scrolls (100 more each time), no limit
   const [shownRows, setShownRows] = useState(100);
@@ -175,6 +178,7 @@ export default function MarketTerminal({
     return () => clearTimeout(id);
   }, [query]);
 
+  const safeLocalPools = useSafeCoins(localListedPools);
   const baseCoins = useMemo(() => {
     const map = new Map();
     const upsert = (c) => {
@@ -199,7 +203,7 @@ export default function MarketTerminal({
       }
     };
 
-    localListedPools.forEach((c) => upsert({ ...c, isLocalPool: true }));
+    safeLocalPools.forEach((c) => upsert({ ...c, isLocalPool: true }));
     allCoins.forEach(upsert);
     // A Solana token that is an exchange coin's own Solana version (USDC, JUP, RENDER… from
     // Jupiter or a pool) is listed once, as the exchange coin: same ticker and the same price
@@ -215,7 +219,7 @@ export default function MarketTerminal({
       out.push(c);
     }
     return out;
-  }, [localListedPools, allCoins]);
+  }, [safeLocalPools, allCoins]);
 
   const quotesVersion = useLiveQuotesVersion();
   const pricedCoinsOnly = useMemo(

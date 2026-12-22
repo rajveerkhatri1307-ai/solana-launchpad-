@@ -68,6 +68,16 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   volume dropped; a window longer than the coin's life gives no % change). It only fills gaps for coins other sources list.
   A Solana token with an exchange coin's ticker and price (USDC, JUP…) is listed once, as the exchange coin. The table grows by
   100 rows as the visitor scrolls (no pages, no count) and `CoinTable.js` draws only the rows near the screen past 150 rows.
+- Coin safety (`api/coinSafety.js`, `/api/coin-safety`, browser `coinSafety.js`): a Solana coin is listed only after it passes: no mint or
+  freeze authority left on, no Token-2022 trap (permanent delegate, transfer hook, non-transferable, frozen by default, pausable, transfer
+  fee >5%), not `audit.isSus` on Jupiter, top holders ≤60%, and Jupiter can sell $2 of it for SOL (background queue, ~1/s; a coin that can
+  only sell $0.20 is "too little money in its pools"). Jupiter-"verified" coins may keep authorities and concentration; sus, no sell route,
+  non-transferable and >10% transfer tax hide any coin. Verdicts cached 30 min (ok) / 6 h (bad), unsellable re-checked after 20 min,
+  in a temp file and in the browser (`pr_safe_v1`). `page.js` hands every list `safeCoins` (`useSafeCoins`); search (`useCoinSearch`,
+  table search), old local pools, King of the Hill (`?mint=` refuses, a failing paid king isn't shown), community calls (check refuses,
+  board hides) and callouts use it too. Unchecked coins wait (hidden) unless the check can't be reached twice (then shown, so an outage
+  never empties the site). Other chains: listed only with $50K+ liquidity and a pool 3+ days old. A failing coin opened by link shows a red
+  "Hidden from CreateCrypto" banner and its trade box is sell-only (`sellOnly`), with no Buy button.
 - Coin table figures are the sources' own (pump.fun `price_change_24h_bps`, `volume_24h_usd`,
   `canonical_pool_liquidity_usd`; DexScreener/GeckoTerminal pools). A missing figure stays `null`
   and shows "—"; never derive 1h/6h from 24h, estimate volume/liquidity from market cap, or
@@ -160,8 +170,10 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 
 - `TradePage.js`: three tabs (Spot, Futures, Options; saved as `pr_trade_tab`, link `?trade=`), only the open one drawn. Futures is Lighter only
   (`LighterFutures.js`, loaded when opened; Hyperliquid was removed at the owner's request).
-- Spot (`TradeSpot.js`): market list (Solana coins by 24h volume and `isGenuine`, big coins by market cap, other chains; search via
-  `useCoinSearch` from `HubChartLab.js`). Buy / Sell open the coin page with `tradeSide`, which switches its trade box to that side.
+- Spot (`TradeSpot.js`): market list in categories (`FILTERS`, saved as `pr_spot_cat_v1`): Trending (most 24h trades, then volume), New
+  (with age), Top gainers, Movers 1h, Top volume, Top losers (Solana coins passing `isGenuine` + `tradeable`), Big market cap (exchange coins
+  without stablecoins, plus Solana coins over $1M), Other chains; 1h column (Age on New); search via `useCoinSearch` from `HubChartLab.js`.
+  Buy / Sell open the coin page with `tradeSide`, which switches its trade box to that side.
 - Options (`TradeOptions.js`): BTC, ETH, SOL, XRP, HYPE plus gold (XAUT), WTI oil, S&P 500, Nasdaq-100, NVDA, TSLA, GOOGL; the chain comes from Derive (`/api/derive-chain?sym=`, cached 8 s: `public/get_all_live_instruments` +
   `public/get_tickers` per expiry), falling back to Deribit (`/api/options-chain`, read-only) when Derive doesn't answer; calls/puts by expiry
   and strike, payoff calculator for buying one option.
@@ -293,7 +305,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 ## Growth (referrals, sharing, alerts)
 
 - Referrals (`referral.js`): `?ref=<wallet>` is kept 30 days (first link wins, `pr_ref_v1`). In the Swap API route, `REF_SHARE_BPS` (10) of the
-  0.25% site fee goes to that wallet as a second SOL transfer in the same transaction (`buildWithFee`; never the trader's own wallet or the
+  site fee (0.25% when it was on; spot is now 0%, so `REF_SHARE_BPS` = 0 and nothing is paid) goes to that wallet as a second SOL transfer in the same transaction (`buildWithFee`; never the trader's own wallet or the
   treasury; only to a wallet that already holds the rent minimum). Links: My wallet "Refer & earn", coin page Share, My Coins share kit.
 - `SupplyBox.js`: who owns a site coin's supply, from its config on-chain (`split` in `/api/curve?mint=`: `swapBaseAmount`,
   `migrationBaseThreshold`, locked vesting, the rest = treasury leftover). With $5,000 graduation: 58% curve, 32% pool, 5% + 5%.
@@ -332,8 +344,9 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 
 - `TradePanel.js` (Coin Analyzer, Solana coins only) trades through Jupiter from the visitor's own wallet; the site never holds
   funds. `jupiterSwap.js`: Jupiter's Swap API (`/swap/v1/quote` + `/swap/v1/swap-instructions`, routes pump.fun curve coins too)
-  builds the trade and the site adds its fee, `SITE_FEE_BPS` = 25 (0.25%), as a plain SOL transfer to the treasury in the same
-  transaction (buys: 0.25% of the SOL paid, taken before the swap; sells: 0.25% of the trade's minimum SOL out). Jupiter's own
+  builds the trade. **Spot is free: `SITE_FEE_BPS` = 0** (0% brokerage, the owner's choice; `REF_SHARE_BPS` = 0 too, so referral rewards
+  are paused and the "Refer & earn" boxes read "Invite friends"). The fee code is kept: a non-zero `SITE_FEE_BPS` adds a plain SOL
+  transfer to the treasury in the same transaction (buys: share of the SOL paid, taken before the swap; sells: share of the minimum SOL out). Jupiter's own
   fee option can't be used: it takes fees in the bought coin (an account per coin), and Ultra/Swap V2 referral fees start at 0.5%.
   Only when the Swap API has no route does Ultra (`/ultra/v1/order` + `/execute`) trade, with no site fee. Every transaction is
   simulated before the wallet signs; a failed simulation blocks it. Decimals come from the RPC, else Jupiter's `tokens/v2/search`.
@@ -367,11 +380,11 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   version opens from a button under it, so nobody buys the wrapped one thinking it's the real coin.
 - After a trade, `TradeSuccess.js` shows a success screen (real figures from the trade; "My wallet" fires `pr:goto` → My Coins).
   The launch form's finished screen uses the same tick animation (`.trade-success-*` in `globals.css`).
-- The 0.25% site fee rides the Swap API route only. `getQuote` retries a busy Swap API (3 tries) and moves to Ultra (no site fee)
+- A site fee (now 0%) would ride the Swap API route only. `getQuote` retries a busy Swap API (3 tries) and moves to Ultra (no site fee)
   only on a real no-route answer (`errorCode` / 400 / 404); a trade being signed is never moved to Ultra because Jupiter was busy.
 - Limit orders: Jupiter's Trigger API (`lite-api.jup.ag/trigger/v1`: `createOrder`, `execute`, `cancelOrder`,
   `getTriggerOrders?user=&orderStatus=active`) in `jupiterLimit.js`. Price in SOL per coin, min $5 per order, optional
-  expiry (unix seconds), filled by Jupiter with 0 slippage, Jupiter charges 0.1% on fill. The site's 0.25% (SOL side: buys the SOL put in, sells the SOL
+  expiry (unix seconds), filled by Jupiter with 0 slippage, Jupiter charges 0.1% on fill. A site fee, when `SITE_FEE_BPS` > 0 (now 0) (SOL side: buys the SOL put in, sells the SOL
   asked for) is a SOL transfer to the treasury added to Jupiter's order transaction (`withSiteFee`, compute limit +1000), paid at
   placement, not refunded on cancel; such orders go to `/execute` and, if Jupiter doesn't land them, are sent by the site (same signature).
   Jupiter's own fee option (`feeAccount`) needs a Jupiter referral token account of the coin received; a plain wallet there would

@@ -1,5 +1,6 @@
 "use client";
 
+import { solanaMintOf } from "./coinSafety";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Radio, Send, Copy, Check, Zap, TrendingUp, Flame, Sparkles, User, Bell, BellOff, Share2, Trophy, Clock } from "lucide-react";
 import TokenLogo from "./TokenLogo";
@@ -199,6 +200,16 @@ export default function HubCallouts({ coins = [], onChart, wide = false }) {
       if (!coin || !(Number(coin.priceUsd) > 0)) {
         setErr("No live market found for that address");
         return;
+      }
+      // ...and never a coin that failed the safety check (honeypot, can't be sold, flagged scam)
+      const sm = solanaMintOf(coin);
+      if (sm) {
+        const sv = await fetch(`/api/coin-safety?mints=${sm}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+        const v = sv?.verdicts?.[sm];
+        if (v && !v.ok) {
+          setErr(`This coin can't be called: ${v.why}.`);
+          return;
+        }
       }
       const entry = { id: `${coin.baseToken.address}-${Date.now()}`, coin, note: note.trim().slice(0, 60) || "My call", price: Number(coin.priceUsd), at: Date.now() };
       const next = [entry, ...mine].slice(0, 20);

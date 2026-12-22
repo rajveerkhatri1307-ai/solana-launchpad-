@@ -23,6 +23,7 @@ import { useChartHistory, TIMEFRAMES, BINANCE_SOLANA_MINTS } from "./useChartHis
 import { formatExactPrice } from "./chartHelpers";
 import { cleanCandles } from "./analyzerMath";
 import { fakeReason } from "./coinQuality";
+import { useCoinSafety } from "./coinSafety";
 import { setChartFocus } from "./gtPriority";
 import { coinChain, gtNetworkOf, chainLabel, explorerUrl } from "./chains";
 
@@ -86,6 +87,9 @@ function Stat({ label, short, value, shortValue, sub, cls = "text-white", phoneH
 }
 
 export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWatch, alerts = [], onAddAlert, onDeleteAlert }) {
+  // a coin that failed the safety check (opened from a direct link): warned, and buying is off
+  const coinCheck = useCoinSafety(coin);
+  const unsafe = coinCheck.state === "bad";
   const [tf, setTf] = useState("1d");
   const [effectiveTf, setEffectiveTf] = useState("1d");
   const [tfOpen, setTfOpen] = useState(false);
@@ -157,7 +161,7 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
   const realFirst = Boolean(xTarget && !chain && cexWrapped);
   const [showWrapped, setShowWrapped] = useState(false);
   const tradeBoxes = () => {
-    const solBox = tradable ? <TradePanel mint={tradeMint} symbol={sym} priceUsd={price} solanaVersion={!isSolana} wrapped={cexWrapped} sideReq={sideReq} /> : null;
+    const solBox = tradable ? <TradePanel mint={tradeMint} symbol={sym} priceUsd={price} solanaVersion={!isSolana} wrapped={cexWrapped} sideReq={sideReq} sellOnly={unsafe} /> : null;
     const realBox = xTarget ? <CrossChainPanel target={xTarget} priceUsd={price} heading={chain ? "" : `Real ${sym} on its own network`} sideReq={sideReq} /> : null;
     if (!realFirst) return <div id="pr-trade-box" className="space-y-4 scroll-mt-24">{solBox}{realBox}</div>;
     return (
@@ -463,6 +467,14 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
           </div>
         </div>
       </header>
+      {unsafe && (
+        <div className="max-w-[1600px] mx-auto px-2 sm:px-5 pt-2">
+          <div className="rounded-xl border border-red-500/60 bg-red-500/10 px-3 py-2 text-[12.5px] text-red-100 flex items-start gap-2">
+            <span className="font-black text-red-300 shrink-0">Hidden from CreateCrypto:</span>
+            <span>{coinCheck.why}. Buying is turned off. If you already hold it, you can still try to sell.</span>
+          </div>
+        </div>
+      )}
 
       <main className="max-w-[1600px] mx-auto px-2 sm:px-5 py-3 sm:py-4 space-y-3 sm:space-y-4">
         {warn && (
@@ -670,14 +682,14 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
         <div className="fixed bottom-0 inset-x-0 z-[60] pointer-events-none">
           <div className="max-w-[1600px] mx-auto sm:px-5 xl:grid xl:grid-cols-[minmax(0,1fr)_380px] xl:gap-4">
             <div className="xl:col-start-2 pointer-events-auto flex items-center gap-2 bg-[#020604] border-t sm:border sm:border-b-0 border-emerald-900/70 sm:rounded-t-xl px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
-            <button
+            {!unsafe && <button
               type="button"
               onClick={() => pickSide("buy")}
               style={{ backgroundColor: "#16c784" }}
               className={`flex-1 py-3 rounded-xl text-black text-sm font-black uppercase tracking-wide hover:brightness-110 active:scale-[0.98] transition ${sideReq.side === "buy" && sideReq.n ? "ring-2 ring-white/70" : ""}`}
             >
               Buy
-            </button>
+            </button>}
             <button
               type="button"
               onClick={() => pickSide("sell")}
