@@ -80,7 +80,7 @@ const ENERGY = new Set(["CL", "BRENTOIL", "NATGAS", "HO", "URNM", "XLE"]);
 const FX = new Set(["JPY", "EUR", "GBP", "KRW"]);
 const INDICES = new Set(["XYZ100", "SP500", "JP225", "KR200", "NIFTY", "EWY", "EWJ", "EWZ", "EWT", "SMH", "MAGS", "XBI", "KRE", "TLT", "TQQQ", "SOXL", "SOXS", "KORU"]);
 const XYZ_NAMES = {
-  GOLD: "Gold", SILVER: "Silver", COPPER: "Copper", PLATINUM: "Platinum", PALLADIUM: "Palladium",
+  GOLD: "Gold · XAU/USD", SILVER: "Silver · XAG/USD", COPPER: "Copper", PLATINUM: "Platinum · XPT/USD", PALLADIUM: "Palladium · XPD/USD",
   CL: "WTI crude oil", BRENTOIL: "Brent crude oil", NATGAS: "Natural gas", HO: "Heating oil",
   XYZ100: "Nasdaq-100", SP500: "S&P 500", JP225: "Nikkei 225", KR200: "KOSPI 200", NIFTY: "Nifty 50",
   JPY: "US dollar in yen", EUR: "Euro in US dollars", GBP: "Pound in US dollars",
