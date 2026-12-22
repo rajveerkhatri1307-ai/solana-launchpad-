@@ -220,6 +220,8 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   account card Current value (₹ first) / Available / Locked margin / Unrealised P&L with Add (deposit) and Remove (withdraw), positions
   table with sortable columns and an empty state, and a Transaction history tab (`hlLedger` = `userNonFundingLedgerUpdates`, 180 days,
   read by `ledgerRow`: deposits, withdrawals, sends, spot↔perp, liquidations).
+  Under the chart: period buttons (`RANGES`: 1d = 96×15m, 7d = 168×1h, 1m = 180×4h, 3m = 90×1d, 1y = 365×1d; `AnalyzerChart`'s
+  `visibleBars` makes that many real candles fill the width) and the visitor's local clock with UTC offset (`ChartClock`).
 - Market logos (`HlLogo`): Hyperliquid's own icons `app.hyperliquid.xyz/coins/<coin>.svg` (crypto and every `xyz:` market), straight from
   Hyperliquid, then through `/api/logo-proxy`; `kPEPE`-style markets fall back to the coin's icon, then a letter.
 - Exchange layout: on 1280px+ three columns (chart | order book/Trades tabs | account + order box), positions/orders below with tabs

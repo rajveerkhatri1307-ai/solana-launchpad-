@@ -96,6 +96,21 @@ const levChips = (max) => {
   return l.slice(-6);
 };
 const TABS_KEY = "pr_hl_tabs_v1";
+// Period buttons under the chart: each shows that stretch of real candles at a timeframe that suits it
+const RANGES = { "1d": ["15m", 96], "7d": ["1h", 168], "1m": ["4h", 180], "3m": ["1d", 90], "1y": ["1d", 365] };
+// The visitor's local time and UTC offset, like an exchange's chart footer
+function ChartClock() {
+  const [t, setT] = useState(null);
+  useEffect(() => {
+    setT(new Date());
+    const id = setInterval(() => setT(new Date()), 1000);
+    return () => clearInterval(id);
+  }, []);
+  if (!t) return null;
+  const off = -t.getTimezoneOffset();
+  const tz = `UTC${off >= 0 ? "+" : "−"}${Math.floor(Math.abs(off) / 60)}${Math.abs(off) % 60 ? `:${String(Math.abs(off) % 60).padStart(2, "0")}` : ""}`;
+  return <span className="font-mono text-[11px] text-emerald-100/60">{t.toLocaleTimeString([], { hour12: false })} {tz}</span>;
+}
 // Indian short form for rupee totals: ₹2.4K, ₹3.1L (lakh), ₹1.2Cr (crore)
 const inrShort = (v) => {
   const a = Math.abs(v);
@@ -533,6 +548,7 @@ export default function HubFutures() {
   const [coin, setCoin] = useState("BTC");
   const [pick, setPick] = useState(false);
   const [interval, setIntervalId] = useState("15m");
+  const [period, setPeriod] = useState("");
   const [book, setBook] = useState(null);
   const [bookGroup, setBookGroup] = useState(null);
   const [bookTab, setBookTab] = useState("book");
@@ -1363,7 +1379,7 @@ export default function HubFutures() {
             <div className="flex items-center justify-between gap-2 mb-2 flex-wrap">
             <div className="flex gap-1 overflow-x-auto no-scrollbar">
               {Object.keys(HL_INTERVALS).map((i) => (
-                <button key={i} type="button" onClick={() => setIntervalId(i)} className={`shrink-0 px-2.5 py-1 rounded-lg text-xs font-black ${interval === i ? "bg-emerald-500 text-black" : "text-emerald-200/70 hover:text-white bg-[#040a07] border border-emerald-900/70"}`}>
+                <button key={i} type="button" onClick={() => { setIntervalId(i); setPeriod(""); }} className={`shrink-0 px-2.5 py-1 rounded-lg text-xs font-black ${interval === i ? "bg-emerald-500 text-black" : "text-emerald-200/70 hover:text-white bg-[#040a07] border border-emerald-900/70"}`}>
                   {i}
                 </button>
               ))}
@@ -1379,7 +1395,18 @@ export default function HubFutures() {
               </button>
             </div>
             </div>
-            <AnalyzerChart key={`${coin}:${interval}`} candles={candles} loading={loading} intervalSec={HL_INTERVALS[interval]} height={phone ? 300 : 500} storageKey={`lab:hl:${coin}`} title={`${tk(coin)}-USD${market?.name ? ` (${market.name})` : ""} · Hyperliquid`} emptyText="Loading Hyperliquid candles…" />
+            <AnalyzerChart key={`${coin}:${interval}:${period}`} candles={candles} loading={loading} intervalSec={HL_INTERVALS[interval]} height={phone ? 300 : 500} visibleBars={period ? RANGES[period][1] : 0} storageKey={`lab:hl:${coin}`} title={`${tk(coin)}-USD${market?.name ? ` (${market.name})` : ""} · Hyperliquid`} emptyText="Loading Hyperliquid candles…" />
+            {/* period buttons and the local clock, like an exchange's chart footer */}
+            <div className="flex items-center justify-between gap-2 mt-1.5 px-1">
+              <div className="flex gap-3">
+                {Object.keys(RANGES).map((r) => (
+                  <button key={r} type="button" onClick={() => { setIntervalId(RANGES[r][0]); setPeriod(r); }} title={`Last ${r} (${RANGES[r][0]} candles)`} className={`text-[12px] font-black ${period === r ? "text-white underline underline-offset-4 decoration-emerald-400" : "text-emerald-200/55 hover:text-white"}`}>
+                    {r}
+                  </button>
+                ))}
+              </div>
+              <ChartClock />
+            </div>
           </div>
         </div>
 

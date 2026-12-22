@@ -140,7 +140,7 @@ function Countdown({ lastTime, intervalSec }) {
   return <span title="Time until this candle closes" className="text-emerald-200/50">Next candle in <b className="text-emerald-200">{txt}</b></span>;
 }
 
-export default function AnalyzerChart({ candles: rawCandles, loading, supplyMultiplier = 0, intervalSec = 60, showPanes = false, emptyText = "", storageKey = "", title = "", onAlertAt, height = 420 }) {
+export default function AnalyzerChart({ candles: rawCandles, loading, supplyMultiplier = 0, intervalSec = 60, showPanes = false, emptyText = "", storageKey = "", title = "", onAlertAt, height = 420, visibleBars = 0 }) {
   const [style, setStyle] = useState("candles");
   const [typeOpen, setTypeOpen] = useState(false);
   const [scaleMode, setScaleMode] = useState(0);
@@ -414,7 +414,8 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
       const main = charts.current.main;
       let w = 0;
       try { w = main.paneSize?.().width || main.timeScale().width(); } catch {}
-      const span = Math.max(40, Math.min(160, Math.floor((w || 800) / 8)));
+      // visibleBars: a chosen period (e.g. "7d" = the last 168 hourly candles) fills the width; otherwise ~8px per candle
+      const span = visibleBars > 0 ? visibleBars : Math.max(40, Math.min(160, Math.floor((w || 800) / 8)));
       const range = { from: n + 4 - span, to: n + 4 };
       Object.values(charts.current).forEach((c) => c.timeScale().setVisibleLogicalRange(range));
       fitted.current = n;
