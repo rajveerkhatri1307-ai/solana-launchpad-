@@ -50,6 +50,8 @@ const levChips = (max) => {
   if (!l.includes(max)) l.push(max);
   return l.slice(-6);
 };
+const TABS_KEY = "pr_hl_tabs_v1";
+const UNITS = [["usd", "USD"], ["coin", "COIN"], ["inr", "₹"]];
 const isTp = (o) => o?.isTrigger && /take profit/i.test(o.orderType || "");
 const isSl = (o) => o?.isTrigger && /stop/i.test(o.orderType || "");
 const timeAgo = (t) => {
@@ -172,6 +174,29 @@ function useHlTrades(coin) {
     };
   }, [coin]);
   return trades;
+}
+
+// The last 24 hours' real high and low, from Hyperliquid's hourly candles (re-read every minute)
+function useDayRange(coin) {
+  const [r, setR] = useState(null);
+  useEffect(() => {
+    let dead = false;
+    setR(null);
+    const run = () =>
+      hlCandles(coin, "1h", 24)
+        .then((c) => {
+          if (dead || !c.length) return;
+          setR({ high: Math.max(...c.map((k) => k.high)), low: Math.min(...c.map((k) => k.low)) });
+        })
+        .catch(() => {});
+    run();
+    const id = setInterval(() => document.visibilityState === "visible" && run(), 60000);
+    return () => {
+      dead = true;
+      clearInterval(id);
+    };
+  }, [coin]);
+  return r;
 }
 
 // Hyperliquid pays funding every hour, on the hour
@@ -430,6 +455,12 @@ export default function HubFutures() {
   const [bookGroup, setBookGroup] = useState(null);
   const [bookTab, setBookTab] = useState("book");
   const [favs, setFavs] = useState([]);
+  const [openTabs, setOpenTabs] = useState(["BTC", "ETH"]);
+  const [bookView, setBookView] = useState("both");
+  const [sizeUnit, setSizeUnit] = useState("usd");
+  const [levOpen, setLevOpen] = useState(false);
+  const [hideOther, setHideOther] = useState(false);
+  const [quickQty, setQuickQty] = useState("");
   const rate = useUsdInr();
   const phone = useIsPhone();
 
@@ -479,6 +510,7 @@ export default function HubFutures() {
   const market = useMemo(() => markets.find((m) => m.coin === coin) || null, [markets, coin]);
   const { candles, loading } = useHlCandles(coin, interval);
   const trades = useHlTrades(coin);
+  const day = useDayRange(coin);
 
   useEffect(() => {
     try {
@@ -486,6 +518,27 @@ export default function HubFutures() {
       if (Array.isArray(f)) setFavs(f.slice(0, 60));
     } catch {}
   }, []);
+  useEffect(() => {
+    try {
+      const t = JSON.parse(localStorage.getItem(TABS_KEY) || "null");
+      if (Array.isArray(t) && t.length) {
+        setOpenTabs(t.slice(0, 8));
+        setCoin(t[0]);
+      }
+    } catch {}
+  }, []);
+  const saveTabs = (next) => {
+    setOpenTabs(next);
+    try {
+      localStorage.setItem(TABS_KEY, JSON.stringify(next));
+    } catch {}
+  };
+  const closeTab = (c) => {
+    const next = openTabs.filter((x) => x !== c);
+    if (!next.length) next.push("BTC");
+    saveTabs(next);
+    if (c === coin) setCoin(next[Math.max(0, openTabs.indexOf(c) - 1)] || next[0]);
+  };
   const toggleFav = (c) =>
     setFavs((prev) => {
       const next = prev.includes(c) ? prev.filter((x) => x !== c) : [...prev, c];
@@ -700,7 +753,8 @@ export default function HubFutures() {
   const mid = bestAsk && bestBid ? (bestAsk + bestBid) / 2 : market?.mid || 0;
   const stopKind = isStop(kind);
   const entry = kind === "limit" || kind === "stopLimit" ? num(limitPx) : kind === "stopMarket" ? num(stopPx) : isLong ? bestAsk || mid : bestBid || mid;
-  const notional = num(sizeUsd);
+  // size typed in USD, in the coin, or in rupees (converted at the live rate; trades are in USDC)
+  const notional = sizeUnit === "coin" ? num(sizeUsd) * entry : sizeUnit === "inr" ? (rate > 0 ? num(sizeUsd) / rate : 0) : num(sizeUsd);
   const sizeCoin = market && entry > 0 ? roundSz(notional / entry, market.szDecimals) : 0;
   const realNotional = sizeCoin * entry;
   const margin = lev > 0 ? realNotional / lev : 0;
@@ -1000,6 +1054,13 @@ export default function HubFutures() {
 
   const pickMarket = (m) => {
     setCoin(m.coin);
+    if (!openTabs.includes(m.coin)) {
+      // the current market's tab is kept; the new one goes right after it (max 8 open)
+      const i = openTabs.indexOf(coin);
+      const next = [...openTabs];
+      next.splice(i < 0 ? next.length : i + 1, 0, m.coin);
+      saveTabs(next.slice(-8));
+    }
     setPick(false);
     setLimitPx("");
     setTpPx("");
@@ -1016,8 +1077,8 @@ export default function HubFutures() {
   const groupsShown = useMemo(() => HL_GROUPS.filter(([g]) => markets.some((m) => m.group === g)), [markets]);
 
   const depth = phone ? 7 : 11;
-  const asks = (book?.levels?.[1] || []).slice(0, depth).reverse();
-  const bids = (book?.levels?.[0] || []).slice(0, depth);
+  const asks = bookView === "bids" ? [] : (book?.levels?.[1] || []).slice(0, bookView === "asks" ? depth * 2 : depth).reverse();
+  const bids = bookView === "asks" ? [] : (book?.levels?.[0] || []).slice(0, bookView === "bids" ? depth * 2 : depth);
   const sumUsd = (ls) => ls.reduce((t, l) => t + Number(l.sz) * Number(l.px), 0);
   const bidUsd = sumUsd(bids), askUsd = sumUsd(asks);
   const bidShare = bidUsd + askUsd > 0 ? (bidUsd / (bidUsd + askUsd)) * 100 : null;
@@ -1031,7 +1092,48 @@ export default function HubFutures() {
     const mine = orders.filter((o) => o.coin === c && o.isTrigger && o.reduceOnly);
     return { tp: mine.find(isTp), sl: mine.find(isSl) };
   };
-  const plainOrders = orders;
+  const only = (list, key = (x) => x.coin) => (hideOther ? (list || []).filter((x) => key(x) === coin) : list || []);
+  const posShown = only(positions);
+  const plainOrders = only(orders);
+  const fillsShown = fills == null ? null : only(fills);
+  const ohShown = orderHist == null ? null : only(orderHist, (x) => x.order?.coin);
+  const fhShown = fundHist == null ? null : only(fundHist, (x) => x.delta?.coin);
+
+  // the size box in the unit picked, from a USD amount
+  const setSizeFromUsd = (u) => {
+    if (!(u > 0)) return setSizeUsd("");
+    if (sizeUnit === "coin") setSizeUsd(entry > 0 && market ? String(roundSz(u / entry, market.szDecimals)) : "");
+    else if (sizeUnit === "inr") setSizeUsd(rate > 0 ? String(Math.floor(u * rate)) : "");
+    else setSizeUsd(String(Math.floor(u)));
+  };
+  const sizePct = buyingPower > 0 && notional > 0 ? Math.min(100, Math.round((notional / (buyingPower * 0.98)) * 100)) : 0;
+  const changeUnit = (u) => {
+    setSizeUnit(u);
+    setSizeUsd("");
+  };
+  const tick = (p) => (p > 0 ? 10 ** (Math.floor(Math.log10(p)) - 4) : 0);
+  const stepPrice = (val, set, dirn) => {
+    const base = num(val) || mid;
+    if (!(base > 0)) return;
+    const t = tick(base);
+    set(String(Number((Math.round(base / t) * t + dirn * t).toPrecision(6))));
+  };
+
+  // One-tap trade from the chart: a market order of the typed coin amount at the best price, with the order box's
+  // leverage and margin mode; it still goes through the same review screen.
+  const quickTrade = (long) => {
+    if (!wallet || !hasFunds || !tradeReady) return orderButton();
+    if (!market) return;
+    const q = roundSz(num(quickQty), market.szDecimals);
+    const e = long ? bestAsk || mid : bestBid || mid;
+    if (!(q > 0) || !(e > 0)) return setMsg({ ok: false, text: `Type how much ${tk(coin)} to trade first.` });
+    const n = q * e;
+    if (n < MIN_ORDER_USD) return setMsg({ ok: false, text: `Minimum order is $${MIN_ORDER_USD} (about ${roundSz(MIN_ORDER_USD / e, market.szDecimals) || "—"} ${tk(coin)}).` });
+    if (n / lev > freeHere + 1e-9) return setMsg({ ok: false, text: "Not enough margin for that size at this leverage." });
+    const fr = HL_TAKER_PCT * (market.feeMult || 1) + (withFee ? HL_FEE_PCT : 0);
+    setAgree(false);
+    setReview({ coin, name: market.name || "", isLong: long, kind: "market", entry: e, sizeCoin: q, notional: n, margin: n / lev, lev, cross, liq: estLiqPrice({ price: e, isLong: long, leverage: lev, maxLeverage: market.maxLeverage }), fees: (n * fr) / 100, feeRate: fr, tp: 0, sl: 0, stop: 0, limit: 0, postOnly: false, reduceOnly: false, stopDir: "" });
+  };
 
   const walletButtons = wallets.length ? (
     <div className="grid gap-1.5">
@@ -1057,67 +1159,73 @@ export default function HubFutures() {
         </span>
       </div>
 
-      {/* market groups, like an exchange's top tabs */}
-      {groupsShown.length > 1 && (
-        <div className="flex gap-1 overflow-x-auto no-scrollbar">
-          {favs.length > 0 && (
-            <div className="flex gap-1 pr-1 mr-0.5 border-r border-emerald-900/70">
-              {favs.slice(0, 6).map((c) => {
-                const m = markets.find((x) => x.coin === c);
-                return m ? (
-                  <button key={c} type="button" onClick={() => pickMarket(m)} className={`shrink-0 px-2.5 py-1.5 rounded-xl text-[11px] font-black ${coin === c ? "bg-amber-400 text-black" : "bg-[#08130e] text-amber-100/85 border border-emerald-900/70"}`}>
-                    {m.ticker} <span className={coin === c ? "" : m.chg24 >= 0 ? "text-emerald-400" : "text-red-400"}>{pct(m.chg24, 1)}</span>
-                  </button>
-                ) : null;
-              })}
+      {/* open markets as tabs, like an exchange; Markets opens the full list (crypto, gold, oil, indices, stocks, forex) */}
+      <div className="relative flex items-stretch bg-[#08130e] border border-emerald-900/70 rounded-xl overflow-x-auto no-scrollbar">
+        <button type="button" data-group-tab="" onClick={() => setPick((v) => !v)} className="shrink-0 inline-flex items-center gap-1.5 px-3 py-2 text-xs font-black text-white border-r border-emerald-900/70 hover:bg-white/5">
+          <Search className="w-3.5 h-3.5 text-emerald-300" /> Markets
+        </button>
+        {openTabs.map((c) => {
+          const m = markets.find((x) => x.coin === c);
+          return (
+            <div key={c} className={`shrink-0 flex items-center border-r border-emerald-900/70 ${c === coin ? "bg-emerald-500/10" : ""}`}>
+              <button type="button" onClick={() => m && pickMarket(m)} className={`pl-3 pr-1.5 py-2 text-xs font-black ${c === coin ? "text-white" : "text-emerald-100/60 hover:text-white"}`}>
+                {tk(c)}-USD <span className={`font-mono ${m?.chg24 >= 0 ? "text-emerald-400" : "text-red-400"}`}>{m ? px(m.mark) : ""}</span>
+              </button>
+              {openTabs.length > 1 && (
+                <button type="button" onClick={() => closeTab(c)} title="Close tab" className="pr-2 text-emerald-200/40 hover:text-white">
+                  <X className="w-3 h-3" />
+                </button>
+              )}
             </div>
-          )}
-          {groupsShown.map(([g, label]) => (
-            <button
-              key={g}
-              type="button"
-              data-group-tab=""
-              onClick={() => {
-                const best = markets.find((m) => m.coin === GROUP_FIRST[g]) || markets.find((m) => m.group === g);
-                if (best && market?.group !== g) pickMarket(best);
-                setPick(true);
-              }}
-              className={`shrink-0 px-3 py-1.5 rounded-xl text-xs font-black ${market?.group === g ? "bg-emerald-500 text-black" : "bg-[#08130e] text-emerald-200/75 border border-emerald-900/70 hover:text-white"}`}
-            >
-              {label}
-            </button>
-          ))}
+          );
+        })}
+        <button type="button" data-group-tab="" onClick={() => setPick(true)} title="Open another market" className="shrink-0 px-3 text-emerald-200/70 hover:text-white">
+          <PlusCircle className="w-4 h-4" />
+        </button>
+      </div>
+      {pick && (
+        <div className="relative h-0 -mt-3 z-40" ref={pickRef}>
+          <MarketPicker markets={markets} coin={coin} onPick={pickMarket} favs={favs} toggleFav={toggleFav} onClose={() => setPick(false)} rate={rate} />
         </div>
       )}
 
-      {/* market header */}
-      <div className="bg-[#08130e] border border-emerald-900/70 rounded-2xl p-2.5 sm:p-3 flex flex-col lg:flex-row lg:items-center gap-2 sm:gap-3">
-        <div className="relative flex items-center gap-2" ref={pickRef}>
-          <button type="button" onClick={() => setPick((v) => !v)} className="flex items-center gap-2 bg-[#040a07] border border-emerald-900/70 hover:border-emerald-400/60 rounded-xl px-3 py-2">
-            <span className="font-black text-white text-lg">{tk(coin)}-USD</span>
-            {market?.name ? <span className="text-xs font-bold text-emerald-200/60 hidden sm:inline">{market.name}</span> : null}
-            <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300">{market ? `${market.maxLeverage}×` : "PERP"}</span>
-            <Search className="w-4 h-4 text-emerald-300" />
+      {/* market header: price, ₹, 24h change, mark, 24h high / low, volume, open interest, funding */}
+      <div className="bg-[#08130e] border border-emerald-900/70 rounded-xl px-3 py-2.5 flex flex-wrap items-center gap-x-5 gap-y-2">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <button type="button" onClick={() => toggleFav(coin)} title={favs.includes(coin) ? "Remove from favourites" : "Add to favourites"}>
+            <Star className={`w-5 h-5 ${favs.includes(coin) ? "text-amber-300 fill-amber-300" : "text-emerald-200/40"}`} />
           </button>
-          <button type="button" onClick={() => toggleFav(coin)} title={favs.includes(coin) ? "Remove from favourites" : "Add to favourites"} className="p-1.5">
-            <Star className={`w-4 h-4 ${favs.includes(coin) ? "text-amber-300 fill-amber-300" : "text-emerald-200/40"}`} />
+          <button type="button" data-group-tab="" onClick={() => setPick((v) => !v)} className="text-left">
+            <span className="block font-black text-white text-lg leading-tight">{tk(coin)}-USD</span>
+            <span className="block text-[10px] font-bold text-emerald-200/50">{market?.name ? `${market.name} · ` : ""}Perpetual · {market ? `${market.maxLeverage}×` : ""}</span>
           </button>
-          {pick && <MarketPicker markets={markets} coin={coin} onPick={pickMarket} favs={favs} toggleFav={toggleFav} onClose={() => setPick(false)} rate={rate} />}
+          {market && (
+            <div className="ml-1">
+              <span className={`block font-black text-xl font-mono leading-tight ${market.chg24 >= 0 ? "text-emerald-400" : "text-red-400"}`}>{px(market.mark)}</span>
+              <span className="block text-[10.5px] text-emerald-100/55">
+                {rate > 0 ? `${inr(market.mark, rate, market.mark * rate < 100 ? 2 : 0)} · ` : ""}
+                <b className={market.chg24 >= 0 ? "text-emerald-400" : "text-red-400"}>{pct(market.chg24)}</b>
+              </span>
+            </div>
+          )}
         </div>
         {market ? (
-          <div className="grid grid-cols-3 sm:grid-cols-6 gap-3 flex-1">
-            <Stat label="Mark price" value={px(market.mark)} sub={rate > 0 ? inr(market.mark, rate, market.mark * rate < 100 ? 2 : 0) : undefined} cls={market.chg24 >= 0 ? "text-emerald-400" : "text-red-400"} />
-            <Stat label="24h change" value={pct(market.chg24)} cls={market.chg24 >= 0 ? "text-emerald-400" : "text-red-400"} />
-            <Stat label="24h volume" value={usd(market.vol24)} hideOnPhone />
+          <div className="flex gap-x-5 gap-y-2 flex-wrap flex-1 min-w-0">
+            <Stat label="Oracle price" value={px(market.oracle)} hideOnPhone />
+            <Stat label="24h high" value={day ? px(Math.max(day.high, market.mark)) : "—"} />
+            <Stat label="24h low" value={day ? px(Math.min(day.low, market.mark)) : "—"} />
+            <Stat label="24h volume" value={usd(market.vol24)} />
             <Stat label="Open interest" value={usd(market.oiUsd)} hideOnPhone />
             <div className="min-w-0">
-              <p className="text-[10px] uppercase tracking-wide font-bold text-emerald-200/50 truncate">Funding / hour</p>
-              <p className={`font-black text-[13px] truncate ${market.funding >= 0 ? "text-amber-300" : "text-sky-300"}`}>{(market.funding * 100).toFixed(4)}%</p>
-              <p className="text-[10px] text-emerald-100/45 truncate">
-                in <FundingCountdown /> · {market.funding >= 0 ? "longs pay" : "shorts pay"}
+              <p className="text-[10px] uppercase tracking-wide font-bold text-emerald-200/50 truncate">Next funding</p>
+              <p className="font-black text-[13px] truncate">
+                <span className={market.funding >= 0 ? "text-amber-300" : "text-sky-300"}>{(market.funding * 100).toFixed(4)}%</span>{" "}
+                <span className="text-emerald-100/55 text-[11px]">
+                  (<FundingCountdown />)
+                </span>
               </p>
+              <p className="text-[10px] text-emerald-100/45 truncate">{market.funding >= 0 ? "longs pay shorts" : "shorts pay longs"}, hourly</p>
             </div>
-            <Stat label="Oracle price" value={px(market.oracle)} sub={`${(market.funding * 100 * 24 * 365).toFixed(1)}% a year funding`} hideOnPhone />
           </div>
         ) : (
           <p className="text-xs text-emerald-200/50">{mErr || "Loading Hyperliquid markets…"}</p>
@@ -1128,14 +1236,26 @@ export default function HubFutures() {
         {/* chart */}
         <div className="space-y-3 min-w-0 md:col-span-2 xl:col-span-1">
           <div className="bg-[#08130e] border border-emerald-900/70 rounded-2xl p-2">
-            <div className="flex gap-1 mb-2 overflow-x-auto no-scrollbar">
+            <div className="flex items-center justify-between gap-2 mb-2 flex-wrap">
+            <div className="flex gap-1 overflow-x-auto no-scrollbar">
               {Object.keys(HL_INTERVALS).map((i) => (
                 <button key={i} type="button" onClick={() => setIntervalId(i)} className={`shrink-0 px-2.5 py-1 rounded-lg text-xs font-black ${interval === i ? "bg-emerald-500 text-black" : "text-emerald-200/70 hover:text-white bg-[#040a07] border border-emerald-900/70"}`}>
                   {i}
                 </button>
               ))}
             </div>
-            <AnalyzerChart key={`${coin}:${interval}`} candles={candles} loading={loading} intervalSec={HL_INTERVALS[interval]} height={phone ? 300 : 420} storageKey={`lab:hl:${coin}`} title={`${tk(coin)}-USD${market?.name ? ` (${market.name})` : ""} · Hyperliquid`} emptyText="Loading Hyperliquid candles…" />
+            {/* one-tap trade: sell at the best bid / buy at the best ask, size in the coin */}
+            <div className="flex items-stretch gap-1" title="Quick market order with the order box's leverage">
+              <button type="button" onClick={() => quickTrade(false)} className="px-2.5 rounded-lg text-white text-[11px] font-black leading-tight" style={{ background: SHORT }}>
+                <span className="block font-mono">{bestBid ? px(bestBid) : "—"}</span>Sell
+              </button>
+              <input value={quickQty} onChange={(e) => setQuickQty(e.target.value.replace(/[^0-9.]/g, ""))} inputMode="decimal" placeholder={market ? `${tk(coin)} qty` : "qty"} aria-label={`Quick order size in ${tk(coin)}`} className="w-20 text-center bg-[#040a07] border border-emerald-900/70 focus:border-emerald-400 rounded-lg px-1.5 text-xs text-white font-mono outline-none" />
+              <button type="button" onClick={() => quickTrade(true)} className="px-2.5 rounded-lg text-white text-[11px] font-black leading-tight" style={{ background: LONG }}>
+                <span className="block font-mono">{bestAsk ? px(bestAsk) : "—"}</span>Buy
+              </button>
+            </div>
+            </div>
+            <AnalyzerChart key={`${coin}:${interval}`} candles={candles} loading={loading} intervalSec={HL_INTERVALS[interval]} height={phone ? 300 : 500} storageKey={`lab:hl:${coin}`} title={`${tk(coin)}-USD${market?.name ? ` (${market.name})` : ""} · Hyperliquid`} emptyText="Loading Hyperliquid candles…" />
           </div>
         </div>
 
@@ -1145,13 +1265,20 @@ export default function HubFutures() {
           <div className="flex items-center justify-between gap-2 mb-2">
             <div className="flex gap-3">
               {[["book", "Order book"], ["trades", "Trades"]].map(([id, label]) => (
-                <button key={id} type="button" onClick={() => setBookTab(id)} className={`text-sm font-black pb-0.5 border-b-2 ${bookTab === id ? "text-white border-emerald-400" : "text-emerald-200/50 border-transparent hover:text-white"}`}>
+                <button key={id} type="button" onClick={() => setBookTab(id)} className={`whitespace-nowrap text-[13px] font-black pb-0.5 border-b-2 ${bookTab === id ? "text-white border-emerald-400" : "text-emerald-200/50 border-transparent hover:text-white"}`}>
                   {label}
                   {id === "trades" && <span className="ml-1 inline-block w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse align-middle" />}
                 </button>
               ))}
             </div>
             {bookTab === "book" && (
+              <div className="flex items-center gap-1">
+                {[["both", "Bids and asks"], ["bids", "Bids only"], ["asks", "Asks only"]].map(([v, label]) => (
+                  <button key={v} type="button" onClick={() => setBookView(v)} title={label} className={`w-5 h-5 rounded grid gap-[1px] p-[3px] ${bookView === v ? "bg-white/10" : "opacity-50 hover:opacity-100"}`}>
+                    <span className="rounded-[1px]" style={{ background: v === "bids" ? LONG : SHORT }} />
+                    <span className="rounded-[1px]" style={{ background: v === "asks" ? SHORT : LONG }} />
+                  </button>
+                ))}
               <select value={bookGroup ?? ""} onChange={(e) => setBookGroup(e.target.value ? Number(e.target.value) : null)} title="Group prices" className="bg-[#040a07] border border-emerald-900/70 rounded-md px-1.5 py-0.5 text-[11px] font-bold text-emerald-100 outline-none">
                 {GROUPS.map((g) => (
                   <option key={g ?? "x"} value={g ?? ""}>
@@ -1159,6 +1286,7 @@ export default function HubFutures() {
                   </option>
                 ))}
               </select>
+              </div>
             )}
           </div>
           {bookTab === "book" ? (
@@ -1227,6 +1355,202 @@ export default function HubFutures() {
 
         {/* account + order box */}
         <div className="space-y-3">
+          {/* order form: in the column on wide screens, a bottom sheet on phones and tablets */}
+          {sheet && <div className="fixed inset-0 z-[65] bg-black/60 xl:hidden" onClick={() => setSheet(false)} />}
+          <div
+            className={`${sheet ? "fixed inset-x-0 bottom-0 z-[70] max-h-[88vh] overflow-y-auto rounded-t-2xl border-t border-emerald-500/40 shadow-2xl pb-[max(12px,env(safe-area-inset-bottom))]" : "hidden"} xl:static xl:block xl:max-h-none xl:overflow-visible xl:rounded-2xl xl:border xl:border-emerald-900/70 xl:shadow-none xl:z-auto xl:pb-3 bg-[#08130e] p-3 space-y-2.5`}
+          >
+            <div className="flex items-center justify-between xl:hidden">
+              <p className="font-black text-white text-sm">
+                {tk(coin)}-USD <span className="font-mono text-emerald-200/70 text-xs">{px(market?.mark)}</span>
+              </p>
+              <button type="button" onClick={() => setSheet(false)} className="p-1 text-emerald-200/70" title="Close">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            {sheet && !wallet && (
+              <div className="space-y-1.5 xl:hidden">
+                <p className="text-[11.5px] font-black text-white">Connect an EVM wallet to trade</p>
+                {walletButtons}
+              </div>
+            )}
+            {/* margin mode and leverage, like an exchange's two dropdowns */}
+            <div className="grid grid-cols-[1fr_auto] gap-2">
+              <select value={cross ? "cross" : "isolated"} onChange={(e) => setCross(e.target.value === "cross")} disabled={market?.onlyIsolated} title="Cross: your whole account backs the position. Isolated: only this position's margin is at risk." className="bg-[#040a07] border border-emerald-900/70 rounded-lg px-2.5 py-2 text-xs font-black text-white outline-none">
+                {!market?.onlyIsolated && <option value="cross">Cross</option>}
+                <option value="isolated">Isolated</option>
+              </select>
+              <div className="relative">
+                <button type="button" onClick={() => setLevOpen((v) => !v)} className={`h-full min-w-[64px] bg-[#040a07] border border-emerald-900/70 rounded-lg px-2.5 text-xs font-black ${lev > 10 ? "text-amber-300" : "text-white"}`}>
+                  {lev}× ▾
+                </button>
+                {levOpen && (
+                  <div className="absolute right-0 z-30 mt-1 w-64 bg-[#040a07] border border-emerald-500/40 rounded-xl p-3 shadow-2xl space-y-2">
+                    <div className="flex items-center justify-between text-[11px] font-black text-white">
+                      <span>Leverage</span>
+                      <span className="inline-flex items-center gap-1">
+                        <button type="button" onClick={() => setLev((l) => Math.max(1, l - 1))} className="w-6 h-6 rounded border border-emerald-900/70">−</button>
+                        <input
+                          value={levText !== "" ? levText : String(lev)}
+                          onChange={(e) => setLevText(e.target.value.replace(/[^0-9]/g, "").slice(0, 3))}
+                          onBlur={() => {
+                            const v = Math.round(num(levText));
+                            if (v >= 1) setLev(Math.min(v, market?.maxLeverage || 20));
+                            setLevText("");
+                          }}
+                          onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+                          inputMode="numeric"
+                          aria-label="Leverage"
+                          className="w-11 text-center bg-[#08130e] border border-emerald-900/70 focus:border-emerald-400 rounded px-1 py-0.5 text-xs font-black text-white outline-none"
+                        />
+                        <button type="button" onClick={() => setLev((l) => Math.min(market?.maxLeverage || 20, l + 1))} className="w-6 h-6 rounded border border-emerald-900/70">+</button>
+                      </span>
+                    </div>
+                    <input type="range" min={1} max={market?.maxLeverage || 20} value={lev} onChange={(e) => setLev(Number(e.target.value))} className="w-full accent-emerald-500" />
+                    <div className="flex gap-1">
+                      {levChips(market?.maxLeverage || 20).map((l) => (
+                        <button key={l} type="button" onClick={() => setLev(l)} className={`flex-1 py-0.5 rounded text-[10.5px] font-black ${lev === l ? "bg-emerald-500/20 text-emerald-200" : "text-emerald-200/55"}`}>
+                          {l}×
+                        </button>
+                      ))}
+                    </div>
+                    <p className="text-[10px] text-emerald-100/50">Max {market?.maxLeverage || "—"}× on {tk(coin)}, set by Hyperliquid for each market.</p>
+                    {lev > 10 && <p className="text-[10.5px] text-amber-300">A {(100 / lev).toFixed(1)}% move against you can liquidate the position.</p>}
+                    <button type="button" onClick={() => setLevOpen(false)} className="w-full py-1.5 rounded-lg bg-emerald-500 text-black text-xs font-black">Done</button>
+                  </div>
+                )}
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              {[["long", "Long"], ["short", "Short"]].map(([id, label]) => (
+                <button key={id} type="button" onClick={() => setSide(id)} className={`py-2 rounded-lg text-sm font-black border ${side === id ? "" : "text-emerald-100/55 border-emerald-900/70 hover:text-white"}`} style={side === id ? { color: id === "long" ? LONG : SHORT, borderColor: id === "long" ? LONG : SHORT, background: id === "long" ? "rgba(22,199,132,0.08)" : "rgba(234,57,67,0.08)" } : undefined}>
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center gap-4 text-[12.5px] font-black">
+              {[["market", "Market"], ["limit", "Limit"]].map(([id, label]) => (
+                <button key={id} type="button" onClick={() => setKind(id)} className={kind === id ? "text-white" : "text-emerald-200/50 hover:text-white"}>
+                  {label}
+                </button>
+              ))}
+              <select value={stopKind ? kind : ""} onChange={(e) => e.target.value && setKind(e.target.value)} className={`appearance-none bg-transparent outline-none font-black cursor-pointer ${stopKind ? "text-white" : "text-emerald-200/50"}`} aria-label="Stop order type">
+                {!stopKind && <option value="">Stop ▾</option>}
+                <option value="stopLimit">Stop limit ▾</option>
+                <option value="stopMarket">Stop market ▾</option>
+              </select>
+              <button type="button" onClick={() => setCalc(true)} title="Futures calculator" className="ml-auto text-emerald-200/60 hover:text-white">
+                <Calculator className="w-4 h-4" />
+              </button>
+            </div>
+            {stopKind && (
+              <div>
+                <div className="flex items-stretch bg-[#040a07] border border-emerald-900/70 focus-within:border-emerald-400 rounded-lg">
+                  <input value={stopPx} onChange={(e) => setStopPx(e.target.value.replace(/[^0-9.]/g, ""))} inputMode="decimal" placeholder={`Stop price (mark ${px(markNow)})`} className="flex-1 min-w-0 bg-transparent px-2.5 py-2 text-sm text-white font-mono outline-none" />
+                  <button type="button" onClick={() => stepPrice(stopPx, setStopPx, -1)} className="px-2.5 text-emerald-200/70 border-l border-emerald-900/70">−</button>
+                  <button type="button" onClick={() => stepPrice(stopPx, setStopPx, 1)} className="px-2.5 text-emerald-200/70 border-l border-emerald-900/70">+</button>
+                </div>
+                {stopDir && (
+                  <span className="block text-[10.5px] text-emerald-100/55 mt-0.5">
+                    Triggers when the mark price {stopDir} to {px(num(stopPx))}, then {kind === "stopMarket" ? "fills at market" : `places a limit at ${limitPx ? px(num(limitPx)) : "your limit price"}`}.
+                  </span>
+                )}
+              </div>
+            )}
+            {kind === "market" ? (
+              <div className="flex items-center bg-[#040a07] border border-emerald-900/50 rounded-lg px-2.5 py-2 text-sm text-emerald-100/45">Market price</div>
+            ) : (
+              <div className="flex items-stretch bg-[#040a07] border border-emerald-900/70 focus-within:border-emerald-400 rounded-lg">
+                <input value={limitPx} onChange={(e) => setLimitPx(e.target.value.replace(/[^0-9.]/g, ""))} inputMode="decimal" placeholder={`Limit price${mid ? ` (${px(mid)})` : ""}`} className="flex-1 min-w-0 bg-transparent px-2.5 py-2 text-sm text-white font-mono outline-none" />
+                {mid > 0 && (
+                  <button type="button" onClick={() => setLimitPx(String(Number(((isLong ? bestBid : bestAsk) || mid).toPrecision(6))))} className="px-2 text-[10.5px] font-black text-emerald-300">
+                    {isLong ? "Bid" : "Ask"}
+                  </button>
+                )}
+                <button type="button" onClick={() => stepPrice(limitPx, setLimitPx, -1)} className="px-2.5 text-emerald-200/70 border-l border-emerald-900/70">−</button>
+                <button type="button" onClick={() => stepPrice(limitPx, setLimitPx, 1)} className="px-2.5 text-emerald-200/70 border-l border-emerald-900/70">+</button>
+              </div>
+            )}
+            <div>
+              <div className="flex items-stretch bg-[#040a07] border border-emerald-900/70 focus-within:border-emerald-400 rounded-lg">
+                <input value={sizeUsd} onChange={(e) => setSizeUsd(e.target.value.replace(/[^0-9.]/g, ""))} inputMode="decimal" placeholder="Size" className="flex-1 min-w-0 bg-transparent px-2.5 py-2 text-sm text-white font-mono outline-none" />
+                <select value={sizeUnit} onChange={(e) => changeUnit(e.target.value)} aria-label="Size unit" className="bg-transparent border-l border-emerald-900/70 px-2 text-xs font-black text-white outline-none">
+                  {UNITS.filter(([u]) => u !== "inr" || rate > 0).map(([u, label]) => (
+                    <option key={u} value={u}>
+                      {u === "coin" ? tk(coin) : label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex justify-between text-[10.5px] text-emerald-100/50 mt-0.5">
+                <span>
+                  ≈ {sizeCoin ? `${sizeCoin} ${tk(coin)}` : `0 ${tk(coin)}`}
+                  {notional > 0 ? ` · ${usd(realNotional)}` : ""}
+                  {rate > 0 && notional > 0 && sizeUnit !== "inr" ? ` · ${inr(realNotional, rate)}` : ""}
+                </span>
+                <span>min ${MIN_ORDER_USD}</span>
+              </div>
+            </div>
+            {/* % of buying power, 0-100 with five stops */}
+            <div className="relative pt-1">
+              <input type="range" min={0} max={100} step={1} value={sizePct} disabled={!(wallet && hasFunds)} onChange={(e) => setSizeFromUsd(buyingPower * (Number(e.target.value) / 100) * 0.98)} className="w-full accent-emerald-500 disabled:opacity-40" aria-label="Size as % of buying power" />
+              <div className="flex justify-between text-[10px] font-bold text-emerald-200/50 -mt-0.5">
+                {[0, 25, 50, 75, 100].map((p) => (
+                  <button key={p} type="button" disabled={!(wallet && hasFunds)} onClick={() => setSizeFromUsd(buyingPower * (p / 100) * 0.98)} className="hover:text-white disabled:hover:text-emerald-200/50">
+                    {p}%
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="text-[11.5px] space-y-1">
+              <div className="flex justify-between"><span className="text-emerald-200/55">Available</span><b className="font-mono text-white">{wallet && acct ? `${usd(freeHere)}${rate > 0 ? ` · ${inr(freeHere, rate)}` : ""}` : "—"}</b></div>
+              <div className="flex justify-between"><span className="text-emerald-200/55">Margin</span><b className="font-mono text-white">{margin && !reduceOnly ? `${usd(margin)}${rate > 0 ? ` · ${inr(margin, rate)}` : ""}` : "—"}</b></div>
+              <div className="flex justify-between">
+                <span className="text-emerald-200/55 underline decoration-dotted" title={cross ? "Shown as if isolated; a cross position's real liquidation price depends on the whole account" : undefined}>Est. liq. price</span>
+                <b className="font-mono" style={{ color: SHORT }}>{sizeCoin && liq && !reduceOnly ? px(liq) : "—"}</b>
+              </div>
+              <div className="flex justify-between"><span className="text-emerald-200/55">{kind === "market" ? "Est. entry" : "Entry"}</span><b className="font-mono text-white">{px(entry)}</b></div>
+              <div className="flex justify-between"><span className="text-emerald-200/55">Fees ({feeRate.toFixed(3)}%)</span><b className="font-mono text-white">{fees ? usd(fees, 3) : "—"}</b></div>
+            </div>
+            {tpslAllowed && !tpslOn && (
+              <button type="button" onClick={() => setTpslOn(true)} className="w-full py-2 rounded-lg border border-emerald-900/70 text-xs font-black text-white hover:border-emerald-400/60">
+                + Add TP / SL
+              </button>
+            )}
+            {tpslOn && tpslAllowed && (
+              <div className="space-y-1">
+                <button type="button" onClick={() => { setTpslOn(false); setTpPx(""); setSlPx(""); }} className="text-[10.5px] font-black text-emerald-200/60 hover:text-white">− Remove TP / SL</button>
+                <TpslInputs isLong={isLong} entry={entry} size={sizeCoin} margin={margin} tp={tpPx} setTp={setTpPx} sl={slPx} setSl={setSlPx} />
+              </div>
+            )}
+            <div className="flex flex-wrap gap-x-4 gap-y-1">
+              {kind === "limit" && (
+                <label className="flex items-center gap-1.5 text-[11px] font-bold text-emerald-100/75 cursor-pointer select-none" title="Only adds to the book (maker fee); cancelled if it would fill at once">
+                  <input type="checkbox" checked={postOnly} onChange={(e) => setPostOnly(e.target.checked)} className="accent-emerald-500" />
+                  Post only
+                </label>
+              )}
+              <label className="flex items-center gap-1.5 text-[11px] font-bold text-emerald-100/75 cursor-pointer select-none" title="Can only shrink or close a position you hold, never open or grow one">
+                <input type="checkbox" checked={reduceOnly} onChange={(e) => setReduceOnly(e.target.checked)} className="accent-emerald-500" />
+                Reduce only
+              </label>
+            </div>
+            {(sizeErr || tpslErr || (stopKind && notional > 0 && stopErr)) && <p className="text-[11px] text-red-300">{sizeErr || tpslErr || stopErr}</p>}
+            <button
+              type="button"
+              disabled={wallet && hasFunds && tradeReady ? !canSubmit : false}
+              onClick={orderButton}
+              className="w-full py-2.5 rounded-xl text-sm font-black text-white disabled:opacity-40"
+              style={{ background: sideColor }}
+            >
+              {!wallet ? "Connect a wallet to trade" : !hasFunds ? "Deposit USDC to trade" : !tradeReady ? "Enable trading first" : `${stopKind ? "Place stop · " : ""}${isLong ? "Buy / Long" : "Sell / Short"}`}
+            </button>
+            {msg && sheet && (
+              <div className={`flex items-start gap-1.5 text-[11.5px] rounded-lg px-2.5 py-2 ${msg.ok ? "bg-emerald-500/10 text-emerald-200" : "bg-red-500/10 text-red-200"}`}>
+                {msg.ok ? <Check className="w-3.5 h-3.5 shrink-0 mt-0.5" /> : <Info className="w-3.5 h-3.5 shrink-0 mt-0.5" />} {msg.text}
+              </div>
+            )}
+          </div>
           <div ref={accountRef} className="bg-[#08130e] border border-emerald-900/70 rounded-2xl p-3 space-y-2.5 scroll-mt-20">
             {!wallet ? (
               <>
@@ -1337,175 +1661,6 @@ export default function HubFutures() {
               </div>
             )}
           </div>
-
-          {/* order form: in the column on wide screens, a bottom sheet on phones and tablets */}
-          {sheet && <div className="fixed inset-0 z-[65] bg-black/60 xl:hidden" onClick={() => setSheet(false)} />}
-          <div
-            className={`${sheet ? "fixed inset-x-0 bottom-0 z-[70] max-h-[88vh] overflow-y-auto rounded-t-2xl border-t border-emerald-500/40 shadow-2xl pb-[max(12px,env(safe-area-inset-bottom))]" : "hidden"} xl:static xl:block xl:max-h-none xl:overflow-visible xl:rounded-2xl xl:border xl:border-emerald-900/70 xl:shadow-none xl:z-auto xl:pb-3 bg-[#08130e] p-3 space-y-2.5`}
-          >
-            <div className="flex items-center justify-between xl:hidden">
-              <p className="font-black text-white text-sm">
-                {tk(coin)}-USD <span className="font-mono text-emerald-200/70 text-xs">{px(market?.mark)}</span>
-              </p>
-              <button type="button" onClick={() => setSheet(false)} className="p-1 text-emerald-200/70" title="Close">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            {sheet && !wallet && (
-              <div className="space-y-1.5 xl:hidden">
-                <p className="text-[11.5px] font-black text-white">Connect an EVM wallet to trade</p>
-                {walletButtons}
-              </div>
-            )}
-            <div className="flex items-center justify-between -mb-1">
-              <div className="flex gap-1">
-                {(market?.onlyIsolated ? [[false, "Isolated"]] : [[true, "Cross"], [false, "Isolated"]]).map(([c, label]) => (
-                  <button key={label} type="button" onClick={() => setCross(c)} title={c ? "Cross: your whole account backs the position" : "Isolated: only this position's margin is at risk"} className={`px-2.5 py-1 rounded-lg text-[11px] font-black ${cross === c ? "bg-emerald-500/20 text-emerald-200 border border-emerald-400/50" : "text-emerald-200/55 border border-emerald-900/70"}`}>
-                    {label}
-                  </button>
-                ))}
-                <span className={`px-2 py-1 rounded-lg text-[11px] font-black border border-emerald-900/70 ${lev > 10 ? "text-amber-300" : "text-white"}`}>{lev}×</span>
-              </div>
-              <button type="button" onClick={() => setCalc(true)} title="Futures calculator" className="inline-flex items-center gap-1 text-[11px] font-black text-emerald-200/70 hover:text-white">
-                <Calculator className="w-3.5 h-3.5" /> Calculator
-              </button>
-            </div>
-            <div className="grid grid-cols-2 gap-1 p-1 bg-[#040a07] rounded-xl">
-              {[["long", "Buy / Long"], ["short", "Sell / Short"]].map(([id, label]) => (
-                <button key={id} type="button" onClick={() => setSide(id)} className={`py-2 rounded-lg text-sm font-black ${side === id ? "text-white" : "text-emerald-100/55 hover:text-white"}`} style={side === id ? { background: id === "long" ? LONG : SHORT } : undefined}>
-                  {label}
-                </button>
-              ))}
-            </div>
-            <div className="flex border-b border-emerald-900/70">
-              {KINDS.map(([id, label]) => (
-                <button key={id} type="button" onClick={() => setKind(id)} className={`flex-1 pb-1.5 text-[11.5px] font-black border-b-2 -mb-px ${kind === id ? "text-white border-emerald-400" : "text-emerald-200/50 border-transparent hover:text-white"}`}>
-                  {label}
-                </button>
-              ))}
-            </div>
-            {stopKind && (
-              <label className="block">
-                <span className="flex justify-between text-[10.5px] font-bold text-emerald-200/55">
-                  <span>Stop price (USD)</span>
-                  <span>Mark {px(markNow)}</span>
-                </span>
-                <input value={stopPx} onChange={(e) => setStopPx(e.target.value.replace(/[^0-9.]/g, ""))} inputMode="decimal" placeholder="Trigger price" className="w-full bg-[#040a07] border border-emerald-900/70 focus:border-emerald-400 rounded-lg px-2.5 py-2 text-sm text-white font-mono outline-none" />
-                {stopDir && (
-                  <span className="block text-[10.5px] text-emerald-100/55 mt-0.5">
-                    Triggers when the mark price {stopDir} to {px(num(stopPx))}, then {kind === "stopMarket" ? "fills at market" : `places a limit at ${limitPx ? px(num(limitPx)) : "your limit price"}`}.
-                  </span>
-                )}
-              </label>
-            )}
-            {(kind === "limit" || kind === "stopLimit") && (
-              <label className="block">
-                <span className="flex justify-between text-[10.5px] font-bold text-emerald-200/55">
-                  <span>Limit price (USD)</span>
-                  {mid > 0 && (
-                    <button type="button" onClick={() => setLimitPx(String(Number(((isLong ? bestBid : bestAsk) || mid).toPrecision(6))))} className="text-emerald-300">
-                      {isLong ? "Best bid" : "Best ask"}
-                    </button>
-                  )}
-                </span>
-                <input value={limitPx} onChange={(e) => setLimitPx(e.target.value.replace(/[^0-9.]/g, ""))} inputMode="decimal" placeholder={mid ? String(Number(mid.toPrecision(5))) : ""} className="w-full bg-[#040a07] border border-emerald-900/70 focus:border-emerald-400 rounded-lg px-2.5 py-2 text-sm text-white font-mono outline-none" />
-              </label>
-            )}
-            <label className="block">
-              <span className="flex justify-between text-[10.5px] font-bold text-emerald-200/55">
-                <span>Position size (USD)</span>
-                {rate > 0 && notional > 0 && <span className="text-emerald-200/45">{inr(notional, rate)}</span>}
-              </span>
-              <input value={sizeUsd} onChange={(e) => setSizeUsd(e.target.value.replace(/[^0-9.]/g, ""))} inputMode="decimal" placeholder={`min ${MIN_ORDER_USD}`} className="w-full bg-[#040a07] border border-emerald-900/70 focus:border-emerald-400 rounded-lg px-2.5 py-2 text-sm text-white font-mono outline-none" />
-            </label>
-            {wallet && hasFunds && (
-              <div className="flex gap-1">
-                {[25, 50, 75, 100].map((p) => (
-                  <button key={p} type="button" onClick={() => setSizeUsd(String(Math.floor(buyingPower * (p / 100) * 0.98)))} className="flex-1 py-1 rounded-md text-[11px] font-black text-emerald-200/70 border border-emerald-900/70 hover:text-white">
-                    {p}%
-                  </button>
-                ))}
-              </div>
-            )}
-            <div>
-              <div className="flex items-center justify-between text-[10.5px] font-bold text-emerald-200/55">
-                <span>Leverage</span>
-                <span className="inline-flex items-center gap-1">
-                  <input
-                    value={levText !== "" ? levText : String(lev)}
-                    onChange={(e) => setLevText(e.target.value.replace(/[^0-9]/g, "").slice(0, 3))}
-                    onBlur={() => {
-                      const v = Math.round(num(levText));
-                      if (v >= 1) setLev(Math.min(v, market?.maxLeverage || 20));
-                      setLevText("");
-                    }}
-                    onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-                    inputMode="numeric"
-                    aria-label="Leverage"
-                    className={`w-12 text-right bg-[#040a07] border border-emerald-900/70 focus:border-emerald-400 rounded px-1.5 py-0.5 text-xs font-black outline-none ${lev > 10 ? "text-amber-300" : "text-white"}`}
-                  />
-                  ×
-                </span>
-              </div>
-              <input type="range" min={1} max={market?.maxLeverage || 20} value={lev} onChange={(e) => setLev(Number(e.target.value))} className="w-full accent-emerald-500" />
-              <div className="flex gap-1">
-                {levChips(market?.maxLeverage || 20).map((l) => (
-                  <button key={l} type="button" onClick={() => setLev(l)} className={`flex-1 py-0.5 rounded text-[10.5px] font-black ${lev === l ? "bg-emerald-500/20 text-emerald-200" : "text-emerald-200/55"}`}>
-                    {l}×
-                  </button>
-                ))}
-              </div>
-              <p className="text-[10px] text-emerald-100/45 mt-0.5">
-                Max {market?.maxLeverage || "—"}× on {tk(coin)}: Hyperliquid sets each market's limit (BTC 40×, most coins 3–20×).
-              </p>
-              {lev > 10 && <p className="text-[10.5px] text-amber-300">High leverage: a {(100 / lev).toFixed(1)}% move against you can liquidate this position.</p>}
-            </div>
-            <div className="flex flex-wrap gap-x-4 gap-y-1">
-              {tpslAllowed && (
-                <label className="flex items-center gap-1.5 text-[11.5px] font-black text-white cursor-pointer select-none">
-                  <input type="checkbox" checked={tpslOn} onChange={(e) => setTpslOn(e.target.checked)} className="accent-emerald-500" />
-                  TP / SL
-                </label>
-              )}
-              {kind === "limit" && (
-                <label className="flex items-center gap-1.5 text-[11.5px] font-black text-white cursor-pointer select-none" title="Only adds to the book (maker fee); cancelled if it would fill at once">
-                  <input type="checkbox" checked={postOnly} onChange={(e) => setPostOnly(e.target.checked)} className="accent-emerald-500" />
-                  Post only
-                </label>
-              )}
-              <label className="flex items-center gap-1.5 text-[11.5px] font-black text-white cursor-pointer select-none" title="Can only shrink or close a position you hold, never open or grow one">
-                <input type="checkbox" checked={reduceOnly} onChange={(e) => setReduceOnly(e.target.checked)} className="accent-emerald-500" />
-                Reduce only
-              </label>
-            </div>
-            {tpslOn && tpslAllowed && <TpslInputs isLong={isLong} entry={entry} size={sizeCoin} margin={margin} tp={tpPx} setTp={setTpPx} sl={slPx} setSl={setSlPx} />}
-            <div className="text-[11.5px] space-y-1 bg-[#040a07] border border-emerald-900/60 rounded-lg p-2">
-              <div className="flex justify-between"><span className="text-emerald-200/55">{kind === "market" ? "Est. entry" : "Entry"}</span><b className="font-mono text-white">{px(entry)}</b></div>
-              <div className="flex justify-between"><span className="text-emerald-200/55">Size</span><b className="font-mono text-white">{sizeCoin ? `${sizeCoin} ${tk(coin)}` : "—"}</b></div>
-              <div className="flex justify-between"><span className="text-emerald-200/55">Margin</span><b className="font-mono text-white">{margin && !reduceOnly ? `${usd(margin)}${rate > 0 ? ` · ${inr(margin, rate)}` : ""}` : "—"}</b></div>
-              <div className="flex justify-between">
-                <span className="text-emerald-200/55">{cross ? "Liq. price (if isolated)" : "Liquidation price"}</span>
-                <b className="font-mono" style={{ color: SHORT }}>{sizeCoin && liq && !reduceOnly ? px(liq) : "—"}</b>
-              </div>
-              <div className="flex justify-between"><span className="text-emerald-200/55">Fees ({feeRate.toFixed(3)}%)</span><b className="font-mono text-white">{fees ? usd(fees, 3) : "—"}</b></div>
-              {wallet && hasFunds && <div className="flex justify-between"><span className="text-emerald-200/55">Available</span><b className="font-mono text-white">{usd(freeHere)}</b></div>}
-            </div>
-            {(sizeErr || tpslErr || (stopKind && notional > 0 && stopErr)) && <p className="text-[11px] text-red-300">{sizeErr || tpslErr || stopErr}</p>}
-            <button
-              type="button"
-              disabled={wallet && hasFunds && tradeReady ? !canSubmit : false}
-              onClick={orderButton}
-              className="w-full py-2.5 rounded-xl text-sm font-black text-white disabled:opacity-40"
-              style={{ background: sideColor }}
-            >
-              {!wallet ? "Connect a wallet to trade" : !hasFunds ? "Deposit USDC to trade" : !tradeReady ? "Enable trading first" : `${stopKind ? "Place stop " : ""}${isLong ? "Buy / Long" : "Sell / Short"} ${tk(coin)}`}
-            </button>
-            {msg && sheet && (
-              <div className={`flex items-start gap-1.5 text-[11.5px] rounded-lg px-2.5 py-2 ${msg.ok ? "bg-emerald-500/10 text-emerald-200" : "bg-red-500/10 text-red-200"}`}>
-                {msg.ok ? <Check className="w-3.5 h-3.5 shrink-0 mt-0.5" /> : <Info className="w-3.5 h-3.5 shrink-0 mt-0.5" />} {msg.text}
-              </div>
-            )}
-          </div>
         </div>
       </div>
 
@@ -1513,20 +1668,24 @@ export default function HubFutures() {
       {wallet && (
         <div className="bg-[#08130e] border border-emerald-900/70 rounded-2xl p-3 space-y-2">
           <div className="flex items-center justify-between gap-2 flex-wrap">
-            <div className="flex gap-1 overflow-x-auto no-scrollbar">
+            <div className="flex gap-4 overflow-x-auto no-scrollbar border-b border-emerald-900/70 w-full sm:w-auto">
               {[
-                ["positions", `Positions${positions.length ? ` (${positions.length})` : ""}`],
-                ["orders", `Open orders${orders.length ? ` (${orders.length})` : ""}`],
+                ["positions", `Active positions${posShown.length ? ` (${posShown.length})` : ""}`],
+                ["orders", `Open orders${plainOrders.length ? ` (${plainOrders.length})` : ""}`],
                 ["orderHistory", "Order history"],
-                ["history", "Trade history"],
+                ["history", "Trades"],
                 ["funding", "Funding"],
               ].map(([id, label]) => (
-                <button key={id} type="button" onClick={() => setTab(id)} className={`shrink-0 px-2.5 py-1 rounded-lg text-xs font-black ${tab === id ? "bg-emerald-500 text-black" : "text-emerald-200/70 border border-emerald-900/70"}`}>
+                <button key={id} type="button" onClick={() => setTab(id)} className={`shrink-0 pb-1.5 -mb-px text-xs font-black border-b-2 ${tab === id ? "text-white border-emerald-400" : "text-emerald-200/55 border-transparent hover:text-white"}`}>
                   {label}
                 </button>
               ))}
             </div>
-            {tab === "positions" && positions.length > 0 && (
+            <label className="flex items-center gap-1.5 text-[11px] font-bold text-emerald-100/70 cursor-pointer select-none ml-auto">
+              <input type="checkbox" checked={hideOther} onChange={(e) => setHideOther(e.target.checked)} className="accent-emerald-500" />
+              Hide other markets
+            </label>
+            {tab === "positions" && posShown.length > 0 && (
               <button type="button" disabled={Boolean(busy)} onClick={closeAll} className="px-2.5 py-1 rounded-lg text-xs font-black text-white disabled:opacity-40" style={{ background: SHORT }}>
                 {busy === "closeall" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : "Close all"}
               </button>
@@ -1538,10 +1697,64 @@ export default function HubFutures() {
             )}
           </div>
 
+          {tab === "positions" && posShown.length > 0 && (
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-[11.5px] min-w-[900px]">
+                <thead>
+                  <tr className="text-left text-[10px] uppercase text-emerald-200/50">
+                    <th className="py-1">Name / side</th><th>Leverage</th><th>Margin</th><th>Size</th><th>Active P&L</th><th>ROE</th><th>Avg. entry</th><th>Mark</th><th>Liq. price</th><th>TP / SL</th><th className="text-right">Close position</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {posShown.map((p) => {
+                    const szi = Number(p.szi), long = szi > 0;
+                    const m = markets.find((x) => x.coin === p.coin);
+                    const pnl = Number(p.unrealizedPnl), roe = Number(p.returnOnEquity) * 100;
+                    const { tp: tpO, sl: slO } = tpslOf(p.coin);
+                    return (
+                      <tr key={p.coin} className="border-t border-emerald-950 align-middle">
+                        <td className="py-2">
+                          <button type="button" onClick={() => m && pickMarket(m)} className="font-black text-white text-left">
+                            {tk(p.coin)}-USD <span className="block text-[10.5px]" style={{ color: long ? LONG : SHORT }}>{long ? "Long" : "Short"}</span>
+                          </button>
+                        </td>
+                        <td className="text-white/80">{p.leverage?.value}× <span className="text-emerald-200/45">{p.leverage?.type === "cross" ? "cross" : "isolated"}</span></td>
+                        <td className="font-mono text-white/85">
+                          {usd(Number(p.marginUsed))}
+                          {p.leverage?.type === "isolated" && m && (
+                            <button type="button" onClick={() => setMarginBox({ coin: p.coin, asset: m.asset, add: true, amt: "", margin: Number(p.marginUsed), liq: Number(p.liquidationPx) || 0 })} title="Add or remove margin" className="ml-1 align-middle text-emerald-300">
+                              <PlusCircle className="w-3.5 h-3.5 inline" />
+                            </button>
+                          )}
+                        </td>
+                        <td className="font-mono text-white/85">{Math.abs(szi)} {tk(p.coin)}<span className="block text-[10px] text-emerald-200/45">{usd(Number(p.positionValue))}</span></td>
+                        <td className="font-mono font-black" style={{ color: pnl >= 0 ? LONG : SHORT }}>{signedUsd(pnl)}</td>
+                        <td className="font-mono" style={{ color: roe >= 0 ? LONG : SHORT }}>{pct(roe, 2)}</td>
+                        <td className="font-mono text-white/85">{px(Number(p.entryPx))}</td>
+                        <td className="font-mono text-white/85">{px(m?.mark)}</td>
+                        <td className="font-mono text-red-400">{p.liquidationPx ? px(Number(p.liquidationPx)) : "—"}</td>
+                        <td>
+                          <button type="button" onClick={() => openTpsl(p)} className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-200/80 hover:text-white">
+                            <span style={{ color: LONG }}>{tpO ? px(Number(tpO.triggerPx)) : "—"}</span>/<span style={{ color: SHORT }}>{slO ? px(Number(slO.triggerPx)) : "—"}</span>
+                            <Pencil className="w-3 h-3" />
+                          </button>
+                        </td>
+                        <td className="text-right">
+                          <button type="button" disabled={Boolean(busy)} onClick={() => closePos(p)} className="px-3 py-1 rounded-lg bg-[#040a07] border border-emerald-900/70 text-white font-black text-[11px] disabled:opacity-40">
+                            {busy === `close:${p.coin}` ? <Loader2 className="w-3 h-3 animate-spin" /> : "Market close"}
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
           {tab === "positions" &&
-            (positions.length ? (
-              <div className="space-y-2">
-                {positions.map((p) => {
+            (posShown.length ? (
+              <div className="space-y-2 md:hidden">
+                {posShown.map((p) => {
                   const szi = Number(p.szi), long = szi > 0;
                   const m = markets.find((x) => x.coin === p.coin);
                   const pnl = Number(p.unrealizedPnl), roe = Number(p.returnOnEquity) * 100;
@@ -1588,7 +1801,7 @@ export default function HubFutures() {
                 })}
               </div>
             ) : (
-              <p className="text-[11.5px] text-emerald-100/50">No open positions.</p>
+              <p className="text-[11.5px] text-emerald-100/50">{hideOther ? `No open ${tk(coin)} position.` : "No open positions."}</p>
             ))}
 
           {tab === "orders" &&
@@ -1622,16 +1835,16 @@ export default function HubFutures() {
             ))}
 
           {tab === "history" &&
-            (fills == null ? (
+            (fillsShown == null ? (
               <p className="text-[11.5px] text-emerald-100/50">Loading your trades from Hyperliquid…</p>
-            ) : fills.length ? (
+            ) : fillsShown.length ? (
               <div className="overflow-x-auto">
                 <table className="w-full text-[11.5px] min-w-[640px]">
                   <thead>
                     <tr className="text-left text-[10px] uppercase text-emerald-200/50"><th className="py-1">Time</th><th>Market</th><th>Trade</th><th>Price</th><th>Size</th><th>Value</th><th>Fee</th><th className="text-right">Closed P&L</th></tr>
                   </thead>
                   <tbody>
-                    {fills.map((f) => {
+                    {fillsShown.map((f) => {
                       const cp = Number(f.closedPnl);
                       return (
                         <tr key={`${f.tid}-${f.oid}`} className="border-t border-emerald-950">
@@ -1654,16 +1867,16 @@ export default function HubFutures() {
             ))}
 
           {tab === "orderHistory" &&
-            (orderHist == null ? (
+            (ohShown == null ? (
               <p className="text-[11.5px] text-emerald-100/50">Loading your orders from Hyperliquid…</p>
-            ) : orderHist.length ? (
+            ) : ohShown.length ? (
               <div className="overflow-x-auto">
                 <table className="w-full text-[11.5px] min-w-[680px]">
                   <thead>
                     <tr className="text-left text-[10px] uppercase text-emerald-200/50"><th className="py-1">Time</th><th>Market</th><th>Side</th><th>Type</th><th>Price</th><th>Trigger</th><th>Size</th><th>Status</th></tr>
                   </thead>
                   <tbody>
-                    {orderHist.map(({ order: o, status, statusTimestamp }) => (
+                    {ohShown.map(({ order: o, status, statusTimestamp }) => (
                       <tr key={`${o.oid}-${status}`} className="border-t border-emerald-950">
                         <td className="py-1.5 text-white/60">{new Date(statusTimestamp || o.timestamp).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</td>
                         <td className="font-black text-white">{tk(o.coin)}</td>
@@ -1683,19 +1896,19 @@ export default function HubFutures() {
             ))}
 
           {tab === "funding" &&
-            (fundHist == null ? (
+            (fhShown == null ? (
               <p className="text-[11.5px] text-emerald-100/50">Loading funding payments from Hyperliquid…</p>
-            ) : fundHist.length ? (
+            ) : fhShown.length ? (
               <div className="overflow-x-auto">
                 <p className="text-[10.5px] text-emerald-100/45 mb-1">
-                  Last 7 days: {signedUsd(fundHist.reduce((t, f) => t + Number(f.delta?.usdc || 0), 0))} in total (+ = received, − = paid).
+                  Last 7 days: {signedUsd(fhShown.reduce((t, f) => t + Number(f.delta?.usdc || 0), 0))} in total (+ = received, − = paid).
                 </p>
                 <table className="w-full text-[11.5px] min-w-[520px]">
                   <thead>
                     <tr className="text-left text-[10px] uppercase text-emerald-200/50"><th className="py-1">Time</th><th>Market</th><th>Position</th><th>Rate</th><th className="text-right">Payment</th></tr>
                   </thead>
                   <tbody>
-                    {fundHist.slice(0, 100).map((f, i) => {
+                    {fhShown.slice(0, 100).map((f, i) => {
                       const d = f.delta || {}, pay = Number(d.usdc), szi = Number(d.szi);
                       return (
                         <tr key={`${f.time}-${d.coin}-${i}`} className="border-t border-emerald-950">

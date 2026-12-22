@@ -210,6 +210,11 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   Trade history (`userFills`) tabs. ₹ uses `fx.js` (`useUsdInr`, open.er-api.com, shared with My wallet; no rate → $ only).
   Below 1280px a fixed Long/Short bar (`.fut-bar`, above the phone menu) opens the order box as a bottom sheet; `body.trade-bar-on` shrinks the AI button
   to an icon above it.
+- Screen like an exchange's: open markets as tabs (`pr_hl_tabs_v1`, max 8; "Markets" opens the list), header with price, ₹, 24h %, oracle,
+  24h high/low (Hyperliquid 1h candles, `useDayRange`), volume, OI, next funding; one-tap Sell/qty/Buy above the chart (market order at best bid/ask
+  with the order box's leverage, through the same review); book view toggle (both / bids / asks). Order box: Cross/Isolated dropdown, leverage
+  popover, Long/Short, Market | Limit | Stop ▾, price −/+ ticks, size in USD / coin / ₹ (live rate), 0-100% slider, "+ Add TP / SL"; account card
+  below it. Positions are a table on md+ (cards on phones); "Hide other markets" filters every bottom tab to the open market.
 - Exchange layout: on 1280px+ three columns (chart | order book/Trades tabs | account + order box), positions/orders below with tabs
   Positions, Open orders, Order history (`historicalOrders`), Trade history (`userFills`), Funding (`userFunding`, 7 days). Order box: Cross/Isolated,
   Buy/Long-Sell/Short, Market/Limit/Stop market/Stop limit (`stopWire` + `placeStopOrder`: tpsl "sl" for a buy above / sell below the mark,
