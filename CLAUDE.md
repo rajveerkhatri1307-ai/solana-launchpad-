@@ -158,7 +158,8 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 
 ## Trade (top menu, section "trade")
 
-- `TradePage.js`: three tabs (Spot, Futures, Options; saved as `pr_trade_tab`, link `?trade=`), only the open one drawn.
+- `TradePage.js`: three tabs (Spot, Futures, Options; saved as `pr_trade_tab`, link `?trade=`), only the open one drawn. Futures has an exchange switch
+  Hyperliquid | Lighter (`pr_fut_venue_v1`, link `?venue=lighter`); each screen loads only when picked.
 - Spot (`TradeSpot.js`): market list (Solana coins by 24h volume and `isGenuine`, big coins by market cap, other chains; search via
   `useCoinSearch` from `HubChartLab.js`). Buy / Sell open the coin page with `tradeSide`, which switches its trade box to that side.
 - Options (`TradeOptions.js`): BTC, ETH, SOL, XRP, HYPE plus gold (XAUT), WTI oil, S&P 500, Nasdaq-100, NVDA, TSLA, GOOGL; the chain comes from Derive (`/api/derive-chain?sym=`, cached 8 s: `public/get_all_live_instruments` +
@@ -244,6 +245,31 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   `NEXT_PUBLIC_HL_REFERRAL_CODE` (the owner's Hyperliquid referral code, needs $10,000 of their own volume to create): once trading is enabled,
   a wallet with no referrer joins it (`setReferrer`, signed by the agent; `pr_hl_ref_v1:<wallet>`) for Hyperliquid's referral discount. All 15
   order/account actions, including these, were checked byte for byte against the Python SDK.
+
+## Futures (Lighter)
+
+- `LighterFutures.js` + `lighter.js`: perpetuals on Lighter (zk-rollup on Ethereum, API `mainnet.zklighter.elliot.ai`, CORS open) from the visitor's own
+  EVM wallet. **Free**: Lighter Standard accounts pay 0% maker / 0% taker and the site adds NO fee (every order's integrator fields are 0; the owner
+  asked to keep Lighter free for now). Market orders on Standard accounts wait ~300 ms (Lighter's rule; shown in the box).
+- Markets: every active perp from `orderBookDetails`, grouped by `strategy_index` (`LT_GROUPS`: crypto, gold & commodities incl. XAU/XAG/WTI/Brent/
+  natural gas/copper, forex, US stocks & indices, Asian stocks, pre-IPO & more); max leverage = 10000 / `min_initial_margin_fraction`.
+  REST is limited to 60 requests/min per IP, so live data comes from ONE shared WebSocket (`ltSubscribe`): `market_stats/all` (partial),
+  `order_book/{id}`, `trade/{id}`, `candle/{id}/{res}` (only extends real REST history; REST poll every 15 s while the stream is down) and
+  `account_all/{account}`. Funding (`funding_rate`) is % per hour, paid hourly.
+- Account: `accountsByL1Address` (none until the first deposit). Deposit: USDC on Arbitrum or Base to the wallet's own Lighter intent address
+  (`createIntentAddress`, CCTP, min 5 USDC, ~15-20 min; works from exchanges too), sent from the wallet after `eth_estimateGas`. Withdraw: secure
+  withdrawal of USDC to the wallet's own address on Ethereum (min 1, `withdrawalDelay` ~27 min).
+- "Enable trading": the browser makes an API key (index `LT_KEY_INDEX` 141) with Lighter's official signer (lighter-go v1.0.16 compiled to WASM:
+  `public/lighter/lighter-signer.wasm.gz` + Go's `wasm_exec.js`, loaded only when needed), the wallet `personal_sign`s Lighter's
+  "Register Lighter Account" message (ChangePubKey, `L1Sig`). The key never leaves the browser: AES-GCM encrypted with a non-extractable key in
+  IndexedDB (`pr_lt_v1`), ciphertext in `pr_lt_key_v1:<wallet>`. It can trade and withdraw only to the owner's own address.
+- Orders: Market (IOC at best ask/bid ±2%), Limit (optional post-only), Stop market / Stop limit (SL or TP type picked by trigger vs mark),
+  reduce-only, TP/SL on open (grouped OTOCO / OTO), position TP/SL (OCO), close (reduce-only market, ±3%), cancel / cancel all, leverage + margin
+  mode (`setLeverage`, sent before an order when the market's setting differs), isolated margin add/remove. After a market order `orderOutcome`
+  reads the real result (`statusText` explains Lighter's cancel reasons). Review screen with a risk tick; min order = Lighter's `min_base_amount`
+  and `min_quote_amount` ($10 position value).
+- All 19 order/account transactions (and the API-key message) were checked field by field against Lighter's official Python SDK
+  (`lighter-sdk` 1.3.2): keep `orderArgs`, `tpslChild`, `setLeverage` (`Math.floor(10000 / leverage)`) and the order/cancel index handling as they are.
 
 ## King of the Hill
 
