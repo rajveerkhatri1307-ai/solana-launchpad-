@@ -152,7 +152,7 @@ function Countdown({ lastTime, intervalSec }) {
   return <span title="Time until this candle closes" className="text-emerald-200/50">Next candle in <b className="text-emerald-200">{txt}</b></span>;
 }
 
-export default function AnalyzerChart({ candles: rawCandles, loading, supplyMultiplier = 0, intervalSec = 60, showPanes = false, emptyText = "", storageKey = "", title = "", onAlertAt, height = 420, visibleBars = 0 }) {
+export default function AnalyzerChart({ candles: rawCandles, loading, supplyMultiplier = 0, intervalSec = 60, showPanes = false, emptyText = "", storageKey = "", title = "", onAlertAt, height = 420, visibleBars = 0, onNeedOlder }) {
   const [style, setStyle] = useState("candles");
   const [typeOpen, setTypeOpen] = useState(false);
   const [scaleMode, setScaleMode] = useState(0);
@@ -191,6 +191,10 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
   byTimeRef.current = byTime;
   const countRef = useRef(0);
   countRef.current = candles.length;
+  // older real history on demand: asked for when the view nears the oldest candle (infinite scroll back)
+  const olderRef = useRef(onNeedOlder);
+  olderRef.current = onNeedOlder;
+  const firstTimeRef = useRef(null);
   const candlesRef = useRef(candles);
   candlesRef.current = candles;
   // Price-scale labels far below every real price (the space kept for volume bars) stay blank
@@ -287,6 +291,7 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
     );
     main.timeScale().subscribeVisibleLogicalRangeChange((range) => {
       if (range) setAwayFromNow(range.to < countRef.current - 3);
+      if (range && range.from < 30 && countRef.current > 0 && olderRef.current) olderRef.current();
       markHighLow();
     });
     const onMove = (param) => {
@@ -368,6 +373,7 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
     if (!candles.length) {
       Object.values(x).forEach((ser) => ser.setData([]));
       fitted.current = 0;
+      firstTimeRef.current = null;
       return;
     }
     const times = candles.map((c) => c.time);
@@ -375,6 +381,14 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
     const fmt = priceFormatFor(closes.at(-1), mult !== 1);
     [x.candle, x.bars, x.line, x.area, x.baseline, x.bbU, x.bbM, x.bbL, x.vwap, ...OVERLAYS.filter((o) => /^(ema|sma)/.test(o.id)).map((o) => x[o.id])].forEach((ser) => ser.applyOptions({ priceFormat: fmt }));
 
+    // older candles added in front: keep the same candles on screen (logical indexes shift by the number added)
+    let shift = 0, keepRange = null;
+    const oldFirst = firstTimeRef.current;
+    if (oldFirst != null && fitted.current && candles[0].time < oldFirst) {
+      shift = candles.findIndex((c) => c.time >= oldFirst);
+      try { keepRange = charts.current.main.timeScale().getVisibleLogicalRange(); } catch {}
+    }
+    firstTimeRef.current = candles[0].time;
     x.candle.setData(style === "heikin" ? heikinAshi(candles) : candles);
     x.bars.setData(candles);
     const closeLine = candles.map((c) => ({ time: c.time, value: c.close }));
@@ -428,7 +442,11 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
 
     // Fit on first data, and again when history arrives after a few live bars
     const n = candles.length;
-    if (!fitted.current || (fitted.current < 60 && n > fitted.current + 20)) {
+    if (shift > 0 && keepRange) {
+      const range = { from: keepRange.from + shift, to: keepRange.to + shift };
+      Object.values(charts.current).forEach((c) => c.timeScale().setVisibleLogicalRange(range));
+      fitted.current = n;
+    } else if (!fitted.current || (fitted.current < 60 && n > fitted.current + 20)) {
       // Candles keep a professional width (~8px apart, like TradingView): a coin with only a few
       // real candles shows them at the right edge instead of stretching them across the chart
       const main = charts.current.main;

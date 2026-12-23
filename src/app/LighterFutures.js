@@ -134,10 +134,15 @@ function useLtMarkets() {
   return { list, err };
 }
 
+const MAX_BARS = 25000; // older pages kept while the visitor scrolls back
+
 function useLtCandles(m, res) {
   const [candles, setCandles] = useState([]);
   const lastRef = useRef(null);
   lastRef.current = candles[candles.length - 1] || null;
+  const firstRef = useRef(null);
+  firstRef.current = candles[0] || null;
+  const older = useRef({ key: "", busy: false, done: false });
   const [loading, setLoading] = useState(true);
   const id = m?.id;
   useEffect(() => {
@@ -145,9 +150,11 @@ function useLtCandles(m, res) {
     let dead = false;
     setCandles([]);
     setLoading(true);
+    older.current = { key: `${id}:${res}`, busy: false, done: false };
+    // the newest 500 candles; older pages the visitor already scrolled back to are kept in front
     const load = () =>
       ltCandles(id, res, 500)
-        .then((c) => !dead && setCandles(c))
+        .then((c) => !dead && c.length && setCandles((prev) => (prev.length && prev[0].time < c[0].time ? [...prev.filter((p) => p.time < c[0].time), ...c] : c)))
         .catch(() => {})
         .finally(() => !dead && setLoading(false));
     load();
@@ -162,7 +169,7 @@ function useLtCandles(m, res) {
           if (!(c.close > 0)) continue;
           const last = out[out.length - 1];
           if (c.time === last.time) out = [...out.slice(0, -1), c];
-          else if (c.time > last.time) out = [...out, c].slice(-1000);
+          else if (c.time > last.time) out = [...out, c].slice(-MAX_BARS);
         }
         return out;
       });
@@ -188,7 +195,24 @@ function useLtCandles(m, res) {
       document.removeEventListener("visibilitychange", vis);
     };
   }, [id, res]);
-  return { candles, loading };
+  // infinite scroll back: the page of real candles before the oldest one shown (Lighter keeps the full history)
+  const loadOlder = useCallback(() => {
+    const st = older.current;
+    const first = firstRef.current;
+    const key = `${id}:${res}`;
+    if (id == null || !first || st.busy || st.done || st.key !== key || candles.length >= MAX_BARS) return;
+    st.busy = true;
+    ltCandles(id, res, 500, first.time * 1000 - 1)
+      .then((c) => {
+        if (older.current !== st) return; // market or candle size changed meanwhile
+        const add = c.filter((x) => x.time < first.time);
+        if (!add.length) st.done = true;
+        else setCandles((prev) => (prev.length && prev[0].time === first.time ? [...add, ...prev] : prev));
+      })
+      .catch(() => {})
+      .finally(() => setTimeout(() => (st.busy = false), 400));
+  }, [id, res, candles.length]);
+  return { candles, loading, loadOlder };
 }
 
 function useLtBook(id) {
@@ -556,7 +580,7 @@ export default function LighterFutures() {
   const [depOwn, setDepOwn] = useState(false); // show "send from this wallet" (needs a little ETH) under the exchange route
 
   const m = useMemo(() => markets.find((x) => x.sym === sym) || null, [markets, sym]);
-  const { candles, loading } = useLtCandles(m, res);
+  const { candles, loading, loadOlder } = useLtCandles(m, res);
   const book = useLtBook(m?.id);
   const trades = useLtTrades(m?.id);
   const levels = useMemo(() => bookLevels(book, bookView === "both" ? 13 : 26, bookStep), [book, bookStep, bookView]);
@@ -1661,7 +1685,7 @@ export default function LighterFutures() {
             </div>
           </div>
           {m ? (
-            <AnalyzerChart key={`lt:${m.id}:${res}:${range || ""}`} candles={candles} loading={loading} intervalSec={RES_SEC[res]} visibleBars={range ? RANGES[range][1] : 0} height={phone ? 320 : 540} storageKey={`lab:lt:${m.sym}`} title={`${m.sym}-USD${m.name ? ` (${m.name})` : ""} · Lighter`} emptyText="Loading Lighter candles…" />
+            <AnalyzerChart key={`lt:${m.id}:${res}:${range || ""}`} candles={candles} loading={loading} intervalSec={RES_SEC[res]} visibleBars={range ? RANGES[range][1] : 0} onNeedOlder={loadOlder} height={phone ? 320 : 540} storageKey={`lab:lt:${m.sym}`} title={`${m.sym}-USD${m.name ? ` (${m.name})` : ""} · Lighter`} emptyText="Loading Lighter candles…" />
           ) : (
             <p className="text-sm text-emerald-200/50 p-6">Loading Lighter markets…</p>
           )}
@@ -1784,7 +1808,7 @@ export default function LighterFutures() {
               </div>
             </div>
             {m ? (
-              <AnalyzerChart key={`lt:${m.id}:${res}:${range || ""}`} candles={candles} loading={loading} intervalSec={RES_SEC[res]} visibleBars={range ? RANGES[range][1] : 0} height={phone ? 320 : 540} storageKey={`lab:lt:${m.sym}`} title={`${m.sym}-USD${m.name ? ` (${m.name})` : ""} · Lighter`} emptyText="Loading Lighter candles…" />
+              <AnalyzerChart key={`lt:${m.id}:${res}:${range || ""}`} candles={candles} loading={loading} intervalSec={RES_SEC[res]} visibleBars={range ? RANGES[range][1] : 0} onNeedOlder={loadOlder} height={phone ? 320 : 540} storageKey={`lab:lt:${m.sym}`} title={`${m.sym}-USD${m.name ? ` (${m.name})` : ""} · Lighter`} emptyText="Loading Lighter candles…" />
             ) : (
               <p className="text-sm text-emerald-200/50 p-6">Loading Lighter markets…</p>
             )}

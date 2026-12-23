@@ -221,7 +221,8 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 - Markets: every active perp from `orderBookDetails`, grouped by `strategy_index` (`LT_GROUPS`: crypto, gold & commodities incl. XAU/XAG/WTI/Brent/
   natural gas/copper, forex, US stocks & indices, Asian stocks, pre-IPO & more); max leverage = 10000 / `min_initial_margin_fraction`.
   REST is limited to 60 requests/min per IP, so live data comes from ONE shared WebSocket (`ltSubscribe`): `market_stats/all` (partial),
-  `order_book/{id}`, `trade/{id}`, `candle/{id}/{res}` (only extends real REST history; REST re-read every 15 s while the stream is down or the newest candle is
+  `order_book/{id}`, `trade/{id}`, `candle/{id}/{res}` (only extends real REST history; scrolling back loads older real pages of 500 (`loadOlder` → `onNeedOlder` on
+  `AnalyzerChart`, which keeps the view in place when candles are added in front; up to 25,000 kept); REST re-read every 15 s while the stream is down or the newest candle is
   over two candles old, after a reconnect (`reopened`) and on returning to the tab; the stream is dropped and reopened after 25 s of silence, a
   network change or a long-hidden tab, since a socket can stay "open" but dead) and
   `account_all/{account}`. Funding (`funding_rate`) is % per hour, paid hourly.

@@ -138,8 +138,9 @@ export function normCandle(k) {
   const c = Number(k.c) || 0;
   return { time: Math.floor(Number(k.t) / 1000), open: Number(k.o) || c, high: Number(k.h) || c, low: Number(k.l) || c, close: c, volume: Number(k.V) || 0 };
 }
-export async function ltCandles(marketId, res, count = 500) {
-  const end = Date.now();
+// Lighter returns at most 500 candles a call; pass endMs to read the page before a time (older history)
+export async function ltCandles(marketId, res, count = 500, endMs = 0) {
+  const end = endMs > 0 ? endMs : Date.now();
   const start = end - RES_MS[res] * count;
   const j = await getJson(`/api/v1/candles?market_id=${marketId}&resolution=${res}&start_timestamp=${start}&end_timestamp=${end}&count_back=${count}`);
   return (j.c || []).map(normCandle).filter((c) => c.close > 0).sort((a, b) => a.time - b.time);
