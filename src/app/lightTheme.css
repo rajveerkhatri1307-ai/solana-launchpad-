@@ -340,6 +340,7 @@ html.light .hover\:text-emerald-100:hover { color: rgb(22, 78, 99); }
 html.light .hover\:text-emerald-300:hover { color: rgb(14, 116, 144); }
 html.light .hover\:text-red-300:hover { color: rgb(185, 28, 28); }
 html.light .hover\:text-red-400:hover { color: rgb(185, 28, 28); }
+html.light .hover\:text-rose-300:hover { color: rgb(190, 18, 60); }
 html.light .hover\:text-white:hover { color: rgb(15, 23, 42); }
 html.light .hover\:text-yellow-300:hover { color: rgb(161, 98, 7); }
 html.light .hover\:text-yellow-400:hover { color: rgb(161, 98, 7); }
