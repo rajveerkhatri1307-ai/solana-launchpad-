@@ -32,6 +32,13 @@ const px = (v) => (v > 0 ? formatExactPrice(v) : "—");
 const szTxt = (v, m) => (Number.isFinite(Number(v)) ? Number(v).toLocaleString("en-US", { maximumFractionDigits: Math.min(m?.szDec ?? 4, 6) }) : "—");
 const num = (v) => Number(String(v || "").replace(/,/g, "")) || 0;
 const WALLET_KEY = "pr_lt_wallet_v1";
+// public address only, so My Coins can show this Futures account (newest first, at most 3)
+function rememberAddr(user) {
+  try {
+    const seen = JSON.parse(localStorage.getItem("pr_lt_addr_v1") || "[]").filter((a) => a !== user);
+    localStorage.setItem("pr_lt_addr_v1", JSON.stringify([user, ...seen].slice(0, 3)));
+  } catch {}
+}
 const FAV_KEY = "pr_lt_fav_v1";
 const TABS_KEY = "pr_lt_tabs_v1";
 const RES_SEC = { "1m": 60, "5m": 300, "15m": 900, "30m": 1800, "1h": 3600, "4h": 14400, "12h": 43200, "1d": 86400 };
@@ -669,7 +676,10 @@ export default function LighterFutures() {
         const w = list.find((x) => x.name === last);
         if (!w) return;
         const accts = await w.provider.request({ method: "eth_accounts" });
-        if (accts?.[0]) setWallet({ name: w.name, provider: w.provider, user: accts[0].toLowerCase() });
+        if (accts?.[0]) {
+          setWallet({ name: w.name, provider: w.provider, user: accts[0].toLowerCase() });
+          rememberAddr(accts[0].toLowerCase());
+        }
       } catch {}
     });
   }, []);
@@ -679,6 +689,7 @@ export default function LighterFutures() {
       const user = (await evmConnect(w.provider)).toLowerCase();
       setWallet({ name: w.name, provider: w.provider, user });
       localStorage.setItem(WALLET_KEY, w.name);
+      rememberAddr(user);
     } catch (e) {
       setMsg({ ok: false, text: plainLt(e?.message) });
     }

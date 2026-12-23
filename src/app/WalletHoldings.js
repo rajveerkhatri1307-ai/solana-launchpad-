@@ -1,8 +1,8 @@
 "use client";
 
 import { usdInr } from "./fx";
-import React, { useCallback, useEffect, useState } from "react";
-import { Wallet, RefreshCw, ArrowUpRight, ArrowDownRight, Clock } from "lucide-react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { Wallet, RefreshCw, ArrowUpRight, ArrowDownRight, Clock, Eye, EyeOff, Search, LineChart, History, Coins as CoinsIcon } from "lucide-react";
 import { UpiButton } from "./BuyWithUpi";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { useWalletModal } from "@solana/wallet-adapter-react-ui";
@@ -11,8 +11,9 @@ import TokenLogo from "./TokenLogo";
 import { savedTrades } from "./jupiterSwap";
 import { savedXTrades } from "./lifi";
 import { refLink, REF_SHARE_BPS } from "./referral";
+import { ltAccountIndex, ltAccount } from "./lighter";
 
-// My wallet: every coin the connected Solana wallet holds right now (read from Solana, both token
+// My portfolio (CoinDCX-style): every coin the connected Solana wallet holds right now (read from Solana, both token
 // programs), valued like an exchange portfolio: Jupiter's live price, else the coin's own on-chain
 // price if it was launched here (/api/curve), else DexScreener's most-liquid pool. Values in ₹ (live
 // USD/INR from open.er-api.com) and $, 24h change from the same sources, and profit/loss for coins
@@ -92,19 +93,6 @@ async function fallbackPrices(mints) {
   return out;
 }
 
-// Cost of coins bought on this site, from the visitor's saved market trades that recorded the
-// SOL/USD price at the time (average cost; sells don't change it). Older trades without it are skipped.
-function costBasis(trades) {
-  const by = {};
-  for (const t of trades) {
-    if (t.kind !== "market" || t.side !== "buy" || !(t.solUsd > 0) || !(t.got > 0) || !(t.spent > 0)) continue;
-    const b = (by[t.mint] ||= { qty: 0, usd: 0 });
-    b.qty += Number(t.got);
-    b.usd += Number(t.spent) * Number(t.solUsd);
-  }
-  return by;
-}
-
 const amt = (n) => {
   const v = Number(n);
   if (!(v > 0)) return "0";
@@ -135,6 +123,54 @@ async function tokenInfo(mints) {
   return out;
 }
 
+
+// Average-cost ledger from the visitor's own market trades on this site that saved the SOL/USD price at the
+// time (buys add coins and cost; sells take coins out at the average cost and book the difference as realized
+// P&L). Trades without a SOL price (limit orders, old trades) are left out, so a coin bought only that way has no P&L.
+function ledger(trades) {
+  const by = {};
+  const list = trades.filter((t) => t.kind === "market" && t.solUsd > 0 && t.got > 0 && t.spent > 0).sort((a, b) => (a.t || 0) - (b.t || 0));
+  for (const t of list) {
+    const b = (by[t.mint] ||= { qty: 0, cost: 0, realized: 0, buys: 0, sells: 0 });
+    if (t.side === "buy") {
+      b.qty += Number(t.got);
+      b.cost += Number(t.spent) * Number(t.solUsd);
+      b.buys++;
+    } else if (b.qty > 0) {
+      const q = Math.min(Number(t.spent), b.qty);
+      const avg = b.cost / b.qty;
+      b.realized += (Number(t.got) * Number(t.solUsd) * q) / Number(t.spent) - avg * q;
+      b.cost -= avg * q;
+      b.qty -= q;
+      b.sells++;
+    }
+  }
+  return by;
+}
+
+// EVM wallets this browser used on Trade → Futures (public addresses only)
+function futuresAddresses() {
+  const out = new Set();
+  try {
+    for (const a of JSON.parse(localStorage.getItem("pr_lt_addr_v1") || "[]")) out.add(String(a).toLowerCase());
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i) || "";
+      const m = k.match(/^pr_lt_(?:key|exaddr)_v1:(0x[0-9a-fA-F]{40})$/);
+      if (m) out.add(m[1].toLowerCase());
+    }
+  } catch {}
+  return [...out].slice(0, 3);
+}
+
+const HIDE_KEY = "pr_hide_bal_v1";
+const SORTS = [
+  { id: "value", label: "Value" },
+  { id: "pnl", label: "P&L %" },
+  { id: "change", label: "24h %" },
+  { id: "name", label: "Name" },
+];
+const SEG = ["#10b981", "#22d3ee", "#f59e0b", "#a78bfa", "#f472b6", "#64748b"];
+
 export default function WalletHoldings({ onChart }) {
   const { connection } = useConnection();
   const { publicKey } = useWallet();
@@ -146,8 +182,27 @@ export default function WalletHoldings({ onChart }) {
   const [showSmall, setShowSmall] = useState(false);
   const [trades, setTrades] = useState([]);
   const [xtrades, setXtrades] = useState([]);
-  const [fx, setFx] = useState(FX.rate);
+  const [fx, setFx] = useState(0);
   const [refCopied, setRefCopied] = useState(false);
+  const [tab, setTab] = useState("holdings");
+  const [q, setQ] = useState("");
+  const [sort, setSort] = useState("value");
+  const [hide, setHide] = useState(false);
+  const [fut, setFut] = useState(null); // { addr, acct } | { none: true }
+
+  useEffect(() => {
+    try {
+      setHide(localStorage.getItem(HIDE_KEY) === "1");
+    } catch {}
+  }, []);
+  const toggleHide = () => {
+    setHide((v) => {
+      try {
+        localStorage.setItem(HIDE_KEY, v ? "0" : "1");
+      } catch {}
+      return !v;
+    });
+  };
 
   const load = useCallback(async () => {
     if (!publicKey || !connection) return;
@@ -190,27 +245,26 @@ export default function WalletHoldings({ onChart }) {
         return Number.isFinite(v) ? v : null;
       };
       const extra = await fallbackPrices(mints.filter((m) => !(Number(info[m]?.usdPrice) > 0)));
-      setSol({ amount: solAmt, price: Number(info[SOL_MINT]?.usdPrice) || 0, value: solAmt * (Number(info[SOL_MINT]?.usdPrice) || 0), change: ch(info[SOL_MINT]) });
+      const solPx = Number(info[SOL_MINT]?.usdPrice) || 0;
+      setSol({ mint: SOL_MINT, isSol: true, symbol: "SOL", name: "Solana", icon: info[SOL_MINT]?.icon || "", amount: solAmt, price: solPx, value: solAmt * solPx, change: ch(info[SOL_MINT]) });
       setRows(
-        mints
-          .map((m) => {
-            const t = info[m] || {};
-            const x = extra[m] || {};
-            const jp = Number(t.usdPrice) || 0;
-            const price = jp > 0 ? jp : Number(x.price) || 0;
-            return {
-              mint: m,
-              amount: byMint[m],
-              symbol: t.symbol || x.symbol || m.slice(0, 4),
-              name: t.name || x.name || "",
-              icon: t.icon || x.icon || "",
-              price,
-              value: byMint[m] * price,
-              change: jp > 0 ? ch(t) : x.change ?? null,
-              onSite: !!x.onSite,
-            };
-          })
-          .sort((x, y) => y.value - x.value || y.amount - x.amount)
+        mints.map((m) => {
+          const t = info[m] || {};
+          const x = extra[m] || {};
+          const jp = Number(t.usdPrice) || 0;
+          const price = jp > 0 ? jp : Number(x.price) || 0;
+          return {
+            mint: m,
+            amount: byMint[m],
+            symbol: t.symbol || x.symbol || m.slice(0, 4),
+            name: t.name || x.name || "",
+            icon: t.icon || x.icon || "",
+            price,
+            value: byMint[m] * price,
+            change: jp > 0 ? ch(t) : x.change ?? null,
+            onSite: !!x.onSite,
+          };
+        })
       );
     } catch {
       setErr("Couldn't read your wallet right now. Try Refresh in a moment.");
@@ -220,6 +274,21 @@ export default function WalletHoldings({ onChart }) {
     setTrades(savedTrades(publicKey.toBase58()));
     setXtrades(savedXTrades());
   }, [publicKey, connection]);
+
+  // Futures (Lighter) account of the EVM wallet this browser used on Trade → Futures: read-only, public data
+  const loadFut = useCallback(async () => {
+    const addrs = futuresAddresses();
+    if (!addrs.length) return setFut({ none: true });
+    for (const addr of addrs) {
+      try {
+        const idx = await ltAccountIndex(addr);
+        if (idx == null) continue;
+        const acct = await ltAccount(idx);
+        return setFut({ addr, acct });
+      } catch {}
+    }
+    setFut({ none: true, addr: addrs[0] });
+  }, []);
 
   useEffect(() => {
     setRows(null);
@@ -236,14 +305,43 @@ export default function WalletHoldings({ onChart }) {
     };
   }, [publicKey, load]);
 
-  const open = (r) => onChart?.({ baseToken: { address: r.mint, symbol: r.symbol, name: r.name || r.symbol }, pairAddress: "", priceUsd: r.price || 0 });
+  useEffect(() => {
+    loadFut();
+    const id = setInterval(() => document.visibilityState === "visible" && loadFut(), 30000);
+    return () => clearInterval(id);
+  }, [loadFut]);
+
+  const goFutures = () => {
+    try {
+      localStorage.setItem("pr_trade_tab", "futures");
+    } catch {}
+    window.dispatchEvent(new CustomEvent("pr:goto", { detail: "trade" }));
+  };
+  const open = (r, side) => onChart?.({ baseToken: { address: r.mint, symbol: r.symbol, name: r.name || r.symbol }, pairAddress: "", priceUsd: r.price || 0, ...(side ? { tradeSide: side } : {}) });
+
+  // ---- figures (all from the wallet's real balances, live prices and the visitor's own saved trades) ----
+  const book = useMemo(() => ledger(trades), [trades]);
+  const all = useMemo(() => {
+    return [...(sol ? [sol] : []), ...(rows || [])].map((row) => {
+      const r = { ...row, avg: null, invested: null, upnl: null, upnlPct: null };
+      const b = book[r.mint];
+      if (b && b.qty > 0 && r.price > 0 && !r.isSol) {
+        const qty = Math.min(r.amount, b.qty);
+        r.avg = b.cost / b.qty;
+        r.invested = qty * r.avg;
+        r.upnl = qty * r.price - r.invested;
+        r.upnlPct = r.invested > 0 ? (r.upnl / r.invested) * 100 : null;
+      }
+      return r;
+    });
+  }, [rows, sol, book]);
 
   if (!publicKey) {
     return (
       <div className="bg-[#08130e] border border-emerald-900/60 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h2 className="font-black text-sm text-white flex items-center gap-2"><Wallet className="w-4 h-4 text-emerald-400" /> My wallet</h2>
-          <p className="text-[11px] text-emerald-200/70 mt-0.5">Connect your wallet to see every coin you hold and the trades you made here.</p>
+          <h2 className="font-black text-sm text-white flex items-center gap-2"><Wallet className="w-4 h-4 text-emerald-400" /> My portfolio</h2>
+          <p className="text-[11px] text-emerald-200/70 mt-0.5">Connect your wallet to see your coins, their value in ₹, profit and loss, and your trades.</p>
         </div>
         <button type="button" onClick={() => setVisible(true)} className="shrink-0 bg-emerald-500 hover:bg-emerald-400 text-black font-black text-xs px-4 py-2.5 rounded-xl">
           Connect wallet
@@ -252,148 +350,367 @@ export default function WalletHoldings({ onChart }) {
     );
   }
 
-  const list = rows || [];
-  const big = list.filter((r) => r.value >= 0.01);
-  const small = list.filter((r) => r.value < 0.01);
-  const shown = showSmall ? list : big;
-  const total = (sol?.value || 0) + list.reduce((s, r) => s + (r.value || 0), 0);
-  // 24h change of the whole wallet, from the coins whose source gives a 24h figure
+  const acct = fut?.acct || null;
+  const futValue = acct ? acct.value : 0;
+  const futUpnl = acct ? acct.positions.reduce((s, p) => s + p.upnl, 0) : 0;
+  const spotValue = all.reduce((s, r) => s + (r.value || 0), 0);
+  const total = spotValue + futValue;
+  // Today's change of the coins whose source gives a 24h figure
   let now24 = 0;
   let then24 = 0;
-  for (const r of [...(sol ? [sol] : []), ...list]) {
+  for (const r of all) {
     if (!(r.value > 0) || !Number.isFinite(r.change) || r.change <= -100) continue;
     now24 += r.value;
     then24 += r.value / (1 + r.change / 100);
   }
-  const ch24 = then24 > 0 ? now24 - then24 : null;
-  const ch24p = then24 > 0 ? (ch24 / then24) * 100 : null;
-  // Profit / loss on coins bought here (average cost x coins still held, capped at the amount bought)
-  const basis = costBasis(trades);
-  let inv = 0;
-  let cur = 0;
-  for (const r of list) {
-    const b = basis[r.mint];
-    if (!b || !(r.price > 0)) continue;
-    const q = Math.min(r.amount, b.qty);
-    r.avgCost = b.usd / b.qty;
-    r.pnlPct = (r.price / r.avgCost - 1) * 100;
-    inv += q * r.avgCost;
-    cur += q * r.price;
+  const day = then24 > 0 ? now24 - then24 : null;
+  const dayPct = then24 > 0 ? (day / then24) * 100 : null;
+  const invested = all.reduce((s, r) => s + (r.invested || 0), 0);
+  const upnl = all.reduce((s, r) => s + (r.upnl || 0), 0);
+  const realized = Object.values(book).reduce((s, b) => s + b.realized, 0);
+  const hasPnl = invested > 0 || realized !== 0;
+
+  const money = (v) => (hide ? (fx > 0 ? "₹ ••••" : "$ ••••") : fx > 0 ? inr(v * fx) : usd(v));
+  const dollars = (v) => (hide ? "••••" : usd(v));
+  const signed = (v) => (hide ? "••••" : (v >= 0 ? "+" : "−") + (fx > 0 ? inr(Math.abs(v) * fx) : usd(Math.abs(v))).replace("<", ""));
+
+  // Allocation: the five biggest holdings, everything else, and the Futures account
+  const segs = [];
+  if (total > 0) {
+    const byVal = all.filter((r) => r.value > 0).sort((a, b) => b.value - a.value);
+    byVal.slice(0, 5).forEach((r, i) => segs.push({ label: r.symbol, v: r.value, c: SEG[i] }));
+    const rest = byVal.slice(5).reduce((s, r) => s + r.value, 0);
+    if (rest > 0) segs.push({ label: "Others", v: rest, c: SEG[5] });
+    if (futValue > 0) segs.push({ label: "Futures", v: futValue, c: "#ef4444" });
   }
-  const money = (v) => (fx > 0 ? inr(v * fx) : usd(v));
-  const signed = (v) => (v >= 0 ? "+" : "−") + money(Math.abs(v)).replace("<", "");
+
+  const needle = q.trim().toLowerCase();
+  const tiny = (r) => !r.isSol && !(r.value >= 0.01);
+  const smallCount = all.filter(tiny).length;
+  const shown = all
+    .filter((r) => (showSmall || !tiny(r) || needle) && (!needle || r.symbol.toLowerCase().includes(needle) || r.name.toLowerCase().includes(needle) || r.mint.toLowerCase() === needle))
+    .sort((a, b) =>
+      sort === "name" ? a.symbol.localeCompare(b.symbol)
+      : sort === "pnl" ? (b.upnlPct ?? -1e9) - (a.upnlPct ?? -1e9)
+      : sort === "change" ? (b.change ?? -1e9) - (a.change ?? -1e9)
+      : b.value - a.value || b.amount - a.amount
+    );
+  const history = [
+    ...trades.map((t) => ({ ...t, src: "spot", at: t.t || 0 })),
+    ...xtrades.map((t) => ({ ...t, src: "x", at: t.t || t.at || 0 })),
+  ].sort((a, b) => b.at - a.at);
+
+  const Stat = ({ label, value, sub, cls = "text-white" }) => (
+    <div className="bg-black/30 border border-emerald-900/50 rounded-xl px-3 py-2 min-w-0">
+      <p className="text-[10px] font-bold text-emerald-200/55 truncate">{label}</p>
+      <p className={`font-black text-sm leading-tight truncate ${cls}`}>{value}</p>
+      {sub != null && <p className="text-[10px] text-emerald-200/50 truncate">{sub}</p>}
+    </div>
+  );
+  const TabBtn = ({ id, icon: Icon, children }) => (
+    <button type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={`flex-1 sm:flex-none flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3.5 py-2 rounded-lg text-[11px] sm:text-xs font-black whitespace-nowrap ${tab === id ? "bg-emerald-500 text-black" : "text-emerald-200/70 hover:text-white"}`}>
+      <Icon className="w-3.5 h-3.5" /> {children}
+    </button>
+  );
 
   return (
-    <div className="bg-[#08130e] border border-emerald-900/60 rounded-2xl p-4 space-y-3">
+    <div className="bg-[#08130e] border border-emerald-900/60 rounded-2xl p-3 sm:p-4 space-y-3">
+      {/* header */}
       <div className="flex items-center justify-between gap-2">
-        <div>
-          <h2 className="font-black text-sm text-white flex items-center gap-2"><Wallet className="w-4 h-4 text-emerald-400" /> My wallet</h2>
-          <p className="text-[11px] text-emerald-200/70 mt-0.5">
-            Coins in {publicKey.toBase58().slice(0, 4)}…{publicKey.toBase58().slice(-4)}, read live from Solana. Coins you buy here land in this wallet.
+        <div className="min-w-0">
+          <h2 className="font-black text-sm text-white flex items-center gap-2"><Wallet className="w-4 h-4 text-emerald-400" /> My portfolio</h2>
+          <p className="text-[11px] text-emerald-200/60 mt-0.5 truncate">
+            Wallet {publicKey.toBase58().slice(0, 4)}…{publicKey.toBase58().slice(-4)} · live from Solana{acct ? " and Lighter" : ""}
           </p>
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
           <UpiButton compact label="Add ₹ with UPI" />
-          <button type="button" onClick={load} disabled={loading} title="Refresh" className="p-2 rounded-xl bg-[#040a07] border border-emerald-800/70 text-emerald-300 shrink-0">
+          <button type="button" onClick={toggleHide} title={hide ? "Show amounts" : "Hide amounts"} aria-label={hide ? "Show amounts" : "Hide amounts"} className="p-2 rounded-xl bg-[#040a07] border border-emerald-800/70 text-emerald-300">
+            {hide ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+          </button>
+          <button type="button" onClick={() => { load(); loadFut(); }} disabled={loading} title="Refresh" aria-label="Refresh" className="p-2 rounded-xl bg-[#040a07] border border-emerald-800/70 text-emerald-300">
             <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
           </button>
         </div>
       </div>
 
-      <div className="rounded-xl bg-gradient-to-br from-emerald-500/15 to-black/40 border border-emerald-800/60 p-3.5">
-        <p className="text-[10px] font-bold text-emerald-200/70">Portfolio value</p>
-        <p className="font-black text-white text-2xl leading-tight">{rows ? money(total) : "…"}</p>
-        {rows && fx > 0 && <p className="text-[11px] text-emerald-200/60">{usd(total)} · $1 = ₹{fx.toFixed(2)}</p>}
-        {rows && (ch24 != null || inv > 0) && (
-          <div className="mt-2 grid grid-cols-2 gap-2 text-[11px]">
-            {ch24 != null && (
-              <div className="bg-black/30 rounded-lg px-2.5 py-1.5">
-                <p className="text-emerald-200/60">24h change</p>
-                <p className={`font-black ${tone(ch24p)}`}>{signed(ch24)} ({pct(ch24p)})</p>
-              </div>
-            )}
-            {inv > 0 && (
-              <div className="bg-black/30 rounded-lg px-2.5 py-1.5">
-                <p className="text-emerald-200/60">Bought here: invested {money(inv)}</p>
-                <p className={`font-black ${tone(cur - inv)}`}>P&amp;L {signed(cur - inv)} ({pct((cur / inv - 1) * 100)})</p>
-              </div>
-            )}
+      {/* summary card */}
+      <div className="rounded-2xl bg-gradient-to-br from-emerald-500/20 via-emerald-950/30 to-black/40 border border-emerald-700/50 p-3.5 sm:p-4">
+        <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-1">
+          <div>
+            <p className="text-[11px] font-bold text-emerald-200/70">Total portfolio value</p>
+            <p className="font-black text-white text-3xl leading-tight tracking-tight">{rows ? money(total) : "…"}</p>
+            {rows && fx > 0 && <p className="text-[11px] text-emerald-200/60">{dollars(total)} · $1 = ₹{fx.toFixed(2)}</p>}
+          </div>
+          {rows && day != null && (
+            <span className={`px-2.5 py-1 rounded-lg text-xs font-black ${day >= 0 ? "bg-emerald-500/15 text-emerald-300" : "bg-red-500/15 text-red-300"}`}>
+              Today {signed(day)} ({pct(dayPct)})
+            </span>
+          )}
+        </div>
+        {rows && (
+          <div className="mt-3 grid grid-cols-2 lg:grid-cols-4 gap-2">
+            <Stat label="Invested (bought here)" value={invested > 0 ? money(invested) : "—"} sub={invested > 0 ? `Now ${money(invested + upnl)}` : "Buy on any coin page"} />
+            <Stat label="Unrealised P&L" value={invested > 0 ? signed(upnl) : "—"} sub={invested > 0 ? pct((upnl / invested) * 100) : "On coins you still hold"} cls={invested > 0 ? tone(upnl) : "text-white"} />
+            <Stat label="Realised P&L" value={realized !== 0 ? signed(realized) : "—"} sub="From coins you sold here" cls={realized !== 0 ? tone(realized) : "text-white"} />
+            <Stat label="Futures account" value={acct ? money(futValue) : "—"} sub={acct ? `P&L ${signed(futUpnl)}` : "Trade → Futures"} cls="text-white" />
           </div>
         )}
+        {segs.length > 0 && !hide && (
+          <div className="mt-3">
+            <div className="flex h-2 rounded-full overflow-hidden bg-black/40">
+              {segs.map((s) => <span key={s.label} title={`${s.label} ${((s.v / total) * 100).toFixed(1)}%`} style={{ width: `${(s.v / total) * 100}%`, background: s.c }} />)}
+            </div>
+            <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1">
+              {segs.map((s) => (
+                <span key={s.label} className="flex items-center gap-1 text-[10px] text-emerald-100/70">
+                  <span className="w-2 h-2 rounded-full" style={{ background: s.c }} /> {s.label} {((s.v / total) * 100).toFixed(1)}%
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+        {rows && !hasPnl && <p className="mt-2 text-[10px] text-emerald-200/50">P&L is worked out from trades you make in CreateCrypto's Buy/Sell box (average buy price). Coins you got elsewhere show their value only.</p>}
       </div>
 
       {err && <p className="text-[11px] text-amber-200">{err}</p>}
 
-      <div className="divide-y divide-emerald-900/50">
-        {sol && (
-          <div className="flex items-center gap-2.5 py-2">
-            <TokenLogo mint={SOL_MINT} symbol="SOL" sizeClass="w-8 h-8 rounded-full text-xs" />
-            <div className="min-w-0 flex-1">
-              <p className="font-black text-white text-xs">SOL</p>
-              <p className="text-[10px] text-emerald-200/60">Solana</p>
-            </div>
-            <div className="text-right">
-              <p className="font-black text-white text-xs">{money(sol.value)}</p>
-              <p className="text-[10px] text-emerald-200/60">
-                {amt(sol.amount)} SOL{fx > 0 ? ` · ${usd(sol.value)}` : ""} · <span className={tone(sol.change)}>{pct(sol.change)}</span>
-              </p>
+      {/* tabs */}
+      <div role="tablist" className="flex gap-1 p-1 bg-black/30 border border-emerald-900/50 rounded-xl">
+        <TabBtn id="holdings" icon={CoinsIcon}>Holdings{rows ? ` (${all.filter((r) => !tiny(r)).length})` : ""}</TabBtn>
+        <TabBtn id="futures" icon={LineChart}>Futures{acct?.positions?.length ? ` (${acct.positions.length})` : ""}</TabBtn>
+        <TabBtn id="history" icon={History}>History</TabBtn>
+      </div>
+
+      {tab === "holdings" && (
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="flex-1 min-w-[150px] flex items-center gap-1.5 bg-black/30 border border-emerald-900/60 rounded-lg px-2.5 py-1.5">
+              <Search className="w-3.5 h-3.5 text-emerald-200/50" />
+              <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search your coins" aria-label="Search your coins" className="bg-transparent outline-none text-xs text-white w-full placeholder:text-emerald-200/40" />
+            </label>
+            <div className="flex items-center gap-1 text-[11px]">
+              <span className="text-emerald-200/50 font-bold">Sort</span>
+              {SORTS.map((s) => (
+                <button key={s.id} type="button" onClick={() => setSort(s.id)} className={`px-2 py-1 rounded-md font-black ${sort === s.id ? "bg-white text-black" : "text-emerald-200/60 hover:text-white"}`}>{s.label}</button>
+              ))}
             </div>
           </div>
-        )}
-        {shown.map((r) => (
-          <button key={r.mint} type="button" onClick={() => open(r)} className="w-full flex items-center gap-2.5 py-2 text-left hover:bg-emerald-950/30 rounded-lg">
-            <TokenLogo src={r.icon} mint={r.mint} symbol={r.symbol} sizeClass="w-8 h-8 rounded-full text-xs" />
-            <div className="min-w-0 flex-1">
-              <p className="font-black text-white text-xs truncate">
-                {r.symbol}
-                {r.onSite && <span className="ml-1.5 text-[9px] font-black text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded px-1 py-px align-middle">Launched here</span>}
-              </p>
-              <p className="text-[10px] text-emerald-200/60 truncate">
-                {amt(r.amount)} {r.symbol}
-                {r.price > 0 ? ` · ${each(r.price)} each` : ""}
-              </p>
-            </div>
-            <div className="text-right shrink-0">
-              <p className="font-black text-white text-xs">{r.price > 0 ? money(r.value) : "No price yet"}</p>
-              {r.price > 0 && (
-                <p className="text-[10px]">
-                  <span className={tone(r.change)}>{pct(r.change)}</span>
-                  {Number.isFinite(r.pnlPct) && <span className={`ml-1.5 ${tone(r.pnlPct)}`}>P&amp;L {pct(r.pnlPct)}</span>}
-                </p>
-              )}
-            </div>
-          </button>
-        ))}
-        {rows && list.length === 0 && <p className="py-3 text-[11px] text-emerald-200/60">No coins in this wallet yet. Coins you buy on any coin page appear here.</p>}
-        {!rows && !err && <p className="py-3 text-[11px] text-emerald-200/60">Reading your wallet…</p>}
-      </div>
-      {small.length > 0 && (
-        <button type="button" onClick={() => setShowSmall((v) => !v)} className="text-[11px] font-bold text-emerald-300">
-          {showSmall ? "Hide small balances" : `Show ${small.length} small balance${small.length > 1 ? "s" : ""} (under $0.01)`}
-        </button>
+
+          {/* wide screens: exchange-style table */}
+          <div className="hidden md:block overflow-x-auto">
+            <table className="w-full text-[12px]">
+              <thead>
+                <tr className="text-[10.5px] text-emerald-200/50 text-left">
+                  <th className="py-1.5 px-2 font-bold">Asset</th>
+                  <th className="py-1.5 px-2 font-bold text-right">Holdings</th>
+                  <th className="py-1.5 px-2 font-bold text-right">Price · 24h</th>
+                  <th className="py-1.5 px-2 font-bold text-right">Avg buy</th>
+                  <th className="py-1.5 px-2 font-bold text-right">Invested</th>
+                  <th className="py-1.5 px-2 font-bold text-right">Current value</th>
+                  <th className="py-1.5 px-2 font-bold text-right">P&amp;L</th>
+                  <th className="py-1.5 px-2 font-bold text-right">Trade</th>
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((r) => (
+                  <tr key={r.mint} className="border-t border-emerald-900/40 hover:bg-emerald-950/30">
+                    <td className="py-2 px-2">
+                      <button type="button" onClick={() => !r.isSol && open(r)} className="flex items-center gap-2 text-left min-w-0">
+                        <TokenLogo src={r.icon} mint={r.mint} symbol={r.symbol} sizeClass="w-8 h-8 rounded-full text-xs" />
+                        <span className="min-w-0">
+                          <span className="block font-black text-white truncate max-w-[160px]">
+                            {r.symbol}
+                            {r.onSite && <span className="ml-1.5 text-[9px] font-black text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded px-1 py-px align-middle">Launched here</span>}
+                          </span>
+                          <span className="block text-[10.5px] text-emerald-200/50 truncate max-w-[160px]">{r.name}</span>
+                        </span>
+                      </button>
+                    </td>
+                    <td className="py-2 px-2 text-right">
+                      <p className="font-black text-white">{hide ? "••••" : amt(r.amount)}</p>
+                      <p className="text-[10.5px] text-emerald-200/50">{r.symbol}</p>
+                    </td>
+                    <td className="py-2 px-2 text-right">
+                      <p className="font-mono text-white">{each(r.price)}</p>
+                      <p className={`text-[10.5px] font-bold ${tone(r.change)}`}>{pct(r.change)}</p>
+                    </td>
+                    <td className="py-2 px-2 text-right font-mono text-emerald-100/80">{r.avg != null ? each(r.avg) : "—"}</td>
+                    <td className="py-2 px-2 text-right text-emerald-100/80">{r.invested != null ? money(r.invested) : "—"}</td>
+                    <td className="py-2 px-2 text-right">
+                      <p className="font-black text-white">{r.price > 0 ? money(r.value) : "No price yet"}</p>
+                      {fx > 0 && r.price > 0 && <p className="text-[10.5px] text-emerald-200/50">{dollars(r.value)}</p>}
+                    </td>
+                    <td className="py-2 px-2 text-right">
+                      {r.upnl != null ? (
+                        <>
+                          <p className={`font-black ${tone(r.upnl)}`}>{signed(r.upnl)}</p>
+                          <p className={`text-[10.5px] font-bold ${tone(r.upnlPct)}`}>{pct(r.upnlPct)}</p>
+                        </>
+                      ) : (
+                        <span className="text-emerald-200/40">—</span>
+                      )}
+                    </td>
+                    <td className="py-2 px-2 text-right whitespace-nowrap">
+                      {!r.isSol && (
+                        <>
+                          <button type="button" onClick={() => open(r, "buy")} className="px-2.5 py-1 rounded-md text-[11px] font-black text-white mr-1" style={{ background: "#16c784" }}>Buy</button>
+                          <button type="button" onClick={() => open(r, "sell")} className="px-2.5 py-1 rounded-md text-[11px] font-black text-white" style={{ background: "#ea3943" }}>Sell</button>
+                        </>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {/* phones: one card per coin */}
+          <div className="md:hidden space-y-1.5">
+            {shown.map((r) => (
+              <div key={r.mint} className="rounded-xl bg-black/25 border border-emerald-900/50 p-2.5">
+                <div className="flex items-center gap-2.5">
+                  <button type="button" onClick={() => !r.isSol && open(r)} className="flex items-center gap-2 min-w-0 flex-1 text-left">
+                    <TokenLogo src={r.icon} mint={r.mint} symbol={r.symbol} sizeClass="w-9 h-9 rounded-full text-xs" />
+                    <span className="min-w-0">
+                      <span className="block font-black text-white text-[13px] truncate">
+                        {r.symbol}
+                        {r.onSite && <span className="ml-1 text-[9px] font-black text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded px-1 py-px align-middle">Launched here</span>}
+                      </span>
+                      <span className="block text-[10.5px] text-emerald-200/55 truncate">{hide ? "••••" : amt(r.amount)} {r.symbol} · {each(r.price)}</span>
+                    </span>
+                  </button>
+                  <div className="text-right shrink-0">
+                    <p className="font-black text-white text-[13px]">{r.price > 0 ? money(r.value) : "No price yet"}</p>
+                    <p className={`text-[10.5px] font-bold ${tone(r.change)}`}>24h {pct(r.change)}</p>
+                  </div>
+                </div>
+                {r.invested != null && (
+                  <div className="mt-2 grid grid-cols-3 gap-1.5 text-[10.5px]">
+                    <div><p className="text-emerald-200/45">Avg buy</p><p className="font-mono text-white">{r.avg != null ? each(r.avg) : "—"}</p></div>
+                    <div><p className="text-emerald-200/45">Invested</p><p className="text-white">{r.invested != null ? money(r.invested) : "—"}</p></div>
+                    <div className="text-right"><p className="text-emerald-200/45">P&amp;L</p><p className={`font-black ${r.upnl != null ? tone(r.upnl) : "text-emerald-200/40"}`}>{r.upnl != null ? `${signed(r.upnl)} (${pct(r.upnlPct)})` : "—"}</p></div>
+                  </div>
+                )}
+                {!r.isSol && (
+                  <div className="mt-2 grid grid-cols-2 gap-1.5">
+                    <button type="button" onClick={() => open(r, "buy")} className="py-1.5 rounded-lg text-[12px] font-black text-white" style={{ background: "#16c784" }}>Buy</button>
+                    <button type="button" onClick={() => open(r, "sell")} className="py-1.5 rounded-lg text-[12px] font-black text-white" style={{ background: "#ea3943" }}>Sell</button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+
+          {rows && shown.length === 0 && <p className="py-3 text-[11px] text-emerald-200/60">{needle ? "No coin in your wallet matches that." : "No coins in this wallet yet. Coins you buy on any coin page appear here."}</p>}
+          {!rows && !err && <p className="py-3 text-[11px] text-emerald-200/60">Reading your wallet…</p>}
+          {smallCount > 0 && !needle && (
+            <button type="button" onClick={() => setShowSmall((v) => !v)} className="text-[11px] font-bold text-emerald-300">
+              {showSmall ? "Hide small balances" : `Show ${smallCount} small balance${smallCount > 1 ? "s" : ""} (under $0.01)`}
+            </button>
+          )}
+        </div>
       )}
 
-      {/* Refer & earn: links carry this wallet; referred trades pay it part of the site fee */}
+      {tab === "futures" && (
+        <div className="space-y-2">
+          {!fut && <p className="py-3 text-[11px] text-emerald-200/60">Reading your Futures account…</p>}
+          {fut?.none && (
+            <div className="rounded-xl bg-black/25 border border-emerald-900/50 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <p className="text-[11px] text-emerald-200/70">
+                {fut.addr ? "That wallet has no Futures account yet: the first deposit opens one." : "Open Trade → Futures and connect your Ethereum wallet once: your Futures balance and positions then show here too."}
+                {" "}0% brokerage, up to 50x.
+              </p>
+              <button type="button" onClick={goFutures} className="shrink-0 px-3 py-1.5 rounded-lg bg-emerald-500 text-black font-black text-[11px]">Open Futures</button>
+            </div>
+          )}
+          {acct && (
+            <>
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
+                <Stat label="Account value" value={money(acct.value)} sub={dollars(acct.value)} />
+                <Stat label="Available" value={money(acct.available)} sub="Free to trade or withdraw" />
+                <Stat label="Unrealised P&L" value={signed(futUpnl)} sub={`${acct.positions.length} open position${acct.positions.length === 1 ? "" : "s"}`} cls={tone(futUpnl)} />
+                <Stat label="Open orders" value={String(acct.openOrders)} sub={`${fut.addr.slice(0, 6)}…${fut.addr.slice(-4)}`} />
+              </div>
+              {acct.positions.length > 0 ? (
+                <div className="space-y-1.5">
+                  {acct.positions.map((p) => (
+                    <div key={p.marketId} className="rounded-xl bg-black/25 border border-emerald-900/50 p-2.5 grid grid-cols-2 sm:grid-cols-6 gap-1.5 text-[11px] items-center">
+                      <p className="col-span-2 sm:col-span-1 font-black text-white text-[13px]">
+                        <span className={`mr-1.5 px-1.5 py-px rounded text-[10px] ${p.isLong ? "bg-emerald-500/20 text-emerald-300" : "bg-red-500/20 text-red-300"}`}>{p.isLong ? "Long" : "Short"}</span>
+                        {p.sym}{p.lev ? <span className="ml-1 text-[10px] text-emerald-200/50">{p.lev}x</span> : null}
+                      </p>
+                      <div><p className="text-emerald-200/45">Size</p><p className="font-mono text-white">{hide ? "••••" : Math.abs(p.size)}</p></div>
+                      <div><p className="text-emerald-200/45">Entry</p><p className="font-mono text-white">{each(p.entry)}</p></div>
+                      <div><p className="text-emerald-200/45">Value</p><p className="text-white">{money(p.value)}</p></div>
+                      <div><p className="text-emerald-200/45">Liq. price</p><p className="font-mono text-amber-200">{p.liq > 0 ? each(p.liq) : "—"}</p></div>
+                      <div className="text-right"><p className="text-emerald-200/45">P&amp;L</p><p className={`font-black ${tone(p.upnl)}`}>{signed(p.upnl)}</p></div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-[11px] text-emerald-200/60">No open positions.</p>
+              )}
+              <button type="button" onClick={goFutures} className="px-3 py-1.5 rounded-lg bg-emerald-500 text-black font-black text-[11px]">Open Futures</button>
+            </>
+          )}
+        </div>
+      )}
+
+      {tab === "history" && (
+        <div className="space-y-1">
+          {history.length === 0 && <p className="py-3 text-[11px] text-emerald-200/60">No trades made on CreateCrypto from this browser yet.</p>}
+          {history.slice(0, 100).map((t) => {
+            if (t.src === "x")
+              return (
+                <div key={`x${t.id}`} className="flex items-center justify-between gap-2 text-[11px] bg-black/30 rounded-lg px-2.5 py-2">
+                  <span className="text-white truncate">{t.text}</span>
+                  <span className={`shrink-0 font-black ${t.status === "DONE" ? "text-emerald-300" : t.status === "FAILED" ? "text-red-300" : "text-amber-200"}`}>
+                    {t.status === "DONE" ? "Arrived" : t.status === "FAILED" ? "Refund/failed" : <span className="inline-flex items-center gap-1"><Clock className="w-3 h-3" /> On its way</span>}
+                  </span>
+                </div>
+              );
+            const buy = t.side === "buy";
+            const coins = buy ? Number(t.got) : Number(t.spent);
+            const solAmt = buy ? Number(t.spent) : Number(t.got);
+            const per = t.solUsd > 0 && coins > 0 ? (solAmt * t.solUsd) / coins : null;
+            return (
+              <div key={t.signature || t.t} className="flex items-center gap-2.5 text-[11px] bg-black/30 rounded-lg px-2.5 py-2">
+                {buy ? <ArrowDownRight className="w-4 h-4 text-emerald-400 shrink-0" /> : <ArrowUpRight className="w-4 h-4 text-red-400 shrink-0" />}
+                <div className="min-w-0 flex-1">
+                  <p className="text-white font-bold truncate">
+                    {t.kind === "limit" ? "Limit " : ""}{buy ? "Bought" : "Sold"} {hide ? "••••" : amt(coins)} {t.symbol}
+                  </p>
+                  <p className="text-emerald-200/50 truncate">
+                    {t.t ? new Date(t.t).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : ""}
+                    {per != null ? ` · ${each(per)} each` : ""}
+                  </p>
+                </div>
+                <div className="text-right shrink-0">
+                  <p className={`font-black ${buy ? "text-red-300" : "text-emerald-300"}`}>{buy ? "−" : "+"}{hide ? "••••" : amt(solAmt)} SOL</p>
+                  {t.solUsd > 0 && <p className="text-emerald-200/50">{money(solAmt * t.solUsd)}</p>}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Invite friends: links carry this wallet */}
       {(() => {
         const link = refLink(publicKey.toBase58());
         const msg = encodeURIComponent(`Launch and trade Solana coins on CreateCrypto: ${link}`);
         return (
-          <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 p-3">
-            {REF_SHARE_BPS > 0 ? (
-              <>
-                <p className="font-black text-amber-200 text-xs">Refer & earn {(REF_SHARE_BPS / 100).toFixed(2)}% of their trades</p>
-                <p className="text-[10px] text-amber-100/70 mt-0.5">
-                  Share your link. For 30 days after someone opens it, {(REF_SHARE_BPS / 100).toFixed(2)}% of every trade they make in CreateCrypto's Buy/Sell box is sent
-                  straight to this wallet, inside their trade. Nothing to claim.
-                </p>
-              </>
-            ) : (
-              <>
-                <p className="font-black text-amber-200 text-xs">Invite friends</p>
-                <p className="text-[10px] text-amber-100/70 mt-0.5">Share CreateCrypto with your link: 0% brokerage on spot and futures, coin launches from your own wallet.</p>
-              </>
-            )}
-            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+          <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 p-3 flex flex-col sm:flex-row sm:items-center gap-2">
+            <div className="min-w-0 flex-1">
+              <p className="font-black text-amber-200 text-xs">{REF_SHARE_BPS > 0 ? `Refer & earn ${(REF_SHARE_BPS / 100).toFixed(2)}% of their trades` : "Invite friends"}</p>
+              <p className="text-[10px] text-amber-100/70 mt-0.5">
+                {REF_SHARE_BPS > 0
+                  ? `For 30 days after someone opens your link, ${(REF_SHARE_BPS / 100).toFixed(2)}% of every trade they make in the Buy/Sell box is sent straight to this wallet.`
+                  : "Share CreateCrypto with your link: 0% brokerage on spot and futures, coin launches from your own wallet."}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 onClick={() => {
@@ -407,39 +724,10 @@ export default function WalletHoldings({ onChart }) {
               </button>
               <a href={`https://wa.me/?text=${msg}`} target="_blank" rel="noreferrer" className="px-2.5 py-1.5 rounded-lg bg-[#25D366] text-black font-black text-[11px]">WhatsApp</a>
               <a href={`https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent("Launch and trade Solana coins on CreateCrypto")}`} target="_blank" rel="noreferrer" className="px-2.5 py-1.5 rounded-lg bg-[#229ED9] text-white font-black text-[11px]">Telegram</a>
-              <span className="text-[10px] text-amber-100/50 font-mono truncate max-w-full">{link}</span>
             </div>
           </div>
         );
       })()}
-
-      {(trades.length > 0 || xtrades.length > 0) && (
-        <div className="pt-1">
-          <p className="text-[10px] font-black text-emerald-200/60 mb-1">My trades on CreateCrypto</p>
-          <div className="space-y-1 max-h-56 overflow-y-auto">
-            {trades.slice(0, 20).map((t) => (
-              <div key={t.signature || t.t} className="flex items-center justify-between gap-2 text-[11px] bg-black/30 rounded-md px-2 py-1.5">
-                <span className="flex items-center gap-1.5 min-w-0">
-                  {t.side === "buy" ? <ArrowDownRight className="w-3.5 h-3.5 text-emerald-400 shrink-0" /> : <ArrowUpRight className="w-3.5 h-3.5 text-red-400 shrink-0" />}
-                  <span className="text-white truncate">
-                    {t.kind === "limit" ? "Limit " : ""}
-                    {t.side === "buy" ? `Bought ${amt(t.got)} ${t.symbol} for ${amt(t.spent)} SOL` : `Sold ${amt(t.spent)} ${t.symbol} for ${amt(t.got)} SOL`}
-                  </span>
-                </span>
-                <span className="text-emerald-200/50 shrink-0">{t.t ? new Date(t.t).toLocaleDateString() : ""}</span>
-              </div>
-            ))}
-            {xtrades.slice(0, 20).map((t) => (
-              <div key={t.id} className="flex items-center justify-between gap-2 text-[11px] bg-black/30 rounded-md px-2 py-1.5">
-                <span className="text-white truncate">{t.text}</span>
-                <span className={`shrink-0 font-black ${t.status === "DONE" ? "text-emerald-300" : t.status === "FAILED" ? "text-red-300" : "text-amber-200"}`}>
-                  {t.status === "DONE" ? "Arrived" : t.status === "FAILED" ? "Refund/failed" : <span className="inline-flex items-center gap-1"><Clock className="w-3 h-3" /> On its way</span>}
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
     </div>
   );
 }

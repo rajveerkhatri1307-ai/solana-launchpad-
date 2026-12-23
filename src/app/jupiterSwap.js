@@ -335,7 +335,7 @@ export function savedTrades(wallet) {
 }
 export function saveTrade(wallet, t) {
   try {
-    const list = [t, ...savedTrades(wallet)].slice(0, 50);
+    const list = [t, ...savedTrades(wallet)].slice(0, 300);
     localStorage.setItem(KEY(wallet), JSON.stringify(list));
   } catch {}
 }

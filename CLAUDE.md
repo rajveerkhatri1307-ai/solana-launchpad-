@@ -411,7 +411,11 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   ERC-20 approvals (an approval left open by a trade that didn't go through is remembered in `pr_xapprovals_v1`, re-checked on-chain
   on load and offered for cancelling: approve 0), delivery tracked by `/v1/status` (`pr_xtrades_v1`). LI.FI takes 0.25%; a site fee needs
   `NEXT_PUBLIC_LIFI_INTEGRATOR` + `NEXT_PUBLIC_LIFI_FEE` (integrator registered on portal.li.fi with a fee wallet).
-- My Coins starts with My wallet (`WalletHoldings.js`): every token the connected Solana wallet holds (`/api/wallet-tokens?owner=`, read
+- My Coins starts with My portfolio (`WalletHoldings.js`, CoinDCX-style: total value in ₹/$ with today's change, Invested / Unrealised P&L / Realised P&L /
+  Futures account cards, an allocation bar, tabs Holdings (search, sort by value/P&L/24h/name, table on md+ with Asset, Holdings, Price·24h, Avg buy,
+  Invested, Current value, P&L, Buy/Sell; cards on phones), Futures (the Lighter account of the EVM wallet this browser used on Trade → Futures:
+  `pr_lt_addr_v1`, read-only public data) and History; eye button hides amounts (`pr_hide_bal_v1`); P&L = average-cost `ledger` of the visitor's own
+  market trades that saved `solUsd` (sells book realised P&L; `saveTrade` keeps 300): every token the connected Solana wallet holds (`/api/wallet-tokens?owner=`, read
   through `withRpc`, both token programs, cached 10 s; the browser's connection is the backup), priced by Jupiter `tokens/v2/search`
   (max 400 coins; coins Jupiter can't price yet: a coin launched here from `/api/curve` × SOL/USD, else DexScreener's most-liquid pool), plus the trades made on this site (`pr_trades_v1:<wallet>`, `pr_xtrades_v1`). Coins sold to zero aren't listed.
   Shown like an exchange portfolio: total in ₹ (live USD/INR from open.er-api.com; no rate → $ only) and $, 24h change (Jupiter `stats24h.priceChange` / DexScreener h24), per-coin value and %, and P&L on coins bought here
