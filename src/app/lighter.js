@@ -717,6 +717,45 @@ export async function withdraw(l1, amount) {
   return signSend(c, (nonce) => c.w.SignWithdraw(LT_USDC, 0, toInt(amount, 6, "floor"), 0, nonce, c.ki, c.ai));
 }
 
+// Fast withdrawal (Lighter's liquidity pool; USDC only, min 4): a transfer to the pool account with the destination address in the memo,
+// signed by the trading key AND the wallet (personal_sign, free). Pays out on Ethereum in minutes instead of ~27. As withdraw_fast.py in lighter-python.
+export const MIN_FAST_WITHDRAW = 4;
+export async function fastWithdrawInfo(l1) {
+  const c = await ltClient(l1);
+  if (!c) throw new Error("Enable trading first.");
+  const h = { headers: { Authorization: await authToken(l1) } };
+  const info = await getJson(`/api/v1/fastwithdraw/info?account_index=${c.ai}`, h);
+  if (info.code !== 200 || info.to_account_index == null) throw new Error(info.message || "Lighter's fast withdrawal isn't available right now.");
+  const f = await getJson(`/api/v1/transferFeeInfo?account_index=${c.ai}&to_account_index=${info.to_account_index}`, h);
+  if (f.code != null && f.code !== 200) throw new Error(f.message || "Couldn't read Lighter's fee.");
+  const fee = Number(f.transfer_fee_usdc);
+  if (!Number.isInteger(fee) || fee < 0) throw new Error("Couldn't read Lighter's fee.");
+  return { pool: Number(info.to_account_index), fee, feeUsdc: fee / 1e6, limit: info.withdraw_limit };
+}
+export async function fastWithdraw(provider, l1, amount, info) {
+  const c = await ltClient(l1);
+  if (!c) throw new Error("Enable trading first.");
+  if (!/^0x[0-9a-fA-F]{40}$/.test(l1)) throw new Error("Bad wallet address.");
+  const to = l1.toLowerCase();
+  const memo = "0x" + to.slice(2) + "00".repeat(12); // 20-byte address + 12 zero bytes
+  const nonce = await takeNonce(c);
+  try {
+    const tx = check(c.w.SignTransfer(info.pool, LT_USDC, 0, 0, toInt(amount, 6, "floor"), info.fee, memo, 0, nonce, c.ki, c.ai));
+    if (!tx.messageToSign) throw new Error("Lighter's signer gave no message to sign.");
+    const hexMsg = "0x" + [...new TextEncoder().encode(tx.messageToSign)].map((b) => b.toString(16).padStart(2, "0")).join("");
+    const sig = await provider.request({ method: "personal_sign", params: [hexMsg, l1] });
+    const txInfo = JSON.parse(tx.txInfo);
+    txInfo.L1Sig = sig;
+    const body = new URLSearchParams({ tx_info: JSON.stringify(txInfo), to_address: to });
+    const j = await getJson("/api/v1/fastwithdraw", { method: "POST", headers: { Authorization: await authToken(l1), "Content-Type": "application/x-www-form-urlencoded" }, body });
+    if (j.code !== 200) throw new Error(j.message || `Lighter refused the fast withdrawal (${j.code}).`);
+    return { hash: j.tx_hash || tx.txHash };
+  } catch (e) {
+    dropNonce(c);
+    throw e;
+  }
+}
+
 // Liquidation estimate for a new position (cross, no other positions): price where equity hits maintenance margin
 export function estLiq(m, isLong, entry, lev) {
   if (!(entry > 0) || !(lev > 0)) return 0;

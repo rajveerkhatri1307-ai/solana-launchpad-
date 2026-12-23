@@ -27,8 +27,8 @@ function writeFlow(o, f) {
 export function noteDeposit(owner, amount, collateralBefore) {
   writeFlow(owner, { ...readFlow(owner), dep: { amount, at: Date.now(), before: collateralBefore } });
 }
-export function noteWithdraw(owner, amount, ethBefore) {
-  writeFlow(owner, { ...readFlow(owner), wd: { amount, at: Date.now(), ethBefore } });
+export function noteWithdraw(owner, amount, ethBefore, fast = false) {
+  writeFlow(owner, { ...readFlow(owner), wd: { amount, at: Date.now(), ethBefore, fast } });
 }
 
 const mins = (ms) => Math.max(0, Math.round(ms / 60000));
@@ -156,7 +156,7 @@ export default function FuturesMoney({ wallet, collateral }) {
     );
   }
   if (wd && !wd.done) {
-    rows.push(<Row key="wd" text={`Withdrawal of ${wd.amount} USDC on its way to your wallet on Ethereum · ${mins(now - wd.at)} min so far (about 27 min).`} spin onClose={() => clear("wd")} />);
+    rows.push(<Row key="wd" text={`Withdrawal of ${wd.amount} USDC on its way to your wallet on Ethereum · ${mins(now - wd.at)} min so far (${wd.fast ? "fast withdrawal: usually a few minutes" : "about 27 min"}).`} spin onClose={() => clear("wd")} />);
   }
   for (const b of bridges) {
     if (b.stage === "done") {

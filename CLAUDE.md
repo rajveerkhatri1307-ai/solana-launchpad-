@@ -227,7 +227,10 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   wallet's own Lighter intent address (`createIntentAddress`, CCTP, min 5 USDC, ~15-20 min; works from exchanges too), sent from the wallet after
   `eth_estimateGas`; the window has Max, warns when the wallet has no ETH on that network, and (only with `NEXT_PUBLIC_ONMETA_FUTURES=1`, once Onmeta
   confirms USDC on Base) a "Buy USDC with UPI" button (`openUpi({ evm })`, `BuyWithUpi.js` takes an EVM address, chain and token). Withdraw: secure
-  withdrawal of USDC to the wallet's own address on Ethereum (min 1, `withdrawalDelay` ~27 min; Lighter pays out only on Ethereum).
+  withdrawal of USDC to the wallet's own address on Ethereum (min 1, `withdrawalDelay` ~27 min; Lighter pays out only on Ethereum), or
+  (the default when Lighter offers it) Fast withdrawal (`fastWithdraw` in `lighter.js`, as lighter-python's `withdraw_fast.py`: a transfer to the pool from
+  `fastwithdraw/info` with the wallet's own address in the memo, fee from `transferFeeInfo`, wallet `personal_sign`s the L1 message, POST
+  `/api/v1/fastwithdraw`; min 4 USDC, minutes).
 - Money robot (`FuturesMoney.js`, on the account card): follows each deposit (collateral rise), withdrawal (USDC arriving on Ethereum) and bridge on
   this device (`pr_lt_flow_v1`, `pr_cctp_v1`) and shows the next tap. "Move to Base" = Circle CCTP V2 Standard transfer from the visitor's wallet
   (`cctp.js`: approve exact amount + `depositForBurn` to their own address, domain 6, maxFee from Circle's fee API, which is 0 for Standard; then

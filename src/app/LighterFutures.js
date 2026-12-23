@@ -15,7 +15,7 @@ import {
   ltMarkets, applyStats, ltCandles, normCandle, ltRecentTrades, normTrade, bookApply, bookLevels, ltSubscribe, ltStreamUp,
   ltAccountIndex, ltAccount, normPosition, ltPositionFunding, ltWithdrawDelay, ltDepositAddress, usdcTransferTx,
   savedKeyInfo, forgetKey, keyStillActive, enableTrading, ltActiveOrders, ltOrderHistory, ltTransfers, orderOutcome, statusText,
-  placeOrder, setPositionTpsl, closePosition, cancelOrder, cancelAll, setLeverage, updateMargin, withdraw,
+  placeOrder, setPositionTpsl, closePosition, cancelOrder, cancelAll, setLeverage, updateMargin, withdraw, fastWithdraw, fastWithdrawInfo, MIN_FAST_WITHDRAW,
   sizeProblem, roundSize, roundPx, estLiq, plainLt, loadSigner,
 } from "./lighter";
 
@@ -530,6 +530,8 @@ export default function LighterFutures() {
   const [depEth, setDepEth] = useState(null); // ETH on the deposit network (for its network fee)
   const [amt, setAmt] = useState("");
   const [wDelay, setWDelay] = useState(0);
+  const [fastInfo, setFastInfo] = useState(null); // Lighter's fast-withdraw pool and fee, null = not available
+  const [wFast, setWFast] = useState(true);
 
   const m = useMemo(() => markets.find((x) => x.sym === sym) || null, [markets, sym]);
   const { candles, loading } = useLtCandles(m, res);
@@ -933,8 +935,11 @@ export default function LighterFutures() {
     };
   }, [moneyBox, depChain, wallet]);
   useEffect(() => {
-    if (moneyBox === "withdraw") ltWithdrawDelay().then(setWDelay).catch(() => {});
-  }, [moneyBox]);
+    if (moneyBox !== "withdraw") return;
+    ltWithdrawDelay().then(setWDelay).catch(() => {});
+    setFastInfo(null);
+    if (wallet?.user) fastWithdrawInfo(wallet.user).then(setFastInfo).catch(() => setFastInfo(null));
+  }, [moneyBox, wallet?.user]);
   const sendDeposit = () =>
     run("deposit", async () => {
       const a = num(amt);
@@ -955,12 +960,15 @@ export default function LighterFutures() {
       const a = num(amt);
       if (!(a >= MIN_WITHDRAW)) throw new Error(`The smallest withdrawal is ${MIN_WITHDRAW} USDC.`);
       if (a > available + 1e-6) throw new Error(`${usd(available)} is free to withdraw.`);
+      const fast = Boolean(wFast && fastInfo && a >= MIN_FAST_WITHDRAW);
+      if (fast && a + fastInfo.feeUsdc > available + 1e-6) throw new Error(`${usd(available)} is free; the fast withdrawal adds a ${fastInfo.feeUsdc} USDC fee.`);
       const ethBefore = await ethUsdc(wallet.user).catch(() => null);
-      await withdraw(wallet.user, a);
-      noteWithdraw(wallet.user, a, ethBefore); // the robot watches for it on Ethereum, then offers "Move to Base"
+      if (fast) await fastWithdraw(wallet.provider, wallet.user, a, fastInfo);
+      else await withdraw(wallet.user, a);
+      noteWithdraw(wallet.user, a, ethBefore, fast); // the robot watches for it on Ethereum, then offers "Move to Base"
       setAmt("");
       setMoneyBox("");
-      say(true, `Withdrawal of ${a} USDC sent. It arrives at your wallet address on Ethereum${wDelay ? ` in about ${Math.ceil(wDelay / 60)} minutes` : ""}; progress shows on your account card.`);
+      say(true, `Withdrawal of ${a} USDC sent. It arrives at your wallet address on Ethereum${fast ? ", usually within a few minutes (fast withdrawal)" : wDelay ? ` in about ${Math.ceil(wDelay / 60)} minutes` : ""}; progress shows on your account card.`);
       setTimeout(refreshAcct, 2500);
     });
 
@@ -1994,10 +2002,25 @@ export default function LighterFutures() {
               </>
             ) : (
               <>
-                <p className="text-[12px] text-emerald-200/70">{usd(available)} is free to withdraw. It goes to your own wallet address ({wallet.user.slice(0, 6)}…{wallet.user.slice(-4)}) as USDC on Ethereum{wDelay ? `, in about ${Math.ceil(wDelay / 60)} minutes` : ""}. Min {MIN_WITHDRAW} USDC. When it arrives, your account card offers to move it to Base (Circle's bridge, no bridge fee) so you can sell it for rupees.</p>
+                <p className="text-[12px] text-emerald-200/70">{usd(available)} is free to withdraw. It goes to your own wallet address ({wallet.user.slice(0, 6)}…{wallet.user.slice(-4)}) as USDC on Ethereum. When it arrives, your account card offers to move it to Base (Circle's bridge, no bridge fee) so you can sell it for rupees.</p>
+                <div className="grid grid-cols-2 gap-2">
+                  {[
+                    { k: true, t: "Fast", d: fastInfo ? `A few minutes · ${fastInfo.feeUsdc > 0 ? `${fastInfo.feeUsdc} USDC fee` : "no fee"} · min ${MIN_FAST_WITHDRAW}` : "Not available right now", off: !fastInfo },
+                    { k: false, t: "Standard", d: `About ${wDelay ? Math.ceil(wDelay / 60) : 27} min · no fee · min ${MIN_WITHDRAW}`, off: false },
+                  ].map((o) => {
+                    const on = o.k === (wFast && Boolean(fastInfo));
+                    return (
+                      <button key={o.t} type="button" disabled={o.off} onClick={() => setWFast(o.k)} className={`text-left rounded-lg border px-2.5 py-2 disabled:opacity-40 ${on ? "border-emerald-400 bg-emerald-500/10" : "border-emerald-900/70"}`}>
+                        <span className="block text-[12px] font-black text-white">{o.t}</span>
+                        <span className="block text-[10.5px] text-emerald-200/60">{o.d}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                {wFast && fastInfo && <p className="text-[10.5px] text-emerald-200/50">Fast withdrawal asks your wallet for one free signature (no network fee).</p>}
                 <input value={amt} onChange={(e) => setAmt(e.target.value)} inputMode="decimal" placeholder="USDC" className="w-full bg-black/40 border border-emerald-900/70 rounded-lg px-3 py-2 text-sm font-mono text-white outline-none" />
                 <button type="button" onClick={() => setAmt(String(Math.floor(available * 100) / 100))} className="text-[11px] font-black text-emerald-300">Max</button>
-                <button type="button" onClick={sendWithdraw} disabled={!(num(amt) >= MIN_WITHDRAW) || Boolean(busy)} className="w-full py-2.5 rounded-xl bg-emerald-500 text-black text-sm font-black disabled:opacity-45 flex items-center justify-center gap-2">
+                <button type="button" onClick={sendWithdraw} disabled={!(num(amt) >= (wFast && fastInfo ? MIN_FAST_WITHDRAW : MIN_WITHDRAW)) || Boolean(busy)} className="w-full py-2.5 rounded-xl bg-emerald-500 text-black text-sm font-black disabled:opacity-45 flex items-center justify-center gap-2">
                   {busy === "withdraw" && <Loader2 className="w-4 h-4 animate-spin" />} Withdraw
                 </button>
               </>
