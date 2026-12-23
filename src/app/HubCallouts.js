@@ -1,181 +1,271 @@
 "use client";
 
-import { solanaMintOf } from "./coinSafety";
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Radio, Send, Copy, Check, Zap, TrendingUp, Flame, Sparkles, User, Bell, BellOff, Share2, Trophy, Clock, Fish, RotateCcw, ShieldCheck } from "lucide-react";
+import { Radio, Copy, Check, Zap, TrendingUp, Flame, Sparkles, Bell, BellOff, Share2, Trophy, Clock, Fish, RotateCcw, ShieldCheck, LineChart, Target } from "lucide-react";
 import TokenLogo from "./TokenLogo";
 import { formatExactPrice } from "./chartHelpers";
 import { isGenuine } from "./coinQuality";
 import { coinChain, chainLabel } from "./chains";
 
-// Live callouts: each one names the real figures that triggered it, and tracks how the
-// price has moved since the call (price at call time is recorded in this browser).
-const LOG_KEY = "pumproyal_call_log_v2";
-const MINE_KEY = "pumproyal_pro_callouts_v2";
-const DAY = 86400000;
+// Signal callouts (Community → Signals). Each category ranks coins by its OWN measure, computed only from the live
+// figures the coin lists carry (price change per window, buys vs sells, volume, trades, liquidity, age): nothing is
+// estimated, and a coin missing a figure simply doesn't qualify for that category. "All" mixes the top of every category.
+// When a coin was first called and at what price is recorded by the server (/api/signal-log, priced from Jupiter),
+// so every visitor sees the same call time and the real move since.
 
+const DAY = 86400000;
 const num = (v) => (v == null || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
 const pct = (v) => `${v >= 0 ? "+" : ""}${Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(1)}%`;
 const usd = (n) => (n >= 1e9 ? `$${(n / 1e9).toFixed(2)}B` : n >= 1e6 ? `$${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `$${(n / 1e3).toFixed(1)}K` : `$${Math.round(n)}`);
+const int = (n) => Math.round(n).toLocaleString("en-US");
 const ago = (ms) => {
   const s = Math.max(1, Math.floor((Date.now() - ms) / 1000));
-  return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m` : `${Math.floor(s / 3600)}h`;
+  return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m` : s < 86400 ? `${Math.floor(s / 3600)}h` : `${Math.floor(s / 86400)}d`;
 };
 const toMs = (t) => {
   const n = typeof t === "number" ? t : Date.parse(t);
   return Number.isFinite(n) ? (n < 1e12 ? n * 1000 : n) : null;
 };
+const ticker = (c) => `$${String(c.baseToken?.symbol || "").replace(/^\$+/, "")}`;
+const isSolMint = (a) => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(a || "");
 
-// The real signals a coin is showing right now, strongest first
-function signalsOf(c) {
-  const out = [];
-  const pc = c.priceChange || {};
-  const m5 = num(pc.m5), h1 = num(pc.h1), h6 = num(pc.h6), h24 = num(pc.h24);
-  const t1 = c.txns?.h1;
-  const buys = Number(t1?.buys || 0), sells = Number(t1?.sells || 0);
-  const vol = num(c.volume?.h24), liq = num(c.liquidity?.usd);
-  const born = toMs(c.createdAt);
-  const vol1 = num(c.volume?.h1);
-  const n1 = buys + sells, share = n1 > 0 ? buys / n1 : 0;
-  const age = born ? Date.now() - born : null;
-  if (n1 >= 20 && share >= 0.58) out.push({ kind: "buys", score: 30 + share * 45 + Math.min(n1, 400) / 40, text: `${Math.round(share * 100)}% buys in 1h (${n1} trades)` });
-  if (m5 != null && m5 >= 3) out.push({ kind: "momentum", score: 40 + Math.min(m5, 100), text: `5m ${m5 >= 8 ? "breakout" : "push"} ${pct(m5)}` });
-  if (h1 != null && h1 >= 5) out.push({ kind: "momentum", score: 25 + Math.min(h1, 200) / 2, text: `1h momentum ${pct(h1)}` });
-  if (h6 != null && h6 >= 20) out.push({ kind: "momentum", score: 22 + Math.min(h6, 1000) / 20, text: `6h trend ${pct(h6)}` });
-  if (h24 != null && h24 >= 30) out.push({ kind: "momentum", score: 20 + Math.min(h24, 2000) / 40, text: `24h runner ${pct(h24)}` });
-  if (m5 != null && h1 != null && h6 != null && h24 != null && m5 > 0 && h1 > 0 && h6 > 0 && h24 > 0) out.push({ kind: "momentum", score: 42, text: "Up on 5m, 1h, 6h and 24h" });
-  if (age != null && age < 6 * 3600000 && vol > 0) out.push({ kind: "new", score: 45 - age / 3600000 * 3, text: `New pool · ${ago(born)} old · ${usd(vol)} traded` });
-  if (vol > 0 && liq > 0 && vol / liq >= 2) out.push({ kind: "volume", score: 25 + Math.min(vol / liq, 50), text: `Volume ${(vol / liq).toFixed(1)}× its liquidity` });
-  if (vol1 > 0 && vol > 0 && age != null && age >= 3 * 3600000 && vol1 / (vol / 24) >= 2.5) out.push({ kind: "volume", score: 35 + Math.min(vol1 / (vol / 24), 30), text: `Last hour ${(vol1 / (vol / 24)).toFixed(1)}× its average hour` });
-  if (n1 >= 150) out.push({ kind: "volume", score: 28 + Math.min(n1, 2000) / 100, text: `${n1.toLocaleString("en-US")} trades in the last hour` });
-  // big average trade size in the last hour (real volume / real trade count)
-  if (vol1 > 0 && n1 >= 10 && vol1 / n1 >= 1500) out.push({ kind: "whale", score: 30 + Math.min(vol1 / n1 / 500, 40), text: `Big buyers: ${usd(vol1 / n1)} average trade in 1h` });
-  // bounce: down on the day, buyers taking over in the last hour
-  if (h24 != null && h24 <= -20 && h24 > -40 && h1 != null && h1 >= 5 && share >= 0.55) out.push({ kind: "reversal", score: 32 + Math.min(h1, 60) / 2, text: `Bounce: ${pct(h1)} 1h after ${pct(h24)} 24h` });
-  if (m5 != null && m5 >= 2 && h1 != null && h1 < 0 && share >= 0.6 && n1 >= 20) out.push({ kind: "reversal", score: 30 + m5, text: `Turning up: ${pct(m5)} 5m, ${Math.round(share * 100)}% buys` });
-  // deep pool with a steady climb
-  if (liq >= 100_000 && h24 != null && h24 >= 10 && h24 < 300) out.push({ kind: "solid", score: 24 + Math.min(liq / 100_000, 20), text: `${usd(liq)} liquidity, ${pct(h24)} 24h` });
-  return out.sort((a, b) => b.score - a.score);
+// Trades in a window: buys, sells and their total (null when the source didn't give that window)
+function tx(c, w) {
+  const t = c.txns?.[w];
+  if (!t) return null;
+  const b = Number(t.buys || 0), s = Number(t.sells || 0);
+  return b + s > 0 ? { b, s, n: b + s, share: b / (b + s) } : null;
+}
+// The shortest window with enough trades to judge who is in control
+function flow(c) {
+  for (const [w, min, label] of [["h1", 20, "1h"], ["m5", 10, "5m"], ["h6", 60, "6h"]]) {
+    const t = tx(c, w);
+    if (t && t.n >= min) return { ...t, w, label };
+  }
+  return null;
 }
 
-const readJson = (k, d) => {
-  try {
-    const v = JSON.parse(localStorage.getItem(k) || "null");
-    return v ?? d;
-  } catch {
-    return d;
-  }
+// Each category: a score (how strongly the coin shows it, used to rank) and the real figures behind it, or null
+const CATS = {
+  momentum(c, f) {
+    const { m5, h1, h6, h24 } = f.pc;
+    const parts = [];
+    let score = 0;
+    if (m5 != null && m5 >= 3) (score += Math.min(m5, 150) * 2.2), parts.push(`5m ${pct(m5)}`);
+    if (h1 != null && h1 >= 5) (score += Math.min(h1, 500) * 0.9), parts.push(`1h ${pct(h1)}`);
+    if (h6 != null && h6 >= 15) (score += Math.min(h6, 1500) * 0.25), parts.push(`6h ${pct(h6)}`);
+    if (h24 != null && h24 >= 25) (score += Math.min(h24, 3000) * 0.08), parts.push(`24h ${pct(h24)}`);
+    if (!parts.length || !(f.trades1 >= 15 || f.trades24 >= 150)) return null;
+    return { score, lines: [parts.join(" · "), f.fl ? `${Math.round(f.fl.share * 100)}% buys over ${f.fl.label} (${int(f.fl.n)} trades)` : null] };
+  },
+  buys(c, f) {
+    const fl = f.fl;
+    if (!fl || fl.share < 0.58) return null;
+    return { score: (fl.share - 0.5) * 300 + Math.log10(fl.n) * 12, lines: [`${Math.round(fl.share * 100)}% buys over ${fl.label}`, `${int(fl.b)} buys vs ${int(fl.s)} sells`] };
+  },
+  new(c, f) {
+    if (f.age == null || f.age > DAY || !(f.trades24 >= 30)) return null;
+    const h = f.age / 3600000;
+    return { score: 120 - h * 4 + Math.log10(f.trades24) * 10, lines: [`Launched ${ago(f.born)} ago`, `${int(f.trades24)} trades${f.vol24 ? ` · ${usd(f.vol24)} traded` : ""}`] };
+  },
+  volume(c, f) {
+    const lines = [];
+    let score = 0;
+    // last hour against the coin's average hour of the day (only for coins older than 3 hours)
+    if (f.age != null && f.age >= 3 * 3600000 && f.vol1 > 0 && f.vol24 > 0) {
+      const r = f.vol1 / (f.vol24 / 24);
+      if (r >= 2) (score = Math.max(score, r * 12)), lines.push(`Last hour ${r.toFixed(1)}× its average hour (${usd(f.vol1)})`);
+    } else if (f.age != null && f.age >= 3 * 3600000 && f.trades1 > 0 && f.trades24 > 0) {
+      const r = f.trades1 / (f.trades24 / 24);
+      if (r >= 2) (score = Math.max(score, r * 11)), lines.push(`${int(f.trades1)} trades in 1h, ${r.toFixed(1)}× its average hour`);
+    }
+    if (f.vol24 > 0 && f.liq > 0 && f.vol24 / f.liq >= 3) {
+      const r = f.vol24 / f.liq;
+      (score = Math.max(score, 20 + Math.min(r, 60))), lines.push(`24h volume ${r.toFixed(1)}× its liquidity`);
+    }
+    return lines.length ? { score, lines } : null;
+  },
+  whale(c, f) {
+    // average trade size = real volume / real trade count, in the shortest window that has both
+    let avg = null, label = null, n = 0;
+    const vol6 = num(c.volume?.h6), t6 = tx(c, "h6")?.n || 0;
+    if (f.vol1 > 0 && f.trades1 >= 10) (avg = f.vol1 / f.trades1), (label = "1h"), (n = f.trades1);
+    else if (vol6 > 0 && t6 >= 30) (avg = vol6 / t6), (label = "6h"), (n = t6);
+    else if (f.vol24 > 0 && f.trades24 >= 50) (avg = f.vol24 / f.trades24), (label = "24h"), (n = f.trades24);
+    if (avg == null || avg < 150) return null;
+    const share = tx(c, label === "1h" ? "h1" : label === "6h" ? "h6" : "h24")?.share;
+    if (share != null && share < 0.5) return null; // big trades, but mostly selling: not a buy signal
+    return { score: Math.log10(avg) * 30 + (share || 0.5) * 20, lines: [`Average trade ${usd(avg)} over ${label} (${int(n)} trades)`, share != null ? `${Math.round(share * 100)}% of trades are buys` : null] };
+  },
+  reversal(c, f) {
+    const { m5, h1, h6, h24 } = f.pc;
+    // a real bounce, not a rug: down 8-60%, a coin with a real market (no dust)
+    if ((h24 != null && h24 <= -60) || (h6 != null && h6 <= -60) || !(f.mcap >= 10_000) || !(f.trades24 >= 100) || !(f.liq >= 5_000 || c.onCurve)) return null;
+    const down = h24 != null && h24 <= -8 ? ["24h", h24] : h6 != null && h6 <= -8 ? ["6h", h6] : null;
+    const up = h1 != null && h1 >= 3 ? ["1h", h1] : m5 != null && m5 >= 2 ? ["5m", m5] : null;
+    if (!down || !up || (f.fl && f.fl.share < 0.52)) return null;
+    return { score: 30 + Math.min(up[1], 100) + Math.min(-down[1], 60) / 3, lines: [`Bouncing ${pct(up[1])} over ${up[0]} after ${pct(down[1])} over ${down[0]}`, f.fl ? `${Math.round(f.fl.share * 100)}% buys over ${f.fl.label}` : null] };
+  },
+  solid(c, f) {
+    if (!(f.liq >= 50_000) || !(f.mcap > 0) || f.liq / f.mcap < 0.03 || !(f.pc.h24 > 0) || !(f.trades24 >= 100)) return null;
+    return { score: Math.log10(f.liq) * 20 + Math.min(f.pc.h24, 200) / 10, lines: [`${usd(f.liq)} liquidity (${Math.round((f.liq / f.mcap) * 100)}% of market cap)`, `${pct(f.pc.h24)} over 24h · ${int(f.trades24)} trades`] };
+  },
+  uptrend(c, f) {
+    const { m5, h1, h6, h24 } = f.pc;
+    const ws = [["1h", h1], ["6h", h6], ["24h", h24]].filter(([, v]) => v != null);
+    if (ws.length < 3 || ws.some(([, v]) => v <= 0) || (m5 != null && m5 < -2) || !(f.trades24 >= 100)) return null;
+    // steady: no single window far ahead of the others
+    return { score: 40 + Math.min(h24, 500) / 10 + (h1 > 0 && h6 > h1 && h24 > h6 ? 15 : 0), lines: [`Up on every window: ${ws.map(([w, v]) => `${w} ${pct(v)}`).join(" · ")}`, f.fl ? `${Math.round(f.fl.share * 100)}% buys over ${f.fl.label}` : null] };
+  },
 };
 
-export default function HubCallouts({ coins = [], onChart, wide = false }) {
-  const [mine, setMine] = useState([]);
-  const [log, setLog] = useState({});
+const META = {
+  momentum: { label: "Momentum", icon: TrendingUp, cls: "text-amber-300", chip: "bg-amber-500/15 text-amber-300 border-amber-400/30", note: "Biggest real price moves right now, short windows weigh most" },
+  buys: { label: "Buyers", icon: Zap, cls: "text-emerald-300", chip: "bg-emerald-500/15 text-emerald-300 border-emerald-400/30", note: "Buys clearly outnumber sells" },
+  new: { label: "New", icon: Sparkles, cls: "text-sky-300", chip: "bg-sky-500/15 text-sky-300 border-sky-400/30", note: "Launched in the last 24 hours and already trading" },
+  volume: { label: "Volume surge", icon: Flame, cls: "text-orange-300", chip: "bg-orange-500/15 text-orange-300 border-orange-400/30", note: "Trading far above the coin's own normal" },
+  whale: { label: "Big buyers", icon: Fish, cls: "text-cyan-300", chip: "bg-cyan-500/15 text-cyan-300 border-cyan-400/30", note: "Large average trade size, mostly buying" },
+  reversal: { label: "Bounces", icon: RotateCcw, cls: "text-violet-300", chip: "bg-violet-500/15 text-violet-300 border-violet-400/30", note: "Turning up after a drop, with buyers in control" },
+  uptrend: { label: "Steady uptrend", icon: LineChart, cls: "text-lime-300", chip: "bg-lime-500/15 text-lime-300 border-lime-400/30", note: "Up over 1h, 6h and 24h" },
+  solid: { label: "Deep liquidity", icon: ShieldCheck, cls: "text-teal-300", chip: "bg-teal-500/15 text-teal-300 border-teal-400/30", note: "Large pools and rising: easier to buy and sell" },
+};
+const ORDER = ["momentum", "buys", "new", "volume", "whale", "reversal", "uptrend", "solid"];
+
+function figuresOf(c) {
+  const pc = { m5: num(c.priceChange?.m5), h1: num(c.priceChange?.h1), h6: num(c.priceChange?.h6), h24: num(c.priceChange?.h24) };
+  const born = toMs(c.createdAt ?? c.pairCreatedAt);
+  return {
+    pc,
+    born,
+    age: born ? Date.now() - born : null,
+    vol1: num(c.volume?.h1),
+    vol24: num(c.volume?.h24),
+    liq: num(c.liquidity?.usd),
+    mcap: num(c.marketCap) || num(c.fdv),
+    trades1: tx(c, "h1")?.n || 0,
+    trades24: tx(c, "h24")?.n || 0,
+    fl: flow(c),
+  };
+}
+
+export default function HubCallouts({ coins = [], onChart }) {
   const [tab, setTab] = useState("all");
-  const [ca, setCa] = useState("");
-  const [note, setNote] = useState("");
-  const [posting, setPosting] = useState(false);
-  const [err, setErr] = useState("");
-  const [copied, setCopied] = useState("");
-  const [shown, setShown] = useState(48); // the board grows as the visitor scrolls (no auto-scroll)
-  const more = useRef(null);
-  const [, tick] = useState(0);
   const [sort, setSort] = useState("strong");
+  const [calls, setCalls] = useState({}); // mint → { at, price, kind } from the server
+  const [record, setRecord] = useState(null);
+  const [copied, setCopied] = useState("");
+  const [shown, setShown] = useState(48);
   const [notify, setNotify] = useState(false);
   const notified = useRef(new Set());
+  const more = useRef(null);
+  const [, tick] = useState(0);
 
   useEffect(() => {
-    setMine(readJson(MINE_KEY, []));
-    const l = readJson(LOG_KEY, {});
-    const fresh = Object.fromEntries(Object.entries(l).filter(([, v]) => Date.now() - v.at < DAY));
-    setLog(fresh);
     const id = setInterval(() => tick((x) => x + 1), 15000); // keeps "called 3m ago" current
     return () => clearInterval(id);
   }, []);
 
-  const live = useMemo(() => new Map(coins.map((c) => [c.baseToken?.address, c])), [coins]);
-
-  const auto = useMemo(
-    () =>
-      coins
-        .filter((c) => Number(c.priceUsd) > 0 && (c.baseToken?.address || "").length >= 32 && isGenuine(c))
-        // never call a coin that is crashing (a rug's exit volume looks like a "volume spike")
-        .filter((c) => {
-          const h24 = num(c.priceChange?.h24), h1 = num(c.priceChange?.h1), m5 = num(c.priceChange?.m5);
-          return !(h24 != null && h24 <= -40) && !(h1 != null && h1 <= -20) && !(m5 != null && m5 <= -10);
-        })
-        .map((c) => ({ coin: c, sig: signalsOf(c) }))
-        .filter((x) => x.sig.length > 0)
-        .sort((a, b) => b.sig[0].score + b.sig.length * 5 - (a.sig[0].score + a.sig.length * 5))
-        .slice(0, 1000),
-    [coins]
-  );
-
-  // Record the price the first time a coin is called (kept 24h)
-  useEffect(() => {
-    if (auto.length === 0) return;
-    setLog((prev) => {
-      let changed = false;
-      const next = { ...prev };
-      for (const { coin } of auto) {
-        const a = coin.baseToken.address;
-        if (!next[a]) {
-          next[a] = { price: Number(coin.priceUsd), at: Date.now() };
-          changed = true;
-        }
-      }
-      if (!changed) return prev;
-      try {
-        localStorage.setItem(LOG_KEY, JSON.stringify(next));
-      } catch {}
-      return next;
-    });
-  }, [auto]);
-
-  const items = useMemo(() => {
-    const own = mine.map((m) => ({ id: m.id, coin: live.get(m.coin.baseToken.address) || m.coin, sig: [{ kind: "mine", text: m.note }], called: { price: m.price, at: m.at }, isMine: true }));
-    const autos = auto.map(({ coin, sig }) => ({ id: coin.baseToken.address, coin, sig, called: log[coin.baseToken.address] || null, isMine: false }));
-    const all = [...own, ...autos];
-    const picked = tab === "mine" ? own : tab === "all" ? all : autos.filter((x) => x.sig.some((s) => s.kind === tab));
-    const sinceOf = (x) => {
-      const now = Number(x.coin.priceUsd || 0);
-      return x.called?.price > 0 && now > 0 ? (now - x.called.price) / x.called.price : -Infinity;
-    };
-    if (sort === "newest") return [...picked].sort((a, b) => (b.called?.at || 0) - (a.called?.at || 0));
-    if (sort === "best") return [...picked].sort((a, b) => sinceOf(b) - sinceOf(a));
-    return picked;
-  }, [mine, auto, log, live, tab, sort]);
-
-  // Scoreboard: how the calls made in this browser over the last 24h have done since the call
-  const board = useMemo(() => {
-    const rows = [];
-    for (const [a, v] of Object.entries(log)) {
-      const c = live.get(a);
-      const now = Number(c?.priceUsd || 0);
-      if (!c || !(now > 0) || !(v.price > 0) || Date.now() - v.at < 5 * 60000) continue; // a call needs 5 minutes before it is judged
-      rows.push({ c, since: ((now - v.price) / v.price) * 100 });
+  // Every coin's qualifying categories, from its live figures
+  const scored = useMemo(() => {
+    const safe = coins.filter((c) => Number(c.priceUsd) > 0 && (c.baseToken?.address || "").length >= 32 && isGenuine(c));
+    // one coin per ticker: two coins named alike would look like a duplicate call (the busier one is kept)
+    const byTicker = new Map();
+    for (const c of safe) {
+      const k = `${coinChain(c) || "solana"}:${(c.baseToken?.symbol || "").toUpperCase()}`;
+      const prev = byTicker.get(k);
+      if (!prev || Number(c.volume?.h24 || 0) > Number(prev.volume?.h24 || 0)) byTicker.set(k, c);
     }
-    if (rows.length < 3) return null;
-    rows.sort((x, y) => y.since - x.since);
-    return { best: rows[0], upShare: Math.round((rows.filter((r) => r.since > 0).length / rows.length) * 100) };
-  }, [log, live]);
+    const out = [];
+    for (const c of byTicker.values()) {
+      const f = figuresOf(c);
+      // never call a coin that is crashing (a rug's exit volume looks like a "volume spike"); bounces have their own rule
+      const crashing = (f.pc.h1 != null && f.pc.h1 <= -20) || (f.pc.m5 != null && f.pc.m5 <= -10);
+      if (crashing) continue;
+      const hits = {};
+      for (const k of ORDER) {
+        if (k !== "reversal" && f.pc.h24 != null && f.pc.h24 <= -40) continue;
+        if (k === "reversal" && f.pc.h24 != null && f.pc.h24 <= -70) continue;
+        const r = CATS[k](c, f);
+        if (r) hits[k] = { score: r.score, lines: r.lines.filter(Boolean) };
+      }
+      if (Object.keys(hits).length) out.push({ coin: c, f, hits });
+    }
+    return out;
+  }, [coins]);
+
+  // Ranked list per category, and "All" = the top of every category taken in turn (no duplicates)
+  const lists = useMemo(() => {
+    const per = {};
+    for (const k of ORDER) per[k] = scored.filter((x) => x.hits[k]).sort((a, b) => b.hits[k].score - a.hits[k].score).map((x) => ({ ...x, kind: k }));
+    const seen = new Set();
+    const all = [];
+    const depth = Math.max(0, ...ORDER.map((k) => per[k].length));
+    for (let i = 0; i < depth && all.length < 1000; i++)
+      for (const k of ORDER) {
+        const x = per[k][i];
+        if (!x || seen.has(x.coin.baseToken.address)) continue;
+        seen.add(x.coin.baseToken.address);
+        all.push(x);
+      }
+    per.all = all;
+    for (const k of ORDER) per[k] = per[k].slice(0, 1000);
+    return per;
+  }, [scored]);
+
+  // Report the coins being called to the server (Solana coins only); it records the first call and its real price
+  const reportKey = useMemo(() => lists.all.filter((x) => isSolMint(x.coin.baseToken.address) && (coinChain(x.coin) || "solana") === "solana").slice(0, 300).map((x) => `${x.coin.baseToken.address}:${x.kind}`).join(","), [lists]);
+  const lastReport = useRef(0);
+  useEffect(() => {
+    if (!reportKey) return;
+    const wait = Math.max(0, 45_000 - (Date.now() - lastReport.current));
+    const t = setTimeout(async () => {
+      lastReport.current = Date.now();
+      try {
+        const items = reportKey.split(",").map((s) => ({ mint: s.split(":")[0], kind: s.split(":")[1] }));
+        const r = await fetch("/api/signal-log", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items }) });
+        const j = r.ok ? await r.json() : null;
+        if (j?.calls) setCalls((p) => ({ ...p, ...j.calls }));
+      } catch {}
+    }, wait);
+    return () => clearTimeout(t);
+  }, [reportKey]);
+  useEffect(() => {
+    const get = () => fetch("/api/signal-log", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((j) => j && setRecord(j)).catch(() => {});
+    get();
+    const id = setInterval(() => document.visibilityState === "visible" && get(), 60_000);
+    return () => clearInterval(id);
+  }, []);
+
+  const sinceOf = (x) => {
+    const call = calls[x.coin.baseToken.address];
+    const now = Number(x.coin.priceUsd || 0);
+    return call?.price > 0 && now > 0 && Date.now() - call.at >= 60_000 ? ((now - call.price) / call.price) * 100 : null;
+  };
+  const items = useMemo(() => {
+    const list = lists[tab] || [];
+    if (sort === "newest") return [...list].sort((a, b) => (calls[b.coin.baseToken.address]?.at || 0) - (calls[a.coin.baseToken.address]?.at || 0));
+    if (sort === "best") return [...list].sort((a, b) => (sinceOf(b) ?? -1e9) - (sinceOf(a) ?? -1e9));
+    if (sort === "mcap") return [...list].sort((a, b) => (b.f.mcap || 0) - (a.f.mcap || 0));
+    return list;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lists, tab, sort, calls]);
 
   // Optional browser alerts for new strong calls (the visitor turns them on)
   useEffect(() => {
     if (!notify || typeof Notification === "undefined" || Notification.permission !== "granted") return;
-    for (const { coin, sig } of auto.slice(0, 5)) {
-      const a = coin.baseToken.address;
-      if (notified.current.has(a) || sig[0].score < 70) continue;
+    for (const x of lists.all.slice(0, 8)) {
+      const a = x.coin.baseToken.address;
+      if (notified.current.has(a)) continue;
       notified.current.add(a);
       try {
-        new Notification(`$${coin.baseToken.symbol} called on CreateCrypto`, { body: sig[0].text, tag: a });
+        new Notification(`${ticker(x.coin)}: ${META[x.kind].label}`, { body: x.hits[x.kind].lines[0], tag: a });
       } catch {}
     }
-  }, [auto, notify]);
+  }, [lists, notify]);
   const toggleNotify = async () => {
     if (notify) return setNotify(false);
     if (typeof Notification === "undefined") return;
-    // Calls already on screen are not re-announced
-    auto.forEach(({ coin }) => notified.current.add(coin.baseToken.address));
+    lists.all.forEach((x) => notified.current.add(x.coin.baseToken.address)); // calls already on screen are not re-announced
     const p = Notification.permission === "granted" ? "granted" : await Notification.requestPermission().catch(() => "denied");
     setNotify(p === "granted");
   };
@@ -189,100 +279,61 @@ export default function HubCallouts({ coins = [], onChart, wide = false }) {
     return () => io.disconnect();
   }, [items.length, shown]);
 
-  const post = async (e) => {
-    e.preventDefault();
-    const q = ca.trim();
-    setErr("");
-    if (q.length < 20) return setErr("Paste a contract address");
-    setPosting(true);
-    try {
-      let coin = coins.find((c) => (c.baseToken?.address || "").toLowerCase() === q.toLowerCase());
-      if (!coin) {
-        const r = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
-        const j = r.ok ? await r.json() : null;
-        coin = (j?.coins || [])[0];
-      }
-      // Only real, priced coins can be called: never a placeholder
-      if (!coin || !(Number(coin.priceUsd) > 0)) {
-        setErr("No live market found for that address");
-        return;
-      }
-      // ...and never a coin that failed the safety check (honeypot, can't be sold, flagged scam)
-      const sm = solanaMintOf(coin);
-      if (sm) {
-        const sv = await fetch(`/api/coin-safety?mints=${sm}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-        const v = sv?.verdicts?.[sm];
-        if (v && !v.ok) {
-          setErr(`This coin can't be called: ${v.why}.`);
-          return;
-        }
-      }
-      const entry = { id: `${coin.baseToken.address}-${Date.now()}`, coin, note: note.trim().slice(0, 60) || "My call", price: Number(coin.priceUsd), at: Date.now() };
-      const next = [entry, ...mine].slice(0, 20);
-      setMine(next);
-      try {
-        localStorage.setItem(MINE_KEY, JSON.stringify(next));
-      } catch {}
-      setCa("");
-      setNote("");
-      setTab("mine");
-    } catch {
-      setErr("Search failed, try again");
-    } finally {
-      setPosting(false);
-    }
-  };
-
-  const TABS = [
-    { id: "all", label: "All", icon: Radio },
-    { id: "momentum", label: "Momentum", icon: TrendingUp },
-    { id: "buys", label: "Buyers", icon: Zap },
-    { id: "new", label: "New", icon: Sparkles },
-    { id: "volume", label: "Volume", icon: Flame },
-    { id: "whale", label: "Big buyers", icon: Fish },
-    { id: "reversal", label: "Bounces", icon: RotateCcw },
-    { id: "solid", label: "Deep liquidity", icon: ShieldCheck },
-    // On the Community page people call coins on-chain; older calls saved in this browser stay under "Mine"
-    ...(!wide || mine.length ? [{ id: "mine", label: "Mine", icon: User }] : []),
-  ];
-  const KIND_CLS = { buys: "text-emerald-300", momentum: "text-amber-300", new: "text-sky-300", volume: "text-orange-300", whale: "text-cyan-300", reversal: "text-violet-300", solid: "text-teal-300", mine: "text-fuchsia-300" };
-
-  const marketCap = (c) => num(c.marketCap) || num(c.fdv);
+  const best = record?.best ? scored.find((x) => x.coin.baseToken.address === record.best.mint)?.coin : null;
+  const tabs = [{ id: "all", label: "All", icon: Radio, n: lists.all.length }, ...ORDER.map((k) => ({ id: k, label: META[k].label, icon: META[k].icon, n: lists[k].length }))];
+  const kindRecord = tab !== "all" ? record?.byKind?.[tab] : null;
 
   return (
-    <section className={`${wide ? "w-full" : "lg:col-span-1"} space-y-3`}>
-      <div className="flex items-end justify-between gap-2">
+    <section className="w-full space-y-3">
+      <div className="flex flex-wrap items-end justify-between gap-2">
         <div className="min-w-0">
           <h2 className="inline-flex items-center gap-2 font-black text-lg sm:text-xl text-white">
             <span className="relative flex w-2.5 h-2.5">
               <span className="absolute inset-0 rounded-full bg-emerald-400 animate-ping opacity-60" />
               <span className="relative w-2.5 h-2.5 rounded-full bg-emerald-400" />
             </span>
-            {wide ? "Signal callouts" : "Callouts"}
+            Signal callouts
           </h2>
-          <p className="text-[11.5px] text-emerald-100/50">Coins showing real signals right now, and how each did since it was called.</p>
+          <p className="text-[11.5px] text-emerald-100/50">{tab === "all" ? "The strongest coins of every signal, from live market figures." : META[tab].note + "."}</p>
         </div>
         <button type="button" onClick={toggleNotify} title={notify ? "Alerts on: new strong calls pop up" : "Get a browser alert for new strong calls"} className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-black ${notify ? "bg-emerald-500 text-black" : "bg-[#08130e] border border-emerald-900/70 text-emerald-200/80 hover:text-white"}`}>
           {notify ? <Bell className="w-3.5 h-3.5" /> : <BellOff className="w-3.5 h-3.5" />} {notify ? "Alerts on" : "Alerts"}
         </button>
       </div>
 
-      {!wide && (
-      <form onSubmit={post} className="flex flex-col sm:flex-row gap-2 bg-[#08130e] border border-emerald-900/70 rounded-xl p-2">
-        <input value={ca} onChange={(e) => setCa(e.target.value)} placeholder="Paste a token address to call it" className="sm:flex-[3] min-w-0 bg-[#040a07] border border-emerald-900/70 focus:border-emerald-400 rounded-lg px-3 py-2 text-xs text-white font-mono outline-none" />
-        <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Why? (e.g. dev locked LP)" className="sm:flex-[2] min-w-0 bg-[#040a07] border border-emerald-900/70 focus:border-emerald-400 rounded-lg px-3 py-2 text-xs text-white outline-none" />
-        <button type="submit" disabled={posting} className="inline-flex items-center justify-center gap-1.5 bg-emerald-500 hover:bg-emerald-400 text-black font-black text-xs px-4 py-2 rounded-lg shrink-0 disabled:opacity-50">
-          <Send className="w-3.5 h-3.5" /> {posting ? "Checking…" : "Call coin"}
-        </button>
-      </form>
+      {/* Track record of the server's recorded calls, last 24 hours */}
+      {record?.judged >= 5 && (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
+          <div className="bg-[#08130e] border border-emerald-900/60 rounded-xl px-3 py-2">
+            <p className="text-[10px] font-bold text-emerald-200/55 flex items-center gap-1"><Radio className="w-3 h-3" /> Signals in 24h</p>
+            <p className="font-black text-white text-base">{int(record.calls24h)}</p>
+          </div>
+          <div className="bg-[#08130e] border border-emerald-900/60 rounded-xl px-3 py-2">
+            <p className="text-[10px] font-bold text-emerald-200/55 flex items-center gap-1"><Target className="w-3 h-3" /> Up since called</p>
+            <p className={`font-black text-base ${record.upShare >= 50 ? "text-emerald-400" : "text-white"}`}>{record.upShare}%</p>
+            <p className="text-[10px] text-emerald-200/40">of {int(record.judged)} judged after 15 min</p>
+          </div>
+          <div className="bg-[#08130e] border border-emerald-900/60 rounded-xl px-3 py-2">
+            <p className="text-[10px] font-bold text-emerald-200/55 flex items-center gap-1"><TrendingUp className="w-3 h-3" /> Typical move</p>
+            <p className={`font-black text-base ${record.median >= 0 ? "text-emerald-400" : "text-red-400"}`}>{record.median != null ? pct(record.median) : "—"}</p>
+            <p className="text-[10px] text-emerald-200/40">median since called</p>
+          </div>
+          <button type="button" disabled={!best} onClick={() => best && onChart?.(best)} className="text-left bg-gradient-to-r from-amber-500/10 to-[#08130e] border border-amber-400/30 rounded-xl px-3 py-2 disabled:cursor-default">
+            <p className="text-[10px] font-bold text-amber-200/70 flex items-center gap-1"><Trophy className="w-3 h-3" /> Best call in 24h</p>
+            <p className={`font-black text-base ${record.best?.move >= 0 ? "text-emerald-400" : "text-red-400"}`}>
+              {best ? `${ticker(best)} ` : ""}
+              {record.best ? pct(record.best.move) : "—"}
+            </p>
+          </button>
+        </div>
       )}
-      {!wide && err && <div className="text-xs text-red-300 -mt-1">{err}</div>}
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex gap-1.5 overflow-x-auto no-scrollbar max-w-full">
-          {TABS.map((t) => (
-            <button key={t.id} type="button" onClick={() => setTab(t.id)} className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-black whitespace-nowrap ${tab === t.id ? "bg-emerald-500 text-black" : "bg-[#08130e] border border-emerald-900/70 text-emerald-200/70 hover:text-white"}`}>
+          {tabs.map((t) => (
+            <button key={t.id} type="button" data-cat={t.id} onClick={() => setTab(t.id)} className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-black whitespace-nowrap ${tab === t.id ? "bg-emerald-500 text-black" : "bg-[#08130e] border border-emerald-900/70 text-emerald-200/70 hover:text-white"}`}>
               <t.icon className="w-3.5 h-3.5" /> {t.label}
+              {t.n > 0 && <span className={`text-[10px] ${tab === t.id ? "text-black/60" : "text-emerald-200/40"}`}>{t.n > 999 ? "999+" : t.n}</span>}
             </button>
           ))}
         </div>
@@ -292,106 +343,142 @@ export default function HubCallouts({ coins = [], onChart, wide = false }) {
             <option value="strong">Strongest signal</option>
             <option value="newest">Newest call</option>
             <option value="best">Best since call</option>
+            <option value="mcap">Market cap</option>
           </select>
         </label>
       </div>
-
-      {board && (
-        <button type="button" onClick={() => onChart?.(board.best.c)} className="w-full flex items-center justify-between gap-2 bg-gradient-to-r from-amber-500/10 to-emerald-500/10 border border-amber-400/30 rounded-xl px-3 py-2 text-left">
-          <span className="flex items-center gap-2 min-w-0 text-xs">
-            <Trophy className="w-4 h-4 text-amber-300 shrink-0" />
-            <span className="text-emerald-200/70 shrink-0">Top call today</span>
-            <b className="text-white truncate">${board.best.c.baseToken.symbol}</b>
-            <b className={board.best.since >= 0 ? "text-emerald-400" : "text-red-400"}>{pct(board.best.since)}</b>
-          </span>
-          <span className="text-[11px] text-emerald-200/60 shrink-0">{board.upShare}% of calls up since called</span>
-        </button>
+      {kindRecord && kindRecord.n >= 5 && (
+        <p className="text-[11px] text-emerald-200/60 -mt-1">
+          Last 24h, {META[tab].label} calls: <b className={kindRecord.upShare >= 50 ? "text-emerald-400" : "text-white"}>{kindRecord.upShare}% up</b> since called, typical move{" "}
+          <b className={kindRecord.median >= 0 ? "text-emerald-400" : "text-red-400"}>{pct(kindRecord.median)}</b> ({kindRecord.n} judged).
+        </p>
       )}
 
-      {items.length === 0 && <div className="text-xs text-emerald-200/50 text-center py-10 bg-[#08130e] border border-emerald-900/70 rounded-xl">{tab === "mine" ? "Your calls appear here, with their result since you called." : "Waiting for live signals…"}</div>}
+      {items.length === 0 && (
+        <div className="text-xs text-emerald-200/50 text-center py-10 bg-[#08130e] border border-emerald-900/70 rounded-xl">
+          {coins.length ? `No coin shows a ${tab === "all" ? "" : META[tab].label.toLowerCase() + " "}signal right now. The board updates with every live price.` : "Loading live market figures…"}
+        </div>
+      )}
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2.5">
-        {items.slice(0, shown).map((item) => {
-          const c = item.coin;
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-2.5">
+        {items.slice(0, shown).map((x) => {
+          const c = x.coin;
           const a = c.baseToken.address;
           const now = Number(c.priceUsd || 0);
-          const since = item.called?.price > 0 && now > 0 ? ((now - item.called.price) / item.called.price) * 100 : null;
-          const h24 = num(c.priceChange?.h24);
-          const mc = marketCap(c);
+          const call = calls[a];
+          const since = sinceOf(x);
+          const h24 = x.f.pc.h24;
           const chain = coinChain(c);
-          const strength = item.isMine ? null : Math.min(100, (item.sig[0]?.score || 0) + item.sig.length * 5);
+          const m = META[x.kind];
+          const hit = x.hits[x.kind];
+          const strength = Math.max(8, Math.min(100, Math.round((hit.score / (lists[x.kind][0]?.hits[x.kind].score || hit.score)) * 100)));
+          const others = ORDER.filter((k) => k !== x.kind && x.hits[k]);
           return (
-            <div key={item.id} onClick={() => onChart?.(c)} className={`callout-card group flex gap-3 p-2.5 rounded-xl bg-[#040a07] border cursor-pointer transition-colors hover:bg-[#08130e] ${item.isMine ? "border-fuchsia-500/40 hover:border-fuchsia-400/70" : "border-emerald-900/60 hover:border-emerald-400/60"}`}>
-              <TokenLogo src={c.info?.imageUrl} mint={a} symbol={c.baseToken.symbol} sizeClass="w-[88px] h-[88px] sm:w-24 sm:h-24 rounded-lg text-lg shrink-0" />
-              <div className="min-w-0 flex-1 flex flex-col gap-0.5">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <span className="font-black text-white text-sm truncate">{c.baseToken.name || c.baseToken.symbol}</span>
-                  <span className="text-xs font-bold text-emerald-200/60 shrink-0">({c.baseToken.symbol})</span>
-                  {chain && chain !== "solana" && <span className="text-[9px] font-black px-1 rounded border border-sky-500/50 text-sky-300 shrink-0">{chainLabel(chain)}</span>}
-                </div>
-                <div className="flex items-center gap-1 text-[11px] text-emerald-100/50 min-w-0">
-                  <Clock className="w-3 h-3 shrink-0" />
-                  <span className="truncate">
-                    {item.isMine ? "your call" : "called"} {item.called ? `${ago(item.called.at)} ago` : "now"}
-                    {item.called?.price > 0 && <> at {formatExactPrice(item.called.price)}</>}
-                  </span>
-                </div>
-                <div className="flex items-baseline gap-2 flex-wrap">
-                  <span className="text-[12.5px] font-black text-emerald-400">market cap: {mc ? usd(mc) : "—"}</span>
-                  {h24 != null && <span className={`text-[11px] font-black ${h24 >= 0 ? "text-emerald-400" : "text-red-400"}`}>{pct(h24)} 24h</span>}
-                </div>
-                {strength != null && (
-                  <div className="h-1 rounded-full bg-emerald-950 overflow-hidden my-0.5" title="Signal strength">
+            <div key={a} onClick={() => onChart?.(c)} className="callout-card group flex flex-col gap-2 p-3 rounded-2xl bg-[#040a07] border border-emerald-900/60 hover:border-emerald-400/60 cursor-pointer transition-colors">
+              <div className="flex gap-3 min-w-0">
+                <TokenLogo src={c.info?.imageUrl} mint={a} symbol={c.baseToken.symbol} sizeClass="w-[72px] h-[72px] sm:w-20 sm:h-20 rounded-xl text-lg shrink-0" />
+                <div className="min-w-0 flex-1 flex flex-col gap-0.5">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="font-black text-white text-sm truncate">{c.baseToken.name || c.baseToken.symbol}</span>
+                    <span className="text-xs font-bold text-emerald-200/55 shrink-0">{ticker(c)}</span>
+                    {chain && chain !== "solana" && <span className="text-[9px] font-black px-1 rounded border border-sky-500/50 text-sky-300 shrink-0">{chainLabel(chain)}</span>}
+                  </div>
+                  <div className="flex items-center gap-1 flex-wrap">
+                    <span className={`inline-flex items-center gap-1 text-[10px] font-black px-1.5 py-0.5 rounded border ${m.chip}`}>
+                      <m.icon className="w-3 h-3" /> {m.label}
+                    </span>
+                    {others.slice(0, 2).map((k) => (
+                      <span key={k} title={META[k].label} className={`inline-flex items-center text-[10px] font-black px-1 py-0.5 rounded border ${META[k].chip}`}>
+                        {React.createElement(META[k].icon, { className: "w-3 h-3" })}
+                      </span>
+                    ))}
+                  </div>
+                  <div className="flex items-baseline gap-2 flex-wrap">
+                    <span className="text-[12.5px] font-black text-emerald-400">MC {x.f.mcap ? usd(x.f.mcap) : "—"}</span>
+                    {h24 != null && <span className={`text-[11px] font-black ${h24 >= 0 ? "text-emerald-400" : "text-red-400"}`}>{pct(h24)} 24h</span>}
+                    {x.f.liq > 0 && <span className="text-[10.5px] text-emerald-200/50">Liq {usd(x.f.liq)}</span>}
+                  </div>
+                  <div className="h-1 rounded-full bg-emerald-950 overflow-hidden mt-0.5" title="Signal strength against the strongest coin in this signal">
                     <div className="h-full bg-gradient-to-r from-emerald-500 to-amber-400" style={{ width: `${strength}%` }} />
                   </div>
-                )}
-                {item.sig.slice(0, 2).map((sg, i) => (
-                  <div key={i} className={`text-[11px] font-bold truncate leading-4 ${KIND_CLS[sg.kind] || "text-emerald-300"}`}>▸ {sg.text}</div>
-                ))}
-                <div className="mt-auto pt-1 flex items-center gap-1.5 text-[11px] whitespace-nowrap">
-                  <span className="font-mono text-white/85 truncate">{formatExactPrice(now)}</span>
-                  {since != null && (
-                    <span title="Since called" className={`font-black px-1.5 rounded ${since >= 0 ? "bg-emerald-500/15 text-emerald-400" : "bg-red-500/15 text-red-400"}`}>
-                      {pct(since)} since call
-                    </span>
-                  )}
-                  <span className="ml-auto flex gap-1 shrink-0">
-                    <button
-                      type="button"
-                      title="Copy address"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        navigator.clipboard?.writeText(a);
-                        setCopied(a);
-                        setTimeout(() => setCopied(""), 1500);
-                      }}
-                      className="px-1.5 py-0.5 rounded bg-[#08130e] border border-emerald-900/70 text-emerald-300 font-bold inline-flex items-center gap-0.5"
-                    >
-                      {copied === a ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />} CA
-                    </button>
-                    <button
-                      type="button"
-                      title="Share"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        const url = `${window.location.origin}/?coin=${a}`;
-                        const text = `$${c.baseToken.symbol}: ${item.sig[0]?.text || "called"}`;
-                        if (navigator.share) navigator.share({ title: `$${c.baseToken.symbol}`, text, url }).catch(() => {});
-                        else navigator.clipboard?.writeText(`${text}\n${url}`);
-                      }}
-                      className="p-1 rounded bg-[#08130e] border border-emerald-900/70 text-emerald-300"
-                    >
-                      <Share2 className="w-3 h-3" />
-                    </button>
-                  </span>
                 </div>
+              </div>
+              <div className="space-y-0.5">
+                {hit.lines.map((l, i) => (
+                  <div key={i} className={`text-[11.5px] font-bold leading-4 ${i === 0 ? m.cls : "text-emerald-100/60"}`}>
+                    {i === 0 ? "▸ " : ""}
+                    {l}
+                  </div>
+                ))}
+              </div>
+              <div className="mt-auto flex items-center gap-1.5 text-[11px] whitespace-nowrap">
+                <span className="flex items-center gap-1 text-emerald-100/50 min-w-0 truncate">
+                  <Clock className="w-3 h-3 shrink-0" />
+                  {call ? (
+                    <>
+                      called {ago(call.at)} ago at <span className="font-mono text-white/80">{formatExactPrice(call.price)}</span>
+                    </>
+                  ) : (
+                    <>
+                      now <span className="font-mono text-white/80">{formatExactPrice(now)}</span>
+                    </>
+                  )}
+                </span>
+                {since != null && (
+                  <span title="Real move since the coin was first called" className={`shrink-0 font-black px-1.5 rounded ${since >= 0 ? "bg-emerald-500/15 text-emerald-400" : "bg-red-500/15 text-red-400"}`}>
+                    {pct(since)}
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onChart?.({ ...c, tradeSide: "buy" });
+                  }}
+                  className="flex-1 py-1.5 rounded-lg text-[12px] font-black text-white"
+                  style={{ background: "#16c784" }}
+                >
+                  Buy
+                </button>
+                <button
+                  type="button"
+                  title="Copy address"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    navigator.clipboard?.writeText(a);
+                    setCopied(a);
+                    setTimeout(() => setCopied(""), 1500);
+                  }}
+                  className="px-2 py-1.5 rounded-lg bg-[#08130e] border border-emerald-900/70 text-emerald-300 text-[10px] font-black inline-flex items-center gap-0.5"
+                >
+                  {copied === a ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />} CA
+                </button>
+                <button
+                  type="button"
+                  title="Share"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    const url = `${window.location.origin}/?coin=${a}`;
+                    const text = `${ticker(c)}: ${m.label}, ${hit.lines[0]}`;
+                    if (navigator.share) navigator.share({ title: ticker(c), text, url }).catch(() => {});
+                    else navigator.clipboard?.writeText(`${text}\n${url}`);
+                  }}
+                  className="p-1.5 rounded-lg bg-[#08130e] border border-emerald-900/70 text-emerald-300"
+                >
+                  <Share2 className="w-3.5 h-3.5" />
+                </button>
               </div>
             </div>
           );
         })}
       </div>
       {shown < items.length && <div ref={more} className="h-8" />}
-      <div className="text-[11px] text-emerald-200/40 leading-snug">Signals come from live market figures. &quot;Since call&quot; compares today&apos;s price with the price when the coin was first called in this browser. Not financial advice.</div>
+      <div className="text-[11px] text-emerald-200/40 leading-snug">
+        Signals come only from live market figures (price change, buys and sells, volume, trades, liquidity, age); coins that fail the safety check never appear. A coin&apos;s call time and price are
+        recorded by CreateCrypto&apos;s server from Jupiter&apos;s live price, the same for everyone. Not financial advice.
+      </div>
     </section>
   );
 }

@@ -354,8 +354,12 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   `createcrypto-call:v1:<mint>|<note>` plus a 0-lamport self-transfer carrying the read-only key `CALLS_REF` (no payment). `/api/calls` + `api/callsStore.js`
   read them from that key's on-chain history, count one call per wallet per 2 h, record the price at call (Jupiter live price, else the GeckoTerminal 1-minute
   candle close) and return the latest 300 calls (each with the caller's 30-day rank/win rate, market cap then and now), leaderboards for 24 h / 7 d / 30 d
-  (`leadersBy`, judged after 15 min, median move), `hot` (coins called by the most wallets in 24 h) and `stats`. Tabs: Live calls, Signals (`HubCallouts wide`:
-  automatic callouts from live figures: momentum, buyers, new, volume, big buyers, bounces, deep liquidity; up to 1,000, grows as the visitor scrolls), Top callers
+  (`leadersBy`, judged after 15 min, median move), `hot` (coins called by the most wallets in 24 h) and `stats`. Tabs: Live calls, Signals (`HubCallouts.js`:
+  automatic callouts; `CATS` gives each category its own score from the live figures (Momentum, Buyers, New <24h, Volume surge, Big buyers = volume/trades,
+  Bounces = up after an 8-60% drop (never a rug or dust), Steady uptrend, Deep liquidity), each tab ranked by its own score, "All" = the top of every category
+  in turn, one coin per ticker, up to 1,000, grows as the visitor scrolls. Browsers report the coins being called to `/api/signal-log` (`api/signalLog.js`): the
+  server records each coin's first call time and prices it itself from Jupiter (re-callable after 24 h, kept 48 h, temp file) and GET returns the 24 h track record
+  (judged after 15 min: share up, median, best, per category)), Top callers
   (podium + table), Hot coins, Following, My calls; a caller's record opens in a sheet. Follows live in `pr_follow_v1`; alerts are browser notifications while the
   site is open. Opening a call runs `offerRef(caller)` (referral.js: sets the referrer only when none is stored).
 - `FirstBuyersKit.js` ("Get your first 10 buyers", creator's coin page before graduation): buyer count = top holders from `/api/analyzer` that are

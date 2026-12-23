@@ -409,7 +409,7 @@ export default function CommunityPage({ allCoins = [], onChart }) {
           </button>
         </div>
 
-        {stats && (
+        {stats?.calls24h > 0 && (
           <div className="mt-3 grid grid-cols-2 lg:grid-cols-4 gap-2">
             <Stat icon={Megaphone} label="Calls in 24h" value={stats.calls24h.toLocaleString("en-US")} sub={`One call per wallet every ${gap}h`} />
             <Stat icon={Users} label="Callers in 24h" value={stats.callers24h.toLocaleString("en-US")} sub="Different wallets" />
@@ -439,7 +439,7 @@ export default function CommunityPage({ allCoins = [], onChart }) {
         ))}
       </div>
 
-      {tab === "signals" && <HubCallouts coins={coins} onChart={onChart} wide />}
+      {tab === "signals" && <HubCallouts coins={coins} onChart={onChart} />}
 
       {(tab === "feed" || tab === "following" || tab === "mine") && (
         <div className="space-y-2">
