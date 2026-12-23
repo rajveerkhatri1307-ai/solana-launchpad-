@@ -103,7 +103,10 @@ export function normMarket(m) {
 }
 export async function ltMarkets() {
   const j = await getJson("/api/v1/orderBookDetails");
-  const list = (j.order_book_details || []).filter((m) => m.status === "active" && m.market_type === "perp" && !m.market_config?.hidden);
+  // Lighter's docs: a market with a multiplier shows display prices/sizes that differ from the wire values (the most common
+  // pricing bug). All markets use 1 today; one that changes is left out rather than shown or traded at the wrong price.
+  const one = (v) => v == null || Number(v) === 1;
+  const list = (j.order_book_details || []).filter((m) => m.status === "active" && m.market_type === "perp" && !m.market_config?.hidden && !m.is_frozen && one(m.multiplier) && one(m.quote_multiplier));
   return list.map(normMarket).sort((a, b) => b.vol - a.vol);
 }
 // a market_stats message (full or partial) applied to a market
@@ -494,8 +497,10 @@ async function signSend(c, signFn) {
   }
 }
 
-// One-time setup for a wallet that has a Lighter account: make a key here and register it with one wallet signature
-export async function enableTrading(provider, l1, ai) {
+// One-time setup for a wallet that has a Lighter account: make a key here and register it with one wallet signature.
+// keep = false switches trading off: a fresh key replaces ours on Lighter and is thrown away at once, so a copy of the old
+// key (another device, a leak) stops working immediately (Lighter's Nov 2026 incident was a leaked trader API key).
+export async function enableTrading(provider, l1, ai, keep = true) {
   const w = await loadSigner();
   const before = await apiKeyEntry(ai, LT_KEY_INDEX).catch(() => null);
   const { privateKey, publicKey } = check(w.GenerateAPIKey());
@@ -516,11 +521,17 @@ export async function enableTrading(provider, l1, ai) {
     if (now && now.public_key && (!before || now.public_key !== before.public_key || Number(now.nonce) !== Number(before.nonce))) break;
     if (Date.now() - t0 > 45000) throw new Error("Lighter hasn't confirmed the trading key yet. Try again in a minute.");
   }
+  dropNonce({ ai, ki: LT_KEY_INDEX });
+  if (!keep) {
+    forgetKey(l1);
+    clients.delete(`${LT_KEY_INDEX}:${ai}`);
+    return true;
+  }
   await saveKey(l1, { pk: privateKey, pub: publicKey, ki: LT_KEY_INDEX, ai });
   clients.add(`${LT_KEY_INDEX}:${ai}`);
-  dropNonce({ ai, ki: LT_KEY_INDEX });
   return true;
 }
+export const disableTrading = (provider, l1, ai) => enableTrading(provider, l1, ai, false);
 // is the saved key still the one Lighter has at our index?
 export async function keyStillActive(l1) {
   const s = savedKeyInfo(l1);

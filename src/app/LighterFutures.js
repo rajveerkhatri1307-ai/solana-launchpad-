@@ -14,7 +14,7 @@ import {
   LT_GROUPS, LT_INTERVALS, DEPOSIT_CHAINS, MIN_DEPOSIT, MIN_WITHDRAW, MARKET_SLIPPAGE,
   ltMarkets, applyStats, ltCandles, normCandle, ltRecentTrades, normTrade, bookApply, bookLevels, ltSubscribe, ltStreamUp,
   ltAccountIndex, ltAccount, normPosition, ltPositionFunding, ltWithdrawDelay, ltDepositAddress, usdcTransferTx,
-  savedKeyInfo, forgetKey, keyStillActive, enableTrading, ltActiveOrders, ltOrderHistory, ltTransfers, orderOutcome, statusText,
+  savedKeyInfo, forgetKey, keyStillActive, enableTrading, disableTrading, ltActiveOrders, ltOrderHistory, ltTransfers, orderOutcome, statusText,
   placeOrder, setPositionTpsl, closePosition, cancelOrder, cancelAll, setLeverage, updateMargin, withdraw, fastWithdraw, fastWithdrawInfo, MIN_FAST_WITHDRAW,
   sizeProblem, roundSize, roundPx, estLiq, plainLt, loadSigner,
 } from "./lighter";
@@ -832,6 +832,14 @@ export default function LighterFutures() {
       setKeyOk(true);
       say(true, "Trading is on. This browser now holds a trading key for your Lighter account (it can't send your money anywhere else).");
     });
+  const disable = () => {
+    if (!window.confirm("Switch off trading on this device? Your wallet signs once (free) and the trading key stops working everywhere. Your money and positions stay on Lighter; tap Enable trading any time to start again.")) return;
+    run("disable", async () => {
+      await disableTrading(wallet.provider, wallet.user, ai);
+      setKeyOk(false);
+      say(true, "Trading key switched off. Nobody can trade with it any more. Your money and positions are untouched.");
+    });
+  };
 
   const openReview = () => {
     if (problem || !m) return;
@@ -1253,6 +1261,11 @@ export default function LighterFutures() {
         <button type="button" disabled={!keyOk || !hasFunds} onClick={() => { setAmt(""); setMoneyBox("withdraw"); }} className="py-1.5 rounded-lg bg-emerald-500/15 text-[12px] font-black text-emerald-200 flex items-center justify-center gap-1 disabled:opacity-40"><ArrowUpFromLine className="w-3.5 h-3.5" /> Withdraw</button>
       </div>
       <FuturesMoney wallet={wallet} collateral={acct?.collateral} />
+      {keyOk && (
+        <button type="button" onClick={disable} disabled={busy === "disable"} className="w-full text-[10.5px] font-bold text-emerald-200/45 hover:text-rose-300 disabled:opacity-50">
+          {busy === "disable" ? "Switching off…" : "Switch off trading key (lost phone, shared computer)"}
+        </button>
+      )}
     </div>
   );
 
@@ -2055,11 +2068,11 @@ export default function LighterFutures() {
                 {wDest === "exchange" ? (
                   <div className="space-y-1.5">
                     {!fastInfo && <p className="text-[11px] text-yellow-300/90">Lighter's fast withdrawal isn't available right now, and only it can pay an exchange directly. Try again in a little while, or send to your wallet.</p>}
-                    <p className="text-[11px] text-emerald-200/70">In CoinDCX, Binance or any exchange, open <b>Deposit → USDC</b>, choose the <b>Ethereum (ERC20)</b> network and copy the address. Paste it here:</p>
+                    <p className="text-[11px] text-emerald-200/70">In your exchange, open <b>Deposit → USDC</b>, choose the <b>Ethereum (ERC20)</b> network and copy the address. Paste it here. Use an exchange whose USDC address is the same on <b>Ethereum and Arbitrum</b> (Binance, Bybit, OKX and most big exchanges): Lighter pays fast withdrawals from its own pool, so the exchange credits it whichever of the two it arrives on. Send a small amount (4-5 USDC) the first time.</p>
                     <input value={exAddr} onChange={(e) => { setExAddr(e.target.value.trim()); setExOk(false); }} placeholder="0x… your exchange's USDC (ERC20) deposit address" spellCheck={false} className="w-full bg-black/40 border border-emerald-900/70 rounded-lg px-3 py-2 text-[12px] font-mono text-white outline-none" />
                     <label className="flex items-start gap-2 text-[11px] text-emerald-200/75">
                       <input type="checkbox" checked={exOk} onChange={(e) => setExOk(e.target.checked)} className="mt-0.5" />
-                      <span>This is my exchange's <b>USDC</b> deposit address on <b>Ethereum (ERC20)</b>. A wrong address or network can't be undone. I'll try a small amount first.</span>
+                      <span>This is my exchange's <b>USDC</b> deposit address on <b>Ethereum (ERC20)</b> and my exchange accepts USDC on Ethereum and Arbitrum. A wrong address or network can't be undone. I'll try a small amount first.</span>
                     </label>
                     <p className="text-[10.5px] text-emerald-200/50">Your wallet shows the address in the free signature: check it matches. Min {MIN_FAST_WITHDRAW} USDC{fastInfo ? ` · Lighter's fee ${fastInfo.feeUsdc > 0 ? `${fastInfo.feeUsdc} USDC` : "0"}` : ""} · CreateCrypto ₹0 · no ETH.</p>
                   </div>

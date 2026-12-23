@@ -157,7 +157,7 @@ export default function FuturesMoney({ wallet, collateral }) {
   }
   if (wd && !wd.done && wd.to) {
     // sent straight to the user's exchange: it never reaches this wallet, so it just reminds them where to look (gone after an hour)
-    if (now - wd.at < 3600000) rows.push(<Row key="wd" text={`${wd.amount} USDC sent to your exchange address ${wd.to.slice(0, 6)}…${wd.to.slice(-4)} (USDC on Ethereum) · ${mins(now - wd.at)} min ago. Fast withdrawals usually reach the exchange within minutes; check your exchange's deposit history.`} onClose={() => clear("wd")} />);
+    if (now - wd.at < 3600000) rows.push(<Row key="wd" text={`${wd.amount} USDC sent to your exchange address ${wd.to.slice(0, 6)}…${wd.to.slice(-4)} (USDC from Lighter's fast-withdrawal pool, on Ethereum or Arbitrum) · ${mins(now - wd.at)} min ago. Fast withdrawals usually reach the exchange within minutes; check your exchange's deposit history.`} onClose={() => clear("wd")} />);
   } else if (wd && !wd.done) {
     rows.push(<Row key="wd" text={`Withdrawal of ${wd.amount} USDC on its way to your wallet on Ethereum · ${mins(now - wd.at)} min so far (${wd.fast ? "fast withdrawal: usually a few minutes" : "about 27 min"}).`} spin onClose={() => clear("wd")} />);
   }

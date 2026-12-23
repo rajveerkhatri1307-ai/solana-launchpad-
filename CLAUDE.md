@@ -239,6 +239,10 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   straight to the intent address; "I've sent it" starts the robot's tracking), the own-wallet send is folded under it; Withdraw defaults to "To my exchange":
   a fast withdrawal to the exchange's USDC (ERC20) deposit address the user pastes (kept in `pr_lt_exaddr_v1:<wallet>`, tick to confirm, min 4; the wallet's
   free signature shows the address). The browser trading key alone still can't send money anywhere but the owner's own address.
+  Payout network of fast withdrawals is unconfirmed (Lighter's docs: Ethereum; several guides: Arbitrum), so the screen asks for an exchange whose USDC
+  address works on both and a small first test; confirm with a real withdrawal. "Switch off trading key" (`disableTrading` = `enableTrading(…, keep=false)`)
+  registers a throwaway key at our index with one wallet signature, so a copied key stops working (Lighter's Nov 2026 loss came from a leaked trader API key).
+  Markets with `is_frozen` or a `multiplier`/`quote_multiplier` other than 1 are left out (display vs wire values; all are 1 today).
 - Money robot (`FuturesMoney.js`, on the account card): follows each deposit (collateral rise), withdrawal (USDC arriving on Ethereum) and bridge on
   this device (`pr_lt_flow_v1`, `pr_cctp_v1`) and shows the next tap. "Move to Base" = Circle CCTP V2 Standard transfer from the visitor's wallet
   (`cctp.js`: approve exact amount + `depositForBurn` to their own address, domain 6, maxFee from Circle's fee API, which is 0 for Standard; then
