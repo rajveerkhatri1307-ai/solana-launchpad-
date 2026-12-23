@@ -3,14 +3,13 @@ import { withLiveQuote, useLiveQuotesVersion } from "./liveQuotes";
 import { gtJson as gtQueue, GT_PRIORITY } from "./gtBrowser";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { Flame, BarChart2, ArrowUpRight, RefreshCw, Radio, FlaskConical, Brain } from "lucide-react";
+import { Flame, BarChart2, ArrowUpRight, RefreshCw, FlaskConical, Brain } from "lucide-react";
 import KingSpotlight from "./KingSpotlight";
 import SolanaDexEmbedChart from "./SolanaDexEmbedChart";
 import CryptoHeatmapAndCompare from "./CryptoHeatmapAndCompare";
 import MarketPulse from "./MarketPulse";
 import TradingViewScreener from "./TradingViewScreener";
 import { formatExactPrice } from "./chartHelpers";
-import HubCallouts from "./HubCallouts";
 import HubOrderFlow from "./HubOrderFlow";
 import HubLeaders from "./HubLeaders";
 import HubWhales from "./HubWhales";
@@ -84,7 +83,6 @@ function CardSpark({ pts }) {
 // The Pro Hub's three parts; only the open one is drawn (keeps the page light)
 const HUB_TABS = [
   { id: "market", label: "Market", icon: BarChart2, note: "Moonshots, scanners, flows, charts" },
-  { id: "callouts", label: "Callouts", icon: Radio, note: "Live alpha calls from real trading" },
   { id: "lab", label: "Chart Lab", icon: FlaskConical, note: "Search any coin, analyse its chart" },
   { id: "ai", label: "AI Analyst", icon: Brain, note: "Years of data → a buy/sell plan" },
 ];
@@ -239,10 +237,6 @@ export default function HomeHubPage({ allCoins = [], onChart, onGoToTable }) {
       {hubTab === "lab" && <HubChartLab coins={mergedCoins} onChart={onChart} />}
 
       {hubTab === "ai" && <HubAnalyst />}
-
-      {hubTab === "callouts" && (
-        <HubCallouts coins={mergedCoins} onChart={onChart} wide />
-      )}
 
       {hubTab === "market" && (
         <div className="flex flex-col space-y-3 min-w-0">

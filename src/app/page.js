@@ -20,6 +20,7 @@ import CreateModal from "./CreateModal";
 import CoinAnalyzer from "./CoinAnalyzer";
 import { startBrowserDiscovery } from "./browserDiscovery";
 import LaunchCopilot from "./LaunchCopilot";
+import CommunityPage from "./CommunityPage";
 import { captureRef } from "./referral";
 
 const COIN_SNAP_KEY = "pr_coins_snap_v1";
@@ -157,6 +158,8 @@ export default function HomePage() {
     const qs = new URLSearchParams(window.location.search);
     if (qs.get("mycoin")) setSection("portfolio");
     else if (qs.get("trade") || qs.get("hub") === "futures") setSection("trade");
+    // Callouts moved from the Pro Hub to their own Community page; old ?hub=callouts links land there
+    else if (qs.get("community") || qs.get("hub") === "callouts" || qs.get("call")) setSection("community");
     else if (qs.get("hub")) setSection("home");
   }, []);
 
@@ -362,6 +365,8 @@ export default function HomePage() {
             onGoToTable={() => setSection("market")}
           />
         )}
+
+        {section === "community" && <CommunityPage allCoins={safeCoins} onChart={setChartCoin} />}
 
         {section === "trade" && <TradePage allCoins={safeCoins} onChart={setChartCoin} watchlist={watchlist} onToggleWatch={toggleWatch} />}
 

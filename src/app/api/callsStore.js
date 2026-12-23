@@ -2,7 +2,7 @@
 // a call is a tiny Solana transaction signed by the caller's own wallet, with the memo
 // "createcrypto-call:v1:<mint>|<note>" and the read-only reference key CALLS_REF (no payment, only the network fee).
 // The server reads every such transaction (getSignaturesForAddress on CALLS_REF), keeps one call per wallet
-// every 6 hours, records the coin's real price when the call is first seen (Jupiter; for calls it saw late, the
+// every 2 hours, records the coin's real price when the call is first seen (Jupiter; for calls it saw late, the
 // close of the real 1-minute candle at the call's time from GeckoTerminal) and ranks callers by how their calls
 // really did since. Nothing is estimated: a call with no real price at call time is shown but not scored.
 import fs from "fs";
@@ -14,7 +14,7 @@ import { withRpc } from "./solanaRpc";
 
 export const CALLS_REF = "EB28w3TyQADQAEKrCDj86ZpLGTrqg9rS8bvWMy9EGAFB";
 export const CALL_PREFIX = "createcrypto-call:v1:";
-export const CALL_GAP_MS = 6 * 3600_000;
+export const CALL_GAP_MS = 2 * 3600_000;
 const JUDGE_AFTER_MS = 15 * 60_000; // a call is judged after 15 minutes
 const WINDOW_MS = 30 * 86400_000; // leaderboard covers the last 30 days
 const FILE = path.join(os.tmpdir(), "createcrypto-calls-v1.json");
@@ -168,7 +168,7 @@ export async function readCalls(force = false) {
   return S.reading;
 }
 
-// One call per wallet every 6 hours: later ones inside the window don't count
+// One call per wallet every 2 hours: later ones inside the window don't count
 function counted() {
   const list = Object.values(S.calls).sort((a, b) => a.at - b.at);
   const last = {};
@@ -187,13 +187,14 @@ const median = (a) => {
   return n ? (n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2) : null;
 };
 
-export async function callsView({ limit = 120 } = {}) {
+export async function callsView({ limit = 300 } = {}) {
   await readCalls();
   const list = counted().filter((c) => Date.now() - c.at < WINDOW_MS);
   const prices = await pricesNow(list.map((c) => c.mint));
   // calls on coins that have since failed the safety check are left out of the board
   const safety = await checkCoins([...new Set(list.map((c) => c.mint))].map((mint) => ({ mint }))).catch(() => ({}));
-  const latest = list.filter((c) => safety[c.mint]?.ok !== false).slice(-limit).reverse();
+  const safe = list.filter((c) => safety[c.mint]?.ok !== false);
+  const latest = safe.slice(-limit).reverse();
   await Promise.all([...new Set(latest.map((c) => c.mint))].map((m) => metaOf(m)));
   const view = (c) => {
     const now = prices[c.mint] || null;
@@ -213,28 +214,53 @@ export async function callsView({ limit = 120 } = {}) {
       symbol: meta.symbol || "",
       icon: meta.icon || "",
       mcapNow: now > 0 && meta.supply > 0 ? now * meta.supply : null,
+      mcapAt: c.priceAt > 0 && meta.supply > 0 ? c.priceAt * meta.supply : null,
     };
   };
-  const calls = latest.map(view);
-  // Leaderboard: callers ranked by the median move of their judged calls (3+ calls), then win rate
-  const by = {};
-  for (const c of list) {
-    const v = view(c);
-    if (!v.judged) continue;
-    (by[c.wallet] ||= []).push(v);
+  const views = safe.map(view);
+  // Leaderboards for the last 24 hours, 7 days and 30 days: callers ranked by the median move of their judged
+  // calls (3+ calls first), then win rate
+  const board = (ms) => {
+    const by = {};
+    for (const v of views) if (v.judged && Date.now() - v.at < ms) (by[v.wallet] ||= []).push(v);
+    return Object.entries(by)
+      .map(([wallet, vs]) => {
+        const moves = vs.map((v) => v.move);
+        const best = vs.reduce((a, b) => (b.move > a.move ? b : a));
+        return { wallet, calls: vs.length, wins: moves.filter((m) => m > 0).length, median: median(moves), best: { mint: best.mint, symbol: S.meta[best.mint]?.symbol || "", move: best.move } };
+      })
+      .sort((a, b) => (b.calls >= 3) - (a.calls >= 3) || b.median - a.median || b.wins / b.calls - a.wins / a.calls)
+      .slice(0, 50);
+  };
+  const leadersBy = { day: board(86400_000), week: board(7 * 86400_000), month: board(WINDOW_MS) };
+  const rank = Object.fromEntries(leadersBy.month.map((l, i) => [l.wallet, { rank: i + 1, winRate: l.calls ? Math.round((l.wins / l.calls) * 100) : null, judgedCalls: l.calls }]));
+  const calls = latest.map((c) => ({ ...view(c), caller: rank[c.wallet] || null }));
+  // Hot coins: called by the most different wallets in the last 24 hours
+  const day = views.filter((v) => Date.now() - v.at < 86400_000);
+  const byCoin = {};
+  for (const v of day) {
+    const h = (byCoin[v.mint] ||= { mint: v.mint, name: v.name, symbol: v.symbol, icon: v.icon, priceNow: v.priceNow, mcapNow: v.mcapNow, wallets: new Set(), calls: 0, moves: [], lastAt: 0, lastNote: "" });
+    h.wallets.add(v.wallet);
+    h.calls++;
+    if (v.judged) h.moves.push(v.move);
+    if (v.at > h.lastAt) Object.assign(h, { lastAt: v.at, lastNote: v.note || h.lastNote });
   }
-  const leaders = Object.entries(by)
-    .map(([wallet, vs]) => {
-      const moves = vs.map((v) => v.move);
-      const best = vs.reduce((a, b) => (b.move > a.move ? b : a));
-      return { wallet, calls: vs.length, wins: moves.filter((m) => m > 0).length, median: median(moves), best: { mint: best.mint, symbol: S.meta[best.mint]?.symbol || "", move: best.move } };
-    })
-    .sort((a, b) => (b.calls >= 3) - (a.calls >= 3) || b.median - a.median || b.wins / b.calls - a.wins / a.calls)
-    .slice(0, 50);
-  return { ref: CALLS_REF, prefix: CALL_PREFIX, gapHours: CALL_GAP_MS / 3600_000, calls, leaders, updatedAt: Date.now() };
+  const hot = Object.values(byCoin)
+    .map(({ wallets, moves, ...h }) => ({ ...h, callers: wallets.size, median: moves.length ? median(moves) : null }))
+    .sort((a, b) => b.callers - a.callers || b.calls - a.calls || b.lastAt - a.lastAt)
+    .slice(0, 30);
+  const judgedDay = day.filter((v) => v.judged);
+  const bestDay = judgedDay.reduce((a, b) => (!a || b.move > a.move ? b : a), null);
+  const stats = {
+    calls24h: day.length,
+    callers24h: new Set(day.map((v) => v.wallet)).size,
+    winRate24h: judgedDay.length ? Math.round((judgedDay.filter((v) => v.move > 0).length / judgedDay.length) * 100) : null,
+    best24h: bestDay ? { mint: bestDay.mint, symbol: bestDay.symbol, move: bestDay.move, wallet: bestDay.wallet } : null,
+  };
+  return { ref: CALLS_REF, prefix: CALL_PREFIX, gapHours: CALL_GAP_MS / 3600_000, calls, leaders: leadersBy.month, leadersBy, hot, stats, updatedAt: Date.now() };
 }
 
-// When this wallet may call again (one call per 6 hours)
+// When this wallet may call again (one call per 2 hours)
 export async function nextCallAt(wallet) {
   await readCalls();
   const mine = counted().filter((c) => c.wallet === wallet);

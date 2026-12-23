@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Home, BarChart2, Wrench, Coins, Rocket, ArrowLeftRight } from "lucide-react";
+import { Home, BarChart2, Wrench, Coins, Rocket, ArrowLeftRight, Megaphone } from "lucide-react";
 import NavWallet from "./NavWallet";
 import CreateCoinButton from "./CreateCoinButton";
 import ThemeToggle from "./ThemeToggle";
@@ -10,6 +10,7 @@ const NAV_ITEMS = [
   { id: "market", label: "Home", icon: Home },
   { id: "trade", label: "Trade", icon: ArrowLeftRight },
   { id: "home", label: "Pro Hub", icon: BarChart2 },
+  { id: "community", label: "Community", icon: Megaphone },
   { id: "tools", label: "Tools", icon: Wrench },
   { id: "portfolio", label: "My Coins", icon: Coins },
 ];

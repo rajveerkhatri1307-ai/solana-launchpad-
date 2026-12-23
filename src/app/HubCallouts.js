@@ -2,12 +2,11 @@
 
 import { solanaMintOf } from "./coinSafety";
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Radio, Send, Copy, Check, Zap, TrendingUp, Flame, Sparkles, User, Bell, BellOff, Share2, Trophy, Clock } from "lucide-react";
+import { Radio, Send, Copy, Check, Zap, TrendingUp, Flame, Sparkles, User, Bell, BellOff, Share2, Trophy, Clock, Fish, RotateCcw, ShieldCheck } from "lucide-react";
 import TokenLogo from "./TokenLogo";
 import { formatExactPrice } from "./chartHelpers";
 import { isGenuine } from "./coinQuality";
 import { coinChain, chainLabel } from "./chains";
-import CommunityCalls from "./CommunityCalls";
 
 // Live callouts: each one names the real figures that triggered it, and tracks how the
 // price has moved since the call (price at call time is recorded in this browser).
@@ -49,6 +48,13 @@ function signalsOf(c) {
   if (vol > 0 && liq > 0 && vol / liq >= 2) out.push({ kind: "volume", score: 25 + Math.min(vol / liq, 50), text: `Volume ${(vol / liq).toFixed(1)}× its liquidity` });
   if (vol1 > 0 && vol > 0 && age != null && age >= 3 * 3600000 && vol1 / (vol / 24) >= 2.5) out.push({ kind: "volume", score: 35 + Math.min(vol1 / (vol / 24), 30), text: `Last hour ${(vol1 / (vol / 24)).toFixed(1)}× its average hour` });
   if (n1 >= 150) out.push({ kind: "volume", score: 28 + Math.min(n1, 2000) / 100, text: `${n1.toLocaleString("en-US")} trades in the last hour` });
+  // big average trade size in the last hour (real volume / real trade count)
+  if (vol1 > 0 && n1 >= 10 && vol1 / n1 >= 1500) out.push({ kind: "whale", score: 30 + Math.min(vol1 / n1 / 500, 40), text: `Big buyers: ${usd(vol1 / n1)} average trade in 1h` });
+  // bounce: down on the day, buyers taking over in the last hour
+  if (h24 != null && h24 <= -20 && h24 > -40 && h1 != null && h1 >= 5 && share >= 0.55) out.push({ kind: "reversal", score: 32 + Math.min(h1, 60) / 2, text: `Bounce: ${pct(h1)} 1h after ${pct(h24)} 24h` });
+  if (m5 != null && m5 >= 2 && h1 != null && h1 < 0 && share >= 0.6 && n1 >= 20) out.push({ kind: "reversal", score: 30 + m5, text: `Turning up: ${pct(m5)} 5m, ${Math.round(share * 100)}% buys` });
+  // deep pool with a steady climb
+  if (liq >= 100_000 && h24 != null && h24 >= 10 && h24 < 300) out.push({ kind: "solid", score: 24 + Math.min(liq / 100_000, 20), text: `${usd(liq)} liquidity, ${pct(h24)} 24h` });
   return out.sort((a, b) => b.score - a.score);
 }
 
@@ -100,7 +106,7 @@ export default function HubCallouts({ coins = [], onChart, wide = false }) {
         .map((c) => ({ coin: c, sig: signalsOf(c) }))
         .filter((x) => x.sig.length > 0)
         .sort((a, b) => b.sig[0].score + b.sig.length * 5 - (a.sig[0].score + a.sig.length * 5))
-        .slice(0, 400),
+        .slice(0, 1000),
     [coins]
   );
 
@@ -233,16 +239,18 @@ export default function HubCallouts({ coins = [], onChart, wide = false }) {
     { id: "buys", label: "Buyers", icon: Zap },
     { id: "new", label: "New", icon: Sparkles },
     { id: "volume", label: "Volume", icon: Flame },
-    // On the Callouts tab people call coins on-chain in Community calls; older calls saved in this browser stay under "Mine"
+    { id: "whale", label: "Big buyers", icon: Fish },
+    { id: "reversal", label: "Bounces", icon: RotateCcw },
+    { id: "solid", label: "Deep liquidity", icon: ShieldCheck },
+    // On the Community page people call coins on-chain; older calls saved in this browser stay under "Mine"
     ...(!wide || mine.length ? [{ id: "mine", label: "Mine", icon: User }] : []),
   ];
-  const KIND_CLS = { buys: "text-emerald-300", momentum: "text-amber-300", new: "text-sky-300", volume: "text-orange-300", mine: "text-fuchsia-300" };
+  const KIND_CLS = { buys: "text-emerald-300", momentum: "text-amber-300", new: "text-sky-300", volume: "text-orange-300", whale: "text-cyan-300", reversal: "text-violet-300", solid: "text-teal-300", mine: "text-fuchsia-300" };
 
   const marketCap = (c) => num(c.marketCap) || num(c.fdv);
 
   return (
     <section className={`${wide ? "w-full" : "lg:col-span-1"} space-y-3`}>
-      {wide && <CommunityCalls onChart={onChart} />}
       <div className="flex items-end justify-between gap-2">
         <div className="min-w-0">
           <h2 className="inline-flex items-center gap-2 font-black text-lg sm:text-xl text-white">

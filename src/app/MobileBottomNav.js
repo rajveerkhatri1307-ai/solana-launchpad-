@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef } from "react";
-import { Home, BarChart2, Wrench, Coins, ArrowLeftRight } from "lucide-react";
+import { Home, BarChart2, Wrench, Coins, ArrowLeftRight, Megaphone } from "lucide-react";
 import CreateCoinButton from "./CreateCoinButton";
 
 export default function MobileBottomNav({ section, setSection, onOpenCreate }) {
@@ -21,6 +21,7 @@ export default function MobileBottomNav({ section, setSection, onOpenCreate }) {
     { id: "trade", label: "Trade", icon: ArrowLeftRight },
     { id: "home", label: "Pro Hub", icon: BarChart2 },
     { id: "create", label: "Create", action: onOpenCreate },
+    { id: "community", label: "Calls", icon: Megaphone },
     { id: "tools", label: "Tools", icon: Wrench },
     { id: "portfolio", label: "My Coins", icon: Coins },
   ];

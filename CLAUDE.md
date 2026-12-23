@@ -138,8 +138,8 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 
 ## Pro Hub
 
-- `HomeHubPage.js`: ticker and King banner, then four tabs (`HUB_TABS`: Market, Callouts, Chart Lab, AI Analyst; saved as `pr_hub_tab`, link `?hub=`), only the open one
-  drawn. Callouts get the whole page there (`HubCallouts wide`: a board of coin cards like pump.fun's, big logo, name, market cap, the signals, price since call; 1-3 columns, grows as the visitor scrolls, no auto-scroll). Market: moonshot/pair cards with real 24h sparklines (`/api/sparklines`), `MarketBreadth.js` (shares and
+- `HomeHubPage.js`: ticker and King banner, then three tabs (`HUB_TABS`: Market, Chart Lab, AI Analyst; saved as `pr_hub_tab`, link `?hub=`), only the open one
+  drawn (Callouts moved to the Community page). Market: moonshot/pair cards with real 24h sparklines (`/api/sparklines`), `MarketBreadth.js` (shares and
   money totals only, never coin counts), `HubMultiChart.js` (four `MiniCandleChart`s of real pool candles, fixed ~8px candle spacing anchored right like the coin page's chart: the busiest
   real trading coins, no stablecoins or wrapped BTC/ETH/SOL, one per ticker; all four load at once from `/api/chart-candles` and GeckoTerminal
   in the browser in parallel, longer series wins, last candles kept in `pr_hubmc_v1:` 10 min, merged with fresh ones), `MarketPulse.js` (Binance candles for
@@ -349,11 +349,15 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   treasury; only to a wallet that already holds the rent minimum). Links: My wallet "Refer & earn", coin page Share, My Coins share kit.
 - `SupplyBox.js`: who owns a site coin's supply, from its config on-chain (`split` in `/api/curve?mint=`: `swapBaseAmount`,
   `migrationBaseThreshold`, locked vesting, the rest = treasury leftover). With $5,000 graduation: 58% curve, 32% pool, 5% + 5%.
-- Community calls (`CommunityCalls.js`, top of the Callouts tab; `/api/calls` + `api/callsStore.js`): a call is the caller's own transaction, a Memo
-  `createcrypto-call:v1:<mint>|<note>` plus a 0-lamport self-transfer carrying the read-only key `CALLS_REF` (no payment). The server reads them from
-  that key's on-chain history, counts one call per wallet per 6 h, records the price at call (Jupiter live price, else the GeckoTerminal 1-minute candle
-  close) and ranks callers (last 30 days, judged after 15 min, median move). Follows live in `pr_follow_v1`; alerts are browser notifications while the
-  site is open. Opening a call runs `offerRef(caller)` (referral.js: sets the referrer only when none is stored). `?hub=callouts&call=<mint>` prefills it.
+- Community page (`CommunityPage.js`, section "community", top menu "Community", phone bar "Calls"; `?community=1`, old `?hub=callouts` links and
+  `?call=<mint>` land there, `?ctab=` picks a tab, saved as `pr_comm_tab_v1`). A call is the caller's own transaction, a Memo
+  `createcrypto-call:v1:<mint>|<note>` plus a 0-lamport self-transfer carrying the read-only key `CALLS_REF` (no payment). `/api/calls` + `api/callsStore.js`
+  read them from that key's on-chain history, count one call per wallet per 2 h, record the price at call (Jupiter live price, else the GeckoTerminal 1-minute
+  candle close) and return the latest 300 calls (each with the caller's 30-day rank/win rate, market cap then and now), leaderboards for 24 h / 7 d / 30 d
+  (`leadersBy`, judged after 15 min, median move), `hot` (coins called by the most wallets in 24 h) and `stats`. Tabs: Live calls, Signals (`HubCallouts wide`:
+  automatic callouts from live figures: momentum, buyers, new, volume, big buyers, bounces, deep liquidity; up to 1,000, grows as the visitor scrolls), Top callers
+  (podium + table), Hot coins, Following, My calls; a caller's record opens in a sheet. Follows live in `pr_follow_v1`; alerts are browser notifications while the
+  site is open. Opening a call runs `offerRef(caller)` (referral.js: sets the referrer only when none is stored).
 - `FirstBuyersKit.js` ("Get your first 10 buyers", creator's coin page before graduation): buyer count = top holders from `/api/analyzer` that are
   on-curve wallets other than the creator; steps saved in `pr_first10_v1:<mint>`.
 - Add money with UPI: `onmeta.js` + `BuyWithUpi.js` (one window, mounted in `WalletContextProvider.js`; `openUpi({ amountInr })` opens it). Onmeta's v1

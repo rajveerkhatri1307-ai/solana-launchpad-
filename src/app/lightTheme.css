@@ -14,6 +14,7 @@ html.light .bg-\[\#050d0a\] { background-color: rgb(247, 251, 252); }
 html.light .bg-\[\#06100b\] { background-color: rgb(245, 250, 251); }
 html.light .bg-\[\#06100b\]\/90 { background-color: rgba(245, 250, 251, 0.9); }
 html.light .bg-\[\#06100b\]\/95 { background-color: rgba(245, 250, 251, 0.95); }
+html.light .bg-\[\#06100c\] { background-color: rgb(245, 250, 251); }
 html.light .bg-\[\#06110c\] { background-color: rgb(245, 250, 251); }
 html.light .bg-\[\#06110c\]\/85 { background-color: rgba(245, 250, 251, 0.85); }
 html.light .bg-\[\#07090f\] { background-color: rgb(246, 247, 251); }
@@ -23,6 +24,7 @@ html.light .bg-\[\#07140e\] { background-color: rgb(243, 249, 251); }
 html.light .bg-\[\#07150f\] { background-color: rgb(243, 249, 250); }
 html.light .bg-\[\#08130e\] { background-color: rgb(244, 249, 250); }
 html.light .bg-\[\#08130e\]\/80 { background-color: rgba(244, 249, 250, 0.8); }
+html.light .bg-\[\#08130e\]\/90 { background-color: rgba(244, 249, 250, 0.9); }
 html.light .bg-\[\#25D366\] { background-color: rgb(37, 182, 211); }
 html.light .bg-black { background-color: rgb(255, 255, 255); }
 html.light .bg-black\/20 { background-color: rgba(15, 23, 42, 0.04); }
@@ -140,6 +142,7 @@ html.light .from-emerald-500\/20 { --tw-gradient-from: rgba(6, 182, 212, 0.2) va
 html.light .from-emerald-600 { --tw-gradient-from: rgb(8, 145, 178) var(--tw-gradient-from-position); --tw-gradient-to: rgba(8, 145, 178, 0) var(--tw-gradient-to-position); --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to); }
 html.light .from-emerald-950 { --tw-gradient-from: rgb(236, 254, 255) var(--tw-gradient-from-position); --tw-gradient-to: rgba(236, 254, 255, 0) var(--tw-gradient-to-position); --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to); }
 html.light .from-emerald-950\/80 { --tw-gradient-from: rgba(236, 254, 255, 0.8) var(--tw-gradient-from-position); --tw-gradient-to: rgba(236, 254, 255, 0) var(--tw-gradient-to-position); --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to); }
+html.light .from-orange-700\/15 { --tw-gradient-from: rgba(254, 215, 170, 0.15) var(--tw-gradient-from-position); --tw-gradient-to: rgba(254, 215, 170, 0) var(--tw-gradient-to-position); --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to); }
 html.light .placeholder\:text-emerald-100\/35::placeholder { color: rgba(22, 78, 99, 0.35); }
 html.light .placeholder\:text-emerald-200\/30::placeholder { color: rgba(21, 94, 117, 0.3); }
 html.light .placeholder\:text-emerald-200\/35::placeholder { color: rgba(21, 94, 117, 0.35); }
@@ -210,6 +213,7 @@ html.light .text-emerald-50\/90 { color: rgba(22, 78, 99, 0.9); }
 html.light .text-emerald-500 { color: rgb(8, 145, 178); }
 html.light .text-emerald-700 { color: rgb(14, 116, 144); }
 html.light .text-emerald-900 { color: rgb(22, 78, 99); }
+html.light .text-fuchsia-200\/80 { color: rgba(134, 25, 143, 0.8); }
 html.light .text-fuchsia-200\/90 { color: rgba(134, 25, 143, 0.9); }
 html.light .text-fuchsia-300 { color: rgb(162, 28, 175); }
 html.light .text-gray-200 { color: rgb(51, 65, 85); }
@@ -233,6 +237,7 @@ html.light .text-sky-200\/50 { color: rgba(7, 89, 133, 0.5); }
 html.light .text-sky-200\/80 { color: rgba(7, 89, 133, 0.8); }
 html.light .text-sky-300 { color: rgb(3, 105, 161); }
 html.light .text-sky-400 { color: rgb(3, 105, 161); }
+html.light .text-slate-200 { color: rgb(51, 65, 85); }
 html.light .text-slate-300 { color: rgb(71, 85, 105); }
 html.light .text-slate-400 { color: rgb(100, 116, 139); }
 html.light .text-teal-300 { color: rgb(14, 116, 144); }
@@ -271,15 +276,15 @@ html.light .to-black\/40 { --tw-gradient-to: rgba(15, 23, 42, 0.22) var(--tw-gra
 html.light .to-emerald-300 { --tw-gradient-to: rgb(103, 232, 249) var(--tw-gradient-to-position); }
 html.light .to-emerald-400 { --tw-gradient-to: rgb(34, 211, 238) var(--tw-gradient-to-position); }
 html.light .to-emerald-500\/10 { --tw-gradient-to: rgba(6, 182, 212, 0.1) var(--tw-gradient-to-position); }
-html.light .to-emerald-500\/\[0\.05\] { --tw-gradient-to: rgba(6, 182, 212, 0.05) var(--tw-gradient-to-position); }
 html.light .to-emerald-500\/\[0\.06\] { --tw-gradient-to: rgba(6, 182, 212, 0.06) var(--tw-gradient-to-position); }
+html.light .to-emerald-500\/\[0\.08\] { --tw-gradient-to: rgba(6, 182, 212, 0.08) var(--tw-gradient-to-position); }
 html.light .to-emerald-700 { --tw-gradient-to: rgb(165, 243, 252) var(--tw-gradient-to-position); }
 html.light .to-emerald-950 { --tw-gradient-to: rgb(236, 254, 255) var(--tw-gradient-to-position); }
 html.light .to-emerald-950\/80 { --tw-gradient-to: rgba(236, 254, 255, 0.8) var(--tw-gradient-to-position); }
 html.light .to-teal-300 { --tw-gradient-to: rgb(103, 232, 249) var(--tw-gradient-to-position); }
 html.light .to-teal-400 { --tw-gradient-to: rgb(34, 211, 238) var(--tw-gradient-to-position); }
-html.light .via-\[\#040a07\] { --tw-gradient-to: rgba(249, 252, 253, 0) var(--tw-gradient-to-position); --tw-gradient-stops: var(--tw-gradient-from), rgb(249, 252, 253) var(--tw-gradient-via-position), var(--tw-gradient-to); }
 html.light .via-\[\#040a07\]\/45 { --tw-gradient-to: rgba(249, 252, 253, 0) var(--tw-gradient-to-position); --tw-gradient-stops: var(--tw-gradient-from), rgba(249, 252, 253, 0.45) var(--tw-gradient-via-position), var(--tw-gradient-to); }
+html.light .via-\[\#06100c\] { --tw-gradient-to: rgba(245, 250, 251, 0) var(--tw-gradient-to-position); --tw-gradient-stops: var(--tw-gradient-from), rgb(245, 250, 251) var(--tw-gradient-via-position), var(--tw-gradient-to); }
 html.light .via-\[\#061a12\] { --tw-gradient-to: rgba(241, 248, 250, 0) var(--tw-gradient-to-position); --tw-gradient-stops: var(--tw-gradient-from), rgb(241, 248, 250) var(--tw-gradient-via-position), var(--tw-gradient-to); }
 html.light .via-\[\#08130e\] { --tw-gradient-to: rgba(244, 249, 250, 0) var(--tw-gradient-to-position); --tw-gradient-stops: var(--tw-gradient-from), rgb(244, 249, 250) var(--tw-gradient-via-position), var(--tw-gradient-to); }
 html.light .via-\[\#0b261a\] { --tw-gradient-to: rgba(234, 245, 247, 0) var(--tw-gradient-to-position); --tw-gradient-stops: var(--tw-gradient-from), rgb(234, 245, 247) var(--tw-gradient-via-position), var(--tw-gradient-to); }
