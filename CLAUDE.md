@@ -226,8 +226,11 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 - Account: `accountsByL1Address` (none until the first deposit). Deposit: USDC on Base (listed first: Phantom has Base, not Arbitrum) or Arbitrum to the
   wallet's own Lighter intent address (`createIntentAddress`, CCTP, min 5 USDC, ~15-20 min; works from exchanges too), sent from the wallet after
   `eth_estimateGas`; the window has Max, warns when the wallet has no ETH on that network, and (only with `NEXT_PUBLIC_ONMETA_FUTURES=1`, once Onmeta
-  confirms USDC on Base) a "Pay by UPI" box at the top that has Onmeta deliver USDC on Base straight to the user's Lighter deposit address (`openUpi({ evm: { address: depAddr } })`,
-  `BuyWithUpi.js` takes an EVM address, chain and token): no exchange, no ETH. Withdraw: secure
+  confirms native USDC on Base or Arbitrum) a "Pay by UPI" box at the top that has Onmeta deliver USDC on the network picked (Base or Arbitrum) straight to the
+  user's Lighter deposit address (`openUpi({ evm: { address: depAddr, chainId, tokenAddress: depChain.usdc, label } })`; the exact native USDC contract is
+  passed so Onmeta can't send bridged USDC.e, which Lighter's CCTP address wouldn't credit; the box asks for enough ₹ that 5 USDC still arrives after
+  Onmeta's fees, from the live rate): no exchange, no ETH. Onmeta's widget is buy-only; selling to INR needs Onmeta's server API (KYC, linked bank,
+  whitelisted server IPs, payout within 24 banking hours, 1% TDS) and their docs list Polygon, Solana, BSC and Base for selling, not Ethereum (where Lighter pays out). Withdraw: secure
   withdrawal of USDC to the wallet's own address on Ethereum (min 1, `withdrawalDelay` ~27 min; Lighter pays out only on Ethereum), or
   (the default when Lighter offers it) Fast withdrawal (`fastWithdraw` in `lighter.js`, as lighter-python's `withdraw_fast.py`: a transfer to the pool from
   `fastwithdraw/info` with the wallet's own address in the memo, fee from `transferFeeInfo`, wallet `personal_sign`s the L1 message, POST

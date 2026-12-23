@@ -37,7 +37,7 @@ export default function BuyWithUpi() {
   const [state, setState] = useState("idle"); // idle | loading | ready | done | error
   const [err, setErr] = useState("");
   const [mounted, setMounted] = useState(false);
-  const [evm, setEvm] = useState(null); // Futures: { address, chainId: "8453", token: "USDC" } (USDC on Base to an EVM wallet)
+  const [evm, setEvm] = useState(null); // Futures: { address, chainId, token: "USDC", tokenAddress, label } (native USDC on Base/Arbitrum to an EVM address)
   const widget = useRef(null);
   const addr = evm?.address || publicKey?.toBase58() || "";
   const token = evm?.token || "SOL";
@@ -47,7 +47,7 @@ export default function BuyWithUpi() {
     const on = (e) => {
       setAmount(Number(e.detail?.amountInr) > 0 ? Math.ceil(Number(e.detail.amountInr)) : null);
       const x = e.detail?.evm;
-      setEvm(x && /^0x[0-9a-fA-F]{40}$/.test(x.address || "") ? { address: x.address, chainId: String(x.chainId), token: String(x.token || "USDC") } : null);
+      setEvm(x && /^0x[0-9a-fA-F]{40}$/.test(x.address || "") ? { address: x.address, chainId: String(x.chainId), token: String(x.token || "USDC"), tokenAddress: /^0x[0-9a-fA-F]{40}$/.test(x.tokenAddress || "") ? x.tokenAddress : "", label: String(x.label || "") } : null);
       setOpen(true);
     };
     window.addEventListener("pr:upi", on);
@@ -77,7 +77,8 @@ export default function BuyWithUpi() {
           fiatType: "inr",
           ...(amount ? { fiatAmount: amount } : {}),
           chainId: evm?.chainId || SOLANA_CHAIN_ID,
-          tokenSymbol: token,
+          // an exact token contract (native USDC) when given: Onmeta then can't deliver a look-alike such as bridged USDC.e
+          ...(evm?.tokenAddress ? { tokenAddress: evm.tokenAddress } : { tokenSymbol: token }),
           paymentMethod: "INR_UPI",
           theme: document.documentElement.classList.contains("light") ? "light" : "dark",
           metaData: { source: "createcrypto" },
@@ -116,7 +117,7 @@ export default function BuyWithUpi() {
           <div className="min-w-0 flex-1">
             <h2 className="text-white font-black text-sm leading-tight">Add money with UPI</h2>
             <p className="text-[10.5px] text-emerald-200/60 truncate">
-              {evm ? `USDC on Base` : "SOL"} goes straight to your wallet {addr.slice(0, 4)}…{addr.slice(-4)}
+              {evm ? `${evm.token} on ${evm.label || "Base"}` : "SOL"} goes straight to {evm?.label ? "your Futures account" : "your wallet"} {addr.slice(0, 4)}…{addr.slice(-4)}
             </p>
           </div>
           <button type="button" onClick={() => setOpen(false)} aria-label="Close" className="w-7 h-7 grid place-items-center rounded-full bg-white/5 hover:bg-white/10 text-emerald-100/70 hover:text-white">

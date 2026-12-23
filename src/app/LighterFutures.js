@@ -1991,9 +1991,9 @@ export default function LighterFutures() {
                 {UPI_ON && FUT_UPI && (
                   <div className="rounded-xl border border-orange-400/40 bg-orange-500/[0.08] p-3 space-y-1.5">
                     <p className="text-[12.5px] font-black text-white">Pay by UPI · no exchange, no ETH</p>
-                    <p className="text-[11px] text-orange-100/75">Onmeta sends USDC on Base straight into your Futures account. It shows on your account card in about 15-20 min. Min {MIN_DEPOSIT} USDC.</p>
-                    <button type="button" disabled={!depAddr || depChain.id !== 8453} onClick={() => { openUpi({ evm: { address: depAddr, chainId: "8453", token: "USDC" } }); }} className="w-full py-2 rounded-xl bg-orange-500 text-black text-[12.5px] font-black disabled:opacity-45">
-                      {depChain.id !== 8453 ? "Choose USDC on Base above for UPI" : depAddr ? "Add money with UPI" : "Getting your deposit address…"}
+                    <p className="text-[11px] text-orange-100/75">Onmeta sends USDC on {depChain.name} straight into your Futures account. It shows on your account card in about 15-20 min. Min {MIN_DEPOSIT} USDC arriving{rate > 0 ? <> (buy at least ₹{Math.ceil((MIN_DEPOSIT * rate * 1.15) / 10) * 10} so it stays above {MIN_DEPOSIT} USDC after Onmeta's fees)</> : null}; less than that may not be credited.</p>
+                    <button type="button" disabled={!depAddr} onClick={() => { openUpi({ evm: { address: depAddr, chainId: String(depChain.id), token: "USDC", tokenAddress: depChain.usdc, label: depChain.name } }); }} className="w-full py-2 rounded-xl bg-orange-500 text-black text-[12.5px] font-black disabled:opacity-45">
+                      {depAddr ? `Add money with UPI (USDC on ${depChain.name})` : "Getting your deposit address…"}
                     </button>
                   </div>
                 )}
