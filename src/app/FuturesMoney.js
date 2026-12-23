@@ -176,7 +176,7 @@ export default function FuturesMoney({ wallet, collateral }) {
   const onEth = ethUsd != null && ethUsd >= MIN_BRIDGE ? Math.floor(ethUsd * 1e6) / 1e6 : 0;
   if (onEth && !bridges.some((b) => b.stage === "sent")) {
     rows.push(
-      <Row key="eth" text={`${onEth.toFixed(2)} USDC is in your wallet on Ethereum (where Futures withdrawals arrive). Move it to Base to sell it for rupees or deposit again: Circle's bridge, no bridge fee, about ₹3-5 network fee.`} sub={ethGas === 0 ? "You need a little ETH on Ethereum for the network fee (MetaMask may let you pay it in USDC)." : ""}>
+      <Row key="eth" text={`${onEth.toFixed(2)} USDC is in your wallet on Ethereum (where Futures withdrawals arrive). Move it to Base to sell it for rupees or deposit again (Circle's bridge, no bridge fee, about ₹3-5 network fee), or send it from your wallet straight to an Indian exchange that accepts USDC on Ethereum (about ₹1).`} sub={ethGas === 0 ? "You need a little ETH on Ethereum for the network fee (MetaMask may let you pay it in USDC)." : ""}>
         <Btn busy={busy === "bridge"} onClick={() => moveToBase(onEth)}>Move to Base <ArrowRight className="w-3.5 h-3.5" /></Btn>
       </Row>
     );

@@ -1965,6 +1965,7 @@ export default function LighterFutures() {
             </div>
             {moneyBox === "deposit" ? (
               <>
+                <p className="text-[11px] text-emerald-200/60">Cost: CreateCrypto fee ₹0 · Lighter fee ₹0 · network fee about ₹0.05 on Base, paid by your wallet in ETH. Min {MIN_DEPOSIT} USDC, credited in about 15-20 min.</p>
                 <div className="flex rounded-lg bg-black/30 p-0.5">
                   {DEPOSIT_CHAINS.map((c) => (
                     <button key={c.id} type="button" onClick={() => setDepChain(c)} className={`flex-1 py-1 rounded-md text-[12px] font-black ${depChain.id === c.id ? "bg-emerald-500 text-black" : "text-emerald-200/70"}`}>USDC on {c.name}</button>
@@ -2018,6 +2019,7 @@ export default function LighterFutures() {
                   })}
                 </div>
                 {wFast && fastInfo && <p className="text-[10.5px] text-emerald-200/50">Fast withdrawal asks your wallet for one free signature (no network fee).</p>}
+                <p className="text-[10.5px] text-emerald-200/50">Cost: CreateCrypto fee ₹0. To get rupees, either send the USDC from your wallet on Ethereum straight to an Indian exchange that accepts USDC on Ethereum (cheapest, about ₹1 network fee), or tap Move to Base on the account card (about ₹3-5) and sell it there.</p>
                 <input value={amt} onChange={(e) => setAmt(e.target.value)} inputMode="decimal" placeholder="USDC" className="w-full bg-black/40 border border-emerald-900/70 rounded-lg px-3 py-2 text-sm font-mono text-white outline-none" />
                 <button type="button" onClick={() => setAmt(String(Math.floor(available * 100) / 100))} className="text-[11px] font-black text-emerald-300">Max</button>
                 <button type="button" onClick={sendWithdraw} disabled={!(num(amt) >= (wFast && fastInfo ? MIN_FAST_WITHDRAW : MIN_WITHDRAW)) || Boolean(busy)} className="w-full py-2.5 rounded-xl bg-emerald-500 text-black text-sm font-black disabled:opacity-45 flex items-center justify-center gap-2">
