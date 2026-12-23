@@ -532,6 +532,10 @@ export default function LighterFutures() {
   const [wDelay, setWDelay] = useState(0);
   const [fastInfo, setFastInfo] = useState(null); // Lighter's fast-withdraw pool and fee, null = not available
   const [wFast, setWFast] = useState(true);
+  const [wDest, setWDest] = useState("exchange"); // "exchange" (fast withdrawal straight to the user's exchange: no ETH) or "wallet"
+  const [exAddr, setExAddr] = useState("");
+  const [exOk, setExOk] = useState(false);
+  const [depOwn, setDepOwn] = useState(false); // show "send from this wallet" (needs a little ETH) under the exchange route
 
   const m = useMemo(() => markets.find((x) => x.sym === sym) || null, [markets, sym]);
   const { candles, loading } = useLtCandles(m, res);
@@ -939,6 +943,10 @@ export default function LighterFutures() {
     ltWithdrawDelay().then(setWDelay).catch(() => {});
     setFastInfo(null);
     if (wallet?.user) fastWithdrawInfo(wallet.user).then(setFastInfo).catch(() => setFastInfo(null));
+    try {
+      setExAddr(wallet?.user ? localStorage.getItem(`pr_lt_exaddr_v1:${wallet.user}`) || "" : "");
+    } catch {}
+    setExOk(false);
   }, [moneyBox, wallet?.user]);
   const sendDeposit = () =>
     run("deposit", async () => {
@@ -960,15 +968,30 @@ export default function LighterFutures() {
       const a = num(amt);
       if (!(a >= MIN_WITHDRAW)) throw new Error(`The smallest withdrawal is ${MIN_WITHDRAW} USDC.`);
       if (a > available + 1e-6) throw new Error(`${usd(available)} is free to withdraw.`);
-      const fast = Boolean(wFast && fastInfo && a >= MIN_FAST_WITHDRAW);
+      const toEx = wDest === "exchange";
+      const dest = exAddr.trim();
+      if (toEx) {
+        if (!fastInfo) throw new Error("Lighter's fast withdrawal isn't available right now, so it can't go straight to an exchange. Try again later or withdraw to your wallet.");
+        if (!/^0x[0-9a-fA-F]{40}$/.test(dest)) throw new Error("Paste your exchange's USDC deposit address for the Ethereum (ERC20) network: it starts with 0x and has 42 characters.");
+        if (dest.toLowerCase() === wallet.user.toLowerCase()) throw new Error("That's your own wallet. Choose \"My wallet\" instead, or paste your exchange's deposit address.");
+        if (!exOk) throw new Error("Tick the box to confirm it's your exchange's USDC address on Ethereum (ERC20).");
+        if (a < MIN_FAST_WITHDRAW) throw new Error(`Sending straight to an exchange needs at least ${MIN_FAST_WITHDRAW} USDC.`);
+      }
+      const fast = toEx || Boolean(wFast && fastInfo && a >= MIN_FAST_WITHDRAW);
       if (fast && a + fastInfo.feeUsdc > available + 1e-6) throw new Error(`${usd(available)} is free; the fast withdrawal adds a ${fastInfo.feeUsdc} USDC fee.`);
       const ethBefore = await ethUsdc(wallet.user).catch(() => null);
-      if (fast) await fastWithdraw(wallet.provider, wallet.user, a, fastInfo);
+      if (fast) await fastWithdraw(wallet.provider, wallet.user, a, fastInfo, toEx ? dest : wallet.user);
       else await withdraw(wallet.user, a);
-      noteWithdraw(wallet.user, a, ethBefore, fast); // the robot watches for it on Ethereum, then offers "Move to Base"
+      if (toEx) {
+        try {
+          localStorage.setItem(`pr_lt_exaddr_v1:${wallet.user}`, dest);
+        } catch {}
+      }
+      noteWithdraw(wallet.user, a, ethBefore, fast, toEx ? dest : ""); // the robot watches for it on Ethereum, then offers "Move to Base"
       setAmt("");
       setMoneyBox("");
-      say(true, `Withdrawal of ${a} USDC sent. It arrives at your wallet address on Ethereum${fast ? ", usually within a few minutes (fast withdrawal)" : wDelay ? ` in about ${Math.ceil(wDelay / 60)} minutes` : ""}; progress shows on your account card.`);
+      if (toEx) say(true, `${a} USDC sent to your exchange (${dest.slice(0, 6)}…${dest.slice(-4)}, USDC on Ethereum). Fast withdrawals usually arrive within minutes.`);
+      else say(true, `Withdrawal of ${a} USDC sent. It arrives at your wallet address on Ethereum${fast ? ", usually within a few minutes (fast withdrawal)" : wDelay ? ` in about ${Math.ceil(wDelay / 60)} minutes` : ""}; progress shows on your account card.`);
       setTimeout(refreshAcct, 2500);
     });
 
@@ -1025,7 +1048,7 @@ export default function LighterFutures() {
   ) : ai === null ? (
     <div className="space-y-2 rounded-xl bg-emerald-500/5 border border-emerald-900/60 p-3">
       <p className="text-[12.5px] text-white font-black">No Lighter account for this wallet yet</p>
-      <p className="text-[11.5px] text-emerald-200/65">Your first deposit (at least {MIN_DEPOSIT} USDC on Arbitrum or Base) creates it. It appears here by itself in about 15-20 minutes.</p>
+      <p className="text-[11.5px] text-emerald-200/65">Your first deposit (at least {MIN_DEPOSIT} USDC on Base or Arbitrum) creates it. Easiest: withdraw USDC from your exchange straight to your deposit address, so no ETH is needed. It appears here by itself in about 15-20 minutes.</p>
       <button type="button" onClick={() => { setAmt(""); setMoneyBox("deposit"); }} className="w-full py-2 rounded-xl bg-emerald-500 text-black text-sm font-black">Deposit USDC</button>
     </div>
   ) : !keyOk ? (
@@ -1965,7 +1988,19 @@ export default function LighterFutures() {
             </div>
             {moneyBox === "deposit" ? (
               <>
-                <p className="text-[11px] text-emerald-200/60">Cost: CreateCrypto fee ₹0 · Lighter fee ₹0 · network fee about ₹0.05 on Base, paid by your wallet in ETH. Min {MIN_DEPOSIT} USDC, credited in about 15-20 min.</p>
+                {UPI_ON && FUT_UPI && (
+                  <div className="rounded-xl border border-orange-400/40 bg-orange-500/[0.08] p-3 space-y-1.5">
+                    <p className="text-[12.5px] font-black text-white">Pay by UPI · no exchange, no ETH</p>
+                    <p className="text-[11px] text-orange-100/75">Onmeta sends USDC on Base straight into your Futures account. It shows on your account card in about 15-20 min. Min {MIN_DEPOSIT} USDC.</p>
+                    <button type="button" disabled={!depAddr || depChain.id !== 8453} onClick={() => { openUpi({ evm: { address: depAddr, chainId: "8453", token: "USDC" } }); }} className="w-full py-2 rounded-xl bg-orange-500 text-black text-[12.5px] font-black disabled:opacity-45">
+                      {depChain.id !== 8453 ? "Choose USDC on Base above for UPI" : depAddr ? "Add money with UPI" : "Getting your deposit address…"}
+                    </button>
+                  </div>
+                )}
+                <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/[0.07] p-3 space-y-1">
+                  <p className="text-[12.5px] font-black text-white">{UPI_ON && FUT_UPI ? "Or send from your exchange" : "Easiest: send from your exchange"} · no ETH needed</p>
+                  <p className="text-[11px] text-emerald-200/70">1. In CoinDCX, Binance or any exchange, withdraw <b>USDC</b> on the <b>{depChain.name}</b> network. 2. Paste the address below. 3. It shows on your account card in about 15-20 min. Min {MIN_DEPOSIT} USDC. The exchange's own small withdrawal fee is the only cost (CreateCrypto ₹0, Lighter ₹0).</p>
+                </div>
                 <div className="flex rounded-lg bg-black/30 p-0.5">
                   {DEPOSIT_CHAINS.map((c) => (
                     <button key={c.id} type="button" onClick={() => setDepChain(c)} className={`flex-1 py-1 rounded-md text-[12px] font-black ${depChain.id === c.id ? "bg-emerald-500 text-black" : "text-emerald-200/70"}`}>USDC on {c.name}</button>
@@ -1980,13 +2015,14 @@ export default function LighterFutures() {
                   ) : (
                     <p className="text-[12px] text-emerald-200/50 flex items-center gap-2"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Getting it from Lighter…</p>
                   )}
-                  <p className="text-[10.5px] text-emerald-200/50">Only USDC on {depChain.name}. It reaches your Lighter account in about 15-20 minutes (Circle's bridge). Min {MIN_DEPOSIT} USDC. You can also send to it from an exchange (withdraw USDC on the {depChain.name} network).</p>
+                  <p className="text-[10.5px] text-emerald-200/50">Only USDC on {depChain.name}. Any other coin or network sent here is lost. If your exchange doesn't offer {depChain.name}, pick the other network above.</p>
                 </div>
-                {UPI_ON && FUT_UPI && depChain.id === 8453 && (
-                  <button type="button" onClick={() => openUpi({ evm: { address: wallet.user, chainId: "8453", token: "USDC" } })} className="w-full py-2 rounded-xl bg-orange-500/15 border border-orange-400/40 text-orange-200 text-[12.5px] font-black">
-                    Buy USDC with UPI (lands in this wallet on Base)
-                  </button>
-                )}
+                <div className="flex gap-2">
+                  <input value={amt} onChange={(e) => setAmt(e.target.value)} inputMode="decimal" placeholder="Amount you sent (USDC)" className="flex-1 min-w-0 bg-black/40 border border-emerald-900/70 rounded-lg px-3 py-2 text-sm font-mono text-white outline-none" />
+                  <button type="button" disabled={!(num(amt) >= MIN_DEPOSIT)} onClick={() => { noteDeposit(wallet.user, num(amt), acct?.collateral ?? 0); setAmt(""); setMoneyBox(""); say(true, "We'll show it on your account card until Lighter credits it (about 15-20 min)."); }} className="px-3 rounded-lg bg-emerald-500 text-black text-[12px] font-black disabled:opacity-45">I've sent it</button>
+                </div>
+                <button type="button" onClick={() => setDepOwn((v) => !v)} className="text-[11.5px] font-black text-emerald-300">{depOwn ? "Hide" : "Or send from this wallet instead"} (needs a little ETH on {depChain.name}, about ₹0.05)</button>
+                {depOwn && (<>
                 <label className="block">
                   <span className="flex justify-between gap-2 text-[11px] font-bold text-emerald-200/55">
                     <span>Send from this wallet {depBal != null && `(you have ${depBal.toFixed(2)} USDC on ${depChain.name})`}</span>
@@ -2000,10 +2036,35 @@ export default function LighterFutures() {
                 <button type="button" onClick={sendDeposit} disabled={!depAddr || !(num(amt) >= MIN_DEPOSIT) || Boolean(busy)} className="w-full py-2.5 rounded-xl bg-emerald-500 text-black text-sm font-black disabled:opacity-45 flex items-center justify-center gap-2">
                   {busy === "deposit" && <Loader2 className="w-4 h-4 animate-spin" />} Send {num(amt) > 0 ? `${num(amt)} USDC` : ""}
                 </button>
+                </>)}
               </>
             ) : (
               <>
-                <p className="text-[12px] text-emerald-200/70">{usd(available)} is free to withdraw. It goes to your own wallet address ({wallet.user.slice(0, 6)}…{wallet.user.slice(-4)}) as USDC on Ethereum. When it arrives, your account card offers to move it to Base (Circle's bridge, no bridge fee) so you can sell it for rupees.</p>
+                <p className="text-[12px] text-emerald-200/70">{usd(available)} is free to withdraw.</p>
+                <div className="grid grid-cols-2 gap-2">
+                  {[
+                    { k: "exchange", t: "To my exchange", d: "No ETH needed · arrives in minutes" },
+                    { k: "wallet", t: "To my wallet", d: "USDC on Ethereum · moving it later needs a little ETH" },
+                  ].map((o) => (
+                    <button key={o.k} type="button" onClick={() => setWDest(o.k)} className={`text-left rounded-lg border px-2.5 py-2 ${wDest === o.k ? "border-emerald-400 bg-emerald-500/10" : "border-emerald-900/70"}`}>
+                      <span className="block text-[12px] font-black text-white">{o.t}</span>
+                      <span className="block text-[10.5px] text-emerald-200/60">{o.d}</span>
+                    </button>
+                  ))}
+                </div>
+                {wDest === "exchange" ? (
+                  <div className="space-y-1.5">
+                    {!fastInfo && <p className="text-[11px] text-yellow-300/90">Lighter's fast withdrawal isn't available right now, and only it can pay an exchange directly. Try again in a little while, or send to your wallet.</p>}
+                    <p className="text-[11px] text-emerald-200/70">In CoinDCX, Binance or any exchange, open <b>Deposit → USDC</b>, choose the <b>Ethereum (ERC20)</b> network and copy the address. Paste it here:</p>
+                    <input value={exAddr} onChange={(e) => { setExAddr(e.target.value.trim()); setExOk(false); }} placeholder="0x… your exchange's USDC (ERC20) deposit address" spellCheck={false} className="w-full bg-black/40 border border-emerald-900/70 rounded-lg px-3 py-2 text-[12px] font-mono text-white outline-none" />
+                    <label className="flex items-start gap-2 text-[11px] text-emerald-200/75">
+                      <input type="checkbox" checked={exOk} onChange={(e) => setExOk(e.target.checked)} className="mt-0.5" />
+                      <span>This is my exchange's <b>USDC</b> deposit address on <b>Ethereum (ERC20)</b>. A wrong address or network can't be undone. I'll try a small amount first.</span>
+                    </label>
+                    <p className="text-[10.5px] text-emerald-200/50">Your wallet shows the address in the free signature: check it matches. Min {MIN_FAST_WITHDRAW} USDC{fastInfo ? ` · Lighter's fee ${fastInfo.feeUsdc > 0 ? `${fastInfo.feeUsdc} USDC` : "0"}` : ""} · CreateCrypto ₹0 · no ETH.</p>
+                  </div>
+                ) : (<>
+                <p className="text-[11px] text-emerald-200/60">It goes to your own wallet address ({wallet.user.slice(0, 6)}…{wallet.user.slice(-4)}) as USDC on Ethereum. To move it from there (to an exchange or to Base) your wallet needs a little ETH on Ethereum.</p>
                 <div className="grid grid-cols-2 gap-2">
                   {[
                     { k: true, t: "Fast", d: fastInfo ? `A few minutes · ${fastInfo.feeUsdc > 0 ? `${fastInfo.feeUsdc} USDC fee` : "no fee"} · min ${MIN_FAST_WITHDRAW}` : "Not available right now", off: !fastInfo },
@@ -2019,10 +2080,10 @@ export default function LighterFutures() {
                   })}
                 </div>
                 {wFast && fastInfo && <p className="text-[10.5px] text-emerald-200/50">Fast withdrawal asks your wallet for one free signature (no network fee).</p>}
-                <p className="text-[10.5px] text-emerald-200/50">Cost: CreateCrypto fee ₹0. To get rupees, either send the USDC from your wallet on Ethereum straight to an Indian exchange that accepts USDC on Ethereum (cheapest, about ₹1 network fee), or tap Move to Base on the account card (about ₹3-5) and sell it there.</p>
+                </>)}
                 <input value={amt} onChange={(e) => setAmt(e.target.value)} inputMode="decimal" placeholder="USDC" className="w-full bg-black/40 border border-emerald-900/70 rounded-lg px-3 py-2 text-sm font-mono text-white outline-none" />
                 <button type="button" onClick={() => setAmt(String(Math.floor(available * 100) / 100))} className="text-[11px] font-black text-emerald-300">Max</button>
-                <button type="button" onClick={sendWithdraw} disabled={!(num(amt) >= (wFast && fastInfo ? MIN_FAST_WITHDRAW : MIN_WITHDRAW)) || Boolean(busy)} className="w-full py-2.5 rounded-xl bg-emerald-500 text-black text-sm font-black disabled:opacity-45 flex items-center justify-center gap-2">
+                <button type="button" onClick={sendWithdraw} disabled={!(num(amt) >= (wDest === "exchange" || (wFast && fastInfo) ? MIN_FAST_WITHDRAW : MIN_WITHDRAW)) || (wDest === "exchange" && (!fastInfo || !exOk || !/^0x[0-9a-fA-F]{40}$/.test(exAddr))) || Boolean(busy)} className="w-full py-2.5 rounded-xl bg-emerald-500 text-black text-sm font-black disabled:opacity-45 flex items-center justify-center gap-2">
                   {busy === "withdraw" && <Loader2 className="w-4 h-4 animate-spin" />} Withdraw
                 </button>
               </>

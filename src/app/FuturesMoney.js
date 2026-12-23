@@ -27,8 +27,8 @@ function writeFlow(o, f) {
 export function noteDeposit(owner, amount, collateralBefore) {
   writeFlow(owner, { ...readFlow(owner), dep: { amount, at: Date.now(), before: collateralBefore } });
 }
-export function noteWithdraw(owner, amount, ethBefore, fast = false) {
-  writeFlow(owner, { ...readFlow(owner), wd: { amount, at: Date.now(), ethBefore, fast } });
+export function noteWithdraw(owner, amount, ethBefore, fast = false, to = "") {
+  writeFlow(owner, { ...readFlow(owner), wd: { amount, at: Date.now(), ethBefore, fast, to } });
 }
 
 const mins = (ms) => Math.max(0, Math.round(ms / 60000));
@@ -86,7 +86,7 @@ export default function FuturesMoney({ wallet, collateral }) {
           if (dead) return;
           setEthUsd(b);
           const w = readFlow(owner).wd;
-          if (w && !w.done && (w.ethBefore == null ? b >= w.amount * 0.99 : b >= w.ethBefore + w.amount * 0.99)) writeFlow(owner, { ...readFlow(owner), wd: { ...w, done: Date.now() } });
+          if (w && !w.done && !w.to && (w.ethBefore == null ? b >= w.amount * 0.99 : b >= w.ethBefore + w.amount * 0.99)) writeFlow(owner, { ...readFlow(owner), wd: { ...w, done: Date.now() } });
         })
         .catch(() => {});
       ethBalance(1, owner).then((g) => !dead && setEthGas(g)).catch(() => {});
@@ -155,7 +155,10 @@ export default function FuturesMoney({ wallet, collateral }) {
       )
     );
   }
-  if (wd && !wd.done) {
+  if (wd && !wd.done && wd.to) {
+    // sent straight to the user's exchange: it never reaches this wallet, so it just reminds them where to look (gone after an hour)
+    if (now - wd.at < 3600000) rows.push(<Row key="wd" text={`${wd.amount} USDC sent to your exchange address ${wd.to.slice(0, 6)}…${wd.to.slice(-4)} (USDC on Ethereum) · ${mins(now - wd.at)} min ago. Fast withdrawals usually reach the exchange within minutes; check your exchange's deposit history.`} onClose={() => clear("wd")} />);
+  } else if (wd && !wd.done) {
     rows.push(<Row key="wd" text={`Withdrawal of ${wd.amount} USDC on its way to your wallet on Ethereum · ${mins(now - wd.at)} min so far (${wd.fast ? "fast withdrawal: usually a few minutes" : "about 27 min"}).`} spin onClose={() => clear("wd")} />);
   }
   for (const b of bridges) {

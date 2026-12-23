@@ -226,11 +226,16 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 - Account: `accountsByL1Address` (none until the first deposit). Deposit: USDC on Base (listed first: Phantom has Base, not Arbitrum) or Arbitrum to the
   wallet's own Lighter intent address (`createIntentAddress`, CCTP, min 5 USDC, ~15-20 min; works from exchanges too), sent from the wallet after
   `eth_estimateGas`; the window has Max, warns when the wallet has no ETH on that network, and (only with `NEXT_PUBLIC_ONMETA_FUTURES=1`, once Onmeta
-  confirms USDC on Base) a "Buy USDC with UPI" button (`openUpi({ evm })`, `BuyWithUpi.js` takes an EVM address, chain and token). Withdraw: secure
+  confirms USDC on Base) a "Pay by UPI" box at the top that has Onmeta deliver USDC on Base straight to the user's Lighter deposit address (`openUpi({ evm: { address: depAddr } })`,
+  `BuyWithUpi.js` takes an EVM address, chain and token): no exchange, no ETH. Withdraw: secure
   withdrawal of USDC to the wallet's own address on Ethereum (min 1, `withdrawalDelay` ~27 min; Lighter pays out only on Ethereum), or
   (the default when Lighter offers it) Fast withdrawal (`fastWithdraw` in `lighter.js`, as lighter-python's `withdraw_fast.py`: a transfer to the pool from
   `fastwithdraw/info` with the wallet's own address in the memo, fee from `transferFeeInfo`, wallet `personal_sign`s the L1 message, POST
   `/api/v1/fastwithdraw`; min 4 USDC, minutes).
+- No ETH needed (the owner's rule: users must never have to buy ETH to trade): the deposit window leads with "send from your exchange" (USDC on Base/Arbitrum
+  straight to the intent address; "I've sent it" starts the robot's tracking), the own-wallet send is folded under it; Withdraw defaults to "To my exchange":
+  a fast withdrawal to the exchange's USDC (ERC20) deposit address the user pastes (kept in `pr_lt_exaddr_v1:<wallet>`, tick to confirm, min 4; the wallet's
+  free signature shows the address). The browser trading key alone still can't send money anywhere but the owner's own address.
 - Money robot (`FuturesMoney.js`, on the account card): follows each deposit (collateral rise), withdrawal (USDC arriving on Ethereum) and bridge on
   this device (`pr_lt_flow_v1`, `pr_cctp_v1`) and shows the next tap. "Move to Base" = Circle CCTP V2 Standard transfer from the visitor's wallet
   (`cctp.js`: approve exact amount + `depositForBurn` to their own address, domain 6, maxFee from Circle's fee API, which is 0 for Standard; then

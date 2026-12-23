@@ -732,11 +732,12 @@ export async function fastWithdrawInfo(l1) {
   if (!Number.isInteger(fee) || fee < 0) throw new Error("Couldn't read Lighter's fee.");
   return { pool: Number(info.to_account_index), fee, feeUsdc: fee / 1e6, limit: info.withdraw_limit };
 }
-export async function fastWithdraw(provider, l1, amount, info) {
+export async function fastWithdraw(provider, l1, amount, info, toAddr = l1) {
   const c = await ltClient(l1);
   if (!c) throw new Error("Enable trading first.");
   if (!/^0x[0-9a-fA-F]{40}$/.test(l1)) throw new Error("Bad wallet address.");
-  const to = l1.toLowerCase();
+  if (!/^0x[0-9a-fA-F]{40}$/.test(toAddr || "") || /^0x0{40}$/i.test(toAddr)) throw new Error("That isn't a valid Ethereum address.");
+  const to = toAddr.toLowerCase(); // the wallet's own address, or the user's exchange deposit address (the wallet signs it)
   const memo = "0x" + to.slice(2) + "00".repeat(12); // 20-byte address + 12 zero bytes
   const nonce = await takeNonce(c);
   try {
