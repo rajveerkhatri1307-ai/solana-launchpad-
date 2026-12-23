@@ -221,7 +221,9 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 - Markets: every active perp from `orderBookDetails`, grouped by `strategy_index` (`LT_GROUPS`: crypto, gold & commodities incl. XAU/XAG/WTI/Brent/
   natural gas/copper, forex, US stocks & indices, Asian stocks, pre-IPO & more); max leverage = 10000 / `min_initial_margin_fraction`.
   REST is limited to 60 requests/min per IP, so live data comes from ONE shared WebSocket (`ltSubscribe`): `market_stats/all` (partial),
-  `order_book/{id}`, `trade/{id}`, `candle/{id}/{res}` (only extends real REST history; REST poll every 15 s while the stream is down) and
+  `order_book/{id}`, `trade/{id}`, `candle/{id}/{res}` (only extends real REST history; REST re-read every 15 s while the stream is down or the newest candle is
+  over two candles old, after a reconnect (`reopened`) and on returning to the tab; the stream is dropped and reopened after 25 s of silence, a
+  network change or a long-hidden tab, since a socket can stay "open" but dead) and
   `account_all/{account}`. Funding (`funding_rate`) is % per hour, paid hourly.
 - Account: `accountsByL1Address` (none until the first deposit). Deposit: USDC on Base (listed first: Phantom has Base, not Arbitrum) or Arbitrum to the
   wallet's own Lighter intent address (`createIntentAddress`, CCTP, min 5 USDC, ~15-20 min; works from exchanges too), sent from the wallet after
@@ -259,8 +261,8 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   and `min_quote_amount` ($10 position value).
 - Screen like an exchange's: open markets as tabs (`pr_lt_tabs_v1`), header (mark, ₹, 24h, index, high/low, volume, OI, funding countdown),
   open-market tabs with a + button, header (mark price, index, 24h high/low/volume, OI, $⇌₹ rate, funding countdown), one-tap Sell price / margin / Buy price
-  on the chart's candle-size line (market order through the same review), periods and the local clock in a bar under the chart, timeframes plus periods (`RANGES`, `visibleBars`; labelled "Last 24h / 7 days / 30 days / 90 days / 1 year" by `RANGE_LABEL` so they aren't confused with candle sizes, and the candle size in use stays outlined) and
-  the local clock, order book (cumulative depth, both/bids/asks view, Total in $ or ₹ via `inrShort`, buy/sell balance, tap a price → limit),
+  on the chart's candle-size line (market order through the same review), candle sizes 1m-12h (no 1d button: the 90-day/1-year periods use daily candles) and the periods in that same top row, the local clock under the chart, timeframes plus periods (`RANGES`, `visibleBars`; labelled "Last 24h / 7 days / 30 days / 90 days / 1 year" by `RANGE_LABEL` so they aren't confused with candle sizes, and the candle size in use stays outlined) and
+  the local clock, order book (cumulative depth, both/bids/asks view, Total in $ or ₹ via `inrShort`, sizes at the market's decimals via `szTxt`, buy/sell balance, tap a price → limit),
   trades tape; order box: Cross/Isolated dropdown, leverage popover (presets, slider, ± ), price −/+ one tick, size as margin $/USD/coin/₹ with a
   0-100% slider, Max Long/Short, TP/SL with % chips and P&L, calculator (`FuturesCalculator`); account card (Current value ₹ first, Available,
   Locked margin, Unrealised P&L, margin ratio, positions value, Add funds/Withdraw); bottom tabs Positions (exchange-style table on md+: instrument

@@ -28,6 +28,8 @@ const usd = (n, d = 2) => (n == null || !Number.isFinite(n) ? "—" : Math.abs(n
 const signedUsd = (n) => (Number.isFinite(n) ? `${n >= 0 ? "+" : "−"}${usd(Math.abs(n))}` : "—");
 const pct = (v, d = 2) => (v == null || !Number.isFinite(v) ? "—" : `${v >= 0 ? "+" : ""}${v.toFixed(d)}%`);
 const px = (v) => (v > 0 ? formatExactPrice(v) : "—");
+// order book / trade sizes at the market's own size decimals (grouped levels add floats: 103.66817999999995 → 103.66818)
+const szTxt = (v, m) => (Number.isFinite(Number(v)) ? Number(v).toLocaleString("en-US", { maximumFractionDigits: Math.min(m?.szDec ?? 4, 6) }) : "—");
 const num = (v) => Number(String(v || "").replace(/,/g, "")) || 0;
 const WALLET_KEY = "pr_lt_wallet_v1";
 const FAV_KEY = "pr_lt_fav_v1";
@@ -134,6 +136,8 @@ function useLtMarkets() {
 
 function useLtCandles(m, res) {
   const [candles, setCandles] = useState([]);
+  const lastRef = useRef(null);
+  lastRef.current = candles[candles.length - 1] || null;
   const [loading, setLoading] = useState(true);
   const id = m?.id;
   useEffect(() => {
@@ -148,6 +152,7 @@ function useLtCandles(m, res) {
         .finally(() => !dead && setLoading(false));
     load();
     const off = ltSubscribe(`candle/${id}/${res}`, (msg) => {
+      if (msg?.type === "reopened") return load(); // refill the candles missed while the stream was down
       if (!Array.isArray(msg?.candles)) return;
       setCandles((prev) => {
         if (!prev.length) return prev; // live ticks only extend real history
@@ -162,12 +167,25 @@ function useLtCandles(m, res) {
         return out;
       });
     });
-    // backup when the stream is down: re-read every 15 s
-    const poll = setInterval(() => !ltStreamUp() && document.visibilityState === "visible" && load(), 15000);
+    // backup: re-read every 15 s while the stream is down, or whenever the newest candle is more than two
+    // candles old (a frozen chart), and when the visitor comes back to the tab after a while
+    const step = RES_SEC[res] || 60;
+    const stale = () => {
+      const c = lastRef.current;
+      return !c || Date.now() / 1000 - c.time > step * 2 + 30;
+    };
+    const poll = setInterval(() => document.visibilityState === "visible" && (!ltStreamUp() || stale()) && load(), 15000);
+    let hiddenAt = 0;
+    const vis = () => {
+      if (document.visibilityState === "hidden") hiddenAt = Date.now();
+      else if (hiddenAt && Date.now() - hiddenAt > 20000) load();
+    };
+    document.addEventListener("visibilitychange", vis);
     return () => {
       dead = true;
       off();
       clearInterval(poll);
+      document.removeEventListener("visibilitychange", vis);
     };
   }, [id, res]);
   return { candles, loading };
@@ -1624,8 +1642,12 @@ export default function LighterFutures() {
           {/* candle sizes, then the one-tap market order (Sell price · margin · Buy price) on the same line, like an exchange chart */}
           <div className="flex items-center gap-2 mb-1.5">
             <div className="flex items-center gap-1 overflow-x-auto no-scrollbar flex-1 min-w-0">
-              {LT_INTERVALS.map((r) => (
+              {LT_INTERVALS.filter((r) => r !== "1d").map((r) => (
                 <button key={r} type="button" onClick={() => { setRes(r); setRange(null); }} title={`${r} candles`} className={`px-2 py-0.5 rounded-md text-[11.5px] font-black border ${res === r && !range ? "bg-emerald-500 text-black border-emerald-500" : res === r ? "border-emerald-500/70 text-emerald-200" : "border-transparent text-emerald-200/60 hover:text-white"}`}>{r}</button>
+              ))}
+              <span className="shrink-0 w-px h-4 bg-emerald-900/80 mx-1" />
+              {Object.keys(RANGES).map((k) => (
+                <button key={k} type="button" title={`Last ${RANGE_LABEL[k]} in ${RANGES[k][0]} candles`} onClick={() => { setRange(k); setRes(RANGES[k][0]); }} className={`px-2 py-0.5 rounded-md text-[11.5px] font-black whitespace-nowrap border ${range === k ? "bg-white text-black border-white" : "border-transparent text-emerald-200/60 hover:text-white"}`}>{RANGE_LABEL[k]}</button>
               ))}
             </div>
             <div className="hidden md:flex items-stretch gap-1 shrink-0">
@@ -1643,14 +1665,8 @@ export default function LighterFutures() {
           ) : (
             <p className="text-sm text-emerald-200/50 p-6">Loading Lighter markets…</p>
           )}
-          {/* periods and the local clock under the chart */}
-          <div className="flex items-center gap-1 mt-1 px-1 text-[10.5px] text-emerald-200/45 overflow-x-auto no-scrollbar">
-            <span className="font-bold text-emerald-200/40 shrink-0 mr-0.5">Last</span>
-            {Object.keys(RANGES).map((k) => (
-              <button key={k} type="button" title={`Last ${RANGE_LABEL[k]} in ${RANGES[k][0]} candles`} onClick={() => { setRange(k); setRes(RANGES[k][0]); }} className={`px-2 py-0.5 rounded-md text-[11.5px] font-black whitespace-nowrap ${range === k ? "bg-white text-black" : "text-emerald-200/60 hover:text-white"}`}>{RANGE_LABEL[k]}</button>
-            ))}
-            <span className="ml-auto pl-2 shrink-0 flex items-center gap-2"><span className="hidden lg:inline">Lighter data</span><ChartClock /></span>
-          </div>
+          {/* local clock under the chart (the periods sit in the top row) */}
+          <div className="flex justify-end mt-1 px-1 text-[10.5px] text-emerald-200/45"><span className="flex items-center gap-2"><span className="hidden lg:inline">Lighter data</span><ChartClock /></span></div>
         </div>
 
         <div className="rounded-2xl border border-emerald-900/70 bg-[#08130e] p-2 min-w-0">
@@ -1671,7 +1687,7 @@ export default function LighterFutures() {
                 </button>
               ))}
               <select value={bookStep} onChange={(e) => setBookStep(Number(e.target.value))} className="bg-black/40 text-[11px] text-emerald-100 rounded px-1 py-0.5 outline-none" aria-label="Price grouping">
-                {stepOpts.map((s) => <option key={s} value={s}>{s ? `Group ${px(s)}` : "No grouping"}</option>)}
+                {stepOpts.map((s) => <option key={s} value={s}>{s ? `Group $${Number(s).toLocaleString("en-US", { maximumFractionDigits: 6 })}` : "No grouping"}</option>)}
               </select>
               </div>
             )}
@@ -1687,7 +1703,7 @@ export default function LighterFutures() {
                 <button key={"a" + l.px} type="button" onClick={() => { setKind("limit"); setLimitPx(String(l.px)); }} className="relative w-full grid grid-cols-3 px-1 py-[1px] hover:bg-white/5">
                   <span className="absolute inset-y-0 right-0 bg-red-500/10" style={{ width: `${(l.cum / maxCum) * 100}%` }} />
                   <span className="relative text-left text-red-400">{px(l.px)}</span>
-                  <span className="relative text-right text-emerald-100/80">{l.sz}</span>
+                  <span className="relative text-right text-emerald-100/80">{szTxt(l.sz, m)}</span>
                   <span className="relative text-right text-emerald-200/50">{totalCell(l.cumUsd)}</span>
                 </button>
               ))}
@@ -1702,7 +1718,7 @@ export default function LighterFutures() {
                 <button key={"b" + l.px} type="button" onClick={() => { setKind("limit"); setLimitPx(String(l.px)); }} className="relative w-full grid grid-cols-3 px-1 py-[1px] hover:bg-white/5">
                   <span className="absolute inset-y-0 right-0 bg-emerald-500/10" style={{ width: `${(l.cum / maxCum) * 100}%` }} />
                   <span className="relative text-left text-emerald-400">{px(l.px)}</span>
-                  <span className="relative text-right text-emerald-100/80">{l.sz}</span>
+                  <span className="relative text-right text-emerald-100/80">{szTxt(l.sz, m)}</span>
                   <span className="relative text-right text-emerald-200/50">{totalCell(l.cumUsd)}</span>
                 </button>
               ))}
@@ -1724,7 +1740,7 @@ export default function LighterFutures() {
               {trades.map((t) => (
                 <div key={t.id} className="grid grid-cols-3 px-1 py-[1px]">
                   <span className={t.buy ? "text-emerald-400" : "text-red-400"}>{px(t.px)}{t.liq ? " ⚡" : ""}</span>
-                  <span className="text-right text-emerald-100/80">{t.sz}</span>
+                  <span className="text-right text-emerald-100/80">{szTxt(t.sz, m)}</span>
                   <span className="text-right text-emerald-200/45">{new Date(t.time).toLocaleTimeString([], { hour12: false })}</span>
                 </div>
               ))}
@@ -1749,8 +1765,12 @@ export default function LighterFutures() {
             {/* candle sizes, then the one-tap market order (Sell price · margin · Buy price) on the same line, like an exchange chart */}
             <div className="flex items-center gap-2 mb-1.5">
               <div className="flex items-center gap-1 overflow-x-auto no-scrollbar flex-1 min-w-0">
-                {LT_INTERVALS.map((r) => (
+                {LT_INTERVALS.filter((r) => r !== "1d").map((r) => (
                   <button key={r} type="button" onClick={() => { setRes(r); setRange(null); }} title={`${r} candles`} className={`px-2 py-0.5 rounded-md text-[11.5px] font-black border ${res === r && !range ? "bg-emerald-500 text-black border-emerald-500" : res === r ? "border-emerald-500/70 text-emerald-200" : "border-transparent text-emerald-200/60 hover:text-white"}`}>{r}</button>
+                ))}
+                <span className="shrink-0 w-px h-4 bg-emerald-900/80 mx-1" />
+                {Object.keys(RANGES).map((k) => (
+                  <button key={k} type="button" title={`Last ${RANGE_LABEL[k]} in ${RANGES[k][0]} candles`} onClick={() => { setRange(k); setRes(RANGES[k][0]); }} className={`px-2 py-0.5 rounded-md text-[11.5px] font-black whitespace-nowrap border ${range === k ? "bg-white text-black border-white" : "border-transparent text-emerald-200/60 hover:text-white"}`}>{RANGE_LABEL[k]}</button>
                 ))}
               </div>
               <div className="hidden md:flex items-stretch gap-1 shrink-0">
@@ -1768,14 +1788,8 @@ export default function LighterFutures() {
             ) : (
               <p className="text-sm text-emerald-200/50 p-6">Loading Lighter markets…</p>
             )}
-            {/* periods and the local clock under the chart */}
-            <div className="flex items-center gap-1 mt-1 px-1 text-[10.5px] text-emerald-200/45 overflow-x-auto no-scrollbar">
-              <span className="font-bold text-emerald-200/40 shrink-0 mr-0.5">Last</span>
-              {Object.keys(RANGES).map((k) => (
-                <button key={k} type="button" title={`Last ${RANGE_LABEL[k]} in ${RANGES[k][0]} candles`} onClick={() => { setRange(k); setRes(RANGES[k][0]); }} className={`px-2 py-0.5 rounded-md text-[11.5px] font-black whitespace-nowrap ${range === k ? "bg-white text-black" : "text-emerald-200/60 hover:text-white"}`}>{RANGE_LABEL[k]}</button>
-              ))}
-              <span className="ml-auto pl-2 shrink-0 flex items-center gap-2"><span className="hidden lg:inline">Lighter data</span><ChartClock /></span>
-            </div>
+            {/* local clock under the chart (the periods sit in the top row) */}
+            <div className="flex justify-end mt-1 px-1 text-[10.5px] text-emerald-200/45"><span className="flex items-center gap-2"><span className="hidden lg:inline">Lighter data</span><ChartClock /></span></div>
           </div>
 
           )}
@@ -1831,7 +1845,7 @@ export default function LighterFutures() {
                       <button key={(ask ? "a" : "b") + l.px} type="button" onClick={() => { setKind("limit"); setLimitPx(String(l.px)); }} className="relative w-full grid grid-cols-2 py-[1.5px] hover:bg-white/5">
                         <span className={`absolute inset-y-0 right-0 ${ask ? "bg-red-500/10" : "bg-emerald-500/10"}`} style={{ width: `${(l.cum / maxC) * 100}%` }} />
                         <span className={`relative text-left ${ask ? "text-red-400" : "text-emerald-400"}`}>{px(l.px)}</span>
-                        <span className="relative text-right text-emerald-100/80">{l.sz}</span>
+                        <span className="relative text-right text-emerald-100/80">{szTxt(l.sz, m)}</span>
                       </button>
                     );
                     return (
@@ -1868,7 +1882,7 @@ export default function LighterFutures() {
                   {trades.slice(0, 17).map((t) => (
                     <div key={t.id} className="grid grid-cols-2 py-[1.5px]">
                       <span className={t.buy ? "text-emerald-400" : "text-red-400"}>{px(t.px)}{t.liq ? " ⚡" : ""}</span>
-                      <span className="text-right text-emerald-100/80">{t.sz}</span>
+                      <span className="text-right text-emerald-100/80">{szTxt(t.sz, m)}</span>
                     </div>
                   ))}
                   {!trades.length && <p className="p-3 text-center text-emerald-200/45 font-sans">Loading…</p>}

@@ -198,11 +198,22 @@ function sockOpen() {
     return;
   }
   let ping = null;
+  const me = sock;
+  sockLast = Date.now();
   sock.onopen = () => {
+    sockLast = Date.now();
     for (const ch of subs.keys()) sockSend(subMsg(ch));
-    ping = setInterval(() => sockSend({ type: "ping" }), 60000);
+    ping = setInterval(() => {
+      sockSend({ type: "ping" });
+      // a socket can stay "open" but silent (laptop sleep, Wi-Fi change, background tab): market_stats alone
+      // sends several messages a second, so 25 s of silence means it's dead: drop it and reconnect
+      if (sock === me && Date.now() - sockLast > 25000) sockKick();
+    }, 10000);
+    if (sockOpenedBefore) for (const hs of subs.values()) for (const h of hs) h({ type: "reopened" });
+    sockOpenedBefore = true;
   };
   sock.onmessage = (e) => {
+    sockLast = Date.now();
     let m;
     try {
       m = JSON.parse(e.data);
@@ -215,10 +226,33 @@ function sockOpen() {
   };
   sock.onclose = () => {
     clearInterval(ping);
+    if (sock !== me) return;
     sock = null;
     for (const hs of subs.values()) for (const h of hs) h({ type: "closed" });
+    clearTimeout(sockRetry);
     if (subs.size) sockRetry = setTimeout(sockOpen, 3000);
   };
+}
+let sockLast = 0;
+let sockOpenedBefore = false;
+// close a dead/stale socket; onclose reconnects (and handlers refill what they missed on "reopened")
+function sockKick() {
+  const s = sock;
+  if (!s) return;
+  try {
+    s.close();
+  } catch {}
+  if (s.onclose) s.onclose();
+  s.onclose = null;
+}
+if (typeof window !== "undefined") {
+  const wake = () => {
+    if (!subs.size) return;
+    if (!sock) return sockOpen();
+    if (Date.now() - sockLast > 8000) sockKick();
+  };
+  window.addEventListener("online", wake);
+  document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && wake());
 }
 function subMsg(ch) {
   const o = { type: "subscribe", channel: ch };
