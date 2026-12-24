@@ -260,3 +260,10 @@ html.light .hero-glint { mix-blend-mode: normal; background: linear-gradient(90d
   body.trade-bar-on .copilot-fab { padding: 10px; }
   body.trade-bar-on .copilot-fab .copilot-label { display: none; }
 }
+
+/* Community feed: a new callout slides in at the top (transform/opacity only) */
+@keyframes calloutIn { from { transform: translateY(-10px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+.callout-in { animation: calloutIn 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.comm-ticker { animation: hubTicker 70s linear infinite; }
+.comm-ticker:hover { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) { .callout-in, .comm-ticker { animation: none; } }

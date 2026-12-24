@@ -367,7 +367,12 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   `createcrypto-call:v1:<mint>|<note>` plus a 0-lamport self-transfer carrying the read-only key `CALLS_REF` (no payment). `/api/calls` + `api/callsStore.js`
   read them from that key's on-chain history, count one call per wallet per 2 h, record the price at call (Jupiter live price, else the GeckoTerminal 1-minute
   candle close) and return the latest 300 calls (each with the caller's 30-day rank/win rate, market cap then and now), leaderboards for 24 h / 7 d / 30 d
-  (`leadersBy`, judged after 15 min, median move), `hot` (coins called by the most wallets in 24 h) and `stats`. Tabs: Live calls, Signals (`HubCallouts.js`:
+  (`leadersBy`, judged after 15 min, median move), `hot` (coins called by the most wallets in 24 h) and `stats`. Live calls is a social feed (`CallFeed.js`, like pump.fun's): wallet calls and the server's signal calls (`/api/signal-log?feed=1`: `signalFeed`, the newest
+  120 with Jupiter names/logos/market caps, cached 20 s) in one timeline; a wallet call shows the caller's real Position (balance read on-chain × price,
+  `/api/calls?pos=wallet:mint,…`, `positionsOf`, cached 60 s) and Profit since the call (`balAt`, the balance read when the server saw the call within
+  15 min, × the price move; else the % move); signal posts show the price at call and the move since; new posts slide in one by one at the top
+  (a "N new callouts" pill when scrolled down); `CommunityTicker` (marquee of callers' medians and the best calls today) and `FeedSidebar`
+  (What's happening = biggest real 24h gainers passing `isGenuine`, Who to follow = top callers). Tabs: Live calls, Signals (`HubCallouts.js`:
   automatic callouts; `CATS` gives each category its own score from the live figures (Momentum, Buyers, New <24h, Volume surge, Big buyers = volume/trades,
   Bounces = up after an 8-60% drop (never a rug or dust), Steady uptrend, Deep liquidity), each tab ranked by its own score, "All" = the top of every category
   in turn, one coin per ticker, up to 1,000, grows as the visitor scrolls. Browsers report the coins being called to `/api/signal-log` (`api/signalLog.js`): the

@@ -148,6 +148,12 @@ export async function readCalls(force = false) {
         const p = Date.now() - c.at < JUDGE_AFTER_MS ? prices[c.mint] : null;
         S.calls[c.sig] = { ...c, priceAt: p || null, priceSrc: p ? "live" : null };
       }
+      // The caller's real holding of the coin when the call was made (read on-chain, only for calls seen within
+      // 15 minutes): "Profit since call" is that holding × the price move since. Older calls show no profit.
+      for (const c of recent.slice(0, 20)) {
+        const bal = await balanceOf(c.wallet, c.mint).catch(() => null);
+        if (bal != null && S.calls[c.sig]) S.calls[c.sig].balAt = bal;
+      }
       // Calls seen late (e.g. after a restart): the real 1-minute candle at the call's time, 5 per read
       const missing = Object.values(S.calls)
         .filter((c) => !c.priceAt && !c.noCandle && Date.now() - c.at < 7 * 86400_000 && Date.now() - c.at >= JUDGE_AFTER_MS)
@@ -166,6 +172,44 @@ export async function readCalls(force = false) {
     }
   })();
   return S.reading;
+}
+
+// A wallet's balance of one coin (all its token accounts, both token programs), from the chain
+async function balanceOf(wallet, mint) {
+  return withRpc(
+    async (connection) => {
+      const r = await connection.getParsedTokenAccountsByOwner(new PublicKey(wallet), { mint: new PublicKey(mint) });
+      return r.value.reduce((t, a) => t + (Number(a.account.data?.parsed?.info?.tokenAmount?.uiAmount) || 0), 0);
+    },
+    { skip: ["publicnode"] }
+  );
+}
+// Callers' holdings now, for the calls on screen: { "wallet:mint": { bal, balAt } }, cached 60 s each
+const POS = (globalThis.__prCallPos ||= new Map());
+export async function positionsOf(keys) {
+  load();
+  const want = [...new Set(keys)].filter((k) => /^[1-9A-HJ-NP-Za-km-z]{32,44}:[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(k)).slice(0, 30);
+  const out = {};
+  const todo = [];
+  for (const k of want) {
+    const hit = POS.get(k);
+    if (hit && Date.now() - hit.at < 60_000) out[k] = hit.bal;
+    else todo.push(k);
+  }
+  for (let i = 0; i < todo.length; i += 4) {
+    await Promise.all(
+      todo.slice(i, i + 4).map(async (k) => {
+        const [w, m] = k.split(":");
+        const bal = await balanceOf(w, m).catch(() => null);
+        if (bal != null) {
+          POS.set(k, { at: Date.now(), bal });
+          out[k] = bal;
+        }
+      })
+    );
+  }
+  if (POS.size > 3000) for (const k of [...POS.keys()].slice(0, 1000)) POS.delete(k);
+  return out;
 }
 
 // One call per wallet every 2 hours: later ones inside the window don't count
@@ -207,6 +251,7 @@ export async function callsView({ limit = 300 } = {}) {
       note: c.note,
       at: c.at,
       priceAt: c.priceAt || null,
+      balAt: c.balAt ?? null,
       priceNow: now,
       move: c.priceAt > 0 && now > 0 ? ((now - c.priceAt) / c.priceAt) * 100 : null,
       judged,

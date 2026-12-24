@@ -46,7 +46,7 @@ function flow(c) {
 }
 
 // Each category: a score (how strongly the coin shows it, used to rank) and the real figures behind it, or null
-const CATS = {
+export const CATS = {
   momentum(c, f) {
     const { m5, h1, h6, h24 } = f.pc;
     const parts = [];
@@ -119,7 +119,7 @@ const CATS = {
   },
 };
 
-const META = {
+export const META = {
   momentum: { label: "Momentum", icon: TrendingUp, cls: "text-amber-300", chip: "bg-amber-500/15 text-amber-300 border-amber-400/30", note: "Biggest real price moves right now, short windows weigh most" },
   buys: { label: "Buyers", icon: Zap, cls: "text-emerald-300", chip: "bg-emerald-500/15 text-emerald-300 border-emerald-400/30", note: "Buys clearly outnumber sells" },
   new: { label: "New", icon: Sparkles, cls: "text-sky-300", chip: "bg-sky-500/15 text-sky-300 border-sky-400/30", note: "Launched in the last 24 hours and already trading" },
@@ -131,7 +131,7 @@ const META = {
 };
 const ORDER = ["momentum", "buys", "new", "volume", "whale", "reversal", "uptrend", "solid"];
 
-function figuresOf(c) {
+export function figuresOf(c) {
   const pc = { m5: num(c.priceChange?.m5), h1: num(c.priceChange?.h1), h6: num(c.priceChange?.h6), h24: num(c.priceChange?.h24) };
   const born = toMs(c.createdAt ?? c.pairCreatedAt);
   return {
