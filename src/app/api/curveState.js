@@ -28,9 +28,22 @@ export async function poolsOf(mint) {
 }
 
 const PUMP_PROGRAM_ID = new PublicKey("6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P");
-const STATE = new Map(); // mint -> { at, complete, priceSol|null, supply, pda }
+const STATE = new Map(); // mint -> { at, complete, priceSol|null, supply, pda, solQuote, vSol, vTok, realSol }
 const NONE = new Map(); // mint -> time it had no curve account (not a pump.fun coin)
 const OPEN_TTL = 5000;
+// RPC calls in the last minute, in two budgets: "live" = prices of coins on visitors' screens (the price
+// robot, the per-second feed), "list" = coin lists and safety checks. Past 2/3 of its budget a kind
+// re-reads open curves at most every 5 s; past the budget it serves cached states (live: up to 15 s,
+// list: up to 60 s old). Each call reads up to 100 curves; the site's Helius RPC answers first.
+const CALLS = { live: [], list: [] };
+const MAX_CALLS = { live: 60, list: 30 };
+const PENDING = new Map(); // mint -> the read in flight (a second caller waits for it)
+const callsLastMinute = (kind) => {
+  const t = Date.now() - 60000;
+  const a = CALLS[kind] || CALLS.list;
+  while (a.length && a[0] < t) a.shift();
+  return a.length;
+};
 
 const u64 = (b, o) => Number(b.readBigUInt64LE(o));
 
@@ -43,22 +56,33 @@ export function curvePda(mint) {
 }
 
 // mint -> curve state for the given mints (only those with a curve account). An RPC failure
-// leaves them out (unknown), never invents an answer.
-export async function readCurves(mints) {
+// leaves them out (unknown), never invents an answer. ttl: how old an open curve's state may be
+// (the price robot asks 2.5 s for coins on screen); over the call budget, states up to 30 s old serve.
+export async function readCurves(mints, { ttl = OPEN_TTL, prio = "list" } = {}) {
+  const kind = prio === "live" ? "live" : "list";
   const now = Date.now();
   const ask = [];
+  const waits = new Set();
+  const used = callsLastMinute(kind);
+  const max = MAX_CALLS[kind];
+  const maxAge = used >= max ? Math.max(ttl, kind === "live" ? 15000 : 60000) : used >= (max * 2) / 3 ? Math.max(ttl, 5000) : ttl;
   for (const m of new Set(mints)) {
     const s = STATE.get(m);
-    if (s && (s.complete || now - s.at < OPEN_TTL)) continue;
+    if (s && (s.complete || now - s.at < maxAge)) continue;
     if (now - (NONE.get(m) || 0) < 600000) continue;
+    if (PENDING.has(m)) {
+      waits.add(PENDING.get(m));
+      continue;
+    }
     const pda = curvePda(m);
     if (pda) ask.push([m, pda]);
   }
   const parts = [];
   for (let i = 0; i < ask.length; i += 100) parts.push(ask.slice(i, i + 100));
-  await Promise.all(
+  const job = Promise.all(
     parts.map(async (part) => {
       try {
+        CALLS[kind].push(Date.now());
         const infos = await withRpc((c) => c.getMultipleAccountsInfo(part.map(([, p]) => p)));
         infos.forEach((info, k) => {
           const m = part[k][0];
@@ -68,17 +92,50 @@ export async function readCurves(mints) {
           const solQuote = d.length < 114 || d.subarray(82, 114).every((x) => x === 0);
           const vTok = u64(d, 8) / 1e6;
           const vSol = u64(d, 16) / 1e9;
-          STATE.set(m, { at: now, complete, priceSol: !complete && solQuote && vTok > 0 && vSol > 0 ? vSol / vTok : null, supply: u64(d, 40) / 1e6 || 1e9, pda: part[k][1].toBase58() });
+          // real SOL the curve holds (what sellers can get out): liquidity = real SOL x 2, like pools
+          const realSol = solQuote ? u64(d, 32) / 1e9 : null;
+          const realTok = u64(d, 24) / 1e6;
+          // byte 81 (after the creator key): pump.fun's Mayhem mode, whose curves keep no real SOL
+          const mayhem = d.length > 81 && d[81] === 1;
+          STATE.set(m, { at: Date.now(), complete, solQuote, vSol, vTok, realSol, realTok, mayhem, priceSol: !complete && solQuote && vTok > 0 && vSol > 0 ? vSol / vTok : null, supply: u64(d, 40) / 1e6 || 1e9, pda: part[k][1].toBase58() });
         });
       } catch {}
     })
   );
+  for (const [m] of ask) PENDING.set(m, job);
+  try {
+    await Promise.all([job, ...waits]);
+  } finally {
+    for (const [m] of ask) if (PENDING.get(m) === job) PENDING.delete(m);
+  }
   if (STATE.size > 30000) for (const [m, s] of STATE) if (!s.complete) STATE.delete(m);
   if (NONE.size > 30000) NONE.clear();
   const out = new Map();
   for (const m of mints) if (STATE.has(m)) out.set(m, STATE.get(m));
   return out;
 }
+
+// The last state read for a coin's curve (no RPC call), or null
+export const peekCurve = (mint) => STATE.get(mint) || null;
+
+// A live SOL curve that can't pay sellers: coins have been bought out of it (or it is a Mayhem-mode
+// curve) but the real SOL it holds can't pay for a $2 sell (the site's sell test), so sells fail
+// (Jupiter finds no route). Buy-only = honeypot. A new curve nobody bought from yet is left alone.
+const INIT_REAL_TOK = 793100000; // a new pump.fun curve's real coin reserve
+const INIT_V_TOK = 1073000000;
+export function curveUnsellable(st, solUsd = 0) {
+  if (!st || st.complete || !st.solQuote || st.realSol == null) return false;
+  const bought = Boolean(st.mayhem) || (st.realTok > 0 && st.realTok < INIT_REAL_TOK - 0.5) || (st.vTok > 0 && st.vTok < INIT_V_TOK - 0.5);
+  if (!bought) return false;
+  return st.realSol < (solUsd > 0 ? 2 / solUsd : 0.01);
+}
+// True when the coin is known to have no pump.fun curve (checked in the last 10 min)
+export const noCurve = (mint) => Date.now() - (NONE.get(mint) || 0) < 600000;
+export const curveReads = () => {
+  const live = callsLastMinute("live");
+  const list = callsLastMinute("list");
+  return { callsLastMinute: live + list, live, list, maxPerMinute: MAX_CALLS.live + MAX_CALLS.list, known: STATE.size };
+};
 
 export async function finishedCurves(mints) {
   const st = await readCurves(mints);
@@ -182,6 +239,7 @@ export async function applyCurveTruth(rows) {
       dexId: "pumpfun",
       priceUsd: p,
       marketCap: Math.round(p * s.supply),
+      ...(s.realSol != null ? { liquidity: { usd: Math.round(s.realSol * solUsd * 2) } } : {}),
       priceChange: { m5: rebase(pc.m5, old, p), h1: rebase(pc.h1, old, p), h6: rebase(pc.h6, old, p), h24: rebase(pc.h24, old, p) },
       curveSeenAt: Date.now(),
     });

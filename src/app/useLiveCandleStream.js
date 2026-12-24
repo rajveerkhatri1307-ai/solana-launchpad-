@@ -79,15 +79,20 @@ export function useLiveCandleStream({ addr, symbol, pair, isSolana, onTick }) {
 
     if (isSolana) {
       const dexApi = "https://" + ["api", "dexscreener", "com"].join(".") + `/latest/dex/tokens/${addr}`;
+      // The coin's pump.fun bonding curve account (DexScreener lists it as the coin's "pumpfun" pair)
+      let curvePair = null;
+      try {
+        curvePair = PublicKey.findProgramAddressSync(
+          [Buffer.from("bonding-curve"), new PublicKey(addr).toBuffer()],
+          PUMP_PROGRAM_ID
+        )[0].toBase58();
+      } catch {}
+      // When the coin's exact on-chain curve price last came in (this WebSocket or the server's price
+      // robot): meanwhile DexScreener's copy of the curve, often behind, gives no price ticks
+      let exactAt = 0;
+      const showsCurve = () => !pair || !curvePair || pair === curvePair;
 
       if (addr.endsWith("pump")) {
-        let curvePair = null;
-        try {
-          curvePair = PublicKey.findProgramAddressSync(
-            [Buffer.from("bonding-curve"), new PublicKey(addr).toBuffer()],
-            PUMP_PROGRAM_ID
-          )[0].toBase58();
-        } catch {}
         try {
           const wsUrl = "wss://" + ["api", "mainnet-beta", "solana", "com"].join(".");
           ws = new WebSocket(wsUrl);
@@ -125,10 +130,18 @@ export function useLiveCandleStream({ addr, symbol, pair, isSolana, onTick }) {
               if (pair && curvePair && pair !== curvePair) return;
               const vTok = readU64LE(bytes, 8) / 1e6;
               const vSol = readU64LE(bytes, 16) / 1e9;
+              const realSol = readU64LE(bytes, 32) / 1e9;
               const complete = bytes[48] === 1;
               if (solUsd > 0 && !complete && vTok > 0 && vSol > 0 && typeof onTickRef.current === "function") {
                 const p = (vSol / vTok) * solUsd;
-                onTickRef.current({ price: p, mcap: Math.round(p * (readU64LE(bytes, 40) / 1e6 || 1e9)) });
+                exactAt = Date.now();
+                onTickRef.current({
+                  price: p,
+                  mcap: Math.round(p * (readU64LE(bytes, 40) / 1e6 || 1e9)),
+                  // real SOL in the curve x 2, like pools are reported (0: it holds none)
+                  liq: realSol > 0 ? Math.round(realSol * solUsd * 2) : 0,
+                  exact: true,
+                });
               }
             } catch {}
           };
@@ -155,29 +168,57 @@ export function useLiveCandleStream({ addr, symbol, pair, isSolana, onTick }) {
             if (p > 0 && native > 0 && String(best?.quoteToken?.symbol || "").toUpperCase() === "SOL") {
               solUsd = p / native;
             }
-            if (p > 0 && typeof onTickRef.current === "function") {
+            const stats = {
+              vol24: Number(best?.volume?.h24 || 0),
+              liq: Number(best?.liquidity?.usd || 0),
+              buys24: Number(best?.txns?.h24?.buys || 0),
+              sells24: Number(best?.txns?.h24?.sells || 0),
+            };
+            // The curve's exact on-chain price came in the last 10 s: DexScreener adds only its pool
+            // figures (volume, trades), not its own, often older, price
+            const curveExact = Date.now() - exactAt < 10000 && (best?.dexId === "pumpfun" || best?.pairAddress === curvePair) && showsCurve();
+            if (curveExact && typeof onTickRef.current === "function") {
+              onTickRef.current({ poolAddress: best?.pairAddress || "", stats });
+            } else if (p > 0 && typeof onTickRef.current === "function") {
               onTickRef.current({
                 price: p,
                 poolAddress: best?.pairAddress || "",
                 mcap: Number(best?.marketCap || best?.fdv || 0),
                 h24: best?.priceChange?.h24 !== undefined ? Number(best.priceChange.h24) : undefined,
-                stats: {
-                  vol24: Number(best?.volume?.h24 || 0),
-                  liq: Number(best?.liquidity?.usd || 0),
-                  buys24: Number(best?.txns?.h24?.buys || 0),
-                  sells24: Number(best?.txns?.h24?.sells || 0),
-                },
+                stats,
               });
             }
           }
         } catch {}
       };
 
+      // The server's price robot (/api/quote): a coin still on its bonding curve gets its exact
+      // on-chain price, market cap and liquidity (re-read every 2.5 s); every coin gets the robot's
+      // verdict (the "Price verified" chip)
+      const pollQuote = async () => {
+        if (closed || (typeof document !== "undefined" && document.visibilityState !== "visible")) return;
+        try {
+          const r = await fetch(`/api/quote?mint=${addr}`, { cache: "no-store" });
+          const d = r.ok ? await r.json() : null;
+          const q = d?.quote;
+          if (closed || !q || !(q.price > 0) || typeof onTickRef.current !== "function") return;
+          if (q.src === "curve" && q.onCurve && showsCurve()) {
+            exactAt = Date.now();
+            onTickRef.current({ price: q.price, mcap: q.mcap, liq: q.liq, exact: true, h24: q.pc?.h24 ?? undefined, quote: q });
+          } else onTickRef.current({ quote: q });
+        } catch {}
+      };
+
       poll();
       const id = setInterval(poll, 2000);
+      const phoneQ = typeof window !== "undefined" && window.matchMedia && window.matchMedia("(max-width: 767px)").matches;
+      const first = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(addr) ? setTimeout(pollQuote, 300) : null;
+      const qid = first ? setInterval(pollQuote, phoneQ ? 4000 : 3000) : null;
       return () => {
         closed = true;
         clearInterval(id);
+        if (first) clearTimeout(first);
+        if (qid) clearInterval(qid);
         try {
           if (ws && ws.readyState === WebSocket.OPEN) ws.close();
         } catch {}

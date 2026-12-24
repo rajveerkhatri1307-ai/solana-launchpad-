@@ -3,20 +3,31 @@
 import { useEffect, useRef } from "react";
 import { isOnScreen } from "./browserSparklines";
 import { verifiedPoolFor, isStaleDexPrice } from "./priceVerifier";
+import { markCurveSeen } from "./useSolanaLiveTape";
 
 const BASELINE_24H_CACHE = new Map();
 const BASELINE_1H_CACHE = new Map();
+// Coins still on a pump.fun bonding curve: the server's price robot reads the curve on-chain (every
+// 2.5 s while on screen). For them that exact price, market cap and liquidity (real SOL x 2) is shown,
+// never DexScreener's copy of the curve, which can be seconds to minutes behind.
+const CURVES = new Map(); // mint -> last on-chain answer (ms)
+const NOT_CURVE = new Map(); // mint -> until when it isn't asked again (it trades in a pool)
+const isCurve = (m) => Date.now() - (CURVES.get(m) || 0) < 120000;
+const notCurve = (m) => (NOT_CURVE.get(m) || 0) > Date.now();
 
 // Keeps % changes live between data refreshes without inventing anything: a real figure
 // (DexScreener's own % change, passed with fresh=true) sets the reference price
-// (price now / (1 + change)); on-chain price ticks in between move the % with the price.
+// (the source's own price / (1 + change)); on-chain price ticks in between move the % with the price.
+// refPrice: the price the source measured its change from (DexScreener's, when the price shown is the
+// on-chain one), so the % always belongs to the price shown next to it.
 // With no real figure yet, the change stays unknown (null).
 const okPct = (v) => v != null && Number.isFinite(Number(v)) && Number(v) > -100;
-export function computeLiveGrowthRates(mint, livePrice, h24 = null, h1 = null, fresh = false) {
+export function computeLiveGrowthRates(mint, livePrice, h24 = null, h1 = null, fresh = false, refPrice = 0) {
   const p = Number(livePrice || 0);
   if (!mint || !(p > 0)) return { h24: okPct(h24) ? Number(h24) : null, h1: okPct(h1) ? Number(h1) : null };
-  if ((fresh || !BASELINE_24H_CACHE.has(mint)) && okPct(h24)) BASELINE_24H_CACHE.set(mint, p / (1 + Number(h24) / 100));
-  if ((fresh || !BASELINE_1H_CACHE.has(mint)) && okPct(h1)) BASELINE_1H_CACHE.set(mint, p / (1 + Number(h1) / 100));
+  const ref = Number(refPrice) > 0 ? Number(refPrice) : p;
+  if ((fresh || !BASELINE_24H_CACHE.has(mint)) && okPct(h24)) BASELINE_24H_CACHE.set(mint, ref / (1 + Number(h24) / 100));
+  if ((fresh || !BASELINE_1H_CACHE.has(mint)) && okPct(h1)) BASELINE_1H_CACHE.set(mint, ref / (1 + Number(h1) / 100));
   const b24 = BASELINE_24H_CACHE.get(mint);
   const b1 = BASELINE_1H_CACHE.get(mint);
   // A coin that lost (almost) everything: the source rounds it to -100%, which has no
@@ -75,6 +86,8 @@ export function useEverySecondPrices(visibleCoins = [], onPriceUpdates) {
       try {
         const updates = {};
         const held = new Set(); // coins whose verified pool wasn't in this answer: keep their verified figures
+        const dexFor = new Map(); // curve coins: DexScreener's own price and % changes (re-based to the chain's price)
+        const curveCandidates = new Set(); // coins whose most-traded pair is their bonding curve
 
         // 1. Every second: exact live DEX prices for the next 30 coins on the page
         // Two DexScreener views of the same 30 coins: tokens/v1 always covers every coin (one
@@ -138,7 +151,23 @@ export function useEverySecondPrices(visibleCoins = [], onPriceUpdates) {
           });
           const ms = (v) => (typeof v === "number" ? v : Date.parse(v || "") || 0);
           const coinBorn = new Map((coinsRef.current || []).map((c) => [c?.baseToken?.address, ms(c?.createdAt)]));
+          // A coin on its bonding curve: its price comes from the curve on-chain (step 2); DexScreener's
+          // curve pair gives only its % changes (measured from DexScreener's own price) and 24h volume
+          for (const x of pairs) {
+            const m = x?.baseToken?.address;
+            if (x?.chainId !== "solana" || x.dexId !== "pumpfun" || !(Number(x.priceUsd) > 0) || !solanaMints.includes(m) || dexFor.has(m)) continue;
+            if (!notCurve(m)) curveCandidates.add(m);
+            dexFor.set(m, {
+              price: Number(x.priceUsd),
+              h24: x.priceChange?.h24 ?? null,
+              h1: x.priceChange?.h1 ?? null,
+              vol: x.volume?.h24 ?? null,
+              createdAt: x.pairCreatedAt || null,
+              imageUrl: x.info?.imageUrl || "",
+            });
+          }
           best.forEach((pair0, mint) => {
+            if (isCurve(mint)) return;
             // Stick to the pool the verifier confirmed (DexScreener's two views list different pools)
             let pair = pair0;
             const vp = verifiedPoolFor(mint);
@@ -165,31 +194,66 @@ export function useEverySecondPrices(visibleCoins = [], onPriceUpdates) {
               mcap: Number(pair.marketCap || pair.fdv || 0),
               vol: pair.volume?.h24 ?? null,
               onCurve: pair.dexId === "pumpfun",
+              liqExact: false,
               createdAt: pair.pairCreatedAt || null,
               imageUrl: pair.info?.imageUrl || "",
             };
           });
         }
 
-        // 2. Every 2nd tick (2.0s) or for any ungraduated Pump.fun mint: sync exact Solana RPC bonding-curve reserves
-        const missingMints = solanaMints.filter((m) => !updates[m] && !held.has(m));
-        const curveCheckMints = missingMints.length > 0 ? missingMints : cycleRef.current % 2 === 0 ? solanaMints.slice(0, 15) : [];
+        // 2. Coins on a bonding curve (every second while on screen) and coins DexScreener didn't
+        //    answer for: the server's price robot answers from the curve read on-chain
+        const curveCheckMints = solanaMints.filter(
+          (m) => isCurve(m) || curveCandidates.has(m) || (!updates[m] && !held.has(m) && !notCurve(m))
+        );
 
         if (curveCheckMints.length > 0) {
           const onchainRes = await fetch("/api/pumpfun-onchain", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ mints: curveCheckMints }),
+            body: JSON.stringify({ mints: curveCheckMints.slice(0, 30) }),
           }).catch(() => null);
 
           if (onchainRes && onchainRes.ok) {
             const oJson = await onchainRes.json();
             const map = oJson?.prices || {};
+            curveCheckMints.slice(0, 30).forEach((m) => {
+              const src = map[m]?.source;
+              if (src === "pump_curve") return;
+              CURVES.delete(m);
+              // a coin trading in a pool (or with no answer) isn't asked every second
+              NOT_CURVE.set(m, Date.now() + (src === "dex" ? 300000 : 20000));
+            });
             Object.entries(map).forEach(([mint, info]) => {
-              if (info && info.priceUsd > 0 && !updates[mint]) {
+              if (!(info && info.priceUsd > 0)) return;
+              if (info.source === "pump_curve") {
+                CURVES.set(mint, Date.now());
+                NOT_CURVE.delete(mint);
+                markCurveSeen(mint);
+                const d = dexFor.get(mint);
+                const growth = d
+                  ? computeLiveGrowthRates(mint, info.priceUsd, d.h24, d.h1, true, d.price)
+                  : computeLiveGrowthRates(mint, info.priceUsd);
+                const u = {
+                  priceUsd: info.priceUsd,
+                  mcap: info.mcap,
+                  liq: Number(info.liq) || 0,
+                  liqExact: true,
+                  onCurve: true,
+                  h24: growth.h24,
+                  h1: growth.h1,
+                };
+                if (d?.vol != null) u.vol = d.vol;
+                if (d?.createdAt) u.createdAt = d.createdAt;
+                if (d?.imageUrl) u.imageUrl = d.imageUrl;
+                updates[mint] = u;
+                return;
+              }
+              if (!updates[mint]) {
                 const growth = computeLiveGrowthRates(mint, info.priceUsd, info.h24, info.h1, info.source === "dex");
                 updates[mint] = {
                   ...info,
+                  liqExact: false,
                   h24: growth.h24,
                   h1: growth.h1,
                 };

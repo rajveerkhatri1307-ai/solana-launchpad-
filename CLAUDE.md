@@ -54,13 +54,25 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   Charts and live prices use the coin's most-traded pool right now (`pickPool.js`: most trades in the last hour, then 24h volume; pools under $500 liquidity are skipped; once a coin has a PumpSwap pool its curve pair counts only with trades in the last hour). When GeckoTerminal has no candles, the chart is built only from pump.fun's real trades; nothing is estimated. Binance charts only for the genuine mints in `BINANCE_SOLANA_MINTS`
   (`useChartHistory.js`), with `data-api.binance.vision` / `data-stream.binance.vision` as fallback everywhere (`binance.js`: `binanceJson`, `BINANCE_WS_HOSTS`), then the coin's DEX pools.
 - One live price per coin: the table's per-second quotes are shared through `liveQuotes.js` (`putQuotes`, `withLiveQuote`), so the ticker, King banner and Pro Hub show the same price and % as the table; the Coin Analyzer re-applies the latest live tick to loaded history, so the chart's last close equals the page price.
-- Price/gain verification: `/api/verify-prices` checks shown prices and 24h gains against DexScreener's most-traded pool
-  (`token-pairs`), the median of pump.fun's newest real trades in that pool (up to 3 within 10 s; a curve matches by venue `pump`) and GeckoTerminal;
-  fresh real trades outrank a lagging DexScreener price. `priceVerifier.js` (`usePriceVerifier`, every 8 s, 15 s on phones) corrects
-  table rows off by >1.5% (4% for curve coins, whose trades fill around the spot price), never a row that got newer live data or an on-chain
-  curve price (`curveSeenAt`) while the check ran; the per-second feed sticks to the verified pool and skips a DexScreener price trades showed was behind,
-  and `PriceVerifiedBadge.js` shows when the table was last checked. A pool that opened <24h ago, well after the coin (post-graduation),
-  never supplies the coin's 24h gain. `npm run verify:prices [site]` runs the same check from the command line.
+- Price robot (`api/priceBot.js`, started in `instrumentation.js`, every 2 s; state on `globalThis.__prPriceBot`): one verified quote (price,
+  market cap, liquidity, volume, % changes) for every coin on visitors' screens (rows the table's checker and the per-second feed report, seen
+  in the last 30 s, up to 300; open coin pages 60 s). A coin still on a SOL pump.fun bonding curve is priced from the curve read on-chain
+  (`readCurves` in `curveState.js`, re-read every 2.5 s while on screen; status `exact`): price = virtual SOL / virtual coins × SOL/USD, market
+  cap = price × supply, liquidity = the curve's REAL SOL × 2 (like pools; 0 = it holds none and the table shows "On curve"). DexScreener's copy
+  of a curve can be minutes behind and never replaces it. Other coins: the newest real trades in the most-traded pool (trade store, no extra
+  read), Jupiter's price (`lite-api.jup.ag/price/v3`, every 5 s, 50 per call) and DexScreener `token-pairs` (`pickTradingPool`, every 40 s,
+  12 s on coin pages); two that agree within 3% = `verified` (else `single` / `conflict`). % changes are the main pool's own, re-based to the
+  verified price (a pool <24h old that opened well after the coin gives no 24h). Budgets per minute: Jupiter 40, DexScreener 80, on-chain
+  reads 60 "live" (on-screen prices) + 30 "list" (coin lists, safety) with in-flight reads shared; over budget, cached states serve (live up
+  to 15 s, list 60 s); an `exact` quote needs a read under 15 s old. Disagreements are logged once per 10 min per coin. Answers:
+  `/api/verify-prices` (the table's checker: `priceVerifier.js`, every 8 s, 15 s on phones, corrects price >1.5% off (1% off an exact curve
+  price, 4% for a curve with no on-chain answer), market cap >3% and liquidity >10% off on their own, never a row that got newer live data or an
+  on-chain curve price (`curveSeenAt`) while the check ran), `/api/pumpfun-onchain` (the per-second feed: live curves on-chain first, DexScreener
+  for the rest; `useEverySecondPrices` asks it every second for on-screen curve coins and never shows DexScreener's curve price for them, only
+  its % changes re-based with `computeLiveGrowthRates(…, refPrice)`; `liqExact` rows set liquidity even when 0), `/api/quote?mint=` (coin pages:
+  `useLiveCandleStream` polls it every 3 s (4 s on phones); a curve's exact price mutes DexScreener's price ticks for 10 s; "✓ On-chain price" /
+  "✓ Verified" chip next to the price). Status `/api/price-bot` (`?mint=` for one coin's quote and sources), card on `/admin`.
+  `PriceVerifiedBadge.js` shows when the table was last checked. `npm run verify:prices [site]` runs a check from the command line.
 - No TradingView links: lightweight-charts' logo is off (`attributionLogo: false` in `chartTheme`, `AnalyzerChart` and `MiniCandleChart`)
   and the site footer credits TradingView Lightweight Charts™ as plain text; the coin page's TradingView tab (`BinanceTVChart.js`) has
   transparent covers over the widget's logo and snapshot button.
@@ -80,7 +92,9 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 - Coin safety (`api/coinSafety.js`, `/api/coin-safety`, browser `coinSafety.js`): a Solana coin is listed only after it passes: no mint or
   freeze authority left on, no Token-2022 trap (permanent delegate, transfer hook, non-transferable, frozen by default, pausable, transfer
   fee >5%), not `audit.isSus` on Jupiter, top holders ≤60%, and Jupiter can sell $2 of it for SOL (background queue, ~1/s; a coin that can
-  only sell $0.20 is "too little money in its pools"). Jupiter-"verified" coins may keep authorities and concentration; sus, no sell route,
+  only sell $0.20 is "too little money in its pools"). A pump.fun coin on its bonding curve fails at once, from the curve read on-chain, when coins
+  were bought out of it (or it is a Mayhem-mode curve, byte 81 = 1) but its real SOL can't pay a $2 sell (`curveUnsellable`; Mayhem curves keep
+  ~0 real SOL, so sells fail everywhere); such a verdict (`curveNo`) is re-read after 2 min, and every passing coin is re-tested this way. Jupiter-"verified" coins may keep authorities and concentration; sus, no sell route,
   non-transferable and >10% transfer tax hide any coin. Verdicts cached 30 min (ok) / 6 h (bad), unsellable re-checked after 20 min,
   in a temp file and in the browser (`pr_safe_v1`). `page.js` hands every list `safeCoins` (`useSafeCoins`); search (`useCoinSearch`,
   table search), old local pools, King of the Hill (`?mint=` refuses, a failing paid king isn't shown), community calls (check refuses,
@@ -98,7 +112,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   accounts on-chain (`complete` flag, reserves; 100 per RPC call): `/api/pumpfun-live` picks each coin's pair from every pair
   seen (`pickCand`: never a finished curve, then the `pickPool.js` rule) and looks up the real pools of finished coins, and both
   coin-list routes run `applyCurveTruth` (graduated coins re-priced from their most-traded real pool when the row came from a curve,
-  a pool under $500 or is >20% off it, up to 200 coins, pools cached 2 min in `poolsOf`; finished-curve rows with no real pool dropped, live SOL curves priced from their reserves with % changes
+  a pool under $500 or is >20% off it, up to 200 coins, pools cached 2 min in `poolsOf`; finished-curve rows with no real pool dropped, live SOL curves priced from their reserves (liquidity = the curve's real SOL × 2) with % changes
   re-based, and `gateByAge`: a window longer than the pool's life is null). `npm run verify:prices` flags >5% off a verified
   price and >20% off a single source.
 - Bonding-curve coins (DexScreener `dexId: "pumpfun"`, GeckoTerminal dex `pump-fun`) are reported with $0
@@ -432,7 +446,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   every transaction is simulated; the wallet shows its own preview.
 - Before any buy (market or limit) `sellRoute()` in `jupiterSwap.js` checks Jupiter can sell the coins back (Swap API, then
   Ultra; cached 60 s). When Jupiter says there's no route, buying is blocked (`NO_SELL_MSG`): pump.fun "Mayhem mode" curves
-  can hold ~0 real SOL, so they can be bought but not sold anywhere. Such coins stay listed but `TradePanel` shows no trade box
+  can hold ~0 real SOL, so they can be bought but not sold anywhere. The safety check now hides such coins (`curveUnsellable`); opened by link, `TradePanel` shows no trade box
   (a notice instead; `canTrade`: 0.01 SOL buy quote, then `sellRoute`). A busy API counts as "unknown" and doesn't block.
 - Exchange coins (CoinGecko ids, Big Market Cap) trade their official Solana token when CoinGecko lists one:
   `/api/solana-mint?id=` (CoinGecko `coins/list?include_platform=true`, cached 12 h in memory and a temp file); the panel says

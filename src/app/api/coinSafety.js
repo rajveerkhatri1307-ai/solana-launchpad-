@@ -15,6 +15,8 @@ import {
   AccountState,
 } from "@solana/spl-token";
 import { withRpc } from "./solanaRpc";
+import { readCurves, curveUnsellable } from "./curveState";
+import { getSolUsd } from "./solUsd";
 
 // Coin safety: a Solana coin is shown on the site only when nothing about it lets someone stop
 // holders from selling or take their coins. Checks (all real data, nothing guessed):
@@ -22,7 +24,9 @@ import { withRpc } from "./solanaRpc";
 //   coins can be frozen = classic honeypot), Token-2022 traps (permanent delegate, transfer hook,
 //   non-transferable, frozen-by-default, pausable, transfer fee over 5%);
 //   Jupiter's token data: flagged suspicious (audit.isSus), top holders owning over 60%;
-//   Jupiter's router: no route to sell the coin back for SOL (can be bought but not sold).
+//   Jupiter's router: no route to sell the coin back for SOL (can be bought but not sold);
+//   pump.fun coins still on their bonding curve: the curve read on-chain holds no SOL to pay sellers
+//   (Mayhem mode, or coins bought out of it with no SOL left): decided at once, without the queue.
 // Coins Jupiter marks "verified" (USDC, JUP, big established coins) keep authorities and holder
 // concentration that are normal for them; a suspicious flag, a broken sell route, a non-transferable
 // coin or a big transfer tax hide any coin.
@@ -31,6 +35,7 @@ const OK_TTL = 30 * 60e3; // static checks of a passing coin
 const BAD_TTL = 6 * 3600e3; // a failing coin is re-checked after 6 h
 const SELL_OK_TTL = 2 * 3600e3;
 const SELL_BAD_TTL = 20 * 60e3; // a pool can come back: re-check unsellable coins sooner
+const CURVE_NO_TTL = 2 * 60e3; // a bonding curve with no SOL to pay sellers: its curve is read again after 2 min
 const JUP = "https://lite-api.jup.ag";
 const SOL_MINT = "So11111111111111111111111111111111111111112";
 
@@ -225,6 +230,27 @@ export async function checkCoins(items) {
       save();
     }
   }
+  // Bonding curves that can't pay sellers (read on-chain, shared with the coin lists' curve reads;
+  // a curve's state up to a minute old is fine here): failed at once instead of waiting in the sell
+  // queue, and read again after 2 min (a curve that gets real buyers is shown again)
+  // (every passing coin: an earlier "sellable" answer can be out of date; and unsellable coins whose
+  // second chance is due, so they don't show for a moment before the queue fails them again)
+  const maybe = [...want.keys()].filter((a) => {
+    const v = S.map.get(a);
+    return v && (v.ok || (v.sell === "no" && now - (v.sellAt || 0) > (v.curveNo ? CURVE_NO_TTL : SELL_BAD_TTL)));
+  });
+  if (maybe.length) {
+    const [st, sol] = await Promise.all([readCurves(maybe, { ttl: 60000 }).catch(() => null), getSolUsd().catch(() => 0)]);
+    for (const a of maybe) {
+      const v = S.map.get(a);
+      const cs = st?.get(a);
+      if (curveUnsellable(cs, Number(sol) || 0)) {
+        S.map.set(a, { ...v, ok: false, why: "its bonding curve holds almost no SOL to pay sellers, so it can be bought but not sold", sell: "no", sellAt: now, at: now, curveNo: true });
+      } else if (v.curveNo && cs) {
+        S.map.set(a, { ...v, ok: true, why: undefined, sell: "pending", curveNo: false });
+      }
+    }
+  }
   const out = {};
   const toSell = [];
   for (const [a, price] of want) {
@@ -232,7 +258,7 @@ export async function checkCoins(items) {
     if (!v) continue; // the chain couldn't be read: unknown, the browser asks again
     if (v.ok && price > 0 && !(v.price > 0)) v.price = price;
     if (v.ok && (v.sell !== "yes" || now - (v.sellAt || 0) > SELL_OK_TTL)) toSell.push(a);
-    if (!v.ok && v.sell === "no" && now - (v.sellAt || 0) > SELL_BAD_TTL) {
+    if (!v.ok && v.sell === "no" && !v.curveNo && now - (v.sellAt || 0) > SELL_BAD_TTL) {
       // an unsellable coin gets another chance once its time is up
       S.map.set(a, { ...v, ok: true, why: undefined, sell: "pending" });
       toSell.push(a);

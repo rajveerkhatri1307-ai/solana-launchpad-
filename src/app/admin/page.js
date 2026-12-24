@@ -270,6 +270,7 @@ export default function AdminPage() {
         </section>
 
         <ChartBotBox />
+        <PriceBotBox />
         <LaunchAlertsBox />
 
         {data && !data.error && (
@@ -443,6 +444,38 @@ function ChartBotBox() {
         </p>
       )}
       {st.latestIssues?.length > 0 && <p className="text-amber-300/90 text-xs">Latest fix: {st.latestIssues[0].text}</p>}
+    </section>
+  );
+}
+
+// Price robot (api/priceBot.js): one verified price, market cap, liquidity and % change per coin on screen
+function PriceBotBox() {
+  const [st, setSt] = React.useState(null);
+  React.useEffect(() => {
+    const load = () => fetch("/api/price-bot", { cache: "no-store" }).then((r) => r.json()).then(setSt).catch(() => {});
+    load();
+    const id = setInterval(load, 10000);
+    return () => clearInterval(id);
+  }, []);
+  if (!st) return null;
+  const q = st.quotes || {};
+  const src = st.sources || {};
+  return (
+    <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-5 space-y-1.5 text-sm">
+      <h2 className="font-bold text-lg">💲 Price robot</h2>
+      <p className={st.running ? "text-emerald-300" : "text-amber-300"}>
+        {st.running ? `Running every ${Math.round((st.cycleMs || 2000) / 1000)}s · last round took ${st.lastCycleMs ?? "–"} ms` : "Not running yet (starts with the server)"} · watching {st.watching?.coins || 0} coins on visitors&apos; screens ({st.watching?.coinPages || 0} open coin pages)
+      </p>
+      <p className="text-white/70 text-xs">
+        Exact on-chain (bonding curves): {q.exactOnChain || 0} · verified by two sources: {q.verified || 0} · one source only: {q.singleSource || 0} · sources disagree: {q.sourcesDisagree || 0} · no price: {q.noPrice || 0}
+      </p>
+      <p className="text-white/50 text-xs">
+        Last minute: {src.curveReads?.live ?? 0} on-screen + {src.curveReads?.list ?? 0} list on-chain reads (max {src.curveReads?.maxPerMinute ?? "–"}), {src.jupiterCallsLastMinute ?? 0}/{src.budgetPerMinute?.jup ?? "–"} Jupiter, {src.dexscreenerCallsLastMinute ?? 0}/{src.budgetPerMinute?.dex ?? "–"} DexScreener · SOL ${src.solUsd ? Number(src.solUsd).toFixed(2) : "–"}
+      </p>
+      <p className="text-white/50 text-xs">
+        Caught so far: DexScreener behind the chain {st.totals?.dexBehindCurve || 0} times, Jupiter off {st.totals?.jupOff || 0}, sources disagreeing {st.totals?.conflicts || 0}
+      </p>
+      {st.issues?.length > 0 && <p className="text-amber-300/90 text-xs">Latest: {st.issues[0].text}</p>}
     </section>
   );
 }

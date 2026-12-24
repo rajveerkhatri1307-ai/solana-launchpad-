@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { getSolUsd } from "../solUsd";
 import { PublicKey } from "@solana/web3.js";
 import { freshTrades, ageFor } from "../tradeStore";
+import { curveQuotes } from "../priceBot";
+import { peekCurve, noCurve } from "../curveState";
 
 export const dynamic = "force-dynamic";
 
@@ -28,22 +30,32 @@ export async function POST(request) {
     }
 
     const dexBase = "https://" + ["api", "dexscreener", "com"].join(".") + "/latest/dex/tokens";
-    const bnSolUrl = "https://" + ["api", "binance", "com"].join(".") + "/api/v3/ticker/price?symbol=SOLUSDT";
+    const prices = {};
 
-    // 1. Check DexScreener first for graduated PumpSwap / Raydium pools
-    const [dexRes, solRes] = await Promise.allSettled([
-      fetch(`${dexBase}/${mints.join(",")}`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
-      fetch(bnSolUrl, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
+    // 1. Coins still on a SOL bonding curve: the curve account on-chain is the market. The price robot
+    //    reads them every 2.5 s while they're on screen (one read for every visitor); DexScreener lists
+    //    such curves too but can be minutes behind, so its figure never replaces the on-chain one.
+    const exact = await curveQuotes(mints).catch(() => ({}));
+    for (const [m, q] of Object.entries(exact)) {
+      prices[m] = { priceUsd: q.priceUsd, mcap: q.mcap, liq: q.liq, h1: null, h24: null, onCurve: true, source: "pump_curve" };
+    }
+    const rest = mints.filter((m) => !prices[m]);
+
+    // 2. DexScreener for everything else (graduated PumpSwap / Raydium / Meteora pools)
+    const [dexRes] = await Promise.allSettled([
+      rest.length ? fetch(`${dexBase}/${rest.join(",")}`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)) : Promise.resolve(null),
     ]);
 
     const tradePricedAll = [];
-    const solUsd = Number(solRes.status === "fulfilled" ? solRes.value?.price : 0) || (await getSolUsd());
-    const prices = {};
+    const solUsd = await getSolUsd();
 
     if (dexRes.status === "fulfilled" && Array.isArray(dexRes.value?.pairs)) {
       dexRes.value.pairs.forEach((p) => {
         if (p.chainId !== "solana") return;
         const mint = p.baseToken?.address;
+        if (!rest.includes(mint)) return;
+        // a finished bonding curve keeps its frozen pre-graduation price on DexScreener
+        if (p.dexId === "pumpfun" && peekCurve(mint)?.complete) return;
         const price = Number(p.priceUsd || 0);
         const liq = Number(p.liquidity?.usd || 0);
         const mcap = Number(p.marketCap || p.fdv || 0);
@@ -64,8 +76,13 @@ export async function POST(request) {
       });
     }
 
-    // 2. For any ungraduated Pump.fun coin still on the bonding curve, read exact on-chain reserves via Solana RPC
-    const curveMints = mints.filter((m) => !prices[m]);
+    // 3. Curves priced in another token (not SOL), or not read yet: exact on-chain reserves via Solana RPC
+    //    (coins known to have no curve, or a SOL curve the robot already read, are not asked again)
+    const curveMints = mints.filter((m) => {
+      if (prices[m] || noCurve(m)) return false;
+      const st = peekCurve(m);
+      return !st || (!st.complete && st.solQuote === false);
+    });
     if (curveMints.length > 0) {
       const pdaList = [];
       const validMints = [];

@@ -375,7 +375,7 @@ export default function MarketTerminal({
       if (solTick && solTick.priceUsd > 0) {
         // Same coin and same live figures as last second: reuse the row object, so the
         // (memoized) table row doesn't re-render
-        const sig = `${solTick.priceUsd}|${solTick.h24}|${solTick.h1}|${solTick.liq}|${solTick.vol}|${solTick.mcap}|${solTick.onCurve}|${solTick.createdAt}|${solTick.imageUrl}`;
+        const sig = `${solTick.priceUsd}|${solTick.h24}|${solTick.h1}|${solTick.liq}|${solTick.liqExact}|${solTick.vol}|${solTick.mcap}|${solTick.onCurve}|${solTick.createdAt}|${solTick.imageUrl}`;
         const prev = MERGED_ROWS.get(addr);
         if (prev && prev.src === c && prev.sig === sig) return prev.out;
         const liveGrowth = computeLiveGrowthRates(
@@ -396,7 +396,8 @@ export default function MarketTerminal({
             h1: liveGrowth.h1,
             h24: liveGrowth.h24,
           },
-          liquidity: solTick.liq ? { usd: solTick.liq } : c.liquidity,
+          // exact (a bonding curve read on-chain: real SOL x 2, 0 when it holds none) or a pool's figure
+          liquidity: solTick.liqExact ? { usd: Number(solTick.liq) || 0 } : solTick.liq ? { usd: solTick.liq } : c.liquidity,
           volume: solTick.vol != null ? { h24: Number(solTick.vol) } : c.volume,
           onCurve: solTick.onCurve ?? c.onCurve,
           marketCap: solTick.mcap > 0 ? solTick.mcap : c.marketCap,

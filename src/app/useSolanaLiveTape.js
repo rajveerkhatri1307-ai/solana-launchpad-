@@ -18,6 +18,10 @@ const CURVE_SEEN = new Map();
 export function curveSeenAt(mint) {
   return CURVE_SEEN.get(mint) || 0;
 }
+// The per-second feed got the curve's on-chain figures from the server's price robot
+export function markCurveSeen(mint) {
+  CURVE_SEEN.set(mint, Date.now());
+}
 
 export function useSolanaLiveTape(visibleCoins = [], solUsdPrice = 0, onOnchainTick) {
   const callbackRef = useRef(onOnchainTick);
@@ -103,7 +107,10 @@ export function useSolanaLiveTape(visibleCoins = [], solUsdPrice = 0, onOnchainT
                 [mint]: {
                   priceUsd: exactPriceUsd,
                   mcap: exactMcapUsd,
-                  liq: realSol > 0 ? Math.round(realSol * solUsd * 2) : undefined,
+                  // real SOL in the curve x 2 (what sellers can take out), 0 when it holds none
+                  liq: realSol > 0 ? Math.round(realSol * solUsd * 2) : 0,
+                  liqExact: true,
+                  onCurve: true,
                   ts: Date.now(),
                 },
               });

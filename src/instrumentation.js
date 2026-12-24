@@ -9,6 +9,9 @@ export async function register() {
     // Chart robot: keeps the charts people open ready and checks them against the live price
     const { startChartBot } = await import("./app/api/chartBot");
     startChartBot();
+    // Price robot: one verified price, market cap, liquidity and % change for every coin on screen
+    const { startPriceBot } = await import("./app/api/priceBot");
+    startPriceBot();
     // Fee robot: collects the treasury's earnings every 2 hours (only when FEE_BOT_SECRET is set)
     if (process.env.FEE_BOT_SECRET) {
       const { startFeeBot } = await import("./app/api/feeBot");

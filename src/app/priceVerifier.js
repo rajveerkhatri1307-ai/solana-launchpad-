@@ -5,15 +5,19 @@ import { isOnScreen } from "./browserSparklines";
 import { computeLiveGrowthRates } from "./useEverySecondPrices";
 import { curveSeenAt } from "./useSolanaLiveTape";
 
-// Keeps the coin table honest: every few seconds the prices and 24h gains of the rows on screen
-// (then the rest, in turn) are sent to /api/verify-prices, which checks them against
-// DexScreener's most-traded pool, pump.fun's newest real trades in that pool and GeckoTerminal.
+// Keeps the coin table honest: every few seconds the price, market cap, liquidity and 24h gain of the
+// rows on screen (then the rest, in turn) are sent to /api/verify-prices, where the server's price
+// robot checks them: a coin still on its bonding curve against the curve on-chain (exact), any other
+// against the newest real trades in its most-traded pool, Jupiter and DexScreener.
 // A shown figure that a verified source contradicts is replaced with the verified one.
 const PRICE_FIX_PCT = 1.5; // a shown price this far from the verified one is corrected
+const EXACT_FIX_PCT = 1; // ... from a bonding curve's exact on-chain price
+const LIQ_FIX_PCT = 10; // a shown liquidity this far from the verified one is corrected
+const MCAP_FIX_PCT = 3;
 const VERIFIED_POOL = new Map(); // mint -> { pool, t }: the pool the verifier confirmed
 const STALE_DEX = new Map(); // mint -> { price, t }: a DexScreener price real trades showed was behind
 const CONFIRMED = new Map(); // mint -> { price, t }: a price two sources agreed on
-const STATUS = { checkedAt: 0, checked: 0, fixed: 0, verified: 0 };
+const STATUS = { checkedAt: 0, checked: 0, fixed: 0, verified: 0, exact: 0 };
 let version = 0;
 const listeners = new Set();
 const emit = () => {
@@ -55,6 +59,8 @@ const shownOf = (c) => ({
   mint: c?.baseToken?.address || "",
   price: Number(c?.priceUsd || 0) || null,
   h24: c?.priceChange?.h24 ?? null,
+  mcap: Number(c?.marketCap || 0) || null,
+  liq: c?.liquidity?.usd != null && Number.isFinite(Number(c.liquidity.usd)) ? Number(c.liquidity.usd) : null,
 });
 
 // rows: the rows exactly as the table shows them; onFix(updates) applies corrections
@@ -91,14 +97,17 @@ export function usePriceVerifier(rows, onFix) {
         const updates = {};
         let fixed = 0;
         let verified = 0;
+        let exact = 0;
         const latest = new Map((rowsRef.current || []).map((c) => [c?.baseToken?.address, shownOf(c)]));
         for (const [mint, v] of Object.entries(results)) {
           if (!(v?.price > 0)) continue;
+          const sure = v.status === "verified" || v.status === "exact";
           if (v.status === "verified") verified += 1;
+          if (v.status === "exact") exact += 1;
           if (v.pool && v.status !== "unverified") VERIFIED_POOL.set(mint, { pool: v.pool, t: Date.now() });
-          if (v.status === "verified") CONFIRMED.set(mint, { price: Number(v.price), t: Date.now() });
+          if (sure) CONFIRMED.set(mint, { price: Number(v.price), t: Date.now() });
           else CONFIRMED.delete(mint);
-          if (v.status === "verified" && v.dexPrice > 0 && v.dexPrice !== v.price) STALE_DEX.set(mint, { price: Number(v.dexPrice), verified: Number(v.price), t: Date.now() });
+          if (sure && v.dexPrice > 0 && v.dexPrice !== v.price) STALE_DEX.set(mint, { price: Number(v.dexPrice), verified: Number(v.price), t: Date.now() });
           else STALE_DEX.delete(mint);
           const now = latest.get(mint) || {};
           // The row got a newer live price while the check ran, or its bonding curve reported its
@@ -109,14 +118,37 @@ export function usePriceVerifier(rows, onFix) {
           if ((moved || curveLive) && !farOff) continue;
           // Sources that disagree with each other still correct a shown price outside all of them
           const outside = v.low > 0 && v.high > 0 && now.price > 0 && (now.price > v.high * 1.1 || now.price < v.low * 0.9);
-          if (v.status !== "verified" && v.status !== "single" && !(v.status === "conflict" && outside)) continue;
+          if (!sure && v.status !== "single" && !(v.status === "conflict" && outside)) continue;
           // One source alone only corrects a row that is clearly stuck (over 10% away)
           if (v.status === "single" && now.price > 0 && Math.abs(now.price / v.price - 1) <= 0.1) continue;
           const priceOff = now.price > 0 ? Math.abs((now.price / v.price - 1) * 100) : Infinity;
           const h24Off = v.h24 != null && now.h24 != null ? Math.abs(now.h24 - v.h24) : v.h24 != null ? Infinity : 0;
           const h24Fix = v.h24 != null && (v.h24Status === "verified" || v.h24Status === "single") && h24Off > Math.max(2, Math.abs(v.h24) * 0.03);
-          // Curve coins show the on-chain spot price; trades there fill a few % around it
-          if (priceOff <= (v.onCurve ? 4 : PRICE_FIX_PCT) && !h24Fix) continue;
+          // A bonding curve's price is exact (read on-chain); a pool coin's comes from real trades, which
+          // fill a little around the spot price; a curve coin with no on-chain answer gets 4%
+          const priceFix = priceOff > (v.status === "exact" ? EXACT_FIX_PCT : v.onCurve ? 4 : PRICE_FIX_PCT);
+          // Market cap and liquidity are checked on their own (a row's price can be right while the
+          // list it came from carried another source's liquidity)
+          const scale = now.price > 0 && !priceFix ? now.price / v.price : 1;
+          const wantMcap = v.mcap > 0 ? v.mcap * scale : null;
+          const mcapFix = sure && wantMcap > 0 && (!(now.mcap > 0) || Math.abs((now.mcap / wantMcap - 1) * 100) > MCAP_FIX_PCT);
+          const liqFix =
+            sure &&
+            v.liq != null &&
+            (v.liq > 0
+              ? !(now.liq > 0) || Math.abs((now.liq / v.liq - 1) * 100) > LIQ_FIX_PCT
+              : v.status === "exact" && now.liq > 0); // a curve holding no real SOL has no liquidity
+          if (!priceFix && !h24Fix && !mcapFix && !liqFix) continue;
+          if (!priceFix && !h24Fix) {
+            updates[mint] = {
+              priceUsd: now.price,
+              ...(mcapFix ? { mcap: wantMcap } : {}),
+              ...(liqFix ? { liq: v.liq, liqExact: true } : {}),
+              ...(v.onCurve != null ? { onCurve: v.onCurve } : {}),
+            };
+            fixed += 1;
+            continue;
+          }
           // Set the 24h/1h reference from the verified figures, so the table's live % follows them
           // (a pool younger than the coin gives no 24h figure: the coin's own one moves with the price)
           const g = computeLiveGrowthRates(mint, v.price, h24Fix ? v.h24 : null, v.h1, true);
@@ -125,7 +157,7 @@ export function usePriceVerifier(rows, onFix) {
             h24: g.h24,
             h1: g.h1,
             ...(v.mcap > 0 ? { mcap: v.mcap } : {}),
-            ...(v.liq != null ? { liq: v.liq } : {}),
+            ...(v.liq != null ? { liq: v.liq, liqExact: sure } : {}),
             ...(v.vol != null ? { vol: v.vol } : {}),
             ...(v.onCurve != null ? { onCurve: v.onCurve } : {}),
           };
@@ -137,6 +169,7 @@ export function usePriceVerifier(rows, onFix) {
         STATUS.checked = Object.keys(results).length;
         STATUS.fixed = fixed;
         STATUS.verified = verified;
+        STATUS.exact = exact;
         emit();
       } catch {} finally {
         busy = false;

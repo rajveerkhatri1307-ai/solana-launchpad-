@@ -109,6 +109,42 @@ function CheckedChip({ check }) {
   );
 }
 
+// "✓ On-chain price" / "✓ Price verified": the server's price robot (api/priceBot.js) read this coin's
+// bonding curve on-chain (exact), or confirmed the shown price with two real sources (newest trades in
+// its most-traded pool, Jupiter, DexScreener). Shown only while that holds for the price on screen.
+function PriceChip({ quote, exactAt, price }) {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => tick((n) => n + 1), 2000);
+    return () => clearInterval(id);
+  }, []);
+  const now = Date.now();
+  if (exactAt && now - exactAt < 15000) {
+    return (
+      <span
+        title="This coin is still on its pump.fun bonding curve: its price, market cap and liquidity are read from the curve on-chain every few seconds (exact, not a data feed's copy)."
+        className="inline-flex items-center gap-1 text-[10px] font-mono font-bold text-emerald-300/90 px-1.5 py-0.5 rounded border border-emerald-500/30 bg-emerald-500/[0.06] self-center"
+      >
+        <span aria-hidden="true">✓</span> On-chain<span className="hidden sm:inline"> price</span>
+      </span>
+    );
+  }
+  if (!quote || !(quote.price > 0) || !(price > 0) || now - (quote.seenAt || 0) > 20000) return null;
+  if (quote.status !== "verified" && quote.status !== "exact") return null;
+  if (Math.abs(price / quote.price - 1) > 0.02) return null;
+  const sec = Math.max(0, Math.round((now - quote.seenAt) / 1000));
+  const names = { trades: "newest trades", jup: "Jupiter", dex: "DexScreener", curve: "curve on-chain" };
+  const used = Object.keys(quote.sources || {}).map((k) => names[k] || k).join(", ");
+  return (
+    <span
+      title={`The price robot checked this price ${sec}s ago against ${used || "real sources"}: they agree within 3%.`}
+      className="inline-flex items-center gap-1 text-[10px] font-mono font-bold text-emerald-300/90 px-1.5 py-0.5 rounded border border-emerald-500/30 bg-emerald-500/[0.06] self-center"
+    >
+      <span aria-hidden="true">✓</span> Verified<span className="hidden sm:inline"> {sec < 2 ? "just now" : `${sec}s ago`}</span>
+    </span>
+  );
+}
+
 export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWatch, alerts = [], onAddAlert, onDeleteAlert }) {
   // a coin that failed the safety check (opened from a direct link): warned, and buying is off
   const coinCheck = useCoinSafety(coin);
@@ -128,6 +164,8 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
   const [chartCheck, setChartCheck] = useState(null); // the chart robot's last check of this coin
   const [chartView, setChartView] = useState("pro"); // big coins: our chart of Binance's real candles first; TradingView optional
   const [poolStats, setPoolStats] = useState(null);
+  const [quote, setQuote] = useState(null); // the price robot's last verdict on this coin
+  const [exact, setExact] = useState(null); // { liq, at }: the bonding curve's exact on-chain figures
   const [copied, setCopied] = useState("");
   const [intel, setIntel] = useState(null);
   const [intelLoading, setIntelLoading] = useState(false);
@@ -271,6 +309,8 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
     setTfOpen(false);
     setIntel(null);
     setPoolStats(null);
+    setQuote(null);
+    setExact(null);
   }, [coin, initialPair]);
 
   // Full-screen page: lock the page behind it, give its chart this browser's GeckoTerminal
@@ -314,13 +354,16 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
 
   const onTick = useCallback(
     (tick) => {
-      if (!tick || !tick.price) return;
+      if (!tick) return;
+      if (tick.quote) setQuote({ ...tick.quote, seenAt: Date.now() });
+      if (tick.poolAddress && !resolvedPool) setResolvedPool(tick.poolAddress);
+      if (tick.stats) setPoolStats(tick.stats);
+      if (!tick.price) return;
       lastTickRef.current = { price: tick.price, t: Date.now() };
       setLivePrice(tick.price);
-      if (tick.poolAddress && !resolvedPool) setResolvedPool(tick.poolAddress);
       if (tick.mcap > 0) setLiveMcap(tick.mcap);
       if (tick.h24 !== undefined && tick.h24 !== null) setLiveH24(Number(tick.h24));
-      if (tick.stats) setPoolStats(tick.stats);
+      if (tick.exact) setExact({ liq: tick.liq ?? null, at: Date.now() });
       setCandles((prev) => applyLiveTickToCandles(prev, tick.price, effectiveTf, tick.volDelta || 0));
     },
     [effectiveTf, resolvedPool]
@@ -380,7 +423,11 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
 
   const pools = intel?.pools || [];
   const main = pools.find((p) => p.pair === activePool) || pools[0] || null;
-  const pc = { ...(coin.priceChange || {}), ...(main?.priceChange || {}) };
+  // On its bonding curve with the exact on-chain price: the % changes are the pool's own, re-based by
+  // the price robot to that price (DexScreener measures them from its own, sometimes older, price)
+  const exactFresh = Boolean(exact && Date.now() - exact.at < 30000);
+  const robotPc = exactFresh && quote?.src === "curve" && quote.pc ? Object.fromEntries(Object.entries(quote.pc).filter(([, v]) => v != null)) : {};
+  const pc = { ...(coin.priceChange || {}), ...(main?.priceChange || {}), ...robotPc };
   const changes = [
     { k: "5M", v: num(pc.m5) },
     { k: "1H", v: num(pc.h1) },
@@ -392,8 +439,9 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
     for (const v of vals) if (num(v) > 0) return num(v);
     return null;
   };
-  const onCurve = main?.dex === "pumpfun" || coin.onCurve === true || coin.dexId === "pumpfun";
-  const liq = pos(main?.liquidityUsd, poolStats?.liq, coin.liquidity?.usd);
+  const onCurve = exactFresh || main?.dex === "pumpfun" || coin.onCurve === true || coin.dexId === "pumpfun";
+  // a curve's liquidity: the real SOL it holds x 2 (none: the "Bonding curve" box shows instead)
+  const liq = exactFresh && exact.liq != null ? pos(exact.liq) : pos(main?.liquidityUsd, poolStats?.liq, coin.liquidity?.usd);
   const vol24 = pos(main?.volume?.h24, poolStats?.vol24, coin.volume?.h24);
   const fdv = pos(main?.fdv, coin.fdv);
   // Market cap: a source's figure, else real price × the on-chain supply
@@ -477,6 +525,7 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
           <div className="flex items-baseline gap-2 font-mono">
             <span className="text-lg sm:text-2xl font-black text-white">{price > 0 ? formatExactPrice(price) : "—"}</span>
             {changes[3].v != null && <span className={`text-sm font-black ${pctColor(changes[3].v)}`}>{pct(changes[3].v)}</span>}
+            {isSolana && <PriceChip quote={quote} exactAt={exactFresh ? exact.at : 0} price={price} />}
           </div>
           <div className="flex gap-1.5">
             {shownChanges.map((c) => (
