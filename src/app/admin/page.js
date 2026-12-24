@@ -269,6 +269,7 @@ export default function AdminPage() {
           )}
         </section>
 
+        <ChartBotBox />
         <LaunchAlertsBox />
 
         {data && !data.error && (
@@ -406,6 +407,43 @@ function Btn({ on, dis, children }) {
     >
       {children}
     </button>
+  );
+}
+
+// Chart robot (api/chartBot.js): keeps the charts people open ready and checks them
+function ChartBotBox() {
+  const [st, setSt] = React.useState(null);
+  React.useEffect(() => {
+    const load = () => fetch("/api/chart-bot", { cache: "no-store" }).then((r) => r.json()).then(setSt).catch(() => {});
+    load();
+    const id = setInterval(load, 15000);
+    return () => clearInterval(id);
+  }, []);
+  if (!st) return null;
+  const a = st.chartAnswers10min || {};
+  const c = st.checks10min || {};
+  const pf = typeof st.gates?.pumpfun === "object" ? st.gates.pumpfun : null;
+  const sc = st.smallCharts;
+  return (
+    <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-5 space-y-1.5 text-sm">
+      <h2 className="font-bold text-lg">📈 Chart robot</h2>
+      <p className={st.running ? "text-emerald-300" : "text-amber-300"}>
+        {st.running ? `Running · last round ${st.lastCycleSecondsAgo ?? "–"}s ago` : "Not running yet (starts with the server)"} · watching {st.watching?.openCharts || 0} open charts and {st.watching?.topRows || 0} top rows
+      </p>
+      <p className="text-white/70 text-xs">
+        Last 10 min: {a.count || 0} chart answers, {a.fromMemory || 0} straight from memory, median {a.medianMs ?? "–"} ms (90% within {a.p90Ms ?? "–"} ms)
+      </p>
+      <p className="text-white/70 text-xs">
+        Checks against the live price: {c.ok || 0} ok, {c.off || 0} off, {c.nothingToCompare || 0} with nothing to compare yet · rebuilt so far: {st.totals?.rebuilt || 0}
+      </p>
+      {sc && <p className="text-white/70 text-xs">Small charts: {sc.withLine}/{sc.onScreen5min} on screen have a line · read first for missing ones: {st.totals?.sparkFilled || 0}</p>}
+      {pf && (
+        <p className="text-white/50 text-xs">
+          pump.fun feed: {pf.usedLastMinute}/{pf.limitPerMin} reads in the last minute · refused 429 {pf.r429} times{pf.last429 ? ` (last ${new Date(pf.last429).toLocaleTimeString()})` : ""}
+        </p>
+      )}
+      {st.latestIssues?.length > 0 && <p className="text-amber-300/90 text-xs">Latest fix: {st.latestIssues[0].text}</p>}
+    </section>
   );
 }
 

@@ -10,7 +10,9 @@ import { chartFocused } from "./gtPriority";
 //  - identical requests share one answer (cached 20s, deduplicated while in flight),
 //  - a refusal (429, which browsers often report as a network error) pauses everyone 30s,
 //  - each kind keeps headroom for the ones above it: in any 60s, background discovery stops at 10
-//    requests and sparklines/feeds at 18, so a chart opened at any moment still has room.
+//    requests and sparklines/feeds at 18, so a chart opened at any moment still has room,
+//  - a request whose caller gave up (an AbortSignal: the visitor left that coin's chart) leaves the
+//    queue before it is sent, so it never delays the chart opened next.
 const GAP_MS = 2300;
 const BURST = 6;
 const CACHE_MS = 20000;
@@ -77,7 +79,9 @@ function pump() {
   }
 }
 
-async function send({ url, resolve }, probe = false) {
+async function send(job, probe = false) {
+  const { url, resolve } = job;
+  job.sentAt = Date.now();
   let res;
   try {
     const r = await fetch(url, { headers: HEADERS, signal: AbortSignal.timeout(12000) });
@@ -98,13 +102,29 @@ async function send({ url, resolve }, probe = false) {
   resolve(res);
 }
 
-// { status, json }: status 200 with json on success, 429 or 0 when refused, other codes as sent
-export function gtRequest(url, priority = GT_PRIORITY.NORMAL) {
+const GAVE_UP = { status: 0, json: null, aborted: true };
+
+// { status, json }: status 200 with json on success, 429 or 0 when refused, other codes as sent.
+// signal (optional): when it aborts while the request still waits in the queue, the request is
+// dropped (unless another caller without a signal waits for the same answer).
+export function gtRequest(url, priority = GT_PRIORITY.NORMAL, signal) {
   const hit = cache.get(url);
   if (hit && Date.now() - hit.at < CACHE_MS) return Promise.resolve(hit.res);
-  if (inflight.has(url)) return inflight.get(url);
+  if (signal?.aborted) return Promise.resolve(GAVE_UP);
+  const queued = inflight.get(url);
+  if (queued) {
+    const job = queued.job;
+    if (job && !job.sentAt) {
+      if (!signal) job.keep = true;
+      else watchAbort(job, signal);
+    }
+    return queued;
+  }
+  const job = { url, resolve: null, sentAt: 0, keep: !signal, signals: 0, q: Math.max(0, Math.min(2, priority)) };
   const p = new Promise((resolve) => {
-    queues[Math.max(0, Math.min(2, priority))].push({ url, resolve });
+    job.resolve = resolve;
+    if (signal) watchAbort(job, signal);
+    queues[job.q].push(job);
     if (timer && priority === GT_PRIORITY.CHART) {
       // a chart shouldn't wait out a timer set for a lower-priority job
       clearTimeout(timer);
@@ -112,11 +132,30 @@ export function gtRequest(url, priority = GT_PRIORITY.NORMAL) {
     }
     pump();
   }).finally(() => inflight.delete(url));
+  p.job = job;
   inflight.set(url, p);
   return p;
 }
 
+// A queued job whose every caller gave up leaves the queue
+function watchAbort(job, signal) {
+  job.signals += 1;
+  signal.addEventListener(
+    "abort",
+    () => {
+      job.signals -= 1;
+      if (job.sentAt || job.keep || job.signals > 0) return;
+      const q = queues[job.q];
+      const i = q.indexOf(job);
+      if (i < 0) return;
+      q.splice(i, 1);
+      job.resolve(GAVE_UP);
+    },
+    { once: true }
+  );
+}
+
 // The JSON body, or null when GeckoTerminal had nothing or refused
-export async function gtJson(url, priority = GT_PRIORITY.NORMAL) {
-  return (await gtRequest(url, priority)).json;
+export async function gtJson(url, priority = GT_PRIORITY.NORMAL, signal) {
+  return (await gtRequest(url, priority, signal)).json;
 }

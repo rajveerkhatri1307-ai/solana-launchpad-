@@ -197,7 +197,7 @@ async function lastTradeUsd(mint) {
   try {
     const r = await fetch(
       `https://frontend-api-v3.pump.fun/trades/solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/${mint}?limit=1`,
-      { headers: { Origin: "https://pump.fun", Accept: "application/json" }, cache: "no-store", signal: AbortSignal.timeout(5000) }
+      { headers: { Origin: "https://pump.fun", Accept: "application/json", "x-pr-prio": "line" }, cache: "no-store", signal: AbortSignal.timeout(5000) }
     );
     const j = r.ok ? await r.json() : null;
     const p = Number(j?.trades?.[0]?.priceUsd || 0);

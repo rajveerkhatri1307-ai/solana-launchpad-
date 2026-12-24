@@ -6,6 +6,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { last24h, combine, finish, gtTradeRows, fillHoles, DAY_SEC } from "../../sparkMath";
+import { noteTop } from "../chartBot";
 
 export const dynamic = "force-dynamic";
 
@@ -58,7 +59,8 @@ const stats = { recorderRuns: 0, recorderPrices: 0, backfillDone: 0, backfillEmp
 
 const GT = "https://api.geckoterminal.com/api/v2/networks/solana";
 const DEX = "https://api.dexscreener.com/latest/dex/tokens";
-const GT_HEADERS = { Accept: "application/json;version=20230302", "User-Agent": "Mozilla/5.0" };
+// "back": the GeckoTerminal gate (src/gtGate.js) lets this backfill use only spare room, so charts people open come first
+const GT_HEADERS = { Accept: "application/json;version=20230302", "User-Agent": "Mozilla/5.0", "x-pr-prio": "back" };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const nowSec = () => Math.floor(Date.now() / 1000);
 const isSolana = (a) => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(a);
@@ -92,12 +94,13 @@ function saveToDisk() {
 }
 
 // ---------- http ----------
-async function getJson(url, headers) {
+async function getJson(url, headers, onStatus) {
   const origin = new URL(url).origin;
   if (Date.now() < (PAUSED.get(origin) || 0)) return null;
   try {
     const r = await fetch(url, { headers, cache: "no-store", signal: AbortSignal.timeout(8000) });
     HOST_LOG.set(origin, { status: r.status, at: new Date().toISOString() });
+    if (onStatus) onStatus(r.status);
     if (r.status === 429) PAUSED.set(origin, Date.now() + 20000);
     if (r.status === 403) PAUSED.set(origin, Date.now() + 300000);
     return r.ok ? await r.json() : null;
@@ -311,7 +314,18 @@ async function pumpTrades(addr, maxPages = 3, startCursor = "") {
   let cursor = startCursor;
   let reachedStart = false;
   for (let page = 0; page < maxPages; page++) {
-    const j = await getJson(`${PUMP_TRADES}${encodeURIComponent(addr)}?limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`, PUMP_HEADERS);
+    // the pump.fun gate (src/pumpGate.js) serves open charts first: newest pages are "line",
+    // reading back through the day is "back"
+    const prio = cursor || maxPages > 3 ? "back" : "line";
+    let status = 0;
+    const j = await getJson(`${PUMP_TRADES}${encodeURIComponent(addr)}?limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`, { ...PUMP_HEADERS, "x-pr-prio": prio }, (st) => (status = st));
+    // pump.fun serves only the newest 5 pages without a login (page 6 answers 401): the read back
+    // ends here, instead of asking for that page again every few minutes
+    if (status === 401) {
+      reachedStart = true;
+      cursor = "";
+      break;
+    }
     const rows = Array.isArray(j?.trades) ? j.trades : [];
     let oldest = Infinity;
     for (const t of rows) {
@@ -478,6 +492,7 @@ export async function POST(request) {
     const now = Date.now();
     drainListPrices(); // prices the coin-list routes just served
     if (Array.isArray(body?.share)) body.share.slice(0, 10).forEach(acceptShared);
+    noteTop(items); // the chart robot gets the charts of the rows at the top of the screen ready
 
     items.forEach((item, idx) => {
       const addr = String(item?.addr || "").trim();
@@ -606,3 +621,23 @@ export async function GET(request) {
     geckoGate: typeof globalThis.__gtGateStats === "function" ? globalThis.__gtGateStats() : "not installed",
   });
 }
+
+// The chart robot (chartBot.js) checks the small charts through these: coins on screen in the last
+// 5 minutes with no line yet get their newest real trades read first (pump.fun gate: "line")
+globalThis.__sparkHooks = {
+  missing(n = 10) {
+    const now = Date.now();
+    const out = [];
+    for (const [a, v] of ASKED) {
+      if (out.length >= n) break;
+      if (isSolana(a) && a.endsWith("pump") && now - v.at < 5 * 60000 && !TRADES.get(a)?.pts?.length && !solanaLine(a)) out.push(a);
+    }
+    return out;
+  },
+  fill: (addrs) => quickTrades(addrs),
+  status() {
+    const now = Date.now();
+    const viewed = [...ASKED].filter(([a, v]) => isSolana(a) && now - v.at < 5 * 60000).map(([a]) => a);
+    return { onScreen5min: viewed.length, withLine: viewed.filter((a) => solanaLine(a)).length, tradeQueue: TRADE_QUEUE.size, backfillQueue: QUEUE.size };
+  },
+};

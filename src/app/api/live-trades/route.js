@@ -110,7 +110,7 @@ export async function GET(request) {
       let cursor = "";
       for (let page = 0; page < 3 && rows.length < want; page++) {
         const url = `${pfV3}/trades/${PF_CHAIN}/${encodeURIComponent(mint)}?limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
-        const r = await fetch(url, { headers: { Accept: "application/json" }, cache: "no-store", signal: AbortSignal.timeout(8000) }).catch(() => null);
+        const r = await fetch(url, { headers: { Accept: "application/json", Origin: "https://pump.fun", "x-pr-prio": "chart" }, cache: "no-store", signal: AbortSignal.timeout(8000) }).catch(() => null);
         if (!r || !r.ok) break;
         const j = await r.json().catch(() => null);
         const list = Array.isArray(j?.trades) ? j.trades : [];

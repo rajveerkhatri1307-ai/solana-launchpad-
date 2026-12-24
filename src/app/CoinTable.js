@@ -1023,6 +1023,7 @@ export default function CoinTable({
         addr: c.baseToken.address,
         sym: c.baseToken?.symbol || "",
         pair: SERVER_POOL.get(c.baseToken.address) || c.pairAddress || "",
+        row: c.pairAddress && c.pairAddress !== c.baseToken.address ? c.pairAddress : "",
         chain: coinChain(c),
         created: toMs(c.createdAt || RESOLVED_AGES_CACHE.get(c.baseToken.address)),
       }));
@@ -1039,7 +1040,8 @@ export default function CoinTable({
             // the server records Solana coins and exchange-listed coins; other chains load in the browser
             items: [...candidates.filter((x) => isOnScreen(x.addr)), ...candidates.filter((x) => !isOnScreen(x.addr))]
               .filter((x) => x.chain === "solana" || x.chain === "")
-              .map(({ addr, sym, pair }) => ({ addr, sym, pair }))
+              // row/born: the chart robot gets the coin page's chart (that pool) ready for the top rows
+              .map(({ addr, sym, pair, row, created }) => ({ addr, sym, pair, row, born: created || 0 }))
               .slice(0, 120),
           }),
         });

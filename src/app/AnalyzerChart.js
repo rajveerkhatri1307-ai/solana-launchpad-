@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createChart, ColorType, CrosshairMode, LineStyle } from "lightweight-charts";
-import { RefreshCw, RotateCcw, PencilRuler, ChevronDown, Camera, Maximize2, Minimize2, ChevronsRight, Check } from "lucide-react";
+import { RotateCcw, PencilRuler, ChevronDown, Camera, Maximize2, Minimize2, ChevronsRight, Check } from "lucide-react";
 import { DrawToolbar, DrawingLayer, useDrawings } from "./ChartDrawings";
 import { formatExactPrice } from "./chartHelpers";
 import { cleanCandles, ema, sma, bollinger, vwap, rsi, macd, keyLevels, stochastic, heikinAshi } from "./analyzerMath";
@@ -757,9 +757,14 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
           {full ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
         </button>
         {loading && candles.length === 0 && (
-          <div className="absolute inset-0 z-10 flex items-center justify-center gap-2 text-xs text-emerald-300/75 bg-[#030806]/85">
-            <RefreshCw className="w-4 h-4 animate-spin" />
-            <span>Loading real candles…</span>
+          <div className="chart-load absolute inset-0 z-10 overflow-hidden flex items-center justify-center bg-[#030806]/90">
+            {/* a faint grid and a soft light passing over it: no candles are drawn until real ones arrive */}
+            <span aria-hidden="true" className="chart-load-grid absolute inset-0" />
+            <span aria-hidden="true" className="chart-load-sweep absolute inset-y-0 left-0 w-1/4" />
+            <span className="relative flex items-center gap-2 text-xs font-semibold text-emerald-200/80">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+              Loading real candles…
+            </span>
           </div>
         )}
         {!loading && candles.length === 0 && (
@@ -768,7 +773,16 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
           </div>
         )}
         <div className="relative">
-          <div ref={mainEl} className="w-full" style={{ height: mainH }} onWheel={() => markHighLow()} onPointerUp={() => markHighLow()} />
+          <div
+            ref={mainEl}
+            className="w-full"
+            style={{ height: mainH }}
+            data-bars={candles.length}
+            data-last-time={last?.time || 0}
+            data-last-close={last ? last.close / mult : 0}
+            onWheel={() => markHighLow()}
+            onPointerUp={() => markHighLow()}
+          />
           {candles.length > 0 &&
             hlLabels.map((l) => (
               <span key={l.key} className="absolute z-[5] pointer-events-none whitespace-nowrap font-mono text-[11px] leading-none text-gray-400" style={{ left: l.left, top: l.top }}>

@@ -1,0 +1,249 @@
+// The chart robot: gets the coin charts people are about to open ready, and checks them.
+//
+// Every 10 s it looks at
+//   - the charts open right now (an open coin page asks /api/chart-candles every 20 s), and
+//   - the top rows of the tables visitors have on screen (the small-chart requests list them in order),
+// and for each Solana coin it
+//   1. keeps the coin's real trades fresh in the shared trade store (pump.fun coins) and its candles
+//      ready in the chart cache, so a click is answered from memory instead of waiting on pump.fun
+//      or GeckoTerminal;
+//   2. checks the chart: the last candle's close against the coin's newest real trade in the same pool
+//      (else the live price the coin lists just served for that pool). A series that fell behind is
+//      thrown away and rebuilt from the real sources at once;
+//   3. checks the small charts: coins on screen with no line get their newest trades read first.
+// It never makes data up: it only decides which real data is fetched first and drops copies that
+// fell behind. Status: /api/chart-bot.
+import { TF_CONFIG, cacheKey, cacheEntry, dropCached, refreshCandles } from "./chartData";
+import { freshTrades, deepenTrades, tradeCoin, tradesFor, inPumpFeed, tradeStoreStatus } from "./tradeStore";
+import { latestObserved } from "./priceObs";
+
+const SOL = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+const CYCLE_MS = 10000;
+const OPEN_MS = 90000; // an open chart asks every 20 s
+const S = (globalThis.__prChartBot ||= {
+  started: false,
+  timer: null,
+  busy: false,
+  views: new Map(), // mint -> { pair, tf, at, n }
+  top: new Map(), // mint -> { pair, at, seen, pos }
+  checks: new Map(), // mint -> latest check
+  rebuilt: new Map(), // cache key -> when it was last rebuilt
+  issues: [],
+  answers: [], // [ms, hit, at] of the latest chart answers
+  stats: { startedAt: 0, cycles: 0, lastCycleAt: 0, lastCycleMs: 0, warmed: 0, prepared: 0, checked: 0, ok: 0, rebuilt: 0, sparkFilled: 0 },
+});
+
+// ---- what visitors are doing (called by the API routes) ----
+export function noteView(mint, pair, tf, born = 0) {
+  if (!mint) return;
+  const v = S.views.get(mint);
+  S.views.set(mint, { pair: pair || "", tf: tf || "1d", born: born || v?.born || 0, at: Date.now(), n: (v?.n || 0) + 1 });
+  if (S.views.size > 600) S.views.delete(S.views.keys().next().value);
+}
+
+export function noteTop(items) {
+  const now = Date.now();
+  (items || []).slice(0, 12).forEach((it, i) => {
+    const mint = String(it?.addr || "").trim();
+    if (!SOL.test(mint)) return;
+    const v = S.top.get(mint);
+    // the row's own pool: the coin page asks for that pool's chart first
+    const pair = String(it?.row ?? it?.pair ?? "").trim();
+    S.top.set(mint, { pair, born: Number(it?.born) || v?.born || 0, at: now, seen: (v?.seen || 0) + 1, pos: Math.min(v?.pos ?? 99, i) });
+  });
+  while (S.top.size > 800) S.top.delete(S.top.keys().next().value);
+}
+
+export function noteAnswer(ms, hit) {
+  S.answers.push([ms, hit, Date.now()]);
+  if (S.answers.length > 400) S.answers.splice(0, S.answers.length - 400);
+}
+
+export const checkOf = (mint) => S.checks.get(mint) || null;
+
+function issue(mint, text) {
+  S.issues.push({ at: new Date().toISOString(), mint, text });
+  if (S.issues.length > 40) S.issues.splice(0, S.issues.length - 40);
+}
+
+const gtRoom = () => {
+  const g = typeof globalThis.__gtGateStats === "function" ? globalThis.__gtGateStats() : null;
+  return !g || (g.sentLastMinute < 12 && Date.now() >= (g.pausedUntil || 0));
+};
+
+// ---- 2. the check ----
+function check(mint, key, tf) {
+  const e = cacheEntry(key);
+  const series = e?.data?.length ? e.data : e?.alt?.candles || [];
+  if (!series.length) return;
+  const sec = TF_CONFIG[e.data?.length ? tf : e.alt?.tf]?.sec || 60;
+  const last = series[series.length - 1];
+  const store = tradeCoin(mint);
+  const trades = store ? tradesFor(store, e.pool) : [];
+  let ref = 0;
+  let refMs = 0;
+  let refSrc = "";
+  if (trades.length) {
+    const t = trades[trades.length - 1];
+    ref = t.price;
+    refMs = t.ms;
+    refSrc = "newest trade";
+  } else {
+    const o = latestObserved(mint);
+    if (o && (!o.pool || !e.pool || o.pool === e.pool)) {
+      ref = o.price;
+      refMs = o.at;
+      refSrc = "live price";
+    }
+  }
+  S.stats.checked++;
+  const base = { at: Date.now(), tf: e.data?.length ? tf : e.alt?.tf, bars: series.length, source: e.source, lastClose: last.close };
+  if (!(ref > 0)) {
+    S.checks.set(mint, { ...base, ok: null, note: "No live price to compare with yet" });
+    return;
+  }
+  const diffPct = (last.close / ref - 1) * 100;
+  const curve = trades.length ? trades[trades.length - 1].venue === "pump" : false;
+  const tol = curve ? 6 : 2.5;
+  const behindMs = refMs - (last.time + sec) * 1000;
+  const ok = Math.abs(diffPct) <= tol;
+  S.checks.set(mint, { ...base, ok, ref, refSrc, diffPct: Math.round(diffPct * 100) / 100 });
+  if (ok) {
+    S.stats.ok++;
+    return;
+  }
+  // the series ended before the newest real price, or its last candle missed the newest trades:
+  // drop it and build it again from the sources (at most once a minute per chart)
+  if (Date.now() - (S.rebuilt.get(key) || 0) < 60000) return;
+  S.rebuilt.set(key, Date.now());
+  if (S.rebuilt.size > 1000) S.rebuilt.delete(S.rebuilt.keys().next().value);
+  S.stats.rebuilt++;
+  issue(mint, `${tf} chart ${diffPct > 0 ? "above" : "below"} the ${refSrc} by ${Math.abs(diffPct).toFixed(1)}%${behindMs > 0 ? `, ${Math.round(behindMs / 60000)} min behind` : ""}: rebuilt`);
+  dropCached(key);
+  refreshCandles(key, { ...(e.args || { mint, pair: "", symbol: "", tf }), prio: "warm" }).then(() => {
+    const again = cacheEntry(key);
+    const s2 = again?.data?.length ? again.data : again?.alt?.candles || [];
+    if (s2.length) {
+      const d2 = (s2[s2.length - 1].close / ref - 1) * 100;
+      S.checks.set(mint, { ...base, at: Date.now(), bars: s2.length, source: again.source, lastClose: s2[s2.length - 1].close, ok: Math.abs(d2) <= tol, ref, refSrc, diffPct: Math.round(d2 * 100) / 100, rebuilt: true });
+    }
+  });
+}
+
+// ---- 1. keep one coin's chart ready ----
+async function care({ mint, pair, tf, born, open }) {
+  if (!SOL.test(mint)) return;
+  if (inPumpFeed(mint)) {
+    const c = await freshTrades(mint, { prio: "warm", maxAgeMs: open ? 8000 : 45000 }).catch(() => null);
+    if (c?.trades?.length && c.trades.length < 1500) deepenTrades(mint, open ? 4 : 2, "warm").catch(() => {});
+    S.stats.warmed++;
+  } else if (!open && !gtRoom()) return; // other coins' candles come from GeckoTerminal: only with room to spare
+  const key = cacheKey(mint, pair, "", tf);
+  const e = cacheEntry(key);
+  if (!e || Date.now() - e.ts > (open ? 12000 : 60000)) {
+    await refreshCandles(key, { mint, pair, symbol: "", tf, born, prio: "warm" }).catch(() => null);
+    S.stats.prepared++;
+  }
+  check(mint, key, tf);
+}
+
+// ---- 3. small charts on screen with no line yet ----
+function smallCharts() {
+  const h = globalThis.__sparkHooks;
+  if (!h?.missing) return;
+  const miss = h.missing(10);
+  if (miss.length) {
+    S.stats.sparkFilled += miss.length;
+    h.fill(miss).catch(() => {});
+  }
+}
+
+async function cycle() {
+  if (S.busy) return;
+  S.busy = true;
+  const t0 = Date.now();
+  try {
+    const now = Date.now();
+    for (const [m, v] of S.views) if (now - v.at > 15 * 60000) S.views.delete(m);
+    for (const [m, v] of S.top) if (now - v.at > 15 * 60000) S.top.delete(m);
+    const open = [...S.views]
+      .filter(([m, v]) => SOL.test(m) && now - v.at < OPEN_MS)
+      .sort((a, b) => b[1].at - a[1].at)
+      .slice(0, 30)
+      .map(([mint, v]) => ({ mint, pair: v.pair, tf: v.tf, born: v.born, open: true }));
+    const isOpen = new Set(open.map((j) => j.mint));
+    const top = [...S.top]
+      .filter(([m, v]) => now - v.at < 5 * 60000 && !isOpen.has(m))
+      .sort((a, b) => b[1].seen - a[1].seen || a[1].pos - b[1].pos)
+      .slice(0, 24)
+      .map(([mint, v]) => ({ mint, pair: v.pair, tf: "1d", born: v.born, open: false }));
+    const jobs = [...open, ...top];
+    // four at a time; the gates decide how fast pump.fun and GeckoTerminal are actually asked
+    let i = 0;
+    await Promise.all(
+      Array.from({ length: 4 }, async () => {
+        while (i < jobs.length && Date.now() - t0 < 60000) await care(jobs[i++]).catch(() => {});
+      })
+    );
+    if (S.stats.cycles % 3 === 0) smallCharts();
+  } finally {
+    S.busy = false;
+    S.stats.cycles++;
+    S.stats.lastCycleAt = Date.now();
+    S.stats.lastCycleMs = Date.now() - t0;
+  }
+}
+
+export function startChartBot() {
+  if (S.started) return;
+  S.started = true;
+  S.stats.startedAt = Date.now();
+  S.timer = setInterval(() => cycle().catch(() => {}), CYCLE_MS);
+  if (S.timer.unref) S.timer.unref();
+}
+
+function pct(list, p) {
+  if (!list.length) return null;
+  const s = [...list].sort((a, b) => a - b);
+  return s[Math.min(s.length - 1, Math.floor(p * s.length))];
+}
+
+export function chartBotStatus(mint = "") {
+  if (mint) return { mint, check: checkOf(mint), view: S.views.get(mint) || null, top: S.top.get(mint) || null, store: tradeCoin(mint) ? { trades: tradeCoin(mint).trades.length, fullHistory: tradeCoin(mint).done } : null };
+  const now = Date.now();
+  const recent = S.answers.filter((a) => now - a[2] < 10 * 60000);
+  const ms = recent.map((a) => a[0]);
+  const checks = [...S.checks.values()].filter((c) => now - c.at < 10 * 60000);
+  const spark = globalThis.__sparkHooks?.status?.() || null;
+  return {
+    running: S.started,
+    startedAt: S.stats.startedAt ? new Date(S.stats.startedAt).toISOString() : null,
+    lastCycleSecondsAgo: S.stats.lastCycleAt ? Math.round((now - S.stats.lastCycleAt) / 1000) : null,
+    lastCycleMs: S.stats.lastCycleMs,
+    watching: {
+      openCharts: [...S.views.values()].filter((v) => now - v.at < OPEN_MS).length,
+      topRows: [...S.top.values()].filter((v) => now - v.at < 5 * 60000).length,
+    },
+    chartAnswers10min: {
+      count: recent.length,
+      fromMemory: recent.filter((a) => a[1] !== "miss").length,
+      under300ms: ms.filter((x) => x <= 300).length,
+      medianMs: pct(ms, 0.5),
+      p90Ms: pct(ms, 0.9),
+    },
+    checks10min: {
+      checked: checks.length,
+      ok: checks.filter((c) => c.ok === true).length,
+      off: checks.filter((c) => c.ok === false).length,
+      nothingToCompare: checks.filter((c) => c.ok === null).length,
+    },
+    totals: S.stats,
+    tradeStore: tradeStoreStatus(),
+    smallCharts: spark,
+    latestIssues: S.issues.slice(-12).reverse(),
+    gates: {
+      pumpfun: typeof globalThis.__pumpGateStats === "function" ? globalThis.__pumpGateStats() : "not installed",
+      geckoterminal: typeof globalThis.__gtGateStats === "function" ? globalThis.__gtGateStats() : "not installed",
+    },
+  };
+}

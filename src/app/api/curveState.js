@@ -34,7 +34,7 @@ const OPEN_TTL = 5000;
 
 const u64 = (b, o) => Number(b.readBigUInt64LE(o));
 
-function curvePda(mint) {
+export function curvePda(mint) {
   try {
     return PublicKey.findProgramAddressSync([Buffer.from("bonding-curve"), new PublicKey(mint).toBuffer()], PUMP_PROGRAM_ID)[0];
   } catch {

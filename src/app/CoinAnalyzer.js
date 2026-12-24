@@ -86,6 +86,29 @@ function Stat({ label, short, value, shortValue, sub, cls = "text-white", phoneH
   );
 }
 
+// "Checked 8s ago": the chart robot (server, api/chartBot.js) compared this chart's last candle with
+// the coin's newest real trade (or live price) in the same pool. Shown only while that check passed.
+function CheckedChip({ check }) {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => tick((n) => n + 1), 5000);
+    return () => clearInterval(id);
+  }, []);
+  if (!check || check.ok !== true || !check.at) return null;
+  const sec = Math.max(0, Math.round((Date.now() - check.at) / 1000));
+  if (sec > 300) return null;
+  const ago = sec < 60 ? `${sec}s` : `${Math.floor(sec / 60)}m`;
+  const diff = Number(check.diffPct);
+  return (
+    <span
+      title={`The chart robot compared this chart's last candle with the coin's ${check.ref || "live price"}${Number.isFinite(diff) ? `: ${Math.abs(diff).toFixed(2)}% apart` : ""}. It rebuilds any chart that falls behind the real price.`}
+      className="hidden sm:inline-flex items-center gap-1 text-[10px] font-mono text-emerald-300/80 px-1.5 py-0.5 rounded border border-emerald-500/30 bg-emerald-500/[0.06]"
+    >
+      <span aria-hidden="true">✓</span> Checked {ago} ago
+    </span>
+  );
+}
+
 export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWatch, alerts = [], onAddAlert, onDeleteAlert }) {
   // a coin that failed the safety check (opened from a direct link): warned, and buying is off
   const coinCheck = useCoinSafety(coin);
@@ -98,9 +121,11 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
   const [livePrice, setLivePrice] = useState(0);
   const [liveMcap, setLiveMcap] = useState(0);
   const [liveH24, setLiveH24] = useState(null);
-  const [resolvedPool, setResolvedPool] = useState("");
+  // the pool this page settled on, remembered with the coin it belongs to (see resolvedPool below)
+  const [resolvedPoolState, setResolvedPoolState] = useState({ addr: "", pool: "" });
   const pickedPool = useRef(false); // the visitor chose a pool from the list
   const [chartSource, setChartSource] = useState("");
+  const [chartCheck, setChartCheck] = useState(null); // the chart robot's last check of this coin
   const [chartView, setChartView] = useState("pro"); // big coins: our chart of Binance's real candles first; TradingView optional
   const [poolStats, setPoolStats] = useState(null);
   const [copied, setCopied] = useState("");
@@ -112,6 +137,12 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
   const sym = (coin?.baseToken?.symbol || "TOKEN").toUpperCase();
   const name = coin?.baseToken?.name || sym;
   const initialPair = coin?.pairAddress && coin.pairAddress !== addr ? coin.pairAddress : "";
+  // Opening another coin never starts with the previous coin's pool: before, the first chart
+  // requests of the new coin went to the old coin's pool and came back empty, delaying its chart
+  const addrNowRef = useRef(addr);
+  addrNowRef.current = addr;
+  const resolvedPool = resolvedPoolState.addr === addr ? resolvedPoolState.pool : "";
+  const setResolvedPool = useCallback((pool) => setResolvedPoolState({ addr: addrNowRef.current, pool: String(pool || "") }), []);
   const activePool = resolvedPool || initialPair;
   // Solana, another chain's DEX coin (Ethereum, BSC, Base…), or an exchange-listed coin ("")
   const chain = coinChain(coin);
@@ -233,6 +264,7 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
     setResolvedPool(initialPair);
     pickedPool.current = false;
     setChartSource("");
+    setChartCheck(null);
     setCandles([]);
     setTf("1d");
     setEffectiveTf("1d");
@@ -278,7 +310,7 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
       return tfKey ? applyLiveTickToCandles(next, tk.price, tfKey) : next;
     });
   }, []);
-  useChartHistory({ coin, addr, sym, tf, activePool, isSolana, network: gtNet, useBinanceSource, setResolvedPool, setCandles: setHistoryCandles, setLoadingChart, setEffectiveTf, setSource: setChartSource });
+  useChartHistory({ coin, addr, sym, tf, activePool, isSolana, network: gtNet, useBinanceSource, setResolvedPool, setCandles: setHistoryCandles, setLoadingChart, setEffectiveTf, setSource: setChartSource, setCheck: setChartCheck });
 
   const onTick = useCallback(
     (tick) => {
@@ -550,6 +582,7 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
                   ))}
                 </div>
               )}
+                {chartSource !== "binance" && <CheckedChip check={chartCheck} />}
                 <span className="text-[10px] font-mono text-emerald-400/80 flex items-center gap-1.5">
                   <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" /> Live
                 </span>

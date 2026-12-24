@@ -149,16 +149,22 @@ export function useChartHistory({
   setLoadingChart,
   setEffectiveTf,
   setSource, // optional: told "binance" or "dex" once real candles arrive
+  setCheck, // optional: the chart robot's last check of this coin ({ at, ok, diffPct, ref })
 }) {
   const activeAddrRef = useRef(addr);
   activeAddrRef.current = addr;
   const gtPoolRef = useRef("");
   const fewBarsRef = useRef({}); // remembers which coin/timeframes lacked history
   const shownRef = useRef({}); // coin:timeframe -> rank*100000 + bars of the series on screen
+  const shownTfRef = useRef({}); // coin:timeframe -> timeframe of the series on screen
+  const gtAtRef = useRef({}); // coin:pool:timeframe -> when this browser last asked GeckoTerminal
 
   useEffect(() => {
     if (!coin || !addr) return;
     let cancelled = false;
+    // queued GeckoTerminal requests of this chart leave the browser's queue when the visitor moves on
+    const gtAbort = new AbortController();
+    let loads = 0;
     const requestedAddr = addr;
     if (gtPoolRef.addr !== addr) {
       gtPoolRef.addr = addr;
@@ -183,20 +189,27 @@ export function useChartHistory({
 
     const tfMeta = TIMEFRAMES.find((x) => x.id === tf) || TIMEFRAMES.at(-1);
 
-    const fetchServerCandles = async (targetTf, poolStr) => {
-      const params = new URLSearchParams({
-        mint: requestedAddr,
-        pair: poolStr || "",
-        symbol: sym,
-        tf: targetTf,
-      });
+    // when the coin was created (ms), so the server knows whether pump.fun's trades cover its whole life
+    const bornRaw = coin?.pairCreatedAt || coin?.createdAt || 0;
+    const bornNum = typeof bornRaw === "number" ? bornRaw : Number(bornRaw) || Date.parse(bornRaw) || 0;
+    const born = bornNum > 0 && bornNum < 1e12 ? bornNum * 1000 : bornNum;
+    // The server's answer: real candles for the timeframe, `alt` (the same real trades in 5m or 1m
+    // candles when this timeframe has few), the pool they come from, and the chart robot's check
+    const fetchServerJson = async (targetTf, poolStr) => {
+      const params = new URLSearchParams({ mint: requestedAddr, pair: poolStr || "", symbol: sym, tf: targetTf });
+      if (born > 0) params.set("born", String(Math.floor(born)));
       const res = await fetch(`/api/chart-candles?${params.toString()}`, { cache: "no-store" }).catch(() => null);
-      if (!res || !res.ok) return new Array();
-      const json = await res.json();
+      if (!res || !res.ok) return null;
+      return res.json().catch(() => null);
+    };
+    const fetchServerCandles = async (targetTf, poolStr) => {
+      const json = await fetchServerJson(targetTf, poolStr);
       return Array.isArray(json?.candles) ? json.candles : new Array();
     };
 
     const load = async () => {
+      loads += 1;
+      const refresh = loads > 1; // the 20s refresh of a chart already on screen
       try {
         if (cancelled || activeAddrRef.current !== requestedAddr) return;
 
@@ -279,8 +292,10 @@ export function useChartHistory({
           }
         }
 
-        // 2. Resolve exact Solana DEX pool first if not yet cached
+        // 2. Resolve exact Solana DEX pool first if not yet cached. The server picks the same pool
+        // itself, so it is asked at once (its answer is drawn as soon as it arrives)
         let poolToUse = activePool;
+        const early = isSolana && !poolToUse && tf !== "15s" && tf !== "30s" ? fetchServerJson(tf, "").catch(() => null) : null;
         if (isSolana && !poolToUse) {
           const pRes = await fetch(`/api/pool-resolver?mint=${encodeURIComponent(requestedAddr)}`, { cache: "no-store" }).catch(() => null);
           if (pRes && pRes.ok) {
@@ -302,7 +317,11 @@ export function useChartHistory({
           ).catch(() => null);
           if (!tRes || !tRes.ok) return new Array();
           const tj = await tRes.json().catch(() => null);
-          return buildCandlesFromRealTrades(tj?.trades || new Array(), bucketSec);
+          const list = tj?.trades || new Array();
+          const built = buildCandlesFromRealTrades(list, bucketSec);
+          // a full page means older trades exist: the first candle may have begun before the oldest
+          // trade here, so its open/high/low aren't known and it is left out
+          return list.length >= 300 ? built.slice(1) : built;
         };
 
         // Real GeckoTerminal candles fetched by this browser. The server's own GeckoTerminal
@@ -310,11 +329,17 @@ export function useChartHistory({
         // so the chart asks directly too and keeps whichever real series is longer.
         const GT_TF = { "1m": ["minute", 1], "5m": ["minute", 5], "15m": ["minute", 15], "1h": ["hour", 1], "4h": ["hour", 4], "1d": ["day", 1] };
         const gtBase = `https://api.geckoterminal.com/api/v2/networks/${network || "solana"}`;
-        const gtOnce = (url) => gtQueue(url, GT_PRIORITY.CHART);
+        const gtOnce = (url) => gtQueue(url, GT_PRIORITY.CHART, gtAbort.signal);
         // One retry: a busy moment (429, which browsers report as a network error) often clears fast
         const gtGet = async (url) => (await gtOnce(url)) || (await new Promise((r) => setTimeout(r, 2500)).then(() => gtOnce(url)));
         const browserCandles = async (wantTf) => {
           if (!network || !GT_TF[wantTf]) return new Array();
+          // A chart on screen refreshes from the server every 20s (its copy is kept fresh by the chart
+          // robot); this browser's own GeckoTerminal allowance is spent on it at most once a minute,
+          // so a chart opened next never waits behind refreshes
+          const gk = `${requestedAddr}:${poolToUse || ""}:${wantTf}`;
+          if (refresh && isSolana && Date.now() - (gtAtRef.current[gk] || 0) < 60000) return new Array();
+          gtAtRef.current[gk] = Date.now();
           let pool = poolToUse || gtPoolRef.current;
           if (!pool) {
             const pj = await gtGet(`${gtBase}/tokens/${encodeURIComponent(requestedAddr)}/pools?page=1`);
@@ -358,6 +383,10 @@ export function useChartHistory({
           if (rank < prevRank || score <= loadBest) return;
           loadBest = score;
           shownRef.current[showKey] = score;
+          // the same timeframe as on screen: earlier real candles the new answer doesn't reach are
+          // kept, so a refresh never cuts the chart's history short
+          const sameTf = refresh && shownTfRef.current[showKey] === sTf;
+          shownTfRef.current[showKey] = sTf;
           if (rank >= 2) writeCandleCache(showKey, sTf, cleanSeries, rank);
           if (typeof setEffectiveTf === "function") setEffectiveTf(sTf);
           if (typeof setSource === "function") setSource("dex");
@@ -366,7 +395,8 @@ export function useChartHistory({
             // Keep live-stream candles that are newer than the fetched history
             const liveNewer = prev.filter((c) => c.time > lastFetched.time);
             const liveSame = prev.find((c) => c.time === lastFetched.time);
-            const merged = cleanSeries.slice();
+            const older = sameTf && prev.length ? prev.filter((c) => c.time < cleanSeries[0].time) : [];
+            const merged = older.concat(cleanSeries);
             if (liveSame) {
               merged.splice(merged.length - 1, 1, Object.assign({}, lastFetched, {
                 close: liveSame.close,
@@ -379,6 +409,13 @@ export function useChartHistory({
           setLoadingChart(false);
         };
         const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        const offerServer = (json, sTf) => {
+          if (!json || cancelled || activeAddrRef.current !== requestedAddr) return;
+          if (json.check && typeof setCheck === "function") setCheck(json.check);
+          offer(json.candles, sTf);
+          if (json.alt?.candles?.length && json.alt.tf) offer(json.alt.candles, json.alt.tf);
+        };
+        if (early) early.then((j) => offerServer(j, tf));
 
         if (tf === "15s" || tf === "30s") {
           // Sub-minute timeframes: only real swaps can produce true 15s / 30s candles
@@ -403,8 +440,8 @@ export function useChartHistory({
           const server = wait(0).then(async () => {
             if (cancelled || loadRank() >= 3) return;
             await Promise.all([
-              fetchServerCandles(tf, poolToUse).then((rows) => offer(rows, tf)).catch(() => {}),
-              needFiner ? fetchServerCandles("5m", poolToUse).then((rows) => offer(rows, "5m")).catch(() => {}) : null,
+              fetchServerJson(tf, poolToUse).then((j) => offerServer(j, tf)).catch(() => {}),
+              needFiner ? fetchServerJson("5m", poolToUse).then((j) => offerServer(j, "5m")).catch(() => {}) : null,
             ]);
           });
           // Brand-new coin: 1m candles straight from individual on-chain swaps
@@ -442,6 +479,7 @@ export function useChartHistory({
     const timer = setInterval(guarded, 20000);
     return () => {
       cancelled = true;
+      gtAbort.abort();
       clearInterval(timer);
     };
   }, new Array(coin, addr, activePool, sym, tf, isSolana, network, useBinanceSource, setResolvedPool, setCandles, setLoadingChart, setEffectiveTf));

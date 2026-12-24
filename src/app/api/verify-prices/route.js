@@ -75,7 +75,7 @@ async function dexPool(mint) {
 // curve, PumpSwap, Raydium, Meteora). Newest trade of at least $1 (dust trades can print odd
 // prices); `samePool` says whether it happened in the pool DexScreener picked.
 async function pumpTrades(mint) {
-  const d = await cached(`pf:${mint}`, 8000, () => getJson(`${PF}/${mint}?limit=30`, { Origin: "https://pump.fun", Referer: "https://pump.fun/" }));
+  const d = await cached(`pf:${mint}`, 8000, () => getJson(`${PF}/${mint}?limit=30`, { Origin: "https://pump.fun", Referer: "https://pump.fun/", "x-pr-prio": "line" }));
   return Array.isArray(d?.trades) ? d.trades : [];
 }
 // The price real trades are setting now: the median of the newest trades (up to 3, of $1 or

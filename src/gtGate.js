@@ -8,10 +8,39 @@
 //   - identical requests in flight are merged
 //   - at most BUDGET real requests per minute; when over budget, a stale copy is served
 //   - a 429 pauses real requests briefly and serves stale copies meanwhile
+//   - priorities (header x-pr-prio, removed before sending): "chart" (a chart someone opened) may use
+//     the whole budget and waits up to 6 s for a slot; "normal" (coin lists, search; the default)
+//     stops at 85%; "warm" (the chart robot) at 65% and "back" (small-chart backfill) at 50%, and
+//     those two never wait, so an opened chart always finds room
 
 const HOST = "api.geckoterminal.com";
 const BUDGET = 26; // real requests per rolling minute
 const STALE_MAX = 30 * 60000;
+const SHARE = { chart: 1, normal: 0.85, warm: 0.65, back: 0.5 };
+const WAIT_STEPS = { chart: 12, normal: 16, warm: 0, back: 0 }; // x 500 ms
+
+// Reads and removes the priority header (without changing the caller's headers object)
+function takePrio(init) {
+  const h = init?.headers;
+  if (!h) return { prio: "normal", init };
+  let prio = "";
+  let headers = h;
+  if (typeof h.get === "function") {
+    prio = h.get("x-pr-prio") || "";
+    if (prio) {
+      headers = new Headers(h);
+      headers.delete("x-pr-prio");
+    }
+  } else if (typeof h === "object" && !Array.isArray(h)) {
+    const k = Object.keys(h).find((x) => x.toLowerCase() === "x-pr-prio");
+    if (k) {
+      prio = String(h[k] || "");
+      headers = { ...h };
+      delete headers[k];
+    }
+  }
+  return { prio: SHARE[prio] != null ? prio : "normal", init: headers === h ? init : { ...init, headers } };
+}
 
 function ttlFor(path) {
   if (path.includes("/ohlcv/")) return 240000;
@@ -30,7 +59,7 @@ export function installGtGate() {
   const inflight = new Map(); // url -> Promise<{ status, body }>
   const sent = []; // timestamps of real requests
   let pausedUntil = 0;
-  const stats = { real: 0, cached: 0, stale: 0, limited: 0, last429: null };
+  const stats = { real: 0, cached: 0, stale: 0, limited: 0, last429: null, sent: { chart: 0, normal: 0, warm: 0, back: 0 }, refused: { chart: 0, normal: 0, warm: 0, back: 0 } };
   globalThis.__gtGateStats = () => ({ ...stats, cacheSize: cache.size, sentLastMinute: sent.length, pausedUntil });
   // Lets other server code reuse saved responses (e.g. prices inside coin-list pages)
   globalThis.__gtGateEach = (fn) => {
@@ -40,10 +69,10 @@ export function installGtGate() {
   const respond = (body, status = 200) =>
     new Response(body, { status, headers: { "content-type": "application/json", "x-gt-gate": "1" } });
 
-  const canSend = () => {
+  const canSend = (prio = "normal") => {
     const now = Date.now();
     while (sent.length && now - sent[0] > 60000) sent.shift();
-    return now >= pausedUntil && sent.length < BUDGET;
+    return now >= pausedUntil && sent.length < Math.max(1, Math.floor(BUDGET * SHARE[prio]));
   };
 
   globalThis.fetch = async function gatedFetch(input, init) {
@@ -54,6 +83,9 @@ export function installGtGate() {
       return realFetch(input, init);
     }
     if (url.hostname !== HOST || (init?.method && init.method.toUpperCase() !== "GET")) return realFetch(input, init);
+    const taken = takePrio(init);
+    const prio = taken.prio;
+    init = taken.init;
 
     const key = url.toString();
     const hit = cache.get(key);
@@ -67,10 +99,17 @@ export function installGtGate() {
       return respond(r.body, r.status);
     }
 
-    // Over budget: wait briefly for a free slot, else serve a stale copy, else report 429
-    if (!canSend()) {
-      for (let i = 0; i < 16 && !canSend(); i++) await new Promise((r) => setTimeout(r, 500));
-      if (!canSend()) {
+    // Over its share: wait briefly for a free slot (charts and lists only), else serve a stale copy,
+    // else report 429
+    if (!canSend(prio)) {
+      for (let i = 0; i < WAIT_STEPS[prio] && !canSend(prio); i++) await new Promise((r) => setTimeout(r, 500));
+      // another request for the same data may have been sent meanwhile
+      if (inflight.has(key)) {
+        const r = await inflight.get(key);
+        return respond(r.body, r.status);
+      }
+      if (!canSend(prio)) {
+        stats.refused[prio]++;
         if (hit && age < STALE_MAX) {
           stats.stale++;
           return respond(hit.body);
@@ -82,6 +121,7 @@ export function installGtGate() {
 
     sent.push(Date.now());
     stats.real++;
+    stats.sent[prio]++;
     const job = (async () => {
       try {
         const res = await realFetch(key, { ...(init || {}), cache: "no-store", signal: AbortSignal.timeout(8000) });

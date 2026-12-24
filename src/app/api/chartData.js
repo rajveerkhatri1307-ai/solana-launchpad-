@@ -1,0 +1,234 @@
+// Real candles for the coin charts (/api/chart-candles) and the chart robot (chartBot.js).
+// The cache lives on globalThis: each API route and instrumentation.js get their own copy of this
+// module, and the robot fills the same cache the charts read.
+//
+// Sources, all real: Binance (exchange coins), GeckoTerminal candles of the coin's pool (through
+// the server's GeckoTerminal gate) and pump.fun's own trades of that pool (the shared trade store,
+// through the pump.fun gate). Nothing is estimated, filled in or smoothed.
+import { pickTradingPool } from "../pickPool";
+import { binanceJson } from "../binance";
+import { freshTrades, deepenTrades, storeCandles, tradeCoin, tradesFor, inPumpFeed, hasWholeLife } from "./tradeStore";
+
+export const TF_CONFIG = {
+  "15s": { gtType: "minute", gtAgg: 1, bnInt: "1m", sec: 15 },
+  "30s": { gtType: "minute", gtAgg: 1, bnInt: "1m", sec: 30 },
+  "1m": { gtType: "minute", gtAgg: 1, bnInt: "1m", sec: 60 },
+  "5m": { gtType: "minute", gtAgg: 5, bnInt: "5m", sec: 300 },
+  "15m": { gtType: "minute", gtAgg: 15, bnInt: "15m", sec: 900 },
+  "1h": { gtType: "hour", gtAgg: 1, bnInt: "1h", sec: 3600 },
+  "4h": { gtType: "hour", gtAgg: 4, bnInt: "4h", sec: 14400 },
+  "1d": { gtType: "day", gtAgg: 1, bnInt: "1d", sec: 86400 },
+};
+
+// Answers at once from the last real candles (up to 20 minutes old) and refreshes them in the
+// background; a fresh answer is reused for 20 s.
+export const FRESH_MS = 20000;
+export const STALE_MS = 20 * 60000;
+const RANK = { spot_ohlcv: 3, geckoterminal: 3, pumpfun_trades: 1, none: 0 };
+const G = (globalThis.__prChartData ||= { cache: new Map(), inflight: new Map(), pools: new Map() });
+const GT = "https://api.geckoterminal.com/api/v2/networks/solana";
+const SOL = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+const sleep = (ms) => new Promise((r) => setTimeout(() => r(null), ms));
+
+export function sanitizeCandles(rawCandles) {
+  const dedup = new Map();
+  for (const c of rawCandles || []) {
+    const t = Math.floor(Number(c?.time || 0));
+    const o = Number(c?.open || 0);
+    const h = Number(c?.high || 0);
+    const l = Number(c?.low || 0);
+    const cl = Number(c?.close || 0);
+    const v = Math.max(0, Number(c?.volume || 0));
+    if (t > 0 && o > 0 && h > 0 && l > 0 && cl > 0 && Number.isFinite(o) && Number.isFinite(h) && Number.isFinite(l) && Number.isFinite(cl)) {
+      dedup.set(t, { time: t, open: o, high: Math.max(o, h, l, cl), low: Math.min(o, h, l, cl), close: cl, volume: v });
+    }
+  }
+  return [...dedup.values()].sort((a, b) => a.time - b.time);
+}
+
+export const cacheKey = (mint, pair, symbol, tf) => `${mint || symbol}_${pair || ""}_${tf}`;
+export const cacheEntry = (key) => G.cache.get(key) || null;
+export const cacheEntries = () => G.cache;
+export function dropCached(key) {
+  G.cache.delete(key);
+}
+
+// The pool a coin's chart uses when the page didn't name one: its most-traded pool (pickPool.js),
+// looked up once per 2 minutes
+export async function bestPool(mint) {
+  const hit = G.pools.get(mint);
+  // a coin with no pool yet is looked up again after 30 s (a new coin is listed within a minute)
+  if (hit && Date.now() - hit.at < (hit.pool ? 120000 : 30000)) return hit.pool;
+  let pool = "";
+  try {
+    const r = await fetch(`https://api.dexscreener.com/token-pairs/v1/solana/${encodeURIComponent(mint)}`, { cache: "no-store", signal: AbortSignal.timeout(6000) });
+    if (r.ok) pool = pickTradingPool(await r.json(), mint)?.pairAddress || "";
+  } catch {}
+  if (!pool) {
+    // DexScreener has no pool we'd chart (none listed yet, or all under $500): GeckoTerminal's top
+    // pool for the coin, like /api/pool-resolver, so the page and the server chart the same pool
+    try {
+      const r = await fetch(`${GT}/tokens/${encodeURIComponent(mint)}/pools?page=1`, { headers: { Accept: "application/json", "x-pr-prio": "chart" }, cache: "no-store", signal: AbortSignal.timeout(6000) });
+      if (r.ok) pool = (await r.json())?.data?.[0]?.attributes?.address || "";
+    } catch {}
+  }
+  G.pools.set(mint, { pool, at: Date.now() });
+  if (G.pools.size > 2000) G.pools.delete(G.pools.keys().next().value);
+  return pool;
+}
+
+// GeckoTerminal's last candle can be minutes old (its candles are cached up to 4 minutes): the same
+// pool's newer real trades continue it. Only when the trades agree with GeckoTerminal's close.
+// pfAll: every trade candle (the one shared with GeckoTerminal's last may be partial, it is merged);
+// pfFull: only candles the kept trades fully cover (those are added after GeckoTerminal's last).
+function withTradeTail(gt, pfAll, pfFull) {
+  if (!gt.length || !pfAll.length) return gt;
+  const last = gt[gt.length - 1];
+  const same = pfAll.find((c) => c.time === last.time) || null;
+  const after = pfFull.filter((c) => c.time > last.time);
+  if (!same && !after.length) return gt;
+  const ref = same ? same.close : after[0].open;
+  if (Math.abs(ref / last.close - 1) > 0.25) return gt;
+  const out = gt.slice(0, -1);
+  // both saw part of that candle: its open from GeckoTerminal, the newest trade closes it
+  if (same) out.push({ time: last.time, open: last.open, high: Math.max(last.high, same.high), low: Math.min(last.low, same.low), close: same.close, volume: Math.max(last.volume, same.volume) });
+  else out.push(last);
+  out.push(...after);
+  return out;
+}
+
+async function gtCandles(pool, mint, cfg, prio = "chart") {
+  if (!pool || pool === mint || cfg.sec < 60) return [];
+  try {
+    const r = await fetch(`${GT}/pools/${encodeURIComponent(pool)}/ohlcv/${cfg.gtType}?aggregate=${cfg.gtAgg}&limit=1000&token=${encodeURIComponent(mint)}`, {
+      headers: { Accept: "application/json", "x-pr-prio": prio },
+      cache: "no-store",
+      signal: AbortSignal.timeout(7000),
+    });
+    if (!r.ok) return [];
+    const j = await r.json();
+    const rows = j?.data?.attributes?.ohlcv_list || [];
+    return sanitizeCandles(rows.map((x) => ({ time: Number(x[0]), open: Number(x[1]), high: Number(x[2]), low: Number(x[3]), close: Number(x[4]), volume: Number(x[5] || 0) })));
+  } catch {
+    return [];
+  }
+}
+
+// prio: "chart" when a visitor asked (GeckoTerminal gate lets it wait for a slot), "warm" for the robot
+async function compute({ mint, pair, symbol, tf, born = 0, prio = "chart" }) {
+  const cfg = TF_CONFIG[tf];
+  if (!SOL.test(mint)) {
+    const bnSym = pair.endsWith("USDT") ? pair : `${symbol}USDT`;
+    try {
+      const rows = await binanceJson(`/api/v3/klines?symbol=${encodeURIComponent(bnSym)}&interval=${cfg.bnInt}&limit=500`);
+      const candles = Array.isArray(rows)
+        ? sanitizeCandles(rows.map((r) => ({ time: Math.floor(Number(r[0]) / 1000), open: Number(r[1]), high: Number(r[2]), low: Number(r[3]), close: Number(r[4]), volume: Number(r[7] || 0) })))
+        : [];
+      if (candles.length) return { candles, source: "spot_ohlcv" };
+    } catch {}
+    return { candles: [], source: "none" };
+  }
+
+  const pool = pair && pair !== mint ? pair : await bestPool(mint);
+  const pumpish = inPumpFeed(mint);
+  // A coin whose whole life is already in the trade store (a young pump.fun coin) needs nothing from
+  // GeckoTerminal: it can't have earlier candles, and the trades are newer. That saves the server's
+  // small GeckoTerminal allowance for the coins that need it.
+  const kept = pumpish ? tradeCoin(mint) : null;
+  const wholeLife = Boolean(kept && hasWholeLife(kept, born) && Date.now() - kept.ts < 60000 && tradesFor(kept, pool).length);
+  // otherwise GeckoTerminal and pump.fun's trades are asked at the same time
+  const gtP = wholeLife ? Promise.resolve([]) : gtCandles(pool, mint, cfg, prio);
+  const pumpP = pumpish
+    ? freshTrades(mint, { prio: prio === "warm" ? "warm" : "chart", maxAgeMs: 6000 })
+        .then((c) => {
+          // longer timeframes want more history: read earlier trades in the background
+          if (cfg.sec >= 300) deepenTrades(mint, 4, "warm").catch(() => {});
+          return c;
+        })
+        .catch(() => null)
+    : Promise.resolve(null);
+  const fromStore = (c, sec, partialOk = false) => (c ? sanitizeCandles(storeCandles(c, sec, pool, { born, partialOk })) : []);
+
+  const first = await Promise.race([gtP.then((c) => ({ k: "gt", c })), pumpP.then((c) => ({ k: "pf", c }))]);
+  let store = first.k === "pf" ? first.c : null;
+  let gt = first.k === "gt" ? first.c : null;
+  if (!store && pumpish && first.k === "gt") store = await Promise.race([pumpP, sleep(1500)]);
+  let pf = fromStore(store, cfg.sec);
+  const finer = store ? fromStore(store, Math.min(cfg.sec, 300)) : [];
+  if (gt === null) {
+    // the trades already make a chart (this timeframe, or a finer one): GeckoTerminal gets 1.2 s
+    // more to add its longer history; with nothing else to show it gets up to 7 s
+    gt = pf.length >= 8 || finer.length >= 8 ? (await Promise.race([gtP, sleep(1200)])) || [] : (await Promise.race([gtP, sleep(7000)])) || [];
+  }
+
+  let candles = [];
+  let source = "none";
+  if (gt.length >= 8 || (gt.length >= 2 && gt.length >= pf.length)) {
+    candles = withTradeTail(gt, fromStore(store, cfg.sec, true), pf);
+    source = "geckoterminal";
+  } else if (pf.length) {
+    candles = pf;
+    source = "pumpfun_trades";
+  } else if (gt.length >= 2) {
+    candles = gt;
+    source = "geckoterminal";
+  }
+
+  // A young coin has few candles on a long timeframe: the same real trades in 5m or 1m candles go
+  // along, so the page can draw a full chart from this one answer
+  let alt = null;
+  if (candles.length < 8 && store) {
+    for (const t of ["5m", "1m"]) {
+      if (TF_CONFIG[t].sec >= cfg.sec) continue;
+      const a = fromStore(store, TF_CONFIG[t].sec);
+      if (a.length >= 2 && (!alt || a.length > alt.candles.length)) alt = { tf: t, candles: a, source: "pumpfun_trades" };
+      if (a.length >= 8) break;
+    }
+  }
+  return { candles, source, alt, pool };
+}
+
+// Builds the series again (in the background when the cache still has a copy). A worse answer
+// never replaces a better one that is still recent.
+export function refreshCandles(key, args) {
+  if (G.inflight.has(key)) return G.inflight.get(key);
+  const p = compute(args)
+    .then((r) => {
+      const old = G.cache.get(key);
+      const keepOld = old && old.data.length && (!r.candles.length || ((RANK[old.source] || 0) > (RANK[r.source] || 0) && Date.now() - old.ts < STALE_MS));
+      if (keepOld) {
+        old.ts = Date.now() - FRESH_MS / 2; // try the better source again soon
+        if (r.alt) old.alt = r.alt;
+        return { candles: old.data, source: old.source, alt: old.alt || null, pool: old.pool || r.pool };
+      }
+      if (r.candles.length || r.alt) {
+        // kept without the priority, so a later refresh from this entry uses its own caller's
+        const { prio, ...plain } = args;
+        const entry = { data: r.candles, source: r.source, alt: r.alt, pool: r.pool, ts: Date.now(), args: plain };
+        G.cache.set(key, entry);
+        // the page often asks next with the pool it learns from this answer: same series
+        if (!args.pair && r.pool) G.cache.set(cacheKey(args.mint, r.pool, args.symbol, args.tf), entry);
+        while (G.cache.size > 500) G.cache.delete(G.cache.keys().next().value);
+      }
+      return r;
+    })
+    .catch(() => ({ candles: [], source: "none", alt: null, pool: "" }))
+    .finally(() => G.inflight.delete(key));
+  G.inflight.set(key, p);
+  return p;
+}
+
+export async function serveCandles(args) {
+  const key = cacheKey(args.mint, args.pair, args.symbol, args.tf);
+  const hit = G.cache.get(key);
+  const age = hit ? Date.now() - hit.ts : Infinity;
+  const pack = (e) => ({ candles: e.data, source: e.source, alt: e.alt || null, pool: e.pool || "" });
+  if (hit && age < FRESH_MS) return { ...pack(hit), hit: "fresh" };
+  if (hit && age < STALE_MS) {
+    refreshCandles(key, args);
+    return { ...pack(hit), stale: true, hit: "stale" };
+  }
+  return { ...(await refreshCandles(key, args)), hit: "miss" };
+}
+
+export const storeOf = (mint) => tradeCoin(mint);
