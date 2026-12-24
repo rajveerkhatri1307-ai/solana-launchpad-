@@ -197,7 +197,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   reads are kept as its mini chart (`notePoint` → `chainSpark`, one point a minute at most, 25 h, 400 points, 3,000 coins, memory only, restarts with a new main pool):
   `/api/sparklines` serves it for items carrying `chain` (CoinTable sends up to 40 other-chain rows besides 120 Solana ones, and its tab prefetch
   too), marked partial when it starts late; the browser's GeckoTerminal fill (`browserSparklines.js`) takes on-screen rows with no line first
-  and asks again after 1 min when nothing came back. The GeckoTerminal sweep runs one list every 30 s and skips while the gate is paused or
+  and asks again after 1 min when nothing came back. Pools are compared with `sameAddr` (sparkMath.js): an EVM pool is the same pool in any letter case (DexScreener writes it mixed-case, GeckoTerminal lowercase; a plain `!==` dropped the browser's full day for the server's few points). The GeckoTerminal sweep runs one list every 30 s and skips while the gate is paused or
   has sent 12+ calls in the last minute (charts and the price robot's history checks come first). Dropped: under $1K liquidity, no volume for a day, unseen
   in every source for 2 days, an address with no pool; 8,000 coins at most; stablecoins (USD-tickers, or a coin holding $1.00 all day) and wrapped majors are never DEX rows. Other-chain
   coins are served only after `chainSafety` passed them (`chainSafe`); Solana coins it finds ride as `fillOnly` (like Jupiter's: another

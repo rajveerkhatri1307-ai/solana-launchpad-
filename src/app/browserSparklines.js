@@ -6,7 +6,7 @@ import { waitWhileChartOpen } from "./gtPriority";
 // in the visitor's browser, for coins the server still has not delivered (data sites
 // often block or rate-limit shared hosting IPs). Each visitor has their own
 // GeckoTerminal allowance (~30 calls/min); this uses one call per coin at ~25/min.
-import { combine, finish, last24h, gtTradeRows } from "./sparkMath";
+import { combine, finish, last24h, gtTradeRows, sameAddr } from "./sparkMath";
 
 const GT_ROOT = "https://api.geckoterminal.com/api/v2/networks";
 
@@ -58,11 +58,13 @@ async function lineFor(addr, pair, net = "solana") {
   // The pool we had may not be indexed by GeckoTerminal: use the coin's own top pool
   const j = await gt(`${GT}/tokens/${encodeURIComponent(addr)}/pools?page=1`);
   const pool = j?.data?.[0]?.attributes?.address || "";
-  return pool && pool !== known ? { pts: await linePool(pool, addr, net), pool } : { pts: [], pool: "" };
+  return pool && !sameAddr(pool, known) ? { pts: await linePool(pool, addr, net), pool } : { pts: [], pool: "" };
 }
 
 async function linePool(pool, addr, net = "solana") {
   const GT = `${GT_ROOT}/${net}`;
+  // GeckoTerminal keys EVM pools in lowercase (DexScreener writes them mixed-case)
+  if (String(pool).startsWith("0x")) pool = String(pool).toLowerCase();
   const base = `${GT}/pools/${encodeURIComponent(pool)}/ohlcv/minute`;
   const m5 = rowsOf(await gt(`${base}?aggregate=5&limit=288&token=${encodeURIComponent(addr)}`));
   const day = last24h(m5);

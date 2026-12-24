@@ -7,7 +7,7 @@ import TokenLogo from "./TokenLogo";
 import { gradeCoin } from "./coinGrader";
 import { formatExactPrice } from "./chartHelpers";
 import { queueBrowserSparks, watchRow, isOnScreen } from "./browserSparklines";
-import { fillHoles, longestHole } from "./sparkMath";
+import { fillHoles, longestHole, sameAddr } from "./sparkMath";
 import { coinChain, gtNetworkOf, chainLabel } from "./chains";
 import { fmtPct, pctTitle } from "./pctFormat";
 import { prefetchChart } from "./useChartHistory";
@@ -133,7 +133,8 @@ function withEarlierHours(addr, serverPts) {
   if (!day?.length) return serverPts;
   const sp = SERVER_POOL.get(addr);
   // another pool's day is never drawn for this row (the row's price and the server's line are one pool)
-  if (sp && BROWSER_POOL.get(addr) !== sp) return serverPts;
+  // (an EVM pool's address in any letter case is the same pool: DexScreener writes it mixed-case, GeckoTerminal lowercase)
+  if (sp && !sameAddr(BROWSER_POOL.get(addr), sp)) return serverPts;
   if (!serverPts?.length) return day;
   // Same pool: this browser's real candles fill the earlier hours and any hole in the server's line
   const rows = fillHoles(serverPts.map(([t, c]) => ({ t, c })), day.map(([t, c]) => ({ t, c })));
@@ -558,7 +559,7 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, show24 = true, cexCols =
   // otherwise the row's price may be another pool's and continues the line only within 10%
   const linePool = SERVER_POOL.get(addr) || BROWSER_POOL.get(addr);
   const onCurveRow = Boolean(c.onCurve);
-  const onePool = onCurveRow || !sparkBase || (Boolean(linePool) && rowPoolFor(addr) === linePool);
+  const onePool = onCurveRow || !sparkBase || (Boolean(linePool) && sameAddr(rowPoolFor(addr), linePool));
   const fits = (v, last) =>
     v > 0 && last > 0 && (onCurveRow || (onePool ? v / last < 10 && v / last > 0.1 : Math.abs(v / last - 1) < 0.1));
   const { realSeries, seriesTimes } = useMemo(() => {
