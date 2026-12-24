@@ -8,6 +8,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Brain, Search, Loader2, Check, Sparkles, ShieldAlert, Target, History, Activity, Newspaper, Calculator, Database, TrendingUp, TrendingDown, Minus, MessageCircle, Send, Scale, Users, Gauge, Layers, Bitcoin } from "lucide-react";
 import MiniCandleChart from "./MiniCandleChart";
 import { Markdown } from "./LaunchCopilot";
+import AnalystSources from "./AnalystSources";
 import { collect, analyse, brief, usd, monthName } from "./aiAnalyst";
 import { formatExactPrice } from "./chartHelpers";
 import { binanceJson } from "./binance";
@@ -582,6 +583,11 @@ export default function HubAnalyst() {
                 {a.fng && <li>{a.fng.history?.length || 0} days of the Fear &amp; Greed index</li>}
                 {a.rel && <li>{num(a.stats.research.btc)} Bitcoin daily candles for comparison</li>}
                 {a.coin && <li>CoinGecko fundamentals and the whole market</li>}
+                {a.xr?.venues?.length > 1 && <li>Futures on {a.xr.venues.map((v) => v.venue).join(", ")}</li>}
+                {a.xr?.options && <li>Deribit options book{a.xr.options.dvol ? ` + ${a.xr.options.dvol.days} days of DVOL` : ""}</li>}
+                {a.xr?.coinbase && <li>Coinbase vs Binance price (US demand)</li>}
+                {(a.xr?.chain || a.xr?.stables) && <li>DefiLlama {a.xr.chain ? `${a.xr.chain.name} network and ` : ""}stablecoin supply</li>}
+                {a.xr?.polymarket?.length > 0 && <li>{a.xr.polymarket.length} open Polymarket markets</li>}
                 <li>{rep.news ? `${rep.news.length} news headlines` : rep.aiState === "off" ? "News: unavailable" : "News: loading…"}</li>
               </ul>
             </Card>
@@ -596,7 +602,7 @@ export default function HubAnalyst() {
                 ))}
               </div>
               <p className="text-[10.5px] text-emerald-100/40 mt-2.5">
-                Each pillar is worked out from the real figures shown under it; the verdict is their weighted average (trend 30%, big traders 20%, history 15%, vs Bitcoin 15%, spot flow 10%, mood 10%; a missing source is left out).
+                Each pillar is worked out from the real figures shown under it; the verdict is their weighted average (trend 30%, big traders 20%, history 15%, vs Bitcoin 15%, spot flow 10%, mood 10%, options & US demand 10%; a missing source is left out, and the weights of the rest scale up).
               </p>
             </Card>
           )}
@@ -806,6 +812,8 @@ export default function HubAnalyst() {
               </div>
             );
           })()}
+
+          <AnalystSources a={a} />
 
           {/* Signal record + vs Bitcoin and ranges */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">

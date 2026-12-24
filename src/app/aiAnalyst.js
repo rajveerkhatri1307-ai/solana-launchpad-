@@ -66,7 +66,18 @@ export async function collect(sym, onStep = () => {}) {
   onStep("research", "Reading big traders' positions, funding, sentiment and fundamentals…");
   const [research, btcDaily] = await Promise.all([researchP, btcP]);
   const fut = research?.futures;
-  const got = [fut && "futures positioning", research?.fearGreed && "Fear & Greed", research?.coin && "CoinGecko fundamentals", btcDaily?.length && "Bitcoin comparison"].filter(Boolean);
+  const x = research?.extra;
+  const got = [
+    fut && "futures positioning",
+    x?.venues?.length && `${x.venues.map((v) => v.venue).join(", ")} futures`,
+    x?.options && "Deribit options",
+    x?.coinbase && "Coinbase premium",
+    (x?.chain || x?.stables) && "DefiLlama",
+    x?.polymarket?.length && "Polymarket odds",
+    research?.fearGreed && "Fear & Greed",
+    research?.coin && "CoinGecko fundamentals",
+    btcDaily?.length && "Bitcoin comparison",
+  ].filter(Boolean);
   onStep("research", got.length ? `Read ${got.join(", ")}` : "Extra research sources unavailable right now", true);
 
   return { sym, daily, weekly, h4, h1, depth, trades: Array.isArray(trades) ? trades : [], ticker, research: research || null, btcDaily: btcDaily || null, ms: performance.now() - t0 };
@@ -281,6 +292,27 @@ function volRegime(daily) {
 }
 
 // Binance futures positioning, summarised (all figures as Binance publishes them)
+// Futures on every exchange we can read (Binance from the research route, plus OKX, Bybit, Hyperliquid) and the
+// other free sources (options, Coinbase premium, DefiLlama, Polymarket), passed through as read
+function crossMarket(deriv, x) {
+  const venues = [];
+  if (deriv?.fundingNow != null || deriv?.oiUsd) venues.push({ venue: "Binance", funding8h: deriv.fundingNow, oiUsd: deriv.oiUsd || null });
+  for (const v of x?.venues || []) venues.push({ venue: v.venue, funding8h: v.funding8h, oiUsd: v.oiUsd || null, rawFunding: v.funding, intervalH: v.intervalH });
+  const w = venues.filter((v) => v.funding8h != null && v.oiUsd > 0);
+  const wsum = w.reduce((t, v) => t + v.oiUsd, 0);
+  if (!venues.length && !x) return null;
+  return {
+    venues,
+    avgFunding8h: wsum > 0 ? w.reduce((t, v) => t + v.funding8h * v.oiUsd, 0) / wsum : null,
+    totalOiUsd: venues.reduce((t, v) => t + (v.oiUsd || 0), 0) || null,
+    options: x?.options || null,
+    coinbase: x?.coinbase || null,
+    chain: x?.chain || null,
+    stables: x?.stables || null,
+    polymarket: x?.polymarket || null,
+  };
+}
+
 function derivatives(f) {
   if (!f) return null;
   const tp = f.topPositions || [], ga = f.allAccounts || [], tk = f.taker || [];
@@ -490,6 +522,7 @@ export function analyse(data) {
   const fng = data.research?.fearGreed || null;
   const mkt = data.research?.global || null;
   const coin = data.research?.coin || null;
+  const xr = crossMarket(deriv, data.research?.extra);
 
   // ---- research scorecard: six pillars, each -1 (bearish) … +1 (bullish), with the inputs shown
   const pillars = [];
@@ -543,6 +576,22 @@ export function analyse(data) {
       score: clip((rel.d30.coin - rel.d30.btc) / 20),
       note: `30 days: ${rel.d30.coin >= 0 ? "+" : ""}${rel.d30.coin.toFixed(1)}% vs Bitcoin ${rel.d30.btc >= 0 ? "+" : ""}${rel.d30.btc.toFixed(1)}%`,
     });
+  // options traders and US buyers: put/call open interest, put vs call implied volatility, Coinbase premium (each -1…+1, averaged)
+  {
+    const parts = [];
+    const o = xr?.options, cb = xr?.coinbase;
+    if (o?.putCallOi != null) parts.push([clip((0.8 - o.putCallOi) / 0.4), `put/call open interest ${o.putCallOi.toFixed(2)}`]);
+    if (o?.skew) parts.push([clip(-o.skew.diff / 8), `puts ${o.skew.diff >= 0 ? "dearer" : "cheaper"} than calls by ${Math.abs(o.skew.diff).toFixed(1)} vol pts`]);
+    if (cb?.premiumPct != null) parts.push([clip(cb.premiumPct / 0.1), `Coinbase premium ${cb.premiumPct >= 0 ? "+" : ""}${cb.premiumPct.toFixed(3)}%`]);
+    if (parts.length)
+      pillars.push({
+        id: "options",
+        label: o ? "Options & US demand" : "US demand (Coinbase)",
+        w: 0.1,
+        score: parts.reduce((t, x) => t + x[0], 0) / parts.length,
+        note: parts.map((x) => x[1]).join(" · "),
+      });
+  }
   const wsum = pillars.reduce((t, p) => t + p.w, 0) || 1;
   const score = pillars.reduce((t, p) => t + p.w * p.score, 0) / wsum;
   const bias = score >= 0.35 ? "Strong bullish" : score >= 0.1 ? "Bullish" : score <= -0.35 ? "Strong bearish" : score <= -0.1 ? "Bearish" : "Neutral";
@@ -593,6 +642,7 @@ export function analyse(data) {
     range,
     volr,
     deriv,
+    xr,
     fng,
     mkt,
     coin,
@@ -625,6 +675,29 @@ export const monthName = (m) => MONTH[m];
 const first0 = (a, fmt) => (a.buyZones[0] ? fmt(a.buyZones[0].lo) : "n/a");
 
 // Compact brief for the AI writer: only the computed figures, so it can't invent any
+// The extra free sources, written out for the AI (each line only when its source answered)
+function xrLines(x, f, fmt) {
+  if (!x) return "";
+  const day = (t) => (t ? new Date(t).toISOString().slice(0, 10) : "n/a");
+  const out = [];
+  const v = (x.venues || []).filter((y) => y.funding8h != null || y.oiUsd);
+  if (v.length > 1)
+    out.push(`Futures across exchanges (funding per 8h; open interest): ${v.map((y) => `${y.venue} ${y.funding8h != null ? f(y.funding8h, 4) + "%" : "n/a"}, ${usd(y.oiUsd)}`).join("; ")}. Open-interest-weighted funding ${x.avgFunding8h != null ? f(x.avgFunding8h, 4) + "%" : "n/a"}; total open interest ${usd(x.totalOiUsd)}.`);
+  const o = x.options;
+  if (o)
+    out.push(
+      `Options (Deribit): ${usd(o.oiUsd)} in open options (calls ${usd(o.callOiUsd)}, puts ${usd(o.putOiUsd)}); put/call ratio ${f(o.putCallOi, 2)} by open interest and ${f(o.putCallVol, 2)} by 24h volume (above 1 = more puts, i.e. protection or bearish bets).` +
+        (o.mainExpiry ? ` Biggest expiry within 45 days: ${day(o.mainExpiry)} (${usd(o.mainExpiryOiUsd)} open); its max pain (the price where option buyers collect least) is ${fmt(o.maxPain)}.` : "") +
+        (o.skew ? ` Skew on the ${day(o.skew.expiry)} expiry: the ${fmt(o.skew.putStrike)} put trades at ${f(o.skew.putIv)}% implied volatility vs ${f(o.skew.callIv)}% for the ${fmt(o.skew.callStrike)} call (${o.skew.diff >= 0 ? "puts dearer: traders pay more for downside protection" : "calls dearer: traders pay more for upside"}).` : "") +
+        (o.dvol ? ` DVOL implied volatility ${f(o.dvol.now)} (a month ago ${f(o.dvol.monthAgo)}; 1-year range ${f(o.dvol.yearLow)}-${f(o.dvol.yearHigh)}, higher than ${o.dvol.pctile}% of the past year's days), i.e. options price a typical daily move of about ${f(o.dvol.now / Math.sqrt(365), 2)}%.` : "")
+    );
+  if (x.coinbase) out.push(`Coinbase premium: ${x.coinbase.premiumPct >= 0 ? "+" : ""}${f(x.coinbase.premiumPct, 4)}% (Coinbase USD ${fmt(x.coinbase.coinbaseUsd)} vs Binance ${fmt(x.coinbase.binanceUsdt)} × USDT ${f(x.coinbase.usdtUsd, 4)}); positive = US buyers paying more.`);
+  if (x.chain) out.push(`On-chain (DefiLlama, ${x.chain.name} network): ${usd(x.chain.tvlUsd)} locked in DeFi (${f(x.chain.tvlChange7d)}% in 7 days, ${f(x.chain.tvlChange30d)}% in 30 days); fees paid ${usd(x.chain.fees24hUsd)} in 24h, ${usd(x.chain.fees30dUsd)} in 30 days; DEX volume ${usd(x.chain.dexVol24hUsd)} in 24h (30 days vs the 30 before: ${f(x.chain.dexVolChange30d)}%).`);
+  if (x.stables) out.push(`Stablecoins (whole market, DefiLlama): ${usd(x.stables.totalUsd)} in circulation, ${f(x.stables.change7d, 2)}% in 7 days, ${f(x.stables.change30d, 2)}% in 30 days (growing supply = more money ready to buy crypto).`);
+  if (x.polymarket?.length) out.push(`Polymarket bettors (real-money odds, not a forecast): ${x.polymarket.map((m) => `"${m.question}" ${f(m.yesPct, 0)}% yes (${usd(m.volumeUsd)} traded, ends ${day(m.end)})`).join("; ")}.`);
+  return out.join("\n");
+}
+
 export function brief(a, name, fmt) {
   const f = (x, d = 1) => (x == null || !Number.isFinite(x) ? "n/a" : x.toFixed(d));
   const z = (list, side) =>
@@ -671,6 +744,7 @@ export function brief(a, name, fmt) {
     a.deriv
       ? `Binance futures (${a.deriv.symbol}): funding now ${f(a.deriv.fundingNow, 4)}% per 8h (${f(a.deriv.fundingYear, 1)}% a year), 7-day average ${f(a.deriv.funding7d, 4)}%, 30-day ${f(a.deriv.funding30d, 4)}% (positive ${f(a.deriv.fundingPositive, 0)}% of the time; positive = longs pay shorts). Open interest ${usd(a.deriv.oiUsd)}, ${f(a.deriv.oi7d)}% in 7 days, ${f(a.deriv.oi30d)}% in 30 days. Binance's top traders (by position) are ${f(a.deriv.topLongNow)}% long now vs ${f(a.deriv.topLong7d)}% 7 days ago and ${f(a.deriv.topLong30d)}% 30 days ago; all accounts ${f(a.deriv.allLongNow)}% long (7 days ago ${f(a.deriv.allLong7d)}%). Taker buy/sell ratio, 7-day average ${f(a.deriv.takerRatio7d, 2)} (above 1 = buyers more aggressive).`
       : "Binance futures data: unavailable for this coin.",
+    xrLines(a.xr, f, fmt),
     a.fng?.now ? `Crypto Fear & Greed index: ${a.fng.now.value} (${a.fng.now.label}); a week ago ${a.fng.weekAgo?.value ?? "n/a"}, 30-day average ${f(a.fng.avg30, 0)}.` : "",
     a.mkt ? `Whole crypto market: ${usd(a.mkt.totalMcapUsd)} total, ${f(a.mkt.mcapChange24h, 2)}% in 24h; Bitcoin dominance ${f(a.mkt.btcDominance)}%, Ethereum ${f(a.mkt.ethDominance)}%.` : "",
     a.coin

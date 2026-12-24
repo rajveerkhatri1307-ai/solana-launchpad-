@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { extraResearch } from "../researchExtra";
 
 // Extra real data for the Pro Hub AI Analyst, fetched on the server (cached) so every visitor
 // doesn't hit these APIs themselves:
@@ -7,6 +8,8 @@ import { NextResponse } from "next/server";
 //  - Crypto Fear & Greed index (alternative.me), last 30 days
 //  - CoinGecko: rank, supply, valuation, all-exchange ATH, community sentiment, and the market's
 //    total value and Bitcoin dominance
+//  - researchExtra.js: the coin's futures on OKX, Bybit and Hyperliquid, Deribit options (BTC, ETH), the Coinbase premium,
+//    DefiLlama (the coin's own blockchain, stablecoin supply) and open Polymarket markets about the coin
 // A source that doesn't answer is null; nothing is filled in or estimated.
 export const dynamic = "force-dynamic";
 
@@ -175,8 +178,15 @@ export async function GET(req) {
   if (!sym) return NextResponse.json({ error: "sym required" }, { status: 400 });
   const hit = g.coins.get(sym);
   if (hit && Date.now() - hit.ts < COIN_TTL) return NextResponse.json(hit.data);
-  const [fut, fng, glob, coin] = await Promise.all([futures(sym).catch(() => null), fearGreed().catch(() => null), cgGlobal().catch(() => null), cgCoin(sym).catch(() => null)]);
-  const data = { sym, futures: fut, fearGreed: fng, global: glob, coin, ts: Date.now() };
+  const coinP = cgCoin(sym).catch(() => null);
+  const [fut, fng, glob, coin, extra] = await Promise.all([
+    futures(sym).catch(() => null),
+    fearGreed().catch(() => null),
+    cgGlobal().catch(() => null),
+    coinP,
+    coinP.then((c) => extraResearch(sym, c?.name)).catch(() => null), // Polymarket needs the coin's name
+  ]);
+  const data = { sym, futures: fut, fearGreed: fng, global: glob, coin, extra, ts: Date.now() };
   g.coins.set(sym, { ts: Date.now(), data });
   if (g.coins.size > 200) g.coins.delete(g.coins.keys().next().value);
   return NextResponse.json(data, { headers: { "Cache-Control": "no-store" } });

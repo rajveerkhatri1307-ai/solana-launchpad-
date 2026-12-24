@@ -160,8 +160,14 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   and must present history as past outcomes, never a guaranteed prediction.
   Deep research: `/api/analyst-research?sym=` (server, cached 2 min) adds Binance USDⓈ-M futures (funding, open interest, top traders' and all accounts'
   long share, taker ratio; `1000PEPEUSDT`-style symbols), the alternative.me Fear & Greed index and CoinGecko's global market and coin fundamentals;
-  the browser also reads BTC's daily history (coin vs BTC, correlation, beta). A research scorecard weighs six pillars (trend 30%, similar setups 15%,
-  spot flow 10%, futures 20%, Fear & Greed 10%, vs Bitcoin 15%; a missing pillar is left out). Zones show how they held in past tests
+  plus `api/researchExtra.js` (all free, optional, cached): the coin's perps on OKX, Bybit (geo-blocked from some regions) and Hyperliquid (`kPEPE`-style;
+  funding normalised to 8 h, OI-weighted average), Deribit options for BTC/ETH (put/call OI and volume, OI in $, max pain of the biggest expiry within 45 days,
+  skew = 10% OTM put IV − call IV on the expiry nearest 30 days, DVOL with 1-year percentile), the Coinbase premium (Coinbase USD vs Binance USDT × Coinbase
+  USDT/USD; only when both prices have 5+ significant digits), DefiLlama (the coin's own chain if it holds $50M+ in DeFi: value locked 7/30d, fees, DEX volume;
+  not for BTC; total stablecoin supply 7/30d) and open Polymarket markets about the coin (5-95% Yes, $10K+ traded, 2+ days left). `crossMarket` → `a.xr`,
+  `AnalystSources.js` draws the cards, `xrLines` adds them to the brief;
+  the browser also reads BTC's daily history (coin vs BTC, correlation, beta). A research scorecard weighs seven pillars (trend 30%, similar setups 15%,
+  spot flow 10%, futures 20%, Fear & Greed 10%, vs Bitcoin 15%, options & US demand 10%: put/call OI, skew, Coinbase premium; a missing pillar is left out). Zones show how they held in past tests
   (`zoneTests`); signal track records (golden/death crosses, weekly RSI extremes, below the 200-week average), typical 7/30-day ranges,
   volatility percentile and crash recovery times are computed from the real candles. A figure or box that didn't load is not shown.
   Follow-up questions (`FollowUps` in `HubAnalyst.js`): sent with `analysisFollowUp: true`, the report and last 4 Q&As as history and the report's
