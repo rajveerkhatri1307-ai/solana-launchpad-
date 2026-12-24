@@ -3,9 +3,11 @@
 // The coin charts, the table's small charts (which also read whole days back), the live trade
 // tape and the price check all read it. Together they asked faster than pump.fun allows, it
 // answered 429, and an open chart then got no trades at all. This wraps fetch for that feed only:
-//   - at most `limit` real requests per rolling minute. The limit learns pump.fun's real one:
-//     a 429 lowers it by 20% (and pauses everything for 15 s), every 5 quiet minutes raise it
-//     by 10% again, up to PUMP_TRADES_PER_MIN (default 240).
+//   - at most `limit` real requests per rolling minute (and a few per second, so a burst doesn't
+//     trip pump.fun's own limit). The limit learns pump.fun's real one: a 429 lowers it by 20% (and
+//     pauses everything for 15 s), every 5 quiet minutes raise it by 10% again, up to
+//     PUMP_TRADES_PER_MIN (default 120). From Hostinger's shared address pump.fun allows far less
+//     than from a home connection.
 //   - callers say how urgent a read is (header x-pr-prio, removed before sending): "chart"
 //     (someone has the chart open) > "warm" (the chart robot getting a likely chart ready) >
 //     "line" (a small chart's newest trades) > "back" (reading a small chart's earlier hours).
@@ -17,8 +19,10 @@
 //     503 "busy"; callers keep what they already have.
 
 const HOST = "frontend-api-v3.pump.fun";
-const MAX = Math.max(60, Number(process.env.PUMP_TRADES_PER_MIN) || 240);
-const SHARE = { chart: 1, warm: 0.85, line: 0.7, back: 0.45 };
+const MAX = Math.max(30, Number(process.env.PUMP_TRADES_PER_MIN) || 120);
+const MIN = 30;
+// a chart someone has open may use all of it; the robot 60%, small charts 45% and their read back 30%
+const SHARE = { chart: 1, warm: 0.6, line: 0.45, back: 0.3 };
 const WAIT_MS = { chart: 4000, warm: 2500, line: 0, back: 0 };
 
 export function installPumpGate() {
@@ -40,7 +44,14 @@ export function installPumpGate() {
     while (sent.length && now - sent[0] > 60000) sent.shift();
     return sent.length;
   };
-  const free = (prio) => Date.now() >= pausedUntil && used() < Math.floor(limit * SHARE[prio]);
+  // per second: at most a 20th of the minute's limit (min 2), so the minute isn't spent in one burst
+  const lastSecond = () => {
+    const now = Date.now();
+    let n = 0;
+    for (let i = sent.length - 1; i >= 0 && now - sent[i] < 1000; i--) n++;
+    return n;
+  };
+  const free = (prio) => Date.now() >= pausedUntil && used() < Math.floor(limit * SHARE[prio]) && lastSecond() < Math.max(2, Math.floor(limit / 20));
   globalThis.__pumpGateStats = () => ({
     ...stats,
     limitPerMin: limit,
@@ -95,7 +106,13 @@ export function installPumpGate() {
     }
     if (!free(prio)) {
       const until = Date.now() + WAIT_MS[prio];
-      while (!free(prio) && Date.now() < until) await new Promise((r) => setTimeout(r, 200));
+      // waiting out a 15 s pause is pointless: only wait when a slot can open in time
+      while (!free(prio) && Date.now() < until && pausedUntil < until) await new Promise((r) => setTimeout(r, 200));
+      if (inflight.has(key)) {
+        stats.merged++;
+        const r = await inflight.get(key);
+        return respond(r.status, r.body);
+      }
       if (!free(prio)) {
         stats.refused[prio]++;
         if (hit && (older || age < 60000)) {
@@ -116,7 +133,7 @@ export function installPumpGate() {
         if (res.ok) cache.set(key, { body, ts: Date.now() });
         if (res.status === 429) {
           pausedUntil = Date.now() + 15000;
-          limit = Math.max(60, Math.floor(limit * 0.8));
+          limit = Math.max(MIN, Math.floor(limit * 0.8));
           changedAt = Date.now();
           stats.r429++;
           stats.last429 = new Date().toISOString();

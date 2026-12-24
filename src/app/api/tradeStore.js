@@ -42,6 +42,9 @@ function rowOf(t) {
     usd: Math.max(0, Number(t?.valueUsd) || 0),
     venue: String(t?.venue || ""),
     pool: String(t?.pool?.address || ""),
+    // for the live trade tape: b = buy, s = sell, and the coin amount
+    side: t?.side === "buy" ? "b" : "s",
+    tokens: Number(t?.baseAmount?.raw || 0) / 10 ** Number(t?.baseAmount?.decimals ?? 6) || 0,
   };
 }
 
@@ -113,6 +116,7 @@ async function readNewest(c, prio) {
   }
   if (!known && !got.length) {
     S.none.set(c.mint, Date.now());
+    while (S.none.size > 5000) S.none.delete(S.none.keys().next().value);
     c.ts = Date.now();
     return true;
   }
@@ -138,13 +142,24 @@ async function readNewest(c, prio) {
 }
 
 // The coin's newest trades, read again when the kept ones are older than maxAgeMs
+const PRIO_RANK = { back: 0, line: 1, warm: 2, chart: 3 };
+
 export async function freshTrades(mint, { prio = "chart", maxAgeMs = 5000 } = {}) {
   const c = coinOf(mint);
   c.used = Date.now();
   if (c.ts && Date.now() - c.ts < maxAgeMs) return c;
   if (!c.trades.length && Date.now() - (S.none.get(mint) || 0) < NOT_IN_FEED_MS) return c;
-  if (!c.busy) c.busy = readNewest(c, prio).finally(() => (c.busy = null));
-  await c.busy;
+  for (let round = 0; round < 2; round++) {
+    if (!c.busy) {
+      c.busyPrio = prio;
+      c.busy = readNewest(c, prio).finally(() => (c.busy = null));
+    }
+    const waited = c.busyPrio;
+    await c.busy;
+    // the read we waited for was a less urgent one the gate turned away: an urgent caller (an
+    // opened chart) tries once more with its own priority
+    if (Date.now() - c.ts < maxAgeMs || (PRIO_RANK[prio] ?? 0) <= (PRIO_RANK[waited] ?? 0)) break;
+  }
   return c;
 }
 
@@ -191,6 +206,20 @@ export function hasWholeLife(c, born) {
   const first = c.trades[0].ms;
   return Date.now() - born < 10 * 86400000 && first - born < 2 * 3600000;
 }
+// How busy the pump.fun gate is: 0 = idle, 1 = paused after a 429 or at its limit. Callers re-read less
+// often when it is busy, so the reads that matter (an opened chart) still get through.
+export function pumpPressure() {
+  const g = globalThis.__pumpGateStats?.();
+  if (!g) return 0;
+  if (g.pausedForMs > 0) return 1;
+  return Math.min(1, g.usedLastMinute / Math.max(1, g.limitPerMin));
+}
+// newest trades at most this old: base when the gate is quiet, longer as it fills up
+export const ageFor = (base) => {
+  const p = pumpPressure();
+  return p < 0.5 ? base : p < 0.8 ? base * 2 : base * 4;
+};
+
 export const inPumpFeed = (mint) => mint.endsWith("pump") || Boolean(S.coins.get(mint)?.trades?.length);
 
 // The trades of the pool a chart shows. A coin's bonding-curve trades count for its PumpSwap pool

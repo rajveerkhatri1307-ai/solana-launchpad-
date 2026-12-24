@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSolUsd } from "../solUsd";
 import { PublicKey } from "@solana/web3.js";
+import { freshTrades, ageFor } from "../tradeStore";
 
 export const dynamic = "force-dynamic";
 
@@ -193,14 +194,12 @@ export async function POST(request) {
 
 // pump.fun's own latest trade carries its USD price: used for curves priced in a token
 // with no USD quote anywhere
+// The newest real trade's USD price, from the server's shared trade store (api/tradeStore.js), so
+// this costs pump.fun no extra read when a chart, the tape or the price check already has the coin
 async function lastTradeUsd(mint) {
   try {
-    const r = await fetch(
-      `https://frontend-api-v3.pump.fun/trades/solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/${mint}?limit=1`,
-      { headers: { Origin: "https://pump.fun", Accept: "application/json", "x-pr-prio": "line" }, cache: "no-store", signal: AbortSignal.timeout(5000) }
-    );
-    const j = r.ok ? await r.json() : null;
-    const p = Number(j?.trades?.[0]?.priceUsd || 0);
+    const c = await freshTrades(mint, { prio: "line", maxAgeMs: ageFor(10000) });
+    const p = Number(c?.trades?.[c.trades.length - 1]?.price || 0);
     return p > 0 ? p : 0;
   } catch {
     return 0;

@@ -7,7 +7,7 @@
 // through the pump.fun gate). Nothing is estimated, filled in or smoothed.
 import { pickTradingPool } from "../pickPool";
 import { binanceJson } from "../binance";
-import { freshTrades, deepenTrades, storeCandles, tradeCoin, tradesFor, inPumpFeed, hasWholeLife } from "./tradeStore";
+import { freshTrades, deepenTrades, storeCandles, tradeCoin, tradesFor, inPumpFeed, hasWholeLife, ageFor } from "./tradeStore";
 
 export const TF_CONFIG = {
   "15s": { gtType: "minute", gtAgg: 1, bnInt: "1m", sec: 15 },
@@ -139,7 +139,7 @@ async function compute({ mint, pair, symbol, tf, born = 0, prio = "chart" }) {
   // otherwise GeckoTerminal and pump.fun's trades are asked at the same time
   const gtP = wholeLife ? Promise.resolve([]) : gtCandles(pool, mint, cfg, prio);
   const pumpP = pumpish
-    ? freshTrades(mint, { prio: prio === "warm" ? "warm" : "chart", maxAgeMs: 6000 })
+    ? freshTrades(mint, { prio: prio === "warm" ? "warm" : "chart", maxAgeMs: ageFor(6000) })
         .then((c) => {
           // longer timeframes want more history: read earlier trades in the background
           if (cfg.sec >= 300) deepenTrades(mint, 4, "warm").catch(() => {});

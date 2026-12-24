@@ -102,7 +102,9 @@ export function installGtGate() {
     // Over its share: wait briefly for a free slot (charts and lists only), else serve a stale copy,
     // else report 429
     if (!canSend(prio)) {
-      for (let i = 0; i < WAIT_STEPS[prio] && !canSend(prio); i++) await new Promise((r) => setTimeout(r, 500));
+      // waiting out a 20 s pause (after a 429) is pointless: only wait when a slot can open in time
+      const until = Date.now() + WAIT_STEPS[prio] * 500;
+      while (!canSend(prio) && Date.now() < until && pausedUntil < until) await new Promise((r) => setTimeout(r, 500));
       // another request for the same data may have been sent meanwhile
       if (inflight.has(key)) {
         const r = await inflight.get(key);

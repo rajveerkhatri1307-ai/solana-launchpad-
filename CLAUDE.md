@@ -30,8 +30,12 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   uncached GeckoTerminal calls. Priorities by header `x-pr-prio` (removed before sending): `chart` (an opened
   chart: whole budget, waits up to 6 s), `normal` (default, 85%, waits 8 s), `warm` (chart robot, 65%) and `back`
   (sparkline backfill, 50%) never wait. pump.fun's trade feed has its own gate, `src/pumpGate.js` (`chart` > `warm` >
-  `line` > `back`, adaptive limit that backs off on 429, newest page cached 2 s, older pages 5 min); pump.fun serves
-  only the newest 5 pages (500 trades) of a coin without a login (page 6 answers 401) and keeps ~2 weeks.
+  `line` > `back`: shares 100/60/45/30% of an adaptive limit, default 120/min, ×0.8 on a 429 (min 30), a 20th per
+  second, no waiting out a pause; newest page cached 2 s, older pages 5 min); pump.fun serves only the newest 5 pages
+  (500 trades) of a coin without a login (page 6 answers 401) and keeps ~2 weeks. Hostinger's shared address gets far
+  less than a home connection, so every pump.fun trade reader shares `api/tradeStore.js` (charts, the trade tape in
+  `/api/live-trades`, `/api/verify-prices`, `/api/pumpfun-onchain`; only the sparkline route reads pages itself), and
+  re-reads stretch with the gate's load (`ageFor`, `pumpPressure`).
 - Table sparklines (`/api/sparklines`): the server records each coin's real price every
   minute (DexScreener, plus prices the coin-list routes serve via `api/priceObs.js`), adds pump.fun coins' real trades
   from pump.fun's feed (server only, needs `Origin: https://pump.fun`; matched by venue: `pump` = curve, `pump_amm` = PumpSwap), and

@@ -2,10 +2,15 @@ import { NextResponse } from "next/server";
 import { getSolUsd } from "../solUsd";
 import { gtTradePrice } from "../../sparkMath";
 import { PublicKey } from "@solana/web3.js";
+import { freshTrades, tradesFor, inPumpFeed, ageFor } from "../tradeStore";
 
 export const dynamic = "force-dynamic";
 
 const TRADES_CACHE = new Map();
+const keep = (key, trades) => {
+  TRADES_CACHE.set(key, { data: trades, ts: Date.now() });
+  while (TRADES_CACHE.size > 600) TRADES_CACHE.delete(TRADES_CACHE.keys().next().value);
+};
 const PF_CHAIN = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"; // Solana mainnet, as pump.fun names it
 const PUMP_PROGRAM_ID = new PublicKey("6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P");
 const WSOL_MINT = "So11111111111111111111111111111111111111112";
@@ -70,6 +75,22 @@ export async function GET(request) {
       }
     }
 
+    // 0. A pump.fun coin (bonding curve or PumpSwap): the server's shared trade store, the same real
+    // trades the chart and the chart robot use, re-read at most every 3 s for everyone together
+    if (inPumpFeed(mint)) {
+      const c = await freshTrades(mint, { prio: "chart", maxAgeMs: ageFor(3000) }).catch(() => null);
+      const list = c ? tradesFor(c, poolAddr) : [];
+      if (list.length) {
+        const trades = new Array();
+        for (let i = list.length - 1; i >= 0 && trades.length < want; i--) {
+          const t = list[i];
+          trades.push({ sig: t.k.split(":")[0], side: t.side === "b" ? "BUY" : "SELL", usd: t.usd, tokens: t.tokens, price: t.price, time: t.time });
+        }
+        keep(cacheKey, trades);
+        return NextResponse.json({ trades });
+      }
+    }
+
     // 1. Graduated DEX Pool Trades (GeckoTerminal)
     if (poolAddr && poolAddr !== mint) {
       const tRes = await fetch(
@@ -97,7 +118,7 @@ export async function GET(request) {
               time: a.block_timestamp ? Math.floor(Date.parse(a.block_timestamp) / 1000) || 0 : 0,
             };
           }).filter((t) => t && t.price > 0);
-          TRADES_CACHE.set(cacheKey, { data: trades, ts: Date.now() });
+          keep(cacheKey, trades);
           return NextResponse.json({ trades });
         }
       }
@@ -133,7 +154,7 @@ export async function GET(request) {
         })
         .filter((t) => t.price > 0 && t.time > 0);
       if (trades.length > 0) {
-        TRADES_CACHE.set(cacheKey, { data: trades, ts: Date.now() });
+        keep(cacheKey, trades);
         return NextResponse.json({ trades });
       }
     }
@@ -214,7 +235,7 @@ export async function GET(request) {
     }
 
     if (trades.length > 0) {
-      TRADES_CACHE.set(cacheKey, { data: trades, ts: Date.now() });
+      keep(cacheKey, trades);
     }
     return NextResponse.json({ trades });
   } catch {

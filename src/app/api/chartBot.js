@@ -14,7 +14,7 @@
 // It never makes data up: it only decides which real data is fetched first and drops copies that
 // fell behind. Status: /api/chart-bot.
 import { TF_CONFIG, cacheKey, cacheEntry, dropCached, refreshCandles } from "./chartData";
-import { freshTrades, deepenTrades, tradeCoin, tradesFor, inPumpFeed, tradeStoreStatus } from "./tradeStore";
+import { freshTrades, deepenTrades, tradeCoin, tradesFor, inPumpFeed, tradeStoreStatus, pumpPressure, ageFor } from "./tradeStore";
 import { latestObserved } from "./priceObs";
 
 const SOL = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
@@ -134,8 +134,12 @@ function check(mint, key, tf) {
 async function care({ mint, pair, tf, born, open }) {
   if (!SOL.test(mint)) return;
   if (inPumpFeed(mint)) {
-    const c = await freshTrades(mint, { prio: "warm", maxAgeMs: open ? 8000 : 45000 }).catch(() => null);
-    if (c?.trades?.length && c.trades.length < 1500) deepenTrades(mint, open ? 4 : 2, "warm").catch(() => {});
+    // An open chart's page already keeps its trades fresh (its trade tape reads the same store every
+    // few seconds), so the robot re-reads them only every 20 s; a top row every 90 s, and only while
+    // pump.fun's gate has room (reads for opened charts come first)
+    if (!open && pumpPressure() > 0.5) return;
+    const c = await freshTrades(mint, { prio: "warm", maxAgeMs: ageFor(open ? 20000 : 90000) }).catch(() => null);
+    if (c?.trades?.length && c.trades.length < 1500 && pumpPressure() < 0.5) deepenTrades(mint, open ? 4 : 2, "warm").catch(() => {});
     S.stats.warmed++;
   } else if (!open && !gtRoom()) return; // other coins' candles come from GeckoTerminal: only with room to spare
   const key = cacheKey(mint, pair, "", tf);
@@ -169,13 +173,13 @@ async function cycle() {
     const open = [...S.views]
       .filter(([m, v]) => SOL.test(m) && now - v.at < OPEN_MS)
       .sort((a, b) => b[1].at - a[1].at)
-      .slice(0, 30)
+      .slice(0, 20)
       .map(([mint, v]) => ({ mint, pair: v.pair, tf: v.tf, born: v.born, open: true }));
     const isOpen = new Set(open.map((j) => j.mint));
     const top = [...S.top]
       .filter(([m, v]) => now - v.at < 5 * 60000 && !isOpen.has(m))
       .sort((a, b) => b[1].seen - a[1].seen || a[1].pos - b[1].pos)
-      .slice(0, 24)
+      .slice(0, 12)
       .map(([mint, v]) => ({ mint, pair: v.pair, tf: "1d", born: v.born, open: false }));
     const jobs = [...open, ...top];
     // four at a time; the gates decide how fast pump.fun and GeckoTerminal are actually asked

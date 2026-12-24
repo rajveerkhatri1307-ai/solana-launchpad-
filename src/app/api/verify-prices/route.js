@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { pickTradingPool } from "../../pickPool";
+import { freshTrades, ageFor } from "../tradeStore";
 
 export const dynamic = "force-dynamic";
 
@@ -11,7 +12,6 @@ export const dynamic = "force-dynamic";
 // answer is left out, and a coin no source can confirm is reported as such.
 
 const DEX = "https://api.dexscreener.com";
-const PF = "https://frontend-api-v3.pump.fun/trades/solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
 const GT = "https://api.geckoterminal.com/api/v2/simple/networks/solana/token_price";
 const PRICE_TOL = 0.03; // two prices within 3% agree (sources refresh seconds apart)
 const MINT_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
@@ -74,9 +74,17 @@ async function dexPool(mint) {
 // pump.fun's feed of real on-chain trades (it covers pump.fun coins in every pool they trade in:
 // curve, PumpSwap, Raydium, Meteora). Newest trade of at least $1 (dust trades can print odd
 // prices); `samePool` says whether it happened in the pool DexScreener picked.
+// Read from the server's shared trade store (api/tradeStore.js), the same trades the charts and the
+// trade tape use, so this check costs pump.fun no extra reads; newest first, in pump.fun's own shape
 async function pumpTrades(mint) {
-  const d = await cached(`pf:${mint}`, 8000, () => getJson(`${PF}/${mint}?limit=30`, { Origin: "https://pump.fun", Referer: "https://pump.fun/", "x-pr-prio": "line" }));
-  return Array.isArray(d?.trades) ? d.trades : [];
+  const c = await freshTrades(mint, { prio: "line", maxAgeMs: ageFor(8000) }).catch(() => null);
+  const list = c?.trades || [];
+  const out = [];
+  for (let i = list.length - 1; i >= 0 && out.length < 30; i--) {
+    const t = list[i];
+    out.push({ priceUsd: t.price, valueUsd: t.usd, blockTimeMs: t.ms, pool: { address: t.pool }, venue: t.venue });
+  }
+  return out;
 }
 // The price real trades are setting now: the median of the newest trades (up to 3, of $1 or
 // more, in one pool, within 10 seconds of the newest), so one big trade's slippage doesn't set
