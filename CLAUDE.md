@@ -60,9 +60,11 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   (`readCurves` in `curveState.js`, re-read every 2.5 s while on screen; status `exact`): price = virtual SOL / virtual coins × SOL/USD, market
   cap = price × supply, liquidity = the curve's REAL SOL × 2 (like pools; 0 = it holds none and the table shows "On curve"). DexScreener's copy
   of a curve can be minutes behind and never replaces it. Other coins: the newest real trades in the most-traded pool (trade store, no extra
-  read), Jupiter's price (`lite-api.jup.ag/price/v3`, every 5 s, 50 per call) and DexScreener's pools (`pickTradingPool`, every 40 s,
+  read), Jupiter's price (`lite-api.jup.ag/price/v3`, every 5 s, 50 per call) and DexScreener's pools (`pickTradingPool`, every 20 s,
   12 s on coin pages; read up to 10 coins per call through `latest/dex/tokens`, ≤24 expected pools per call since an answer stops at
-  30 pools: a coin that came back from a full answer with fewer pools than its last read, or with >8 pools, is read alone via `token-pairs`); two that agree within 3% = `verified` (else `single` / `conflict`). % changes (`pctChanges`): each source's reference
+  30 pools: a coin that came back from a full answer with fewer pools than its last read, or with >8 pools, is read alone via `token-pairs`); two that agree within 3% = `verified` (else `single` / `conflict`), only while both were read recently (Jupiter ≤15 s,
+  DexScreener ≤45 s, trades ≤60 s: two stale figures agreeing on a fast mover aren't proof); answers carry `ageMs` (the price's data age)
+  and the browser holds a row at a verified price against a DexScreener tick >3% away only until that data is 12 s old. % changes (`pctChanges`): each source's reference
   price (where it says the price was 24h / 1h ago = its price / (1 + change)): DexScreener's main pool and Jupiter (24h; Jupiter's
   `createdAt` gives the coin's birth, so a main pool that opened well after the coin, e.g. after graduation, never gives the coin's change).
   Two references within 3% = verified; when they disagree, the coin's real price history decides (`lookupHistory`, GeckoTerminal through
@@ -80,10 +82,14 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   to 15 s, list 60 s); an `exact` quote needs a read under 15 s old. Disagreements are logged once per 10 min per coin. Answers:
   `/api/verify-prices` (the table's checker: `priceVerifier.js`, every 8 s, 15 s on phones, corrects price >1.5% off (1% off an exact curve
   price, 4% for a curve with no on-chain answer), market cap >3% and liquidity >10% off on their own, and a 24h volume under 3/4 of the main
-  pool's own (a higher figure can be a total over all pools); never the price of a row that got newer live data or an on-chain curve price
+  pool's own (a higher figure can be a total over all pools); a price only one source gave (or sources in conflict) that is over 20 s old never replaces a row's;
+  never the price of a row that got newer live data or an on-chain curve price
   (`curveSeenAt`) while the check ran, but such a row's market cap (at its own price), liquidity and volume are still corrected (not a live curve's)), `/api/pumpfun-onchain` (the per-second feed: live curves on-chain first, DexScreener
-  for the rest; `useEverySecondPrices` asks it every second for on-screen curve coins and never shows DexScreener's curve price for them, only
-  its % changes re-based with `computeLiveGrowthRates(…, refPrice)`; `liqExact` rows set liquidity even when 0), `/api/quote?mint=` (coin pages:
+  for the rest, and a coin DexScreener has no pool for gets the robot's own recent price (`robotPrice`, source `robot`, its sources
+  read <20 s ago and not in conflict; the browser asks again in 4 s); `useEverySecondPrices` asks it every second for on-screen curve coins and never shows DexScreener's curve price for them, only
+  its % changes re-based with `computeLiveGrowthRates(…, refPrice)`; a coin read on-chain in the last 2 min, or that the checker found
+  `exact` (`noteExactCurve`), stays a curve when one answer had to come from DexScreener (a coin never read on-chain is asked again in 20 s,
+  a pool coin or finished curve, `curveDone`, in 5 min), and the checker's exact price beats any newer non-curve tick (`exactWins`); `liqExact` rows set liquidity even when 0), `/api/quote?mint=` (coin pages:
   `useLiveCandleStream` polls it every 3 s (4 s on phones); a curve's exact price mutes DexScreener's price ticks for 10 s; "✓ On-chain price" /
   "✓ Verified" chip next to the price). Status `/api/price-bot` (`?mint=` for one coin's quote and sources), card on `/admin`.
   `PriceVerifiedBadge.js` shows when the table was last checked. `npm run verify:prices [site]` runs a check from the command line.
@@ -132,7 +138,8 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 - Bonding-curve coins (DexScreener `dexId: "pumpfun"`, GeckoTerminal dex `pump-fun`) are reported with $0
   liquidity; tag them `onCurve` so `isGenuine` doesn't hide them (most 1000%+ runners are on the curve). Other launchpads' curves
   (`curveDex.js` `isOtherCurve`: meteora-dbc, bags-fm, raydium-launchlab, letsbonk-fun, boop-fun, moonshot/moonit; DexScreener meteoradbc,
-  launchlab) are curve rows too, with no liquidity figure: GeckoTerminal's "reserve" for them is $0 or counts the unsold coins (≈ market cap).
+  launchlab) are curve rows too, with no liquidity figure: GeckoTerminal's "reserve" for them is $0 or counts the unsold coins (≈ market cap);
+  every list feed blanks it or, where a feed requires real liquidity (`solanaFeeds.js`, solana-gainers/-discovery, moonshot runners), skips the pool.
   `browserDiscovery.js` adds GeckoTerminal trending/new pools fetched by each visitor's browser, then sweeps
   ~175 more GeckoTerminal pool pages (top volume/tx, trending, new, each Solana DEX) in the background.
 - `/api/search` finds any coin on any chain by name, ticker or contract address (DexScreener search and

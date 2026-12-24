@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { getSolUsd } from "../solUsd";
 import { PublicKey } from "@solana/web3.js";
 import { freshTrades, ageFor } from "../tradeStore";
-import { curveQuotes } from "../priceBot";
+import { curveQuotes, robotPrice } from "../priceBot";
 import { peekCurve, noCurve } from "../curveState";
 
 export const dynamic = "force-dynamic";
@@ -39,6 +39,15 @@ export async function POST(request) {
     for (const [m, q] of Object.entries(exact)) {
       prices[m] = { priceUsd: q.priceUsd, mcap: q.mcap, liq: q.liq, h1: null, h24: null, onCurve: true, source: "pump_curve" };
     }
+    // a coin DexScreener just said it has no pool for (another launchpad's new coin): the price robot's own
+    // recent figure (Jupiter / real trades), without asking DexScreener again
+    const fromRobot = (m, q) => {
+      prices[m] = { priceUsd: q.price, ...(q.mcap > 0 ? { mcap: q.mcap } : {}), h1: null, h24: null, source: "robot" };
+    };
+    for (const m of mints) {
+      const q = !prices[m] && robotPrice(m, { knownNone: true });
+      if (q) fromRobot(m, q);
+    }
     const rest = mints.filter((m) => !prices[m]);
 
     // 2. DexScreener for everything else (graduated PumpSwap / Raydium / Meteora pools)
@@ -71,6 +80,8 @@ export async function POST(request) {
             imageUrl: p.info?.imageUrl || "",
             createdAt: p.pairCreatedAt || null,
             source: "dex",
+            // the coin's bonding curve is finished (graduated): it is never asked for its curve again soon
+            ...(peekCurve(mint)?.complete ? { curveDone: true } : {}),
           };
         }
       });
@@ -201,6 +212,12 @@ export async function POST(request) {
           prices[t.mint] = { priceUsd: got[n], mcap: Math.round(got[n] * (t.supply || 1e9)), liq: null, h1: null, h24: null, onCurve: true, source: "pump_trade" };
         }
       });
+    }
+
+    // nothing else answered for a coin: the robot's recent price, if its sources agree or it has only one
+    for (const m of mints) {
+      const q = !prices[m] && robotPrice(m);
+      if (q) fromRobot(m, q);
     }
 
     return NextResponse.json({ prices });

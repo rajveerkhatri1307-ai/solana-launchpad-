@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { isOtherCurve } from "../../curveDex";
 
 export const dynamic = "force-dynamic";
 
@@ -52,6 +53,9 @@ export async function GET() {
     });
 
     res.value.data.forEach((pool) => {
+      // another launchpad's bonding curve (Meteora DBC, LaunchLab, letsbonk…): GeckoTerminal's "reserve" there
+      // is $0 or counts the unsold coins, never money to sell into, so it can't pass a liquidity filter
+      if (isOtherCurve(pool.relationships?.dex?.data?.id)) return;
       const attr = pool.attributes || {};
       const baseId = pool.relationships?.base_token?.data?.id || "";
       const mint = baseId.replace("solana_", "");

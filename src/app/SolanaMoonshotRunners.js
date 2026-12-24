@@ -3,6 +3,7 @@ import { gtJson as gtQueue, GT_PRIORITY } from "./gtBrowser";
 
 import React, { useEffect, useState } from "react";
 import { Rocket, BarChart2, RefreshCw } from "lucide-react";
+import { isOtherCurve } from "./curveDex";
 
 export default function SolanaMoonshotRunners({ onChart }) {
   const [runners, setRunners] = useState([]);
@@ -36,6 +37,8 @@ export default function SolanaMoonshotRunners({ onChart }) {
         });
 
         res.value.data.forEach((pool) => {
+          // another launchpad's bonding curve: GeckoTerminal's "reserve" there isn't money to sell into
+          if (isOtherCurve(pool.relationships?.dex?.data?.id)) return;
           const attr = pool.attributes || {};
           const price = Number(attr.base_token_price_usd || 0);
           const liq = Number(attr.reserve_in_usd || 0);

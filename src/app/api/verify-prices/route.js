@@ -74,6 +74,8 @@ export async function POST(request) {
       high: vals.length ? Math.max(...vals) : null,
       // exact (on-chain curve) | verified (two sources agree) | single | conflict | unverified
       status: q.status,
+      // how old the price's own source data is (ms)
+      ageMs: q.priceAt > 0 ? Date.now() - q.priceAt : null,
       src: q.src,
       sources: q.sources,
       jupH24: q.jupH24,

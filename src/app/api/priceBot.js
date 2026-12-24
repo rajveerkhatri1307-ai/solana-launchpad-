@@ -30,7 +30,7 @@ const PAGE_MS = 60000; // an open coin page (it asks every 4 s)
 const MAX_WATCH = 300;
 const CURVE_TTL = 2500; // live curves on screen are re-read this often
 const JUP_EVERY = 5000; // Jupiter's live price, per coin
-const DEX_EVERY = 40000; // DexScreener's pools (pool choice, liquidity, volume, % changes), per coin
+const DEX_EVERY = 20000; // DexScreener's pools (pool choice, liquidity, volume, % changes), per coin (read 10 coins a call)
 const DEX_EVERY_PAGE = 12000;
 const BUDGET = { jup: 40, dex: 80 }; // calls a minute at most from Hostinger's shared address (other routes use DexScreener too)
 const JUP = "https://lite-api.jup.ag/price/v3";
@@ -402,6 +402,7 @@ function computeQuote(mint) {
       // holds no SOL to pay sellers: the coin can be bought but not sold (the safety check hides it)
       unsellable: curveUnsellable(cv, sol),
       curveAt: cv.at,
+      priceAt: cv.at,
       pool: cv.pda || q.pool,
     });
     q.sources.curve = price;
@@ -409,18 +410,26 @@ function computeQuote(mint) {
     const tr = tradePrice(mint, dex?.pool);
     const trOk = tr && tr.n >= 2 && tr.ageMs < 120000 ? tr : null;
     if (trOk) q.sources.trades = trOk.price;
-    // newest real trades in the coin's own pool (last minute) > Jupiter > DexScreener
-    const pick = (trOk && trOk.ageMs < 60000 && ["trades", trOk.price]) || (jup && ["jup", jup.price]) || (q.sources.dex && ["dex", q.sources.dex]) || (trOk && ["trades", trOk.price]) || null;
+    // when each source's figure was read: two sources only verify each other while both are recent (on a
+    // coin moving fast, a 20-second-old Jupiter price and a minute-old DexScreener one can agree on a
+    // price the market already left)
+    const seenAt = { trades: trOk ? now - trOk.ageMs : 0, jup: jup?.at || 0, dex: dex?.at || 0 };
+    const recent = (k) => now - (seenAt[k] || 0) <= (k === "jup" ? 15000 : k === "dex" ? 45000 : 60000);
+    // a recent source first: newest real trades in the coin's own pool (last minute) > Jupiter > DexScreener;
+    // with none recent, the newest figure
+    const order = [trOk && ["trades", trOk.price], jup && ["jup", jup.price], q.sources.dex && ["dex", q.sources.dex]].filter(Boolean);
+    const pick = order.find(([k]) => recent(k)) || order.sort((x, y) => seenAt[y[0]] - seenAt[x[0]])[0] || null;
     if (pick) {
       [q.src, q.price] = pick;
-      const others = Object.entries(q.sources).filter(([k]) => k !== q.src);
-      const agree = others.filter(([, v]) => near(v, q.price, 0.03)).length;
+      const others = Object.entries(q.sources).filter(([k]) => k !== q.src && recent(k));
+      const agree = recent(q.src) && others.filter(([, v]) => near(v, q.price, 0.03)).length;
       q.status = agree ? "verified" : others.length ? "conflict" : "single";
       // two sources that agree with each other outvote one that doesn't
       if (q.status === "conflict" && others.length >= 2 && near(others[0][1], others[1][1], 0.03)) {
         [q.src, q.price] = others[0];
         q.status = "verified";
       }
+      q.priceAt = seenAt[q.src] || null;
     }
     if (dex?.price > 0 && dex.mcap > 0 && q.price > 0) q.mcap = (dex.mcap / dex.price) * q.price;
     q.liq = dex?.liq ?? null;
@@ -795,6 +804,22 @@ export const verifiedQuote = (mint) => {
   const q = S.quotes.get(mint);
   return q && Date.now() - q.at < 15000 ? q : null;
 };
+
+// The robot's own recent price for a coin that has no pool on DexScreener (often another launchpad's
+// brand-new coin, before DexScreener lists it): its sources were read under 20 s ago and don't disagree.
+// knownNone: only when DexScreener answered "no pool" in the last minute (the per-second route then
+// doesn't ask DexScreener for it again)
+export function robotPrice(mint, { knownNone = false } = {}) {
+  const q = S.quotes.get(mint);
+  const now = Date.now();
+  if (!q || !(q.price > 0) || now - q.at > 15000 || q.status === "conflict" || q.status === "unverified") return null;
+  if (!(q.priceAt > 0) || now - q.priceAt > 20000) return null;
+  if (knownNone) {
+    const dx = S.dex.get(mint);
+    if (!dx?.none || now - dx.at > 60000) return null;
+  }
+  return q;
+}
 
 export function startPriceBot() {
   if (S.timer) return;

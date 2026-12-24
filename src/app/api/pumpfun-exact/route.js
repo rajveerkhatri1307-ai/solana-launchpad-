@@ -119,7 +119,9 @@ async function freshList() {
       const baseId = pool.relationships?.base_token?.data?.id || "";
       const mint = baseId.replace("solana_", "");
       const price = Number(attr.base_token_price_usd || 0);
-      const liq = Number(attr.reserve_in_usd || 0);
+      // another launchpad's bonding curve: GeckoTerminal's "reserve" there is $0 or the unsold coins, no liquidity
+      const otherCurve = isOtherCurve(pool.relationships?.dex?.data?.id);
+      const liq = otherCurve ? 0 : Number(attr.reserve_in_usd || 0);
       const vol = Number(attr.volume_usd?.h24 || 0);
       const h24 = Number(attr.price_change_percentage?.h24 || 0);
       const mcap = Number(attr.market_cap_usd || attr.fdv_usd || 0);
@@ -135,7 +137,7 @@ async function freshList() {
           pairAddress: attr.address || existing?.pairAddress || mint,
           createdAt: attr.pool_created_at || existing?.createdAt || null,
           isPumpMarket: mint.endsWith("pump"),
-          onCurve: false,
+          onCurve: otherCurve,
           baseToken: {
             address: mint,
             name: (meta?.name || existing?.baseToken?.name || sym).slice(0, 28),

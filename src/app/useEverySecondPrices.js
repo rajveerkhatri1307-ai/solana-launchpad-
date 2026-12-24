@@ -14,6 +14,13 @@ const BASELINE_1H_CACHE = new Map();
 const CURVES = new Map(); // mint -> last on-chain answer (ms)
 const NOT_CURVE = new Map(); // mint -> until when it isn't asked again (it trades in a pool)
 const isCurve = (m) => Date.now() - (CURVES.get(m) || 0) < 120000;
+// the price checker found the coin still on its bonding curve (the robot's exact on-chain price): from now
+// on it is asked for its curve every second and DexScreener's (often minutes old) copy of the curve isn't used
+export function noteExactCurve(m) {
+  if (!m) return;
+  CURVES.set(m, Date.now());
+  NOT_CURVE.delete(m);
+}
 // Each coin's main pool as seen in DexScreener's full list of its pools (latest/dex), kept 10 min, and when
 // each coin was last asked that way
 const MAIN_POOL = new Map();
@@ -266,9 +273,19 @@ export function useEverySecondPrices(visibleCoins = [], onPriceUpdates) {
             curveCheckMints.slice(0, 30).forEach((m) => {
               const src = map[m]?.source;
               if (src === "pump_curve") return;
-              CURVES.delete(m);
-              // a coin trading in a pool (or with no answer) isn't asked every second
-              NOT_CURVE.set(m, Date.now() + (src === "dex" ? 300000 : 20000));
+              // priced by the server's robot (no pool on DexScreener yet): asked again in a few seconds
+              if (src === "robot") {
+                NOT_CURVE.set(m, Date.now() + 4000);
+                return;
+              }
+              // a coin trading in a pool isn't asked every second (5 min). A coin still on its curve whose
+              // on-chain price wasn't ready this time (DexScreener answered for it) stays a curve if it was read
+              // on-chain in the last 2 min (its row keeps that exact price), else it is asked again in 20 s
+              const pool = src === "dex" && (map[m]?.curveDone || !curveCandidates.has(m));
+              if (pool || !isCurve(m)) {
+                CURVES.delete(m);
+                NOT_CURVE.set(m, Date.now() + (pool ? 300000 : 20000));
+              }
             });
             Object.entries(map).forEach(([mint, info]) => {
               if (!(info && info.priceUsd > 0)) return;
@@ -295,7 +312,8 @@ export function useEverySecondPrices(visibleCoins = [], onPriceUpdates) {
                 updates[mint] = u;
                 return;
               }
-              if (!updates[mint]) {
+              // a coin read on-chain lately keeps its exact curve price, not DexScreener's copy of the curve
+              if (!updates[mint] && !isCurve(mint)) {
                 const growth = computeLiveGrowthRates(mint, info.priceUsd, info.h24, info.h1, info.source === "dex");
                 updates[mint] = {
                   ...info,

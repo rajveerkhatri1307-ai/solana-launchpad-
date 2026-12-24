@@ -41,7 +41,13 @@ export function withLiveQuote(c) {
     ...c,
     priceUsd: q.priceUsd,
     priceChange: { ...c.priceChange, h1: q.h1 ?? c.priceChange?.h1 ?? null, h24: q.h24 ?? c.priceChange?.h24 ?? null },
-    marketCap: q.mcap > 0 ? q.mcap : c.marketCap,
+    // a quote with no market cap of its own: the coin's market cap moves with the price (same supply)
+    marketCap:
+      q.mcap > 0
+        ? q.mcap
+        : Number(c.marketCap) > 0 && Number(c.priceUsd) > 0 && q.priceUsd > 0
+          ? Number(c.marketCap) * (q.priceUsd / Number(c.priceUsd))
+          : c.marketCap,
     liquidity: q.liq ? { usd: q.liq } : c.liquidity,
     volume: q.vol != null ? { h24: Number(q.vol) } : c.volume,
   };

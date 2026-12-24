@@ -400,7 +400,14 @@ export default function MarketTerminal({
           liquidity: solTick.liqExact ? { usd: Number(solTick.liq) || 0 } : solTick.liq ? { usd: solTick.liq } : c.liquidity,
           volume: solTick.vol != null ? { h24: Number(solTick.vol) } : c.volume,
           onCurve: solTick.onCurve ?? c.onCurve,
-          marketCap: solTick.mcap > 0 ? solTick.mcap : c.marketCap,
+          // a tick with no market cap of its own (priced by the robot or a trade): the row's market cap moves
+          // with the price (same supply), never left at the list's figure for an older price
+          marketCap:
+            solTick.mcap > 0
+              ? solTick.mcap
+              : Number(c.marketCap) > 0 && Number(c.priceUsd) > 0
+                ? Number(c.marketCap) * (solTick.priceUsd / Number(c.priceUsd))
+                : c.marketCap,
         };
         MERGED_ROWS.set(addr, { src: c, sig, out: merged });
         return merged;

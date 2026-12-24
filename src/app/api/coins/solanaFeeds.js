@@ -1,3 +1,4 @@
+import { isOtherCurve } from "../../curveDex";
 export async function fetchSolanaFirehose(pageNum = 1) {
   const map = new Map();
   const gtOrigin = "https://" + ["api", "geckoterminal", "com"].join(".");
@@ -90,6 +91,9 @@ export async function fetchSolanaFirehose(pageNum = 1) {
     (res.value.included || []).forEach((x) => { if (x.type === "token") metaMap.set(x.id, x.attributes || {}); });
 
     res.value.data.forEach((pool) => {
+      // another launchpad's bonding curve (Meteora DBC, LaunchLab, letsbonk…): GeckoTerminal's "reserve" there
+      // is $0 or counts the unsold coins, never money to sell into, so it can't pass a liquidity filter
+      if (isOtherCurve(pool.relationships?.dex?.data?.id)) return;
       const attr = pool.attributes || {};
       const price = Number(attr.base_token_price_usd || 0);
       const vol = Number(attr.volume_usd?.h24 || 0);

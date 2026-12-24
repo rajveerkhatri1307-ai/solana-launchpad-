@@ -1,5 +1,6 @@
 import { observePrices } from "../priceObs";
 import { NextResponse } from "next/server";
+import { isOtherCurve } from "../../curveDex";
 
 export const revalidate = 20;
 
@@ -36,6 +37,9 @@ export async function GET() {
     });
 
     res.value.data.forEach((pool) => {
+      // another launchpad's bonding curve (Meteora DBC, LaunchLab, letsbonk…): GeckoTerminal's "reserve" there
+      // is $0 or counts the unsold coins, never money to sell into, so it can't pass a liquidity filter
+      if (isOtherCurve(pool.relationships?.dex?.data?.id)) return;
       const attr = pool.attributes || {};
       const price = Number(attr.base_token_price_usd || 0);
       const liq = Number(attr.reserve_in_usd || 0);

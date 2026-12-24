@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { isOnScreen } from "./browserSparklines";
-import { computeLiveGrowthRates, setCheckedBaselines } from "./useEverySecondPrices";
+import { noteExactCurve, computeLiveGrowthRates, setCheckedBaselines } from "./useEverySecondPrices";
 import { curveSeenAt } from "./useSolanaLiveTape";
 
 // Keeps the coin table honest: every few seconds the price, market cap, liquidity and 24h gain of the
@@ -37,13 +37,13 @@ export function verifiedPoolFor(mint) {
 
 // True while DexScreener's price is still where the verifier found it behind the real trades
 // (within 1%: its two views of the pool round differently); once it moves, it is used again
-// Also true for 15 s after two sources agreed on a price more than 3% away (DexScreener's views of
-// one pool can briefly disagree); the verifier checks again within 8 s
+// Also true until 12 s after the data behind a verified price was read, when DexScreener's price is more
+// than 3% away (its views of one pool can briefly disagree); the verifier checks again within 8 s
 export function isStaleDexPrice(mint, price) {
   const s = STALE_DEX.get(mint);
   if (s && Date.now() - s.t < 60000 && Math.abs(Number(price) / s.price - 1) < 0.01 && Math.abs(Number(price) / s.verified - 1) > 0.015) return true;
   const c = CONFIRMED.get(mint);
-  return !!c && Date.now() - c.t < 15000 && Math.abs(Number(price) / c.price - 1) > 0.03;
+  return !!c && Date.now() - c.t < 12000 && Math.abs(Number(price) / c.price - 1) > 0.03;
 }
 
 export function useVerifyStatus() {
@@ -107,12 +107,15 @@ export function usePriceVerifier(rows, onFix) {
         for (const [mint, v] of Object.entries(results)) {
           if (!(v?.price > 0)) continue;
           const sure = v.status === "verified" || v.status === "exact";
+          if (v.status === "exact") noteExactCurve(mint);
           if (v.status === "verified") verified += 1;
           if (v.status === "exact") exact += 1;
           // the coin's main pool (the robot's pick: most trades in the last hour) is remembered 10 min, so the
           // per-second feed never fills a row from a minor pool DexScreener happened to answer with
           if (v.pool) VERIFIED_POOL.set(mint, { pool: v.pool, t: Date.now() });
-          if (sure) CONFIRMED.set(mint, { price: Number(v.price), t: Date.now() });
+          // the robot's price holds a row against a DexScreener tick more than 3% away only while that price is
+          // itself recent (its sources read under 10 s ago): a stale "verified" price must never pin a fast mover
+          if (sure && v.ageMs != null && v.ageMs <= 10000) CONFIRMED.set(mint, { price: Number(v.price), t: Date.now() - v.ageMs });
           else CONFIRMED.delete(mint);
           if (sure && v.dexPrice > 0 && v.dexPrice !== v.price) STALE_DEX.set(mint, { price: Number(v.dexPrice), verified: Number(v.price), t: Date.now() });
           else STALE_DEX.delete(mint);
@@ -147,8 +150,11 @@ export function usePriceVerifier(rows, onFix) {
           const volFix = sure && v.vol > 0 && (!(now.vol > 0) || now.vol < v.vol * VOL_FLOOR);
           // The row got a newer live price while the check ran, or its bonding curve reported its
           // exact on-chain price since: that is fresher than the check, so the price stays (unless far off)
-          const moved = now.price > 0 && sent.get(mint) > 0 && now.price !== sent.get(mint);
           const curveLive = curveSeenAt(mint) >= sentAt - 15000;
+          // a bonding curve's exact on-chain price (read in the last 15 s) beats a newer tick from anywhere but
+          // the curve itself (DexScreener's copy of a curve can be minutes behind)
+          const exactWins = v.status === "exact" && !curveLive && (v.ageMs == null || v.ageMs <= 15000);
+          const moved = !exactWins && now.price > 0 && sent.get(mint) > 0 && now.price !== sent.get(mint);
           const farOff = now.price > 0 && Math.abs(now.price / v.price - 1) > 0.3;
           if ((moved || curveLive) && !farOff) {
             // a live curve's market cap and liquidity come on-chain every second: only pool rows get them here
@@ -171,6 +177,12 @@ export function usePriceVerifier(rows, onFix) {
           }
           // One source alone only corrects a row that is clearly stuck (over 10% away)
           if (v.status === "single" && now.price > 0 && Math.abs(now.price / v.price - 1) <= 0.1) {
+            pcOnly();
+            continue;
+          }
+          // a price that isn't confirmed by a second source and is over 20 s old never replaces the row's own
+          // (on a fast mover the row's newer tick is closer to the market)
+          if (!sure && now.price > 0 && v.ageMs != null && v.ageMs > 20000) {
             pcOnly();
             continue;
           }
