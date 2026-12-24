@@ -41,6 +41,13 @@ export function MarketScan({ coins, onPick, busy }) {
   const [rows, setRows] = useState(scanCache?.rows || null);
   const [loading, setLoading] = useState(false);
   const [sort, setSort] = useState("score");
+  const [tmScan, setTmScan] = useState(null); // Token Metrics' trader grade per coin, when the site has a key
+  useEffect(() => {
+    fetch("/api/token-metrics?scan=1", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((j) => j?.enabled && j.coins && Object.keys(j.coins).length && setTmScan(j.coins))
+      .catch(() => {});
+  }, []);
 
   const scan = async (force = false) => {
     if (!force && scanCache && Date.now() - scanCache.at < 10 * 60_000) return setRows(scanCache.rows);
@@ -107,6 +114,11 @@ export function MarketScan({ coins, onPick, busy }) {
                   </th>
                 ))}
                 <th className="py-1.5 px-2 text-right">From 1y high</th>
+                {tmScan && (
+                  <th className="py-1.5 px-2 text-right" title="Token Metrics' AI Trader Grade (0-100) and their AI signal">
+                    TM grade
+                  </th>
+                )}
                 <th className="py-1.5 px-2" />
               </tr>
             </thead>
@@ -125,6 +137,12 @@ export function MarketScan({ coins, onPick, busy }) {
                   <td className={`py-1.5 px-2 text-right font-mono ${r.rsi >= 70 ? "text-red-300" : r.rsi <= 30 ? "text-emerald-300" : "text-white/85"}`}>{r.rsi != null ? r.rsi.toFixed(0) : "—"}</td>
                   <td className={`py-1.5 px-2 text-right font-black ${tone(r.dist200)}`}>{pct(r.dist200)}</td>
                   <td className="py-1.5 px-2 text-right text-red-300/90">{pct(r.fromHi)}</td>
+                  {tmScan && (
+                    <td className="py-1.5 px-2 text-right font-mono text-sky-200">
+                      {tmScan[r.sym]?.trader != null ? tmScan[r.sym].trader.toFixed(0) : "—"}
+                      {tmScan[r.sym]?.signal === 1 ? <span className="text-emerald-400"> ▲</span> : tmScan[r.sym]?.signal === -1 ? <span className="text-red-400"> ▼</span> : null}
+                    </td>
+                  )}
                   <td className="py-1.5 px-2 text-right">
                     <button type="button" disabled={busy} onClick={() => onPick(r.sym)} className="px-2 py-1 rounded-md bg-emerald-500 text-black text-[10.5px] font-black disabled:opacity-50">
                       Deep analysis
@@ -136,7 +154,7 @@ export function MarketScan({ coins, onPick, busy }) {
           </table>
         </div>
       )}
-      <p className="text-[10px] text-emerald-200/40">Trend = the auto read (EMAs, RSI, MACD, momentum, volume) on the daily candles (60%) and 4-hour candles (40%). Computed from Binance&apos;s real candles; past behaviour, not a forecast.</p>
+      <p className="text-[10px] text-emerald-200/40">Trend = the auto read (EMAs, RSI, MACD, momentum, volume) on the daily candles (60%) and 4-hour candles (40%). Computed from Binance&apos;s real candles; past behaviour, not a forecast.{tmScan ? " TM grade = Token Metrics' own AI Trader Grade (0-100) with their AI signal (▲ bullish, ▼ bearish), shown as theirs." : ""}</p>
     </section>
   );
 }

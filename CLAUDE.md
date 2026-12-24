@@ -169,6 +169,12 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   shown as tappable question chips (`splitFollow`), never as text.
   `AnalystExtras.js`: Market scan (the 20 `COINS`, Binance 1d + 4h candles: trend score 60/40 from `technicalRead`, RSI, vs 200D, 7/30-day move, from 1-year high; cached 10 min; Deep analysis runs `run`) and Your past analyses
   (`pr_ai_hist_v1`, 30 kept, one per coin per hour: price, bias, zones, stop at the time, and the real move since from Binance prices).
+  Token Metrics (off until Hostinger env `TOKEN_METRICS_API_KEY`; server only, never in the browser): `/api/token-metrics?sym=` / `?scan=1` reads their
+  `trader-grades` and `trading-signals` (one call for the 20 majors, another coin alone; 30 days, cached 12 h), `investor-grades` and `ai-reports`
+  (per coin, 12 h / 24 h; an endpoint the plan refuses is skipped 24 h), key sent as `api_key` + `x-api-key`, fields read loosely (`pick`), a monthly
+  call budget (`TOKEN_METRICS_MONTHLY_CALLS`, default 450; free Basic plan ≈ 500/month) and a temp-file cache. `TokenMetricsCard.js` shows their grades,
+  signal and reports credited to Token Metrics (plain text, no link), the Market scan gets a "TM grade" column, and `tmBrief` adds a "Third-party view"
+  block to the AI's brief: the report says whether they agree with our read but never folds their grades into our score.
 
 ## Trade (top menu, section "trade")
 

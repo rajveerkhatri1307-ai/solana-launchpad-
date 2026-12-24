@@ -12,6 +12,7 @@ import { collect, analyse, brief, usd, monthName } from "./aiAnalyst";
 import { formatExactPrice } from "./chartHelpers";
 import { binanceJson } from "./binance";
 import { MarketScan, PastAnalyses, saveAnalysis } from "./AnalystExtras";
+import TokenMetricsCard, { loadTokenMetrics, tmBrief } from "./TokenMetricsCard";
 
 const COINS = [
   ["BTC", "Bitcoin"],
@@ -314,12 +315,14 @@ export default function HubAnalyst() {
       const status = info?.symbols?.[0]?.status;
       if (ok?.price && status && status !== "TRADING") throw new Error(`Binance isn't trading ${sym}/USDT right now (status: ${status}), so its candles are out of date. Try another coin.`);
       if (!ok?.price) throw new Error(`${sym} isn't traded against USDT on Binance, so there's no deep history to analyse. Try BTC, ETH, SOL or another major coin.`);
+      const tmP = loadTokenMetrics(sym); // Token Metrics' view, read alongside Binance (null when not set up)
       const data = await collect(pair, step);
       step("compute", "Working out levels, past setups and order flow…");
       const a = analyse(data);
       const name = NAME[sym] || sym;
       step("compute", `Checked ${num(a.analogs?.count || 0)} similar past setups, ${a.buyZones.length + a.sellZones.length} price zones`, true);
-      const report = { sym, name, a, ai: "", aiState: "loading", provider: "", news: null, chat: [], at: Date.now() };
+      const tm = await tmP;
+      const report = { sym, name, a, tm, ai: "", aiState: "loading", provider: "", news: null, chat: [], at: Date.now() };
       setRep(report);
       saveAnalysis(a, NAME[sym.replace(/USDT$/, "")]);
       setBusy(false);
@@ -341,7 +344,7 @@ export default function HubAnalyst() {
         {
           messages: [{ role: "user", text: `Write the full AI Analyst report for ${report.name} (${report.sym}).` }],
           context: { section: "hub", focus: `${report.name} (${report.sym}) in the Pro Hub AI Analyst` },
-          analysis: brief(report.a, report.name, fmt),
+          analysis: brief(report.a, report.name, fmt) + tmBrief(report.tm),
           analysisCoin: report.name,
         },
         ctrl.signal,
@@ -397,7 +400,7 @@ export default function HubAnalyst() {
         {
           messages: history,
           context: { section: "hub", focus: `${rep.name} (${rep.sym}) in the Pro Hub AI Analyst` },
-          analysis: brief(rep.a, rep.name, fmt),
+          analysis: brief(rep.a, rep.name, fmt) + tmBrief(rep.tm),
           analysisCoin: rep.name,
           analysisFollowUp: true,
           analysisNews: (rep.news || []).slice(0, 8),
@@ -600,6 +603,8 @@ export default function HubAnalyst() {
               </p>
             </Card>
           )}
+
+          <TokenMetricsCard tm={rep.tm} />
 
           {/* Chart + plan */}
           <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_380px] gap-3">
