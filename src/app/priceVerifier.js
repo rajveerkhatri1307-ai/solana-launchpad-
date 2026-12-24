@@ -16,6 +16,7 @@ const PRICE_FIX_PCT = 1.5; // a shown price this far from the verified one is co
 const EXACT_FIX_PCT = 1; // ... from a bonding curve's exact on-chain price
 const LIQ_FIX_PCT = 10; // a shown liquidity this far from the verified one is corrected
 const MCAP_FIX_PCT = 3;
+const VOL_FLOOR = 0.75; // a shown 24h volume under 3/4 of the main pool's own is corrected
 const VERIFIED_POOL = new Map(); // mint -> { pool, t }: the pool the verifier confirmed
 const STALE_DEX = new Map(); // mint -> { price, t }: a DexScreener price real trades showed was behind
 const CONFIRMED = new Map(); // mint -> { price, t }: a price two sources agreed on
@@ -64,6 +65,7 @@ const shownOf = (c) => ({
   h1: c?.priceChange?.h1 ?? null,
   mcap: Number(c?.marketCap || 0) || null,
   liq: c?.liquidity?.usd != null && Number.isFinite(Number(c.liquidity.usd)) ? Number(c.liquidity.usd) : null,
+  vol: c?.volume?.h24 != null && Number.isFinite(Number(c.volume.h24)) ? Number(c.volume.h24) : null,
 });
 
 // rows: the rows exactly as the table shows them; onFix(updates) applies corrections
@@ -127,13 +129,36 @@ export function usePriceVerifier(rows, onFix) {
             updates[mint] = { priceUsd: now.price, h24: pcAt.h24, h1: pcAt.h1 };
             fixed += 1;
           };
+          // Market cap (at the row's own price), liquidity and 24h volume don't change in a second, so they
+          // are checked whatever the price did meanwhile: a row built from a minor pool keeps that pool's
+          // figures while its price looks right (the busiest coins tick every second and were never fixed)
+          const mcapAt = (pr) => (v.mcap > 0 && pr > 0 ? v.mcap * (pr / v.price) : null);
+          const mcapWrong = (want) => sure && want > 0 && (!(now.mcap > 0) || Math.abs((now.mcap / want - 1) * 100) > MCAP_FIX_PCT);
+          const liqFix =
+            sure &&
+            v.liq != null &&
+            (v.liq > 0
+              ? !(now.liq > 0) || Math.abs((now.liq / v.liq - 1) * 100) > LIQ_FIX_PCT
+              : v.status === "exact" && now.liq > 0); // a curve holding no real SOL has no liquidity
+          // the robot's volume is the main pool's: a coin trades at least that much, so a row under 3/4 of it
+          // carries a minor pool's figure (a higher one can be the total over all its pools, which stays)
+          const volFix = sure && v.vol > 0 && (!(now.vol > 0) || now.vol < v.vol * VOL_FLOOR);
           // The row got a newer live price while the check ran, or its bonding curve reported its
-          // exact on-chain price since: that is fresher than the check, so it stays (unless far off)
+          // exact on-chain price since: that is fresher than the check, so the price stays (unless far off)
           const moved = now.price > 0 && sent.get(mint) > 0 && now.price !== sent.get(mint);
           const curveLive = curveSeenAt(mint) >= sentAt - 15000;
           const farOff = now.price > 0 && Math.abs(now.price / v.price - 1) > 0.3;
           if ((moved || curveLive) && !farOff) {
-            pcOnly();
+            // a live curve's market cap and liquidity come on-chain every second: only pool rows get them here
+            const wantNow = mcapAt(now.price);
+            const side = {
+              ...(!curveLive && mcapWrong(wantNow) ? { mcap: wantNow } : {}),
+              ...(!curveLive && liqFix ? { liq: v.liq, liqExact: true } : {}),
+              ...(volFix ? { vol: v.vol } : {}),
+            };
+            if (!pcFix && !Object.keys(side).length) continue;
+            updates[mint] = { priceUsd: now.price, ...(pcFix ? { h24: pcAt.h24, h1: pcAt.h1 } : {}), ...side };
+            fixed += 1;
             continue;
           }
           // Sources that disagree with each other still correct a shown price outside all of them
@@ -151,24 +176,18 @@ export function usePriceVerifier(rows, onFix) {
           // A bonding curve's price is exact (read on-chain); a pool coin's comes from real trades, which
           // fill a little around the spot price; a curve coin with no on-chain answer gets 4%
           const priceFix = priceOff > (v.status === "exact" ? EXACT_FIX_PCT : v.onCurve ? 4 : PRICE_FIX_PCT);
-          // Market cap and liquidity are checked on their own (a row's price can be right while the
-          // list it came from carried another source's liquidity)
-          const scale = now.price > 0 && !priceFix ? now.price / v.price : 1;
-          const wantMcap = v.mcap > 0 ? v.mcap * scale : null;
-          const mcapFix = sure && wantMcap > 0 && (!(now.mcap > 0) || Math.abs((now.mcap / wantMcap - 1) * 100) > MCAP_FIX_PCT);
-          const liqFix =
-            sure &&
-            v.liq != null &&
-            (v.liq > 0
-              ? !(now.liq > 0) || Math.abs((now.liq / v.liq - 1) * 100) > LIQ_FIX_PCT
-              : v.status === "exact" && now.liq > 0); // a curve holding no real SOL has no liquidity
-          if (!priceFix && !pcFix && !mcapFix && !liqFix) continue;
+          // Market cap, liquidity and volume are checked on their own (a row's price can be right while the
+          // list it came from carried another pool's figures)
+          const wantMcap = mcapAt(now.price > 0 && !priceFix ? now.price : v.price);
+          const mcapFix = mcapWrong(wantMcap);
+          if (!priceFix && !pcFix && !mcapFix && !liqFix && !volFix) continue;
           if (!priceFix) {
             updates[mint] = {
               priceUsd: now.price,
               ...(pcFix ? { h24: pcAt.h24, h1: pcAt.h1 } : {}),
               ...(mcapFix ? { mcap: wantMcap } : {}),
               ...(liqFix ? { liq: v.liq, liqExact: true } : {}),
+              ...(volFix ? { vol: v.vol } : {}),
               ...(v.onCurve != null ? { onCurve: v.onCurve } : {}),
             };
             fixed += 1;

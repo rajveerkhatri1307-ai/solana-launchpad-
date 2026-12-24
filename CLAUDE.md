@@ -78,8 +78,9 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   reads 60 "live" (on-screen prices) + 30 "list" (coin lists, safety) with in-flight reads shared; over budget, cached states serve (live up
   to 15 s, list 60 s); an `exact` quote needs a read under 15 s old. Disagreements are logged once per 10 min per coin. Answers:
   `/api/verify-prices` (the table's checker: `priceVerifier.js`, every 8 s, 15 s on phones, corrects price >1.5% off (1% off an exact curve
-  price, 4% for a curve with no on-chain answer), market cap >3% and liquidity >10% off on their own, never a row that got newer live data or an
-  on-chain curve price (`curveSeenAt`) while the check ran), `/api/pumpfun-onchain` (the per-second feed: live curves on-chain first, DexScreener
+  price, 4% for a curve with no on-chain answer), market cap >3% and liquidity >10% off on their own, and a 24h volume under 3/4 of the main
+  pool's own (a higher figure can be a total over all pools); never the price of a row that got newer live data or an on-chain curve price
+  (`curveSeenAt`) while the check ran, but such a row's market cap (at its own price), liquidity and volume are still corrected (not a live curve's)), `/api/pumpfun-onchain` (the per-second feed: live curves on-chain first, DexScreener
   for the rest; `useEverySecondPrices` asks it every second for on-screen curve coins and never shows DexScreener's curve price for them, only
   its % changes re-based with `computeLiveGrowthRates(…, refPrice)`; `liqExact` rows set liquidity even when 0), `/api/quote?mint=` (coin pages:
   `useLiveCandleStream` polls it every 3 s (4 s on phones); a curve's exact price mutes DexScreener's price ticks for 10 s; "✓ On-chain price" /
