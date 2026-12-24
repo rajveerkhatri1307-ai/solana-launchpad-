@@ -192,6 +192,14 @@ function dexFigures(list, mint) {
   const mine = list.filter((x) => x?.baseToken?.address === mint && x.pairCreatedAt);
   const first = mine.length ? Math.min(...mine.map((x) => Number(x.pairCreatedAt))) : null;
   const opened = Number(p.pairCreatedAt || 0);
+  // The coin's pump.fun curve when the coin trades elsewhere now (it graduated): DexScreener keeps that pair's
+  // last price (where the curve ended) and its change since the curve's first trade, i.e. the coin's launch
+  // (the pair at the curve account read on-chain, else the oldest pump.fun pair: other pairs can carry that label)
+  const pda = peekCurve(mint)?.pda;
+  const cp = mine
+    .filter((x) => x.dexId === "pumpfun" && x.pairAddress !== p.pairAddress && num(x.priceUsd) > 0)
+    .sort((a, b) => (b.pairAddress === pda) - (a.pairAddress === pda) || Number(a.pairCreatedAt) - Number(b.pairCreatedAt))[0];
+  const pools = mine.filter((x) => x.dexId !== "pumpfun").map((x) => Number(x.pairCreatedAt)).filter((t) => t > 0);
   return {
     at,
     n: list.filter((x) => x?.baseToken?.address === mint).length, // the coin's own pools (batch reads check it)
@@ -208,6 +216,10 @@ function dexFigures(list, mint) {
     onCurve: p.dexId === "pumpfun",
     opened: opened || null,
     first,
+    // grad: when the coin's first other pool opened (its graduation)
+    curve: cp
+      ? { price: num(cp.priceUsd), h24: num(cp.priceChange?.h24), opened: Number(cp.pairCreatedAt) || 0, grad: pools.length ? Math.min(...pools) : 0 }
+      : null,
   };
 }
 
@@ -482,7 +494,9 @@ function bornOf(mint, dex, jup) {
 function historyBase(mint, now, born, young) {
   const H = S.hist.get(mint);
   if (young) {
-    if (H?.launch?.px > 0) return { kind: "launch", px: H.launch.px };
+    // sure: read from pump.fun's own trades while they held the coin's whole life (its very first trade);
+    // GeckoTerminal can list a new pool a minute late, after the first trades
+    if (H?.launch?.px > 0) return { kind: "launch", px: H.launch.px, sure: H.launch.from === "pump.fun trades" };
     const c = born > 0 ? tradeCoin(mint) : null;
     if (c && hasWholeLife(c, born)) {
       const t = c.trades.find((x) => x.price > 0);
@@ -491,7 +505,7 @@ function historyBase(mint, now, born, young) {
         h.launch = { px: t.price, t: t.ms, at: now, from: "pump.fun trades" };
         S.hist.set(mint, h);
         saveLaunches();
-        return { kind: "launch", px: t.price };
+        return { kind: "launch", px: t.price, sure: true };
       }
     }
     return null;
@@ -509,11 +523,11 @@ function historyBase(mint, now, born, young) {
 
 // % changes, each with the reference price it is measured from (where the price was 24h / 1h ago).
 // Every source's reference is its own price and change: DexScreener's main pool and Jupiter (24h).
-//   verified: two sources agree (within 3%), or one matches the coin's real price history
-//   history:  both sources miss the real price 24h ago: the real one (GeckoTerminal candles) is used
-//   single:   one source, nothing to check it against yet
-//   conflict: the sources disagree and the real history isn't known yet (the robot looks it up)
-//   wrong:    a coin younger than the window whose sources both miss its real first trade: no figure
+//   verified: two sources agree (within 3%), or one matches the coin's real price history / launch price
+//   history:  the sources miss the real reference: the real price 24h ago (GeckoTerminal candles), or for a
+//             coin under a day old its launch price (its pump.fun curve's record, or pump.fun's own first trade)
+//   single:   one source, nothing to check it against yet, or one fixed source while they disagree (pcDisputed)
+//   wrong:    (1h only) a coin under an hour old whose sources miss its first trade (GeckoTerminal's read): none
 function pctChanges(mint, price, dex, jup, now) {
   const born = bornOf(mint, dex, jup);
   const opened = dex?.opened || 0;
@@ -554,6 +568,24 @@ function pctChanges(mint, price, dex, jup, now) {
     S.refs.set(mint, R);
     if (S.refs.size > 4000) S.refs.delete(S.refs.keys().next().value);
   }
+  const cvNow = peekCurve(mint);
+  const onCurveNow = Boolean((cvNow && !cvNow.complete) || dex?.onCurve);
+  // A young pump.fun coin that left its curve: its launch price from DexScreener's record of that curve
+  // (checked against pump.fun's own first trade: 0.05% apart). After a real curve life (its first pool opened
+  // over 3 min after the curve) = the curve's first trade: its last price / (1 + its change since then); a curve
+  // bought out at launch = the curve's last price, where its pool opened (nobody could trade before). Jupiter
+  // and the pool can start counting minutes later (JESUS: +1,216% and +176% where the coin rose +3,830%).
+  let bc = null;
+  const cr = young && !onCurveNow ? dex?.curve : null;
+  if (cr && cr.price > 0 && cr.opened > 0 && born > 0 && Math.abs(cr.opened - born) < 120000 && now - cr.opened < DAY) {
+    if (cr.grad > 0 && cr.grad - cr.opened <= 180000) bc = cr.price;
+    else if (cr.grad > 0 && cr.h24 != null && cr.h24 > -100) bc = cr.price / (1 + cr.h24 / 100);
+  }
+  // a launch price never moves: kept through the coin's first day (a read that missed the curve pair, e.g. a
+  // full batch answer, doesn't take it away)
+  if (bc) R.cur = { b: bc, at: now };
+  else if (R.cur && young && !onCurveNow) bc = R.cur.b;
+  if (bc) S.refs.set(mint, R);
   const c = [];
   if (bd) c.push(["dex", bd]);
   if (bj) c.push(["jup", bj]);
@@ -561,18 +593,23 @@ function pctChanges(mint, price, dex, jup, now) {
   // for the same kind of coin: a young coin off its bonding curve, Jupiter's coin-level figure (its main pool
   // can have opened after the coin's first trades); any other coin, its main pool's own (DexScreener; for a
   // coin on its curve that is the curve itself, which opened with the coin)
-  const cvNow = peekCurve(mint);
-  const onCurveNow = Boolean((cvNow && !cvNow.complete) || dex?.onCurve);
   const pick = () => (young && !onCurveNow ? c.find((x) => x[0] === "jup") : c.find((x) => x[0] === "dex")) || c[0];
   let r24 = ["none", null, null];
   let disputed = false;
-  if (c.length === 2 && near(c[0][1], c[1][1], 0.03)) r24 = ["verified", c[0][1], "dex+jup"];
+  // the coin's launch price: from its curve's record, else a sure first-trade read
+  const launchPx = bc || (ref?.kind === "launch" && ref.sure ? ref.px : null);
+  if (bc) {
+    // a source measuring from the same first trade confirms it; else the launch price itself is the reference
+    const m = c.map(([k, b]) => [k, Math.abs(b / bc - 1)]).filter((x) => x[1] <= 0.12).sort((a, b) => a[1] - b[1])[0];
+    r24 = m ? ["verified", bc, `${m[0]}+curve`] : ["history", bc, "first trade (its curve)"];
+  } else if (c.length === 2 && near(c[0][1], c[1][1], 0.03)) r24 = ["verified", c[0][1], "dex+jup"];
   else if (ref) {
     // a first trade is a looser reference (sources start from slightly different first prices)
     const tol = ref.kind === "launch" ? 0.12 : 0.1;
     const m = c.map(([k, b]) => [k, b, Math.abs(b / ref.px - 1)]).filter((x) => x[2] <= tol).sort((a, b) => a[2] - b[2])[0];
     if (m) r24 = ["verified", m[1], `${m[0]}+history`];
-    else if (ref.kind === "24h" || !c.length) r24 = ["history", ref.px, "history"];
+    // the real price 24h ago, or a first trade read from pump.fun's own trades: that is the reference
+    else if (ref.kind === "24h" || !c.length || ref.sure) r24 = ["history", ref.px, ref.kind === "24h" ? "history" : "first trade"];
     else {
       // a young coin whose sources all miss the first trade GeckoTerminal recorded (it can list a new pool a
       // minute late, after the first trades): the source's own figure for that kind of coin stays
@@ -595,12 +632,18 @@ function pctChanges(mint, price, dex, jup, now) {
 
   // 1h: DexScreener's main pool (Jupiter's price API gives no 1h change)
   const b1 = late(HOUR) ? null : baseOf(dex?.price, dex?.h1);
+  const under1h = born > 0 && now - born < HOUR + 120000;
   if (b1) {
-    if (born > 0 && now - born < HOUR + 120000 && ref?.kind === "launch") {
+    const lp = launchPx || (ref?.kind === "launch" ? ref.px : null);
+    if (under1h && lp) {
       // under an hour old: its 1h change is its change since its first real trade
-      if (near(b1, ref.px, 0.12)) [out.pcStatus.h1, out.pcBase.h1, out.pcSrc.h1] = ["verified", b1, "dex+history"];
+      if (near(b1, lp, 0.12)) [out.pcStatus.h1, out.pcBase.h1, out.pcSrc.h1] = ["verified", b1, "dex+history"];
+      else if (launchPx) [out.pcStatus.h1, out.pcBase.h1, out.pcSrc.h1] = ["history", launchPx, "first trade"];
       else out.pcStatus.h1 = "wrong";
     } else [out.pcStatus.h1, out.pcBase.h1, out.pcSrc.h1] = ["single", b1, "dex"];
+  } else if (under1h && launchPx) {
+    // under an hour old and its main pool opened after its first trades (graduated): from its launch price
+    [out.pcStatus.h1, out.pcBase.h1, out.pcSrc.h1] = ["history", launchPx, "first trade"];
   } else if (!late(HOUR) && dex?.h1 != null && dex.h1 <= -100) out.pc.h1 = -100;
   out.pc.h1 = out.pc.h1 ?? pct(out.pcBase.h1);
   return out;

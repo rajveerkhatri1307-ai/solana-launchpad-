@@ -32,7 +32,8 @@ const noteChecked = (mints) => {
 // -1 = the coin's real history matches no source (no figure), null = nothing checked to pin
 export function checkedRefs(v) {
   const b24 = v?.h24Status === "wrong" ? -1 : ["verified", "history", "single"].includes(v?.h24Status) && v.b24 > 0 ? v.b24 : null;
-  const b1 = v?.h1Status === "wrong" ? -1 : v?.h1Status === "verified" && v.b1 > 0 ? v.b1 : null;
+  // a 1h change confirmed by two sources, or (a coin under an hour old) measured from its first trade
+  const b1 = v?.h1Status === "wrong" ? -1 : ["verified", "history"].includes(v?.h1Status) && v.b1 > 0 ? v.b1 : null;
   return { b24, b1 };
 }
 let version = 0;

@@ -87,9 +87,15 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   10 min for a coin under a day old, whose launch price never moves; 2 min otherwise), so a figure never flips between sources as their
   reads age. While the sources disagree and history hasn't settled it, ONE source stands in, always the same for the same kind of coin
   (`pick`: a young coin off its curve = Jupiter's coin-level figure; any other = its main pool's / curve pair's own, DexScreener), status
-  `single` with `pcDisputed` (first in the history queue). Sources differ a lot on young coins (KEKIUS: pump.fun +4,196% from its curve's last
-  price, DexScreener +1,839%, Jupiter +790% = GeckoTerminal's first pool trade); pump.fun's `price_change_24h_bps` is not a since-launch figure
-  for quiet coins (it reads ~0% for coins up 20-40% since launch), so it is never the robot's reference. 1h: DexScreener's own (`single`), checked against the first
+  `single` with `pcDisputed` (first in the history queue). A young pump.fun coin that left its curve is measured from its launch price,
+  from DexScreener's record of that curve (`dexFigures` keeps the coin's finished curve pair as `curve`): after a real curve life (first other
+  pool opened >3 min after the curve) = the curve's last price / (1 + its h24), its first trade (matched pump.fun's own first trade to 0.05%);
+  a curve bought out at launch = the curve's last price, where its pool opened. Status `history` ("first trade (its curve)") unless a source
+  is within 12% (`verified`); kept all its first day (`S.refs` `cur`); it also gives the 1h of such a coin under an hour old. A launch read
+  from pump.fun's own trades (whole life held) is `sure` and wins too; a GeckoTerminal first candle (can be a minute late) only verifies.
+  Jupiter and the pool can start counting late (JESUS 1225: Jupiter +1,216%, its pool +176%, its launch says +3,830%; KEKIUS: +703% / +1,665%
+  vs +3,764%); pump.fun's `price_change_24h_bps` is not a since-launch figure for quiet coins (it reads ~0% for coins up 20-40% since launch),
+  so it is never the robot's reference. 1h: DexScreener's own (`single`), checked against the first
   trade for coins under an hour old. A curve bought out at launch (complete, main pool opened within 3 min) uses the first trade in
   that pool. `/api/verify-prices` keeps the figure already on screen (another list's, e.g. pump.fun's) when it matches the real history
   and the robot's sources don't (`shownChangeMatches`, also for disputed coins). Launch prices are kept in a temp file. The browser pins the checked references (`setCheckedBaselines` in `useEverySecondPrices.js`, 3 min,
