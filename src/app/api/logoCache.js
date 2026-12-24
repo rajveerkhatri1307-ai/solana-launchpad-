@@ -1,8 +1,13 @@
-// Shared logo cache for /api/logo-proxy and /api/logos. Logos are shown at 20-48px but
-// sources often send 200-500 KB originals: when sharp is available they are shrunk to a
-// 96px WebP (a few KB). Kept in memory (on globalThis, so every route shares it).
+// Coin logos, small: sources often send 200-500 KB originals for a picture shown at 20-48 px. Each is
+// redrawn as a 96 px WebP (about 3 KB) and kept in memory (on globalThis, so every route shares it).
+// The pictures come from addresses in coins' own metadata, so they are only fetched from public internet
+// addresses (publicFetch.js) and always redrawn: the original file is never passed on (an SVG could carry
+// a script that would run as this site).
+import { publicFetch, bytesOf } from "./publicFetch";
+
 const SIZE = 96;
-const CACHE_MAX = 5000;
+const CACHE_MAX = 3000;
+const MAX_BYTES = 8 * 1024 * 1024;
 const G = globalThis;
 G.__prLogoCache = G.__prLogoCache || new Map(); // key -> { body, type } | { miss: t }
 G.__prLogoInflight = G.__prLogoInflight || new Map();
@@ -23,24 +28,35 @@ async function getSharp() {
   if (sharpLib === undefined) {
     try {
       sharpLib = (await import("sharp")).default;
+      sharpLib.concurrency(1); // logos are tiny: keep the site's CPU for its pages
     } catch {
       sharpLib = null;
     }
   }
   return sharpLib;
 }
-async function shrink(buf, type) {
+
+// What the bytes really are (the server's label can lie)
+function rasterType(b) {
+  if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return "image/png";
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "image/jpeg";
+  if (b.slice(0, 4).toString("latin1") === "GIF8") return "image/gif";
+  if (b.slice(0, 4).toString("latin1") === "RIFF" && b.slice(8, 12).toString("latin1") === "WEBP") return "image/webp";
+  return "";
+}
+
+async function shrink(buf) {
   const sharp = await getSharp();
-  if (!sharp) return { body: Buffer.from(buf), type };
-  try {
-    const out = await sharp(Buffer.from(buf), { animated: false, limitInputPixels: 40e6 })
-      .resize(SIZE, SIZE, { fit: "cover" })
-      .webp({ quality: 72 })
-      .toBuffer();
-    return out.length < buf.byteLength ? { body: out, type: "image/webp" } : { body: Buffer.from(buf), type };
-  } catch {
-    return { body: Buffer.from(buf), type };
+  if (sharp) {
+    try {
+      const body = await sharp(buf, { animated: false, limitInputPixels: 40e6 }).resize(SIZE, SIZE, { fit: "cover" }).webp({ quality: 74, effort: 3 }).toBuffer();
+      return { body, type: "image/webp" };
+    } catch {
+      return null;
+    }
   }
+  const type = rasterType(buf);
+  return type && buf.length < 400000 ? { body: buf, type } : null;
 }
 
 // Every place the same image can be fetched from. IPFS images are asked from several
@@ -68,16 +84,15 @@ export function candidatesFor(rawUrl, mint) {
 }
 
 async function fetchImage(url, signal) {
-  const res = await fetch(url, {
-    headers: { "User-Agent": "Mozilla/5.0", Accept: "image/*,*/*;q=0.8" },
-    signal,
-  });
+  const res = await publicFetch(url, { headers: { "User-Agent": "Mozilla/5.0", Accept: "image/*,*/*;q=0.8" }, signal });
   if (!res.ok) throw new Error("status " + res.status);
   const type = res.headers.get("content-type") || "";
   if (!(type.startsWith("image/") || type.includes("octet-stream"))) throw new Error("not image");
-  const buf = await res.arrayBuffer();
+  const buf = await bytesOf(res, MAX_BYTES);
   if (buf.byteLength <= 100) throw new Error("empty");
-  return { buf, type: type.startsWith("image/") ? type : "image/png" };
+  const img = await shrink(buf);
+  if (!img) throw new Error("not a picture");
+  return img;
 }
 
 // Returns { body, type } or null. De-duplicated: many visitors asking for the same new
@@ -94,9 +109,8 @@ export async function getLogo(rawUrl, mint, timeoutMs = 12000) {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), timeoutMs);
     try {
-      const got = await Promise.any(urls.map((u) => fetchImage(u, ctrl.signal)));
+      const img = await Promise.any(urls.map((u) => fetchImage(u, ctrl.signal)));
       ctrl.abort(); // stop the slower gateways
-      const img = await shrink(got.buf, got.type);
       if (CACHE.size >= CACHE_MAX) CACHE.delete(CACHE.keys().next().value);
       CACHE.set(key, img);
       return img;

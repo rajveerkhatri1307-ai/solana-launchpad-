@@ -1,0 +1,29 @@
+import fs from "fs";
+import path from "path";
+
+// Which code files each big section needs (server side: read from the build's own list when layout.js is
+// rendered). The page's first script starts downloading the right ones at once for a link that opens a
+// section (/?coin=…, /?trade=…), instead of after the main code has loaded and run.
+const SECTIONS = {
+  coin: "./CoinAnalyzer",
+  hub: "./HomeHubPage",
+  trade: "./TradePage",
+  community: "./CommunityPage",
+  mycoin: "./CreatedCoinsPage",
+};
+
+export function sectionFiles() {
+  try {
+    const list = JSON.parse(fs.readFileSync(path.join(process.cwd(), ".next", "react-loadable-manifest.json"), "utf8"));
+    const out = {};
+    for (const [name, file] of Object.entries(SECTIONS)) {
+      const key = Object.keys(list).find((k) => k.endsWith(`app/page.js -> ${file}`));
+      const files = (key && list[key]?.files) || [];
+      const js = files.filter((f) => /^static\/chunks\/[\w./-]+\.js$/.test(f));
+      if (js.length) out[name] = js.map((f) => f.slice("static/chunks/".length));
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}

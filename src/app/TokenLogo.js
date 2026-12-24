@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import { logoKey, useStoredLogo } from "./logoStore";
 
 const RESOLVED_MINT_LOGOS = new Map();
 const RESOLVED_SYM_LOGOS = new Map();
@@ -98,13 +99,60 @@ function lookupChainLogo(mint) {
   return p;
 }
 
-export default function TokenLogo({ src, mint = "", symbol = "SP", sizeClass = "w-8 h-8 rounded-lg text-xs" }) {
+// Tells a logo when it comes within a screen or so of the visible part (one observer for the whole page)
+let near = null;
+const NEAR_FN = new WeakMap();
+function whenNear(el, fn) {
+  if (typeof IntersectionObserver === "undefined") {
+    fn();
+    return () => {};
+  }
+  near ||= new IntersectionObserver(
+    (entries) => {
+      for (const e of entries) {
+        if (!e.isIntersecting) continue;
+        near.unobserve(e.target);
+        NEAR_FN.get(e.target)?.();
+      }
+    },
+    { rootMargin: "700px 0px" }
+  );
+  NEAR_FN.set(el, fn);
+  near.observe(el);
+  return () => near.unobserve(el);
+}
+
+// A coin's logo. First choice: the small copy from the site's logo robot (logoStore.js), there in the first
+// frame once this browser has seen it. When the robot has none, the picture's own hosts are tried in turn,
+// as before. The coin's letters show underneath until a picture is really there.
+// `hd`: a big logo (56 px or more): the small copy shows at once, then the original replaces it.
+// Pictures looked up by ticker are only used for exchange coins: a DEX coin calling itself ETH must never
+// get Ethereum's logo.
+export default function TokenLogo({ src, mint = "", symbol = "SP", sizeClass = "w-8 h-8 rounded-lg text-xs", hd = false }) {
   const cleanMint = String(mint || "").trim();
   const isSolanaMint = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(cleanMint);
+  const byTicker = !cleanMint || (!isSolanaMint && /^[a-z0-9-]{1,40}$/.test(cleanMint) && !/^0x/.test(cleanMint));
 
   const cleanSym = String(symbol || "SP").trim().replace(/[^a-zA-Z0-9]/g, "");
   const symLower = cleanSym.toLowerCase();
   const symUpper = cleanSym.toUpperCase();
+
+  const key = logoKey(cleanMint);
+  const box = useRef(null);
+  const [close, setClose] = useState(false);
+  const { src: stored, state } = useStoredLogo(key, close);
+  useEffect(() => {
+    if (close || !box.current) return;
+    return whenNear(box.current, () => setClose(true));
+  }, [close]);
+  // the robot answers in about 0.2 s; the picture's own host is asked when it has nothing, or is slow
+  const [waited, setWaited] = useState(false);
+  useEffect(() => {
+    if (!close || stored || waited) return;
+    const t = setTimeout(() => setWaited(true), 1300);
+    return () => clearTimeout(t);
+  }, [close, stored, waited]);
+  const direct = close && (hd || (!stored && (!key || state === "none" || waited)));
 
   const dexCdn = "https://" + ["dd", "dexscreener", "com"].join(".");
   const pumpImgCdn = "https://" + ["image", "pump", "fun"].join(".");
@@ -113,10 +161,11 @@ export default function TokenLogo({ src, mint = "", symbol = "SP", sizeClass = "
   const ghIconsOrigin = "https://" + ["raw", "githubusercontent", "com"].join(".");
 
   const [fetchedLogo, setFetchedLogo] = useState(
-    () => RESOLVED_MINT_LOGOS.get(cleanMint) || RESOLVED_SYM_LOGOS.get(symUpper) || ""
+    () => RESOLVED_MINT_LOGOS.get(cleanMint) || (byTicker ? RESOLVED_SYM_LOGOS.get(symUpper) : "") || ""
   );
 
   useEffect(() => {
+    if (!direct) return;
     if (src && src.startsWith("http")) return;
     if (isSolanaMint && RESOLVED_MINT_LOGOS.has(cleanMint)) return;
     if (!isSolanaMint && RESOLVED_SYM_LOGOS.has(symUpper)) return;
@@ -129,13 +178,14 @@ export default function TokenLogo({ src, mint = "", symbol = "SP", sizeClass = "
       lookupMintLogo(cleanMint).then((img) => {
         if (!cancelled && img) setFetchedLogo(img);
       });
-    } else if (symUpper.length >= 2) {
+    } else if (byTicker && symUpper.length >= 2) {
       const cgSearch = "https://" + ["api", "coingecko", "com"].join(".") + `/api/v3/search?query=${encodeURIComponent(symUpper)}`;
       fetch(cgSearch)
         .then((r) => (r.ok ? r.json() : null))
         .then((j) => {
           if (cancelled) return;
-          const match = (j?.coins || []).find((c) => String(c?.symbol || "").toUpperCase() === symUpper);
+          const list = j?.coins || [];
+          const match = list.find((c) => cleanMint && c?.id === cleanMint) || (cleanMint ? null : list.find((c) => String(c?.symbol || "").toUpperCase() === symUpper));
           const img = match?.large || match?.thumb || "";
           if (img && img.startsWith("http")) {
             RESOLVED_SYM_LOGOS.set(symUpper, img);
@@ -148,7 +198,7 @@ export default function TokenLogo({ src, mint = "", symbol = "SP", sizeClass = "
     return () => {
       cancelled = true;
     };
-  }, [cleanMint, isSolanaMint, symUpper, src]);
+  }, [direct, cleanMint, isSolanaMint, byTicker, symUpper, src]);
 
   const primarySrc = src && src.startsWith("http") ? src : "";
   const ipfsMirror = rewriteIpfsUrl(primarySrc);
@@ -162,24 +212,27 @@ export default function TokenLogo({ src, mint = "", symbol = "SP", sizeClass = "
   // answer "429 Too Many Requests" to the visitor, which also blocked the charts' data and the
   // page itself on refresh.
   const isIpfs = (u) => /\/ipfs\/|ipfs\.io|mypinata|nftstorage|w3s\.link|cf-ipfs/i.test(u || "");
-  const fallbacks = Array.from(
-    new Set(
-      [
-        primarySrc && !isIpfs(primarySrc) ? primarySrc : "",
-        fetchedLogo && !isIpfs(fetchedLogo) ? fetchedLogo : "",
-        isSolanaMint ? `${dexCdn}/ds-data/tokens/solana/${cleanMint}.png` : "",
-        ipfsMirror || "",
-        fetchedLogo ? rewriteIpfsUrl(fetchedLogo) : "",
-        proxyUrl,
-        isSolanaMint ? `${pumpImgCdn}/token/${cleanMint}` : "",
-        symUpper ? `${bnbOrigin}/static/assets/logos/${symUpper}.png` : "",
-        symLower ? `${coincapOrigin}/assets/icons/${symLower}@2x.png` : "",
-        symLower ? `${ghIconsOrigin}/spothq/cryptocurrency-icons/master/128/color/${symLower}.png` : "",
-      ].filter(Boolean)
-    )
-  );
+  const fallbacks = !direct
+    ? []
+    : Array.from(
+        new Set(
+          [
+            primarySrc && !isIpfs(primarySrc) ? primarySrc : "",
+            fetchedLogo && !isIpfs(fetchedLogo) ? fetchedLogo : "",
+            isSolanaMint ? `${dexCdn}/ds-data/tokens/solana/${cleanMint}.png` : "",
+            ipfsMirror || "",
+            fetchedLogo ? rewriteIpfsUrl(fetchedLogo) : "",
+            proxyUrl,
+            isSolanaMint ? `${pumpImgCdn}/token/${cleanMint}` : "",
+            byTicker && symUpper ? `${bnbOrigin}/static/assets/logos/${symUpper}.png` : "",
+            byTicker && symLower ? `${coincapOrigin}/assets/icons/${symLower}@2x.png` : "",
+            byTicker && symLower ? `${ghIconsOrigin}/spothq/cryptocurrency-icons/master/128/color/${symLower}.png` : "",
+          ].filter(Boolean)
+        )
+      );
 
   const [idx, setIdx] = useState(0);
+  const [loaded, setLoaded] = useState(""); // the address of the picture that really loaded
 
   useEffect(() => {
     setIdx(0);
@@ -189,7 +242,7 @@ export default function TokenLogo({ src, mint = "", symbol = "SP", sizeClass = "
 
   const [chainTried, setChainTried] = useState(false);
   useEffect(() => {
-    if (currentUrl || chainTried || !isSolanaMint) return;
+    if (!direct || currentUrl || chainTried || !isSolanaMint) return;
     setChainTried(true);
     let cancelled = false;
     lookupChainLogo(cleanMint).then((img) => {
@@ -198,26 +251,27 @@ export default function TokenLogo({ src, mint = "", symbol = "SP", sizeClass = "
     return () => {
       cancelled = true;
     };
-  }, [currentUrl, chainTried, isSolanaMint, cleanMint, fetchedLogo, src]);
+  }, [direct, currentUrl, chainTried, isSolanaMint, cleanMint, fetchedLogo, src]);
 
-  if (!currentUrl) {
-    return (
-      <div
-        className={`${sizeClass} bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center font-black text-emerald-300 shrink-0 uppercase`}
-      >
-        {String(symbol || "SP").slice(0, 2)}
-      </div>
-    );
-  }
-
+  const shown = Boolean(stored) || (currentUrl && loaded === currentUrl);
   return (
-    <img
-      src={currentUrl}
-      alt={symbol}
-      loading="lazy"
-      decoding="async"
-      onError={() => setIdx((prev) => prev + 1)}
-      className={`${sizeClass} object-cover border border-emerald-500/30 shrink-0 bg-[#040a07]`}
-    />
+    <span
+      ref={box}
+      className={`${sizeClass} relative inline-flex items-center justify-center overflow-hidden shrink-0 border border-emerald-500/30 ${shown ? "bg-[#040a07]" : "bg-emerald-500/20"} font-black text-emerald-300 uppercase select-none`}
+    >
+      {!shown && <span aria-hidden="true">{cleanSym.slice(0, 2) || "?"}</span>}
+      {stored && <img src={stored} alt={symbol} decoding="sync" className="absolute inset-0 w-full h-full object-cover" />}
+      {currentUrl && (
+        <img
+          key={currentUrl}
+          src={currentUrl}
+          alt={stored ? "" : symbol}
+          decoding="async"
+          onLoad={() => setLoaded(currentUrl)}
+          onError={() => setIdx((prev) => prev + 1)}
+          className={`absolute inset-0 w-full h-full object-cover ${loaded === currentUrl ? "" : "opacity-0"}`}
+        />
+      )}
+    </span>
   );
 }

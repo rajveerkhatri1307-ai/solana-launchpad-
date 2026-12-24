@@ -1,182 +1,18 @@
 import { NextResponse } from "next/server";
-import { PublicKey } from "@solana/web3.js";
-import { withRpc, rpcUrls } from "../solanaRpc";
+import { chainLogos } from "../logoLookup";
 import { getLogo } from "../logoCache";
 
 export const dynamic = "force-dynamic";
 
-// Real coin logos straight from each coin's own on-chain metadata, for coins that
-// DexScreener / GeckoTerminal / CoinGecko list without an image (about a third of new
-// pump.fun coins). Reads the Metaplex metadata account (or the Token-2022 metadata
-// extension), fetches its JSON and returns the "image" field. Nothing is guessed.
-
-const META_PROGRAM = new PublicKey("metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s");
-const CACHE = new Map(); // mint -> { img, t }
-const CACHE_MAX = 20000;
-const MISS_TTL = 10 * 60 * 1000;
-const IPFS_GATEWAYS = ["https://ipfs.io/ipfs/", "https://gateway.pinata.cloud/ipfs/", "https://dweb.link/ipfs/"];
-const MINT_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
-
-function remember(mint, img) {
-  if (CACHE.size >= CACHE_MAX) CACHE.delete(CACHE.keys().next().value);
-  CACHE.set(mint, { img, t: Date.now() });
-}
-
-function readStr(buf, off) {
-  if (off + 4 > buf.length) return [null, off];
-  const len = buf.readUInt32LE(off);
-  if (len > 1000 || off + 4 + len > buf.length) return [null, off];
-  return [buf.slice(off + 4, off + 4 + len).toString("utf8").replace(/\0/g, "").trim(), off + 4 + len];
-}
-
-// Metaplex: key(1) updateAuthority(32) mint(32) name symbol uri
-function metaplexUri(data) {
-  let off = 65;
-  let s;
-  [s, off] = readStr(data, off); // name
-  if (s === null) return "";
-  [s, off] = readStr(data, off); // symbol
-  if (s === null) return "";
-  [s] = readStr(data, off); // uri
-  return s || "";
-}
-
-// Token-2022 mint with the TokenMetadata extension (type 19)
-function token2022Uri(data) {
-  if (data.length <= 166) return "";
-  let off = 166;
-  while (off + 4 <= data.length) {
-    const type = data.readUInt16LE(off);
-    const len = data.readUInt16LE(off + 2);
-    const start = off + 4;
-    if (type === 19) {
-      let p = start + 64;
-      let s;
-      [s, p] = readStr(data, p);
-      if (s === null) return "";
-      [s, p] = readStr(data, p);
-      if (s === null) return "";
-      [s] = readStr(data, p);
-      return s || "";
-    }
-    if (type === 0 && len === 0) break;
-    off = start + len;
-  }
-  return "";
-}
-
-function gatewayUrls(uri) {
-  const u = String(uri || "").trim();
-  if (u.startsWith("ipfs://")) {
-    const cid = u.slice(7).replace(/^ipfs\//, "");
-    return IPFS_GATEWAYS.map((g) => g + cid);
-  }
-  if (u.includes("/ipfs/")) {
-    const path = u.split("/ipfs/")[1];
-    return [u, ...IPFS_GATEWAYS.map((g) => g + path).filter((x) => x !== u)];
-  }
-  return u.startsWith("http") ? [u] : [];
-}
-
-async function imageFromUri(uri) {
-  const t0 = Date.now();
-  for (const url of gatewayUrls(uri).slice(0, 3)) {
-    if (Date.now() - t0 > 9000) break;
-    try {
-      const r = await fetch(url, { signal: AbortSignal.timeout(5000), headers: { Accept: "application/json,*/*" } });
-      if (!r.ok) continue;
-      const type = r.headers.get("content-type") || "";
-      if (type.startsWith("image/")) return url; // the URI is the image itself
-      const j = await r.json();
-      const img = String(j?.image || j?.image_uri || j?.properties?.files?.[0]?.uri || "").trim();
-      if (img.startsWith("http") || img.startsWith("ipfs://")) return img.startsWith("ipfs://") ? IPFS_GATEWAYS[0] + img.slice(7) : img;
-      return "";
-    } catch {}
-  }
-  return "";
-}
-
-// Helius RPCs also answer DAS getAssetBatch, which returns the image in one call
-async function fromHelius(mints) {
-  const url = rpcUrls().find((u) => /helius/i.test(u));
-  if (!url) return {};
-  try {
-    const r = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getAssetBatch", params: { ids: mints } }),
-      signal: AbortSignal.timeout(8000),
-    });
-    const j = await r.json();
-    const out = {};
-    for (const a of j?.result || []) {
-      // Helius serves its own fast copy of the same image (cdn_uri); IPFS originals can take 5-8 s
-      const img = a?.content?.files?.[0]?.cdn_uri || a?.content?.links?.image || a?.content?.files?.[0]?.uri || "";
-      if (a?.id && typeof img === "string" && img.startsWith("http")) out[a.id] = img;
-    }
-    return out;
-  } catch {
-    return {};
-  }
-}
-
-async function fromChain(mints) {
-  const keys = mints.map((m) => new PublicKey(m));
-  const metaKeys = keys.map((k) => PublicKey.findProgramAddressSync([Buffer.from("metadata"), META_PROGRAM.toBuffer(), k.toBuffer()], META_PROGRAM)[0]);
-  const uris = {};
-  await withRpc(async (conn) => {
-    const [metas, mintAccs] = await Promise.all([
-      conn.getMultipleAccountsInfo(metaKeys),
-      conn.getMultipleAccountsInfo(keys),
-    ]);
-    mints.forEach((m, i) => {
-      let uri = metas[i]?.data ? metaplexUri(Buffer.from(metas[i].data)) : "";
-      if (!uri && mintAccs[i]?.data) uri = token2022Uri(Buffer.from(mintAccs[i].data));
-      if (uri) uris[m] = uri;
-    });
-  });
-  const out = {};
-  const list = Object.entries(uris);
-  for (let i = 0; i < list.length; i += 10) {
-    await Promise.all(
-      list.slice(i, i + 10).map(async ([m, uri]) => {
-        const img = await imageFromUri(uri);
-        if (img) out[m] = img;
-      })
-    );
-  }
-  return out;
-}
-
+// Logos of coins the market sites list without an image, from each coin's own on-chain metadata
+// (logoLookup.js). The pictures are downloaded and shrunk now, so the browser's next request finds
+// them ready in the shared cache.
 export async function POST(request) {
   let body = {};
   try {
     body = await request.json();
   } catch {}
-  const mints = [...new Set((body?.mints || []).map((m) => String(m).trim()).filter((m) => MINT_RE.test(m)))].slice(0, 100);
-  const result = {};
-  const todo = [];
-  for (const m of mints) {
-    const c = CACHE.get(m);
-    if (c && (c.img || Date.now() - c.t < MISS_TTL)) {
-      if (c.img) result[m] = c.img;
-    } else todo.push(m);
-  }
-  if (todo.length) {
-    let found = await fromHelius(todo);
-    const rest = todo.filter((m) => !found[m]);
-    if (rest.length) {
-      try {
-        found = { ...found, ...(await fromChain(rest)) };
-      } catch {}
-    }
-    for (const m of todo) {
-      remember(m, found[m] || "");
-      if (found[m]) result[m] = found[m];
-    }
-    // Download and shrink the found logos now, so the browser's request right after
-    // this finds them ready in the shared cache
-    for (const [m, img] of Object.entries(found)) getLogo(img, m).catch(() => {});
-  }
-  return NextResponse.json({ logos: result }, { headers: { "Cache-Control": "no-store" } });
+  const logos = await chainLogos(body?.mints);
+  for (const [m, img] of Object.entries(logos)) getLogo(img, m).catch(() => {});
+  return NextResponse.json({ logos }, { headers: { "Cache-Control": "no-store" } });
 }

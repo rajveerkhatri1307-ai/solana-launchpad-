@@ -1,3 +1,4 @@
+import { noteLogos } from "../logoBot";
 import { NextResponse } from "next/server";
 import { PublicKey } from "@solana/web3.js";
 import { getSolUsd } from "../solUsd";
@@ -242,5 +243,6 @@ export async function GET(request) {
 
   CACHE.set(key, { at: Date.now(), coins });
   if (CACHE.size > 500) CACHE.delete(CACHE.keys().next().value);
+  noteLogos(coins, 30);
   return NextResponse.json({ coins });
 }

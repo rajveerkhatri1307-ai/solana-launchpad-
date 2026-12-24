@@ -190,7 +190,7 @@ export default function KingSpotlight({ allCoins = [], onChart }) {
 
           <div className="relative flex items-center gap-3 min-w-0">
             <div className="king-logo w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-yellow-500/15 border border-yellow-300/70 flex items-center justify-center shrink-0 relative">
-              <TokenLogo src={king.info?.imageUrl} mint={king.baseToken?.address} symbol={sym} sizeClass="w-full h-full rounded-xl text-sm" />
+              <TokenLogo src={king.info?.imageUrl} mint={king.baseToken?.address} symbol={sym} sizeClass="w-full h-full rounded-xl text-sm" hd />
               <Crown className="king-crown absolute -top-2.5 left-1/2 -translate-x-1/2 w-4 h-4 text-yellow-300" />
             </div>
 

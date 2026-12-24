@@ -377,7 +377,7 @@ export default function HubCallouts({ coins = [], onChart }) {
           return (
             <div key={a} onClick={() => onChart?.(c)} className="callout-card group flex flex-col gap-2 p-3 rounded-2xl bg-[#040a07] border border-emerald-900/60 hover:border-emerald-400/60 cursor-pointer transition-colors">
               <div className="flex gap-3 min-w-0">
-                <TokenLogo src={c.info?.imageUrl} mint={a} symbol={c.baseToken.symbol} sizeClass="w-[72px] h-[72px] sm:w-20 sm:h-20 rounded-xl text-lg shrink-0" />
+                <TokenLogo src={c.info?.imageUrl} mint={a} symbol={c.baseToken.symbol} sizeClass="w-[72px] h-[72px] sm:w-20 sm:h-20 rounded-xl text-lg shrink-0" hd />
                 <div className="min-w-0 flex-1 flex flex-col gap-0.5">
                   <div className="flex items-center gap-1.5 min-w-0">
                     <span className="font-black text-white text-sm truncate">{c.baseToken.name || c.baseToken.symbol}</span>

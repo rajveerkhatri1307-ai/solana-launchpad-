@@ -1,4 +1,5 @@
 import { observePrices } from "../priceObs";
+import { withCheckedChanges } from "../priceBot";
 import { NextResponse } from "next/server";
 import { isGenuine } from "../../coinQuality";
 import { betterPool } from "../../pickPool";
@@ -233,7 +234,7 @@ async function freshList() {
   await Promise.allSettled(need.map(async (m) => (await poolsOf(m)).filter((p) => p?.baseToken?.address === m).forEach(upsertPair)));
 
   buildMap();
-  const list = (await applyCurveTruth(Array.from(map.values()))).filter(isGenuine).sort(
+  const list = withCheckedChanges((await applyCurveTruth(Array.from(map.values()))).filter(isGenuine)).sort(
     (a, b) => Number(b.priceChange?.h24 || 0) - Number(a.priceChange?.h24 || 0)
   );
 

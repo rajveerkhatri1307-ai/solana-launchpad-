@@ -513,7 +513,7 @@ export default function CommunityPage({ allCoins = [], onChart }) {
             {hot.map((h, i) => (
               <div key={h.mint} onClick={() => openCall(h)} className="flex gap-3 p-3 rounded-2xl bg-[#040a07] border border-orange-500/25 hover:border-orange-400/60 cursor-pointer">
                 <div className="relative shrink-0">
-                  <TokenLogo src={h.icon} mint={h.mint} symbol={h.symbol} sizeClass="w-16 h-16 rounded-xl text-base" />
+                  <TokenLogo src={h.icon} mint={h.mint} symbol={h.symbol} sizeClass="w-16 h-16 rounded-xl text-base" hd />
                   <span className="absolute -top-1.5 -left-1.5 w-6 h-6 rounded-full bg-orange-500 text-black text-[11px] font-black flex items-center justify-center">{i + 1}</span>
                 </div>
                 <div className="min-w-0 flex-1 flex flex-col gap-0.5">

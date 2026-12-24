@@ -12,6 +12,9 @@ export async function register() {
     // Price robot: one verified price, market cap, liquidity and % change for every coin on screen
     const { startPriceBot } = await import("./app/api/priceBot");
     startPriceBot();
+    // Logo robot: a small copy of every coin's logo ready before a screen asks for it
+    const { startLogoBot } = await import("./app/api/logoBot");
+    startLogoBot();
     // All-chains coin robot: every actively traded coin on every chain, safety-checked (honeypots hidden)
     const { startChainCoins } = await import("./app/api/chainCoins");
     startChainCoins();

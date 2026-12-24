@@ -1,0 +1,171 @@
+"use client";
+
+import { useEffect, useSyncExternalStore } from "react";
+
+// Coin logos in this browser: small copies (96 px, about 3 KB) from the site's logo robot
+// (/api/logo-batch, a whole screen in one answer), remembered in IndexedDB, so a logo seen once is there
+// in the first frame on every later visit.
+const LOGOS = new Map(); // key -> data URL
+const STATE = new Map(); // key -> "wait" (asked, no answer yet) | "soon" (the robot is fetching it) | "none"
+const SUBS = new Map(); // key -> Set of redraw functions
+const DB = "pr_logos_v1";
+const KEEP = 1600;
+const KEEP_MS = 14 * 86400000;
+
+const SOL = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+export const logoKey = (addr) => {
+  const a = String(addr || "").trim();
+  return SOL.test(a) ? a : a.toLowerCase();
+};
+
+const tell = (key) => SUBS.get(key)?.forEach((fn) => fn());
+
+// ---- saved between visits ----
+let dbJob = null;
+const db = () =>
+  (dbJob ||= new Promise((resolve) => {
+    try {
+      const r = indexedDB.open(DB, 1);
+      r.onupgradeneeded = () => r.result.createObjectStore("l");
+      r.onsuccess = () => resolve(r.result);
+      r.onerror = () => resolve(null);
+      r.onblocked = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  }));
+let loadJob = null;
+export function loadSavedLogos() {
+  return (loadJob ||= (async () => {
+    const d = await db();
+    if (!d) return;
+    const rows = await new Promise((resolve) => {
+      try {
+        const out = [];
+        const req = d.transaction("l").objectStore("l").openCursor();
+        req.onsuccess = () => {
+          const c = req.result;
+          if (!c) return resolve(out);
+          out.push([c.key, c.value]);
+          c.continue();
+        };
+        req.onerror = () => resolve(out);
+      } catch {
+        resolve([]);
+      }
+    });
+    const now = Date.now();
+    const old = [];
+    rows.sort((a, b) => (b[1]?.t || 0) - (a[1]?.t || 0));
+    rows.forEach(([k, v], i) => {
+      if (i >= KEEP || !v?.d || now - (v.t || 0) > KEEP_MS) {
+        old.push(k);
+        return;
+      }
+      if (!LOGOS.has(k)) {
+        LOGOS.set(k, v.d);
+        tell(k);
+      }
+    });
+    if (old.length) {
+      try {
+        const st = d.transaction("l", "readwrite").objectStore("l");
+        old.forEach((k) => st.delete(k));
+      } catch {}
+    }
+  })().catch(() => {}));
+}
+let unsaved = new Map();
+let saveTimer = null;
+function saveSoon(key, d) {
+  unsaved.set(key, { d, t: Date.now() });
+  if (saveTimer) return;
+  saveTimer = setTimeout(async () => {
+    saveTimer = null;
+    const rows = unsaved;
+    unsaved = new Map();
+    const base = await db();
+    if (!base) return;
+    try {
+      const st = base.transaction("l", "readwrite").objectStore("l");
+      rows.forEach((v, k) => st.put(v, k));
+    } catch {}
+  }, 1500);
+}
+
+// ---- asking the logo robot ----
+const ASK_TIMES = new Map(); // key -> how often it was asked
+let pending = new Set();
+let askTimer = null;
+function askSoon(ms = 60) {
+  if (askTimer) return;
+  askTimer = setTimeout(ask, ms);
+}
+async function ask() {
+  askTimer = null;
+  await Promise.race([loadSavedLogos(), new Promise((r) => setTimeout(r, 400))]);
+  const keys = [...pending].filter((k) => !LOGOS.has(k)).slice(0, 48);
+  pending.forEach((k) => (LOGOS.has(k) || keys.includes(k)) && pending.delete(k));
+  if (pending.size) askSoon(30);
+  if (!keys.length) return;
+  keys.forEach((k) => ASK_TIMES.set(k, (ASK_TIMES.get(k) || 0) + 1));
+  let j = null;
+  try {
+    const r = await fetch("/api/logo-batch", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ keys }), cache: "no-store" });
+    j = r.ok ? await r.json() : null;
+  } catch {}
+  const soon = new Set(j?.soon || []);
+  const again = [];
+  for (const k of keys) {
+    const d = j?.logos?.[k];
+    if (typeof d === "string" && d.startsWith("data:image/")) {
+      LOGOS.set(k, d);
+      STATE.delete(k);
+      saveSoon(k, d);
+    } else {
+      STATE.set(k, soon.has(k) ? "soon" : "none");
+      if (soon.has(k) && (ASK_TIMES.get(k) || 0) < 4) again.push(k);
+    }
+    tell(k);
+  }
+  if (again.length) {
+    setTimeout(() => {
+      again.forEach((k) => pending.add(k));
+      askSoon();
+    }, 2500 * (ASK_TIMES.get(again[0]) || 1));
+  }
+}
+
+/** Marks a logo as needed on this screen (it is asked for with the others, in one request). */
+export function wantLogo(key) {
+  if (!key || LOGOS.has(key) || STATE.has(key)) return;
+  STATE.set(key, "wait");
+  pending.add(key);
+  askSoon();
+}
+
+export const savedLogo = (key) => LOGOS.get(key) || "";
+
+/** { src, state }: the stored logo ("" while there is none) and what is known about it. */
+export function useStoredLogo(key, wanted = true) {
+  const snap = useSyncExternalStore(
+    (fn) => {
+      if (!key) return () => {};
+      if (!SUBS.has(key)) SUBS.set(key, new Set());
+      SUBS.get(key).add(fn);
+      return () => {
+        SUBS.get(key)?.delete(fn);
+        if (!SUBS.get(key)?.size) SUBS.delete(key);
+      };
+    },
+    () => LOGOS.get(key) || STATE.get(key) || "",
+    () => ""
+  );
+  useEffect(() => {
+    if (wanted) wantLogo(key);
+  }, [key, wanted]);
+  const has = snap.startsWith("data:");
+  return { src: has ? snap : "", state: has ? "ready" : snap };
+}
+
+if (typeof window !== "undefined") loadSavedLogos();

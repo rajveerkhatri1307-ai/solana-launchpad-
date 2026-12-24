@@ -1,7 +1,12 @@
 // The page's very first script (layout.js puts it in <head>): a link to a coin (/?coin=…) starts that coin's
 // requests while the site's code is still downloading. earlyLink.js hands the answers to the page.
-export const EARLY_SCRIPT = `try{(function(){
-var q=new URLSearchParams(location.search),c=q.get("coin")||"",h=q.get("chain")||"";if(!c)return;
+// `files` (sectionFiles.js): the code each section needs, asked for at once when the link opens that section.
+export const earlyScript = (files = {}) => `try{(function(){
+var q=new URLSearchParams(location.search),c=q.get("coin")||"",h=q.get("chain")||"";
+var F=${JSON.stringify(files)};
+var sec=c?"coin":(q.get("trade")||q.get("hub")==="futures")?"trade":(q.get("community")||q.get("call")||q.get("hub")==="callouts")?"community":q.get("hub")?"hub":q.get("mycoin")?"mycoin":"";
+(F[sec]||[]).forEach(function(f){var l=document.createElement("link");l.rel="preload";l.as="script";l.href="/_next/static/chunks/"+f;document.head.appendChild(l)});
+if(!c)return;
 var e=window.__prEarly={coin:c,chain:h,t:Date.now()};
 var j=function(u){return fetch(u).then(function(r){return r.ok?r.json():null}).catch(function(){return null})};
 var sol=/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(c);

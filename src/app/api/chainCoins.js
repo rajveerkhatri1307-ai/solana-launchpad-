@@ -19,6 +19,7 @@ import { pickTradingPool } from "../pickPool";
 import { isOtherCurve } from "../curveDex";
 import { gateByAge } from "./curveState";
 import { queueChainCoins, chainVerdict, chainChecked } from "./chainSafety";
+import { noteLogos } from "./logoBot";
 
 const DS = "https://api.dexscreener.com";
 const GT = "https://api.geckoterminal.com/api/v2";
@@ -499,6 +500,7 @@ function build() {
   });
   const all = rows.filter((r) => pick.has(r)).map(slim);
   S.served = { all, byChain, chains: [...byChain.keys()], ts: now, total: rows.length };
+  noteLogos(all, 150);
 }
 
 let ticking = false;

@@ -1,4 +1,6 @@
 import { gzipSync } from "zlib";
+import { noteLogos } from "../logoBot";
+import { withCheckedChanges } from "../priceBot";
 
 // Every Solana coin Jupiter can trade and has real market figures for: its verified list
 // (~4,000 tokens, refreshed every 10 min) plus its top traded / trending / organic lists for
@@ -107,9 +109,11 @@ async function refresh() {
   for (const c of VERIFIED.coins) all.set(c.baseToken.address, c);
   for (const c of TOP.coins) all.set(c.baseToken.address, c);
   if (all.size) {
-    const coins = Array.from(all.values());
+    const coins = withCheckedChanges(Array.from(all.values()));
     // sent compressed (about a quarter of the size), made once per refresh
     ALL = { coins, ts: now, gz: gzipSync(JSON.stringify({ coins, ts: now })) };
+    // logos of the busiest coins ready ahead of time, the rest when a visitor's screen shows them
+    noteLogos([...coins].sort((a, b) => Number(b.volume?.h24 || 0) - Number(a.volume?.h24 || 0)), 250);
   }
 }
 

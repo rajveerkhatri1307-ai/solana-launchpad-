@@ -931,6 +931,29 @@ export function robotPrice(mint, { knownNone = false } = {}) {
   return q;
 }
 
+/** Coin-list rows with the % changes the robot has already checked, at each row's own price: a row is right in
+ *  its first frame instead of after the table's first check (a coin that left its curve today showed its new
+ *  pool's +4% for ten seconds before its real +1,181%). Rows the robot hasn't checked stay as they are. */
+export function withCheckedChanges(coins) {
+  const now = Date.now();
+  return (coins || []).map((c) => {
+    const q = S.quotes.get(c?.baseToken?.address);
+    const p = Number(c?.priceUsd);
+    if (!q || !(p > 0)) return c;
+    // the launch price of a coin under a day old never moves; an older coin's reference rolls with the clock
+    const young = q.born > 0 && now - q.born < 864e5;
+    if (now - q.at > (young ? 20 : 2) * 60000) return c;
+    let pc = null;
+    for (const k of ["h24", "h1"]) {
+      const base = Number(q.pcBase?.[k]);
+      if (!["verified", "history"].includes(q.pcStatus?.[k]) || !(base > 0)) continue;
+      if (k === "h1" && now - q.at > 2 * 60000) continue;
+      pc = { ...(pc || c.priceChange || {}), [k]: Number(((p / base - 1) * 100).toFixed(2)) };
+    }
+    return pc ? { ...c, priceChange: pc } : c;
+  });
+}
+
 export function startPriceBot() {
   if (S.timer) return;
   S.startedAt = Date.now();

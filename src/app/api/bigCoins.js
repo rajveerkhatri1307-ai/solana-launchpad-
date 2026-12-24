@@ -1,6 +1,7 @@
 // CoinGecko's top 250 coins by market cap, shared by /api/big-coins, the chart robot and
 // /api/chart-candles (?cg=). Kept in memory for 60 s and served at once (refreshed in the background).
 import { warmCoinAges } from "./coinAges";
+import { noteLogos } from "./logoBot";
 
 const S = (globalThis.__prBigCoins ||= { coins: [], ts: 0, byId: new Map(), refreshing: null });
 
@@ -34,6 +35,7 @@ async function refresh() {
   S.coins = coins;
   S.ts = Date.now();
   S.byId = new Map(coins.map((c) => [c.cgId, c]));
+  noteLogos(coins, 250);
   // look up every big coin's launch date in the background (the table's Age column)
   warmCoinAges(coins.map((c) => ({ id: c.cgId, symbol: c.baseToken.symbol, name: c.baseToken.name })));
 }

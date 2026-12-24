@@ -236,6 +236,16 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 
 ## Speed
 
+- Logos (`TokenLogo.js`): the logo robot (`api/logoBot.js`, started in `instrumentation.js`) hears every coin list the server serves (`noteLogos`, called by
+  `observePrices`, jup-coins, big coins, search and the all-chains robot), downloads each logo from the address the list gave (else the coin's on-chain metadata,
+  `logoLookup.js`) and keeps it as a 96px WebP (7,000 in memory, 4,000 saved in `createcrypto-logos-v1.json`). `/api/logo-batch` sends a whole screen of them in one
+  answer (`logoStore.js`: bundled every 60 ms, kept in IndexedDB `pr_logos_v1` 14 days); only when it has none does the browser try the picture's own hosts. Browsers send
+  coin addresses only, never picture addresses. `hd` (big logos) shows the small copy, then the original. Pictures found by ticker are for exchange coins only (a DEX coin
+  calling itself ETH must not get Ethereum's logo). `publicFetch.js`: anything downloaded from an address in a coin's metadata goes through it (public
+  internet addresses only, size limit), and `logoCache.js` always redraws the picture (an SVG passed through could run a script as this site). Status `/api/logo-bot`.
+- A link that opens a section (`?coin=`, `?trade=`, `?hub=`, `?community=`, `?mycoin=`) starts downloading that section's code in the page's first script: `sectionFiles.js`
+  reads the file names from the build's `react-loadable-manifest.json` when `layout.js` is rendered (`earlyScript(sectionFiles())`).
+- `withCheckedChanges` (priceBot.js): the coin lists carry the % changes the price robot has already checked, so a row is right in its first frame.
 - The first download holds only the market table (241 KB instead of 743 KB): every other section (coin page, Pro Hub, Trade, Tools, Community, My Coins,
   launch form, Copilot) is a `lazyPart` (`lazyPart.js`), loaded one by one while the browser is idle (`preloadIdle`), so opening one later is instant. A section
   whose file vanished in a deploy is asked for twice, then the page reloads once. Never import those sections statically into `page.js`, and keep heavy
