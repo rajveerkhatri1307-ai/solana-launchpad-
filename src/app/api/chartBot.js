@@ -11,9 +11,14 @@
 //      (else the live price the coin lists just served for that pool). A series that fell behind is
 //      thrown away and rebuilt from the real sources at once;
 //   3. checks the small charts: coins on screen with no line get their newest trades read first.
+// The biggest exchange coins' daily candles (Binance) are kept ready too, and the top rows of coins on
+// other chains while GeckoTerminal has room. Those ready charts are what /api/chart-pack sends ahead of
+// a click, so a tapped row's chart is drawn at once.
 // It never makes data up: it only decides which real data is fetched first and drops copies that
 // fell behind. Status: /api/chart-bot.
-import { TF_CONFIG, cacheKey, cacheEntry, dropCached, refreshCandles } from "./chartData";
+import { TF_CONFIG, cacheKey, cacheEntry, dropCached, refreshCandles, cleanNet, loadCharts, saveCharts } from "./chartData";
+import { bigCoins } from "./bigCoins";
+import { gtNetworkOf } from "../chains";
 import { freshTrades, deepenTrades, tradeCoin, tradesFor, inPumpFeed, tradeStoreStatus, pumpPressure, ageFor } from "./tradeStore";
 import { latestObserved } from "./priceObs";
 
@@ -34,16 +39,28 @@ const S = (globalThis.__prChartBot ||= {
 });
 
 // ---- what visitors are doing (called by the API routes) ----
-export function noteView(mint, pair, tf, born = 0) {
-  if (!mint) return;
+export function noteView(mint, pair, tf, born = 0, net = "") {
+  if (!mint || net) return; // another chain's open chart is refreshed by its own page (GeckoTerminal in the browser)
   const v = S.views.get(mint);
   S.views.set(mint, { pair: pair || "", tf: tf || "1d", born: born || v?.born || 0, at: Date.now(), n: (v?.n || 0) + 1 });
   if (S.views.size > 600) S.views.delete(S.views.keys().next().value);
 }
 
+S.others ||= new Map(); // net:address -> { mint, pair, net, at, seen } of other chains' rows on screens
 export function noteTop(items) {
   const now = Date.now();
-  (items || []).slice(0, 12).forEach((it, i) => {
+  let others = 0;
+  (items || []).slice(0, 40).forEach((it) => {
+    const net = cleanNet(gtNetworkOf(String(it?.chain || "")));
+    const mint = String(it?.addr || "").trim();
+    const pair = String(it?.row ?? it?.pair ?? "").trim();
+    if (!net || !pair || !mint || mint.length > 90 || others >= 8 || Number(it?.vis) !== 1) return;
+    others += 1;
+    const k = `${net}:${mint}`;
+    S.others.set(k, { mint, pair, net, at: now, seen: (S.others.get(k)?.seen || 0) + 1 });
+  });
+  while (S.others.size > 400) S.others.delete(S.others.keys().next().value);
+  (items || []).filter((it) => !it?.chain || it.chain === "solana").slice(0, 16).forEach((it, i) => {
     const mint = String(it?.addr || "").trim();
     if (!SOL.test(mint)) return;
     const v = S.top.get(mint);
@@ -57,6 +74,12 @@ export function noteTop(items) {
 export function noteAnswer(ms, hit) {
   S.answers.push([ms, hit, Date.now()]);
   if (S.answers.length > 400) S.answers.splice(0, S.answers.length - 400);
+}
+
+export function notePack(asked, sent) {
+  S.packs ||= { asked: 0, sent: 0 };
+  S.packs.asked += asked;
+  S.packs.sent += sent;
 }
 
 export const checkOf = (mint) => S.checks.get(mint) || null;
@@ -151,6 +174,35 @@ async function care({ mint, pair, tf, born, open }) {
   check(mint, key, tf);
 }
 
+// The biggest exchange coins: Binance's daily candles, a few per cycle, each at most every 4 minutes
+async function careBig() {
+  const { coins } = await bigCoins();
+  const due = coins
+    .slice(0, 60)
+    .filter((c) => c.priceUsd > 0 && Date.now() - (cacheEntry(cacheKey("", "", "", "1d", "", c.cgId))?.ts || S.bigTried?.get(c.cgId) || 0) > 4 * 60000)
+    .slice(0, 6);
+  S.bigTried ||= new Map();
+  for (const c of due) {
+    S.bigTried.set(c.cgId, Date.now());
+    await refreshCandles(cacheKey("", "", "", "1d", "", c.cgId), { mint: "", pair: "", symbol: c.baseToken.symbol, tf: "1d", cg: c.cgId, price: Number(c.priceUsd), prio: "warm" }).catch(() => null);
+    S.stats.prepared++;
+  }
+}
+
+// Other chains' rows on visitors' screens: one coin per cycle, only while GeckoTerminal has room to spare
+async function careOther() {
+  const now = Date.now();
+  for (const [k, v] of S.others) if (now - v.at > 5 * 60000) S.others.delete(k);
+  if (!gtRoom()) return;
+  const due = [...S.others.values()]
+    .filter((v) => now - (cacheEntry(cacheKey(v.mint, v.pair, "", "1d", v.net))?.ts || v.tried || 0) > 6 * 60000)
+    .sort((a, b) => b.seen - a.seen)[0];
+  if (!due) return;
+  due.tried = now;
+  await refreshCandles(cacheKey(due.mint, due.pair, "", "1d", due.net), { mint: due.mint, pair: due.pair, symbol: "", tf: "1d", net: due.net, prio: "warm" }).catch(() => null);
+  S.stats.prepared++;
+}
+
 // ---- 3. small charts on screen with no line yet ----
 function smallCharts() {
   const h = globalThis.__sparkHooks;
@@ -179,7 +231,7 @@ async function cycle() {
     const top = [...S.top]
       .filter(([m, v]) => now - v.at < 5 * 60000 && !isOpen.has(m))
       .sort((a, b) => b[1].seen - a[1].seen || a[1].pos - b[1].pos)
-      .slice(0, 12)
+      .slice(0, 20)
       .map(([mint, v]) => ({ mint, pair: v.pair, tf: "1d", born: v.born, open: false }));
     const jobs = [...open, ...top];
     // four at a time; the gates decide how fast pump.fun and GeckoTerminal are actually asked
@@ -190,6 +242,8 @@ async function cycle() {
       })
     );
     if (S.stats.cycles % 3 === 0) smallCharts();
+    await Promise.all([careBig().catch(() => {}), careOther().catch(() => {})]);
+    saveCharts();
   } finally {
     S.busy = false;
     S.stats.cycles++;
@@ -202,6 +256,7 @@ export function startChartBot() {
   if (S.started) return;
   S.started = true;
   S.stats.startedAt = Date.now();
+  loadCharts();
   S.timer = setInterval(() => cycle().catch(() => {}), CYCLE_MS);
   if (S.timer.unref) S.timer.unref();
 }
@@ -227,6 +282,7 @@ export function chartBotStatus(mint = "") {
     watching: {
       openCharts: [...S.views.values()].filter((v) => now - v.at < OPEN_MS).length,
       topRows: [...S.top.values()].filter((v) => now - v.at < 5 * 60000).length,
+      otherChainRows: S.others.size,
     },
     chartAnswers10min: {
       count: recent.length,
@@ -241,6 +297,7 @@ export function chartBotStatus(mint = "") {
       off: checks.filter((c) => c.ok === false).length,
       nothingToCompare: checks.filter((c) => c.ok === null).length,
     },
+    sentAhead: S.packs || { asked: 0, sent: 0 }, // /api/chart-pack: rows asked for and charts sent before a click
     totals: S.stats,
     tradeStore: tradeStoreStatus(),
     smallCharts: spark,

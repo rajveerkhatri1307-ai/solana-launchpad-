@@ -1,0 +1,65 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
+
+// A big section of the site (coin page, Pro Hub, Trade, Tools…) whose code loads after the market table, so
+// the first screen needs less than half the download. Once loaded it renders at once, with no flash.
+//
+// After a deploy the server only has the new files: a tab opened before it can fail to load a section. Then
+// it is asked for once more, and if that fails too the page reloads itself (at most once every 5 minutes),
+// which brings the new version; the coin in the address bar opens again.
+const RELOAD_KEY = "pr_lazy_reload";
+function reloadOnce() {
+  try {
+    if (Date.now() - Number(sessionStorage.getItem(RELOAD_KEY) || 0) < 5 * 60000) return;
+    sessionStorage.setItem(RELOAD_KEY, String(Date.now()));
+    window.location.reload();
+  } catch {}
+}
+
+export function lazyPart(load, Loading = null) {
+  let Comp = null;
+  let job = null;
+  const preload = () =>
+    (job ||= load()
+      .catch(() => new Promise((r) => setTimeout(r, 1200)).then(load))
+      .then((m) => (Comp = m.default || m))
+      .catch((e) => {
+        job = null;
+        throw e;
+      }));
+  function Part(props) {
+    const [, redraw] = useState(0);
+    useEffect(() => {
+      if (Comp) return;
+      let on = true;
+      preload().then(() => on && redraw((n) => n + 1)).catch(reloadOnce);
+      return () => {
+        on = false;
+      };
+    }, []);
+    if (Comp) return <Comp {...props} />;
+    return Loading ? <Loading {...props} /> : null;
+  }
+  Part.preload = () => preload().catch(() => {});
+  return Part;
+}
+
+/** Loads sections one after another while the browser is idle, so opening one later is instant. */
+export function preloadIdle(parts, startMs = 2500) {
+  if (typeof window === "undefined" || navigator.connection?.saveData) return () => {};
+  let stop = false;
+  const idle = (fn) => (typeof requestIdleCallback === "function" ? requestIdleCallback(fn, { timeout: 4000 }) : setTimeout(fn, 200));
+  const next = (i) => {
+    if (stop || i >= parts.length) return;
+    idle(() => {
+      if (stop) return;
+      Promise.resolve(parts[i].preload()).finally(() => setTimeout(() => next(i + 1), 250));
+    });
+  };
+  const t = setTimeout(() => next(0), startMs);
+  return () => {
+    stop = true;
+    clearTimeout(t);
+  };
+}

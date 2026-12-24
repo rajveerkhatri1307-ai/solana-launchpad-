@@ -265,7 +265,7 @@ export default function HubChartLab({ coins = [], onChart }) {
   const [effectiveTf, setEffectiveTf] = useState("1h");
   const [candles, setCandles] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [resolvedPool, setResolvedPool] = useState("");
+  const [poolState, setPoolState] = useState({ addr: "", pool: "" });
   const [source, setSource] = useState("");
   const [tool, setTool] = useState("read");
   const [overlayOn, setOverlayOn] = useState(true);
@@ -316,6 +316,11 @@ export default function HubChartLab({ coins = [], onChart }) {
   const gtNet = gtNetworkOf(chain);
   const useBinanceSource = !chain || Boolean(BINANCE_SOLANA_MINTS[addr]);
   const initialPair = coin?.pairAddress && coin.pairAddress !== addr ? coin.pairAddress : "";
+  const resolvedPool = poolState.addr === addr ? poolState.pool : "";
+  const addrNow = useRef(addr);
+  addrNow.current = addr;
+  // bound to its coin: a late answer for the coin picked before never becomes this coin's pool
+  const setResolvedPool = useCallback((pool) => addrNow.current === addr && setPoolState({ addr, pool: String(pool || "") }), [addr]);
   const activePool = resolvedPool || initialPair;
 
   // Which coin/timeframe the candles on screen belong to (the first render after a switch still

@@ -2,6 +2,7 @@ import "./globals.css";
 import "./lightTheme.css";
 import AmbientGlow from "./AmbientGlow";
 import WalletContextProvider from "./WalletContextProvider";
+import { EARLY_SCRIPT } from "./earlyScript";
 
 export const metadata = {
   title: "CreateCrypto | No-Code Solana Token Creator & Live DEX Terminal (0.01 SOL)",
@@ -61,6 +62,8 @@ export default function RootLayout({ children }) {
             __html: `try{if(localStorage.getItem("pr_theme")==="light"){var d=document.documentElement;d.classList.add("light");d.style.colorScheme="light"}}catch(e){}`,
           }}
         />
+        {/* A coin's link starts its chart now, while the site's code is still downloading */}
+        <script dangerouslySetInnerHTML={{ __html: EARLY_SCRIPT }} />
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: SCHEMA_JSON }}

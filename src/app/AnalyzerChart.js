@@ -152,7 +152,32 @@ function Countdown({ lastTime, intervalSec }) {
   return <span title="Time until this candle closes" className="text-emerald-200/50">Next candle in <b className="text-emerald-200">{txt}</b></span>;
 }
 
-export default function AnalyzerChart({ candles: rawCandles, loading, supplyMultiplier = 0, intervalSec = 60, showPanes = false, emptyText = "", storageKey = "", title = "", onAlertAt, height = 420, visibleBars = 0, onNeedOlder, overlayLines = null, overlayMarkers = null }) {
+// While the candles load: the coin's real 24h price line the table already has, drawn at once (real prices
+// at their real times, straight lines between them; no candles are drawn until real ones arrive)
+function PreviewLine({ pts }) {
+  const W = 1000, H = 400;
+  const t0 = pts[0][0], t1 = pts[pts.length - 1][0];
+  let lo = Infinity, hi = -Infinity;
+  for (const [, p] of pts) {
+    if (p < lo) lo = p;
+    if (p > hi) hi = p;
+  }
+  if (!(t1 > t0) || !(hi > 0)) return null;
+  const span = hi - lo || hi * 0.02;
+  const x = (t) => ((t - t0) / (t1 - t0)) * W;
+  const y = (p) => H - 40 - ((p - lo) / span) * (H - 90);
+  const d = pts.map(([t, p], i) => `${i ? "L" : "M"}${x(t).toFixed(1)} ${y(p).toFixed(1)}`).join("");
+  const up = pts[pts.length - 1][1] >= pts[0][1];
+  const color = up ? "#16c784" : "#ea3943";
+  return (
+    <svg data-preview={pts.length} viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="absolute inset-0 w-full h-full" aria-label="Real price line of the last 24 hours">
+      <path d={`${d}L${W} ${H}L0 ${H}Z`} fill={color} opacity="0.07" />
+      <path d={d} fill="none" stroke={color} strokeWidth="2" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+export default function AnalyzerChart({ candles: rawCandles, loading, supplyMultiplier = 0, intervalSec = 60, showPanes = false, emptyText = "", storageKey = "", title = "", onAlertAt, height = 420, visibleBars = 0, onNeedOlder, overlayLines = null, overlayMarkers = null, previewLine = null }) {
   const [style, setStyle] = useState("candles");
   const [typeOpen, setTypeOpen] = useState(false);
   const [scaleMode, setScaleMode] = useState(0);
@@ -761,9 +786,10 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
             {/* a faint grid and a soft light passing over it: no candles are drawn until real ones arrive */}
             <span aria-hidden="true" className="chart-load-grid absolute inset-0" />
             <span aria-hidden="true" className="chart-load-sweep absolute inset-y-0 left-0 w-1/4" />
-            <span className="relative flex items-center gap-2 text-xs font-semibold text-emerald-200/80">
+            {previewLine?.length >= 6 && <PreviewLine pts={previewLine} />}
+            <span className={`flex items-center gap-2 text-xs font-semibold text-emerald-200/80 ${previewLine?.length >= 6 ? "absolute bottom-3 left-3 rounded-md bg-black/50 px-2 py-1" : "relative"}`}>
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-              Loading real candles…
+              {previewLine?.length >= 6 ? "Real 24h prices · candles loading…" : "Loading real candles…"}
             </span>
           </div>
         )}

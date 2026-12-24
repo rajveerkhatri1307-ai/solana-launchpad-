@@ -21,6 +21,7 @@ import { useLiveCandleStream, applyLiveTickToCandles, TF_SECONDS } from "./useLi
 import { liveQuote } from "./liveQuotes";
 import { useChartHistory, TIMEFRAMES, BINANCE_SOLANA_MINTS } from "./useChartHistory";
 import { formatExactPrice } from "./chartHelpers";
+import { lineOf } from "./CoinTable";
 import { cleanCandles } from "./analyzerMath";
 import { fakeReason } from "./coinQuality";
 import { useCoinSafety } from "./coinSafety";
@@ -168,7 +169,7 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
   const [quote, setQuote] = useState(null); // the price robot's last verdict on this coin
   const [exact, setExact] = useState(null); // { liq, at }: the bonding curve's exact on-chain figures
   const [copied, setCopied] = useState("");
-  const [intel, setIntel] = useState(null);
+  const [intelState, setIntel] = useState(null); // { ...answer, addr }: used only for the coin it belongs to
   const [intelLoading, setIntelLoading] = useState(false);
 
   const { publicKey: sharer } = useWallet();
@@ -181,7 +182,11 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
   const addrNowRef = useRef(addr);
   addrNowRef.current = addr;
   const resolvedPool = resolvedPoolState.addr === addr ? resolvedPoolState.pool : "";
-  const setResolvedPool = useCallback((pool) => setResolvedPoolState({ addr: addrNowRef.current, pool: String(pool || "") }), []);
+  // an answer that belongs to a coin no longer open is dropped (bound to the coin it was made for)
+  const setResolvedPool = useCallback((pool) => addrNowRef.current === addr && setResolvedPoolState({ addr, pool: String(pool || "") }), [addr]);
+  // The last coin's pools stayed in memory when the page closed, and the next coin opened with one of them:
+  // its chart asked for the wrong pool, and a coin on another chain never got one
+  const intel = intelState?.addr === addr ? intelState : null;
   const activePool = resolvedPool || initialPair;
   // Solana, another chain's DEX coin (Ethereum, BSC, Base…), or an exchange-listed coin ("")
   const chain = coinChain(coin);
@@ -292,6 +297,8 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
   const gtNet = gtNetworkOf(chain);
   const isWatched = watchlist.includes(addr);
   const useBinanceSource = !chain || Boolean(BINANCE_SOLANA_MINTS[addr]);
+  // the table's real 24h line of this coin, drawn until the candles arrive
+  const previewLine = useMemo(() => (addr ? lineOf(addr) : null), [addr]);
 
   useEffect(() => {
     if (!coin) return;
@@ -384,7 +391,7 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
       try {
         const r = await fetch(`/api/analyzer?mint=${addr}`, { cache: "no-store" });
         const d = r.ok ? await r.json() : null;
-        if (!dead && d) setIntel(d);
+        if (!dead && d) setIntel({ ...d, addr });
       } catch {}
       if (!dead) setIntelLoading(false);
     };
@@ -665,7 +672,7 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
                   if (!(target > 0)) return;
                   if (typeof Notification !== "undefined" && Notification.permission === "default") Notification.requestPermission().catch(() => {});
                   onAddAlert({ id: `${addr}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, addr, symbol: sym, target, direction: target >= price ? "above" : "below", triggered: false });
-                } : undefined} storageKey={`${chain || "solana"}:${addr}`} candles={candles} loading={loadingChart} supplyMultiplier={supplyMultiplier} intervalSec={TF_SECONDS[effectiveTf] || 60} emptyText={isSolana ? "" : otherChain ? (gtNet ? "No real candles for this pool yet. They load on the next refresh (20s)." : "Charts for this chain are not available yet.") : "Waiting for real candles from Binance or CoinGecko. They load on the next refresh (20s)."} />
+                } : undefined} storageKey={`${chain || "solana"}:${addr}`} candles={candles} loading={loadingChart} previewLine={previewLine} supplyMultiplier={supplyMultiplier} intervalSec={TF_SECONDS[effectiveTf] || 60} emptyText={isSolana ? "" : otherChain ? (gtNet ? "No real candles for this pool yet. They load on the next refresh (20s)." : "Charts for this chain are not available yet.") : "Waiting for real candles from Binance or CoinGecko. They load on the next refresh (20s)."} />
               )}
             </section>
 

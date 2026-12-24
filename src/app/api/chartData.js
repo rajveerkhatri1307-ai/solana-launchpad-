@@ -2,9 +2,13 @@
 // The cache lives on globalThis: each API route and instrumentation.js get their own copy of this
 // module, and the robot fills the same cache the charts read.
 //
-// Sources, all real: Binance (exchange coins), GeckoTerminal candles of the coin's pool (through
-// the server's GeckoTerminal gate) and pump.fun's own trades of that pool (the shared trade store,
-// through the pump.fun gate). Nothing is estimated, filled in or smoothed.
+// Sources, all real: Binance (exchange coins, only when its price agrees with the coin's), GeckoTerminal
+// candles of the coin's pool on its own chain (through the server's GeckoTerminal gate) and pump.fun's
+// own trades of that pool (the shared trade store, through the pump.fun gate). Nothing is estimated,
+// filled in or smoothed.
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { pickTradingPool } from "../pickPool";
 import { binanceJson } from "../binance";
 import { freshTrades, deepenTrades, storeCandles, tradeCoin, tradesFor, inPumpFeed, hasWholeLife, ageFor } from "./tradeStore";
@@ -26,8 +30,12 @@ export const FRESH_MS = 20000;
 export const STALE_MS = 20 * 60000;
 const RANK = { spot_ohlcv: 3, geckoterminal: 3, pumpfun_trades: 1, none: 0 };
 const G = (globalThis.__prChartData ||= { cache: new Map(), inflight: new Map(), pools: new Map() });
-const GT = "https://api.geckoterminal.com/api/v2/networks/solana";
+const GT_ROOT = "https://api.geckoterminal.com/api/v2/networks";
+const GT = `${GT_ROOT}/solana`;
 const SOL = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+// A GeckoTerminal network id ("eth", "bsc", "polygon_pos"…); "" and "solana" mean Solana
+const NET = /^[a-z0-9_-]{2,30}$/;
+export const cleanNet = (net) => (NET.test(String(net || "")) && net !== "solana" ? String(net) : "");
 const sleep = (ms) => new Promise((r) => setTimeout(() => r(null), ms));
 
 export function sanitizeCandles(rawCandles) {
@@ -46,7 +54,9 @@ export function sanitizeCandles(rawCandles) {
   return [...dedup.values()].sort((a, b) => a.time - b.time);
 }
 
-export const cacheKey = (mint, pair, symbol, tf) => `${mint || symbol}_${pair || ""}_${tf}`;
+// `net`: another chain's coin (its address alone could exist on several chains); `cg`: an exchange coin
+export const cacheKey = (mint, pair, symbol, tf, net = "", cg = "") =>
+  cg ? `cg:${cg}_${tf}` : `${net ? `${net}:` : ""}${mint || symbol}_${net ? String(pair || "").toLowerCase() : pair || ""}_${tf}`;
 export const cacheEntry = (key) => G.cache.get(key) || null;
 export const cacheEntries = () => G.cache;
 export function dropCached(key) {
@@ -97,10 +107,12 @@ function withTradeTail(gt, pfAll, pfFull) {
   return out;
 }
 
-async function gtCandles(pool, mint, cfg, prio = "chart") {
+async function gtCandles(pool, mint, cfg, prio = "chart", net = "") {
   if (!pool || pool === mint || cfg.sec < 60) return [];
+  // GeckoTerminal keys EVM pools in lowercase (DexScreener writes them mixed-case)
+  if (net && String(pool).startsWith("0x")) pool = String(pool).toLowerCase();
   try {
-    const r = await fetch(`${GT}/pools/${encodeURIComponent(pool)}/ohlcv/${cfg.gtType}?aggregate=${cfg.gtAgg}&limit=1000&token=${encodeURIComponent(mint)}`, {
+    const r = await fetch(`${net ? `${GT_ROOT}/${net}` : GT}/pools/${encodeURIComponent(pool)}/ohlcv/${cfg.gtType}?aggregate=${cfg.gtAgg}&limit=1000&token=${encodeURIComponent(mint)}`, {
       headers: { Accept: "application/json", "x-pr-prio": prio },
       cache: "no-store",
       signal: AbortSignal.timeout(7000),
@@ -114,20 +126,46 @@ async function gtCandles(pool, mint, cfg, prio = "chart") {
   }
 }
 
-// prio: "chart" when a visitor asked (GeckoTerminal gate lets it wait for a slot), "warm" for the robot
-async function compute({ mint, pair, symbol, tf, born = 0, prio = "chart" }) {
-  const cfg = TF_CONFIG[tf];
-  if (!SOL.test(mint)) {
-    const bnSym = pair.endsWith("USDT") ? pair : `${symbol}USDT`;
-    try {
-      const rows = await binanceJson(`/api/v3/klines?symbol=${encodeURIComponent(bnSym)}&interval=${cfg.bnInt}&limit=500`);
-      const candles = Array.isArray(rows)
-        ? sanitizeCandles(rows.map((r) => ({ time: Math.floor(Number(r[0]) / 1000), open: Number(r[1]), high: Number(r[2]), low: Number(r[3]), close: Number(r[4]), volume: Number(r[7] || 0) })))
-        : [];
-      if (candles.length) return { candles, source: "spot_ohlcv" };
-    } catch {}
-    return { candles: [], source: "none" };
+// Binance's candles of an exchange coin. A ticker alone proves nothing (Binance's LIT or 4 may be another
+// coin): the newest close must be within 10% of the coin's known price, and the pair must still trade.
+async function binanceCandles(symbol, cfg, price) {
+  if (!/^[A-Z0-9]{1,15}$/.test(symbol) || !(price > 0)) return [];
+  try {
+    const rows = await binanceJson(`/api/v3/klines?symbol=${encodeURIComponent(`${symbol}USDT`)}&interval=${cfg.bnInt}&limit=500`);
+    if (!Array.isArray(rows) || !rows.length) return [];
+    const last = rows[rows.length - 1];
+    if (Math.abs(Number(last[4]) / price - 1) > 0.1) return [];
+    const step = TF_CONFIG[cfg.bnInt]?.sec * 1000 || 60000;
+    if (Date.now() - Number(last[0]) > step * 3 + 120000) return [];
+    return sanitizeCandles(rows.map((r) => ({ time: Math.floor(Number(r[0]) / 1000), open: Number(r[1]), high: Number(r[2]), low: Number(r[3]), close: Number(r[4]), volume: Number(r[7] || 0) })));
+  } catch {
+    return [];
   }
+}
+
+// A coin on another chain: only its own pool's candles, from GeckoTerminal. A young coin's daily chart
+// has few bars, so the same pool's 5-minute candles go along (`alt`).
+async function otherChain({ mint, pair, tf, prio, net }) {
+  const cfg = TF_CONFIG[tf];
+  if (!pair) return { candles: [], source: "none", alt: null, pool: "" };
+  const candles = await gtCandles(pair, mint, cfg, prio, net);
+  let alt = null;
+  if (candles.length < 8 && cfg.sec > 300) {
+    const five = await gtCandles(pair, mint, TF_CONFIG["5m"], prio, net);
+    if (five.length >= 2) alt = { tf: "5m", candles: five, source: "geckoterminal" };
+  }
+  return { candles, source: candles.length ? "geckoterminal" : "none", alt, pool: pair };
+}
+
+// prio: "chart" when a visitor asked (GeckoTerminal gate lets it wait for a slot), "warm" for the robot
+async function compute({ mint, pair, symbol, tf, born = 0, prio = "chart", net = "", cg = "", price = 0 }) {
+  const cfg = TF_CONFIG[tf];
+  if (cg) {
+    const candles = await binanceCandles(symbol, cfg, Number(price) || 0);
+    return { candles, source: candles.length ? "spot_ohlcv" : "none", alt: null, pool: "" };
+  }
+  if (net) return otherChain({ mint, pair, tf, prio, net });
+  if (!SOL.test(mint)) return { candles: [], source: "none", alt: null, pool: "" };
 
   const pool = pair && pair !== mint ? pair : await bestPool(mint);
   const pumpish = inPumpFeed(mint);
@@ -207,8 +245,8 @@ export function refreshCandles(key, args) {
         const entry = { data: r.candles, source: r.source, alt: r.alt, pool: r.pool, ts: Date.now(), args: plain };
         G.cache.set(key, entry);
         // the page often asks next with the pool it learns from this answer: same series
-        if (!args.pair && r.pool) G.cache.set(cacheKey(args.mint, r.pool, args.symbol, args.tf), entry);
-        while (G.cache.size > 500) G.cache.delete(G.cache.keys().next().value);
+        if (!args.pair && r.pool && !args.net && !args.cg) G.cache.set(cacheKey(args.mint, r.pool, args.symbol, args.tf), entry);
+        while (G.cache.size > 700) G.cache.delete(G.cache.keys().next().value);
       }
       return r;
     })
@@ -219,7 +257,7 @@ export function refreshCandles(key, args) {
 }
 
 export async function serveCandles(args) {
-  const key = cacheKey(args.mint, args.pair, args.symbol, args.tf);
+  const key = cacheKey(args.mint, args.pair, args.symbol, args.tf, args.net, args.cg);
   const hit = G.cache.get(key);
   const age = hit ? Date.now() - hit.ts : Infinity;
   const pack = (e) => ({ candles: e.data, source: e.source, alt: e.alt || null, pool: e.pool || "" });
@@ -232,3 +270,43 @@ export async function serveCandles(args) {
 }
 
 export const storeOf = (mint) => tradeCoin(mint);
+
+// ---- charts sent ahead of the click (/api/chart-pack) ----
+// The last real candles this server already holds for a coin, or null: it never fetches. Rows on a
+// visitor's screen get them right after the table, so a tapped coin's chart is drawn at once; the page
+// then loads the newest candles as always.
+const PACK_MS = 8 * 60000;
+const PACK_BARS = 240;
+const short = (v) => Number(Number(v).toPrecision(7));
+export function packed({ mint, pair = "", tf = "1d", net = "", cg = "" }) {
+  const e = G.cache.get(cacheKey(mint, pair, "", tf, net, cg));
+  if (!e || Date.now() - e.ts > PACK_MS) return null;
+  const main = e.data?.length >= 8 ? { tf, c: e.data } : e.alt?.candles?.length >= 2 ? { tf: e.alt.tf, c: e.alt.candles } : e.data?.length >= 2 ? { tf, c: e.data } : null;
+  if (!main) return null;
+  return { at: e.ts, tf: main.tf, src: e.source, c: main.c.slice(-PACK_BARS).map((x) => [x.time, short(x.open), short(x.high), short(x.low), short(x.close), Math.round(x.volume)]) };
+}
+
+// The cache survives a restart (every deploy restarts the site): the newest charts are written to a temp
+// file every few minutes and loaded at the start with their age, so an old one is still rebuilt first.
+const FILE = path.join(os.tmpdir(), "createcrypto-charts-v1.json");
+export function saveCharts() {
+  const now = Date.now();
+  if (now - (G.savedAt || 0) < 3 * 60000) return;
+  G.savedAt = now;
+  const rows = [...G.cache].filter(([, e]) => now - e.ts < STALE_MS && (e.data?.length || e.alt?.candles?.length)).slice(-160);
+  const slim = (list) => (list || []).slice(-500).map((x) => [x.time, x.open, x.high, x.low, x.close, Math.round(x.volume)]);
+  const out = rows.map(([k, e]) => [k, e.ts, e.source, e.pool || "", e.args || null, slim(e.data), e.alt ? [e.alt.tf, e.alt.source, slim(e.alt.candles)] : null]);
+  fs.promises.writeFile(FILE, JSON.stringify({ ts: now, out })).catch(() => {});
+}
+export function loadCharts() {
+  if (G.loaded) return;
+  G.loaded = true;
+  try {
+    const j = JSON.parse(fs.readFileSync(FILE, "utf8"));
+    const wide = (list) => sanitizeCandles((list || []).map((x) => ({ time: x[0], open: x[1], high: x[2], low: x[3], close: x[4], volume: x[5] })));
+    for (const [k, ts, source, pool, args, data, alt] of Array.isArray(j?.out) ? j.out : []) {
+      if (Date.now() - ts > STALE_MS || G.cache.has(k)) continue;
+      G.cache.set(k, { data: wide(data), source, pool, ts, args, alt: alt ? { tf: alt[0], source: alt[1], candles: wide(alt[2]) } : null });
+    }
+  } catch {}
+}

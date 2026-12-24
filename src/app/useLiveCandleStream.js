@@ -116,6 +116,7 @@ export function useLiveCandleStream({ addr, symbol, pair, isSolana, onTick }) {
           };
 
           ws.onmessage = (evt) => {
+            if (closed) return;
             try {
               const msg = JSON.parse(evt.data);
               const b64 = msg?.params?.result?.value?.data?.[0];
@@ -155,9 +156,11 @@ export function useLiveCandleStream({ addr, symbol, pair, isSolana, onTick }) {
             fetch(dexApi, { cache: "no-store" }).catch(() => null),
             binanceJson("/api/v3/ticker/price?symbol=SOLUSDT", 5000),
           ]);
+          if (closed) return; // another coin is open now: this answer is the last coin's price and pool
           if (Number(sj?.price) > 0) solUsd = Number(sj.price);
           if (dRes && dRes.ok) {
             const j = await dRes.json();
+            if (closed) return;
             const pairs = Array.isArray(j?.pairs) ? j.pairs : [];
             // The pool the chart shows, so live prices match its candles; else the deepest one
             const best = (pair && pairs.find((p) => p.pairAddress === pair)) || pickTradingPool(pairs, addr);
@@ -253,6 +256,7 @@ export function useLiveCandleStream({ addr, symbol, pair, isSolana, onTick }) {
           if (!closed && gotData && ws === sock) retry = setTimeout(() => connect(hostIdx), 3000);
         };
         sock.onmessage = (evt) => {
+          if (closed) return;
           gotData = true;
           lastMsg = Date.now();
           try {

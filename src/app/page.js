@@ -10,21 +10,28 @@ import LiveTicker from "./LiveTicker";
 import { withLiveQuote, useLiveQuotesVersion } from "./liveQuotes";
 import { useCoinCheck } from "./priceVerifier";
 import HeroBanner from "./HeroBanner";
-import HomeHubPage from "./HomeHubPage";
-import TradePage from "./TradePage";
 import MarketTerminal from "./MarketTerminal";
-import ToolsTab from "./ToolsTab";
-import CreatedCoinsPage from "./CreatedCoinsPage";
 import ComplianceFooter from "./ComplianceFooter";
 import MobileBottomNav from "./MobileBottomNav";
-import CreateModal from "./CreateModal";
-import CoinAnalyzer from "./CoinAnalyzer";
 import { startBrowserDiscovery } from "./browserDiscovery";
 import { startChainScout } from "./chainScout";
-import LaunchCopilot from "./LaunchCopilot";
-import CommunityPage from "./CommunityPage";
+import { lazyPart, preloadIdle } from "./lazyPart";
+import { SectionLoading, CoinPageLoading, WindowLoading } from "./SectionLoading";
+import { takeEarly } from "./earlyLink";
 import { setGlow } from "./AmbientGlow";
 import { captureRef } from "./referral";
+
+// Everything but the market table loads after it (lazyPart.js): the coin page first, then the rest one by
+// one while the browser is idle, so opening any section is instant
+const CoinAnalyzer = lazyPart(() => import("./CoinAnalyzer"), CoinPageLoading);
+const LaunchCopilot = lazyPart(() => import("./LaunchCopilot"));
+const HomeHubPage = lazyPart(() => import("./HomeHubPage"), SectionLoading);
+const TradePage = lazyPart(() => import("./TradePage"), SectionLoading);
+const CommunityPage = lazyPart(() => import("./CommunityPage"), SectionLoading);
+const ToolsTab = lazyPart(() => import("./ToolsTab"), SectionLoading);
+const CreatedCoinsPage = lazyPart(() => import("./CreatedCoinsPage"), SectionLoading);
+const CreateModal = lazyPart(() => import("./CreateModal"), WindowLoading);
+if (typeof window !== "undefined" && /[?&]coin=/.test(window.location.search)) CoinAnalyzer.preload();
 
 const COIN_SNAP_KEY = "pr_coins_snap_v1";
 function saveCoinSnapshot(list) {
@@ -99,6 +106,8 @@ export default function HomePage() {
     }
   }, []);
 
+  useEffect(() => preloadIdle([CoinAnalyzer, LaunchCopilot, HomeHubPage, TradePage, CommunityPage, CreateModal, CreatedCoinsPage, ToolsTab]), []);
+
   // Referral links (?ref=<wallet>): remembered 30 days, pays that wallet part of the site fee
   useEffect(() => {
     captureRef();
@@ -123,8 +132,7 @@ export default function HomePage() {
     const linkChain = sp.get("chain") || "";
     if (mint && (linkChain || /^0x[a-fA-F0-9]{40}$/.test(mint))) {
       // A coin on another chain: its pools on every chain, keeping the linked chain's deepest
-      fetch(`https://api.dexscreener.com/latest/dex/tokens/${encodeURIComponent(mint)}`)
-        .then((r) => (r.ok ? r.json() : null))
+      (takeEarly(mint, "pairs") || fetch(`https://api.dexscreener.com/latest/dex/tokens/${encodeURIComponent(mint)}`).then((r) => (r.ok ? r.json() : null)))
         .then((j) => {
           const list = (Array.isArray(j?.pairs) ? j.pairs : []).filter(
             (p) => String(p?.baseToken?.address || "").toLowerCase() === mint.toLowerCase() && (!linkChain || p.chainId === linkChain)
@@ -135,8 +143,7 @@ export default function HomePage() {
         .catch(() => {});
     } else if (/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint)) {
       // token-pairs lists every pool (tokens/v1 returns only one, often a minor pool)
-      fetch(`https://api.dexscreener.com/token-pairs/v1/solana/${mint}`)
-        .then((r) => (r.ok ? r.json() : []))
+      (takeEarly(mint, "pairs") || fetch(`https://api.dexscreener.com/token-pairs/v1/solana/${mint}`).then((r) => (r.ok ? r.json() : [])))
         .then((pairs) => {
           const list = (Array.isArray(pairs) ? pairs : []).filter((p) => p?.baseToken?.address === mint);
           list.sort((a, b) => Number(b.liquidity?.usd || 0) - Number(a.liquidity?.usd || 0));
@@ -147,8 +154,19 @@ export default function HomePage() {
     return () => window.removeEventListener("popstate", onPop);
   }, []);
 
-  // A shared link to a big exchange coin (?coin=bitcoin): open it once the coin list has it
+  // A shared link to a big exchange coin (?coin=bitcoin): the server's cached big-coin list answers at once;
+  // if it can't, it opens once the coin list has it (below)
   const linkOpenedRef = useRef(false);
+  useEffect(() => {
+    const id = (new URLSearchParams(window.location.search).get("coin") || "").toLowerCase();
+    const early = id ? takeEarly(id, "big") : null;
+    if (!early) return;
+    early.then((d) => {
+      if (!d?.coin || linkOpenedRef.current) return;
+      linkOpenedRef.current = true;
+      setChartCoin((c) => c || d.coin);
+    });
+  }, []);
   useEffect(() => {
     if (linkOpenedRef.current || chartCoin || allCoins.length === 0) return;
     const sp = new URLSearchParams(window.location.search);

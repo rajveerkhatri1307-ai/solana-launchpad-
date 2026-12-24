@@ -11,6 +11,7 @@ import { fillHoles, longestHole, sameAddr } from "./sparkMath";
 import { coinChain, gtNetworkOf, chainLabel } from "./chains";
 import { fmtPct, pctTitle } from "./pctFormat";
 import { prefetchChart } from "./useChartHistory";
+import { requestCharts } from "./chartMemory";
 import { storedSparks, rememberSparks, forgetSparks } from "./sparkStore";
 import { rowPoolFor } from "./useEverySecondPrices";
 
@@ -25,6 +26,13 @@ function hydrateSparks() {
 // As the page starts (before the coin list arrives), fetch the lines of the coins visitors are
 // looking at right now, so rows draw their chart the moment they appear
 let PRELOADED = false;
+// A coin's real 24h price line as this browser holds it ([[unixSec, price], …]), for the coin page: its
+// chart shows this line at once while the candles load. Null for an exchange coin's untimed closes.
+export function lineOf(addr) {
+  const pts = SPARKLINE_CACHE.get(addr)?.pts;
+  return Array.isArray(pts) && pts.length >= 6 && Array.isArray(pts[0]) && Number(pts[0][0]) > 1e9 ? pts : null;
+}
+
 export function preloadSparks() {
   if (PRELOADED || typeof window === "undefined") return;
   PRELOADED = true;
@@ -1093,6 +1101,20 @@ export default function CoinTable({
     }, 5000);
     return () => clearInterval(id);
   }, []);
+
+  // The charts of the rows on screen, sent ahead by the server (only those it already holds): tapping one of
+  // these coins draws its chart at once
+  useEffect(() => {
+    const seen = (latestListRef.current || []).filter((c) => c?.baseToken?.address && isOnScreen(c.baseToken.address)).slice(0, 24);
+    if (!seen.length) return;
+    requestCharts(
+      seen.map((c) => {
+        const addr = c.baseToken.address;
+        const chain = coinChain(c);
+        return { addr, pair: c.pairAddress && c.pairAddress !== addr ? c.pairAddress : "", chain, cg: chain ? "" : c.cgId || "", born: toMs(c.createdAt || RESOLVED_AGES_CACHE.get(addr)) || 0 };
+      })
+    );
+  }, [sparkTick, visibleKeys]);
 
   // Load real 24h lines for EVERY row on the page via server-cached /api/sparklines
   useEffect(() => {

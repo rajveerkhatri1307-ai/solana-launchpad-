@@ -6,6 +6,9 @@ import { useEffect, useRef } from "react";
 import { normalizeRealCandles } from "./chartNormalization";
 import { cgRangeFor, cgRowsToCandles } from "./cgOhlc";
 import { buildCandlesFromRealTrades } from "./tradeCandles";
+import { chartKey, recallChart, rememberChart } from "./chartMemory";
+import { takeEarly } from "./earlyLink";
+import { gtNetworkOf } from "./chains";
 
 export const TIMEFRAMES = new Array(
   { id: "15s", label: "15s", bnInt: "1m" },
@@ -81,6 +84,9 @@ export async function fetchBinanceSecondKlines(pair, bucketSec) {
 // fresh candles load (at most 20 coin/timeframes, only shown when saved in the last 10 minutes).
 const CANDLE_STORE = "pr_cndl_v1:";
 function readCandleCache(key) {
+  // held in this page's memory first (charts sent ahead by the server, see chartMemory.js)
+  const mem = recallChart(key);
+  if (mem) return mem;
   try {
     const v = JSON.parse(localStorage.getItem(CANDLE_STORE + key) || "null");
     if (v && Date.now() - v.t < 6 * 3600e3 && Array.isArray(v.c) && v.c.length) return v;
@@ -88,6 +94,7 @@ function readCandleCache(key) {
   return null;
 }
 function writeCandleCache(key, tf, candles, rank) {
+  rememberChart(key, tf, candles, rank);
   try {
     localStorage.setItem(CANDLE_STORE + key, JSON.stringify({ t: Date.now(), tf, rank, c: candles.slice(-500) }));
     const idxKey = CANDLE_STORE + "idx";
@@ -107,8 +114,10 @@ export function prefetchChart(c, tf = "1d") {
     const addr = c?.baseToken?.address || "";
     if (!addr || BINANCE_SOLANA_MINTS[addr] || c?.cex) return;
     const chain = c?.chainId ? String(c.chainId) : "solana";
-    if (chain !== "solana") return;
+    const net = chain === "solana" ? "" : gtNetworkOf(chain);
+    if (chain !== "solana" && !net) return;
     const pool = c?.pairAddress && c.pairAddress !== addr ? c.pairAddress : "";
+    if (net && !pool) return;
     const key = `${addr}:${pool}:${tf}`;
     const last = PREFETCHED.get(key) || 0;
     if (Date.now() - last < 60e3) return;
@@ -118,14 +127,20 @@ export function prefetchChart(c, tf = "1d") {
     if (hit && Date.now() - hit.t < 60e3) return;
     const get = (t) => {
       const q = new URLSearchParams({ mint: addr, pair: pool, symbol: c?.baseToken?.symbol || "", tf: t });
+      if (net) q.set("net", net);
       return fetch(`/api/chart-candles?${q}`, { cache: "no-store" })
         .then((r) => (r.ok ? r.json() : null))
-        .then((j) => normalizeRealCandles(Array.isArray(j?.candles) ? j.candles : []))
+        .then((j) => {
+          const main = normalizeRealCandles(Array.isArray(j?.candles) ? j.candles : []);
+          const alt = normalizeRealCandles(j?.alt?.candles || []);
+          if (alt.length > main.length && main.length < 8) alt.tf = j.alt.tf;
+          return alt.tf ? alt : main;
+        })
         .catch(() => []);
     };
     get(tf).then(async (rows) => {
-      let useTf = tf, out = rows;
-      if (rows.length < 8 && tf !== "5m") {
+      let useTf = rows.tf || tf, out = rows;
+      if (rows.length < 8 && tf !== "5m" && !rows.tf) {
         const five = await get("5m");
         if (five.length > rows.length) { useTf = "5m"; out = five; }
       }
@@ -171,8 +186,9 @@ export function useChartHistory({
       gtPoolRef.current = "";
     }
     setLoadingChart(true);
-    const showKey = `${addr}:${activePool || ""}:${tf}`;
-    if (!useBinanceSource) {
+    // an exchange coin's chart doesn't depend on a pool
+    const showKey = useBinanceSource ? chartKey(coin?.cgId || addr, "", tf) : chartKey(addr, activePool, tf);
+    {
       const hit = readCandleCache(showKey);
       if (hit) {
         const clean = normalizeRealCandles(hit.c);
@@ -186,6 +202,20 @@ export function useChartHistory({
         }
       }
     }
+    // A coin opened by its link: the page's first script already asked for this chart (layout.js), so its
+    // answer is usually here before the first request below
+    const earlyLink = takeEarly(requestedAddr, "chart", tf);
+    let bnDrawn = false; // Binance's own answer is on screen: the early copy is no longer needed
+    if (useBinanceSource && earlyLink) {
+      earlyLink.then((j) => {
+        const rows = normalizeRealCandles(j?.candles || []);
+        if (cancelled || bnDrawn || rows.length < 2 || activeAddrRef.current !== requestedAddr) return;
+        if (typeof setSource === "function") setSource("binance");
+        if (typeof setEffectiveTf === "function") setEffectiveTf(tf);
+        setCandles((prev) => (prev.length > rows.length ? prev : rows));
+        setLoadingChart(false);
+      });
+    }
 
     const tfMeta = TIMEFRAMES.find((x) => x.id === tf) || TIMEFRAMES.at(-1);
 
@@ -198,6 +228,10 @@ export function useChartHistory({
     const fetchServerJson = async (targetTf, poolStr) => {
       const params = new URLSearchParams({ mint: requestedAddr, pair: poolStr || "", symbol: sym, tf: targetTf });
       if (born > 0) params.set("born", String(Math.floor(born)));
+      if (!isSolana) {
+        if (!network) return null; // an exchange coin's candles come from Binance (?cg=), never by an address
+        params.set("net", network);
+      }
       const res = await fetch(`/api/chart-candles?${params.toString()}`, { cache: "no-store" }).catch(() => null);
       if (!res || !res.ok) return null;
       return res.json().catch(() => null);
@@ -245,8 +279,10 @@ export function useChartHistory({
               }));
               const bnSeries = normalizeRealCandles(rawBn);
               if (bnSeries.length > 0) {
+                bnDrawn = true;
                 if (typeof setSource === "function") setSource("binance");
                 if (typeof setEffectiveTf === "function") setEffectiveTf(gotSubMin ? tf : tfMeta.bnInt === "1m" ? "1m" : tf);
+                rememberChart(showKey, gotSubMin ? tf : tfMeta.bnInt === "1m" ? "1m" : tf, bnSeries, 4);
                 // Binance's own candles are the truth: the fetched last candle (exact open/high/low/close
                 // right now) replaces the shown one. Keeping the shown close froze the chart wherever the
                 // live stream didn't get through. A newer live candle (opened after this fetch) stays.
@@ -356,8 +392,6 @@ export function useChartHistory({
         // The browser answer usually arrives in about a second; the server (often rate-limited
         // on shared hosting) is only waited for when the browser got too few bars, and at most 12s
         const bothSources = async (wantTf) => {
-          // the server's candle route is Solana-only: other chains come from GeckoTerminal directly
-          if (!isSolana) return browserCandles(wantTf).catch(() => new Array());
           const srvP = Promise.race([
             fetchServerCandles(wantTf, poolToUse).catch(() => new Array()),
             new Promise((res) => setTimeout(() => res(new Array()), 12000)),
@@ -416,6 +450,7 @@ export function useChartHistory({
           if (json.alt?.candles?.length && json.alt.tf) offer(json.alt.candles, json.alt.tf);
         };
         if (early) early.then((j) => offerServer(j, tf));
+        if (earlyLink && !refresh) earlyLink.then((j) => offerServer(j, tf));
 
         if (tf === "15s" || tf === "30s") {
           // Sub-minute timeframes: only real swaps can produce true 15s / 30s candles
