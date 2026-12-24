@@ -122,7 +122,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 - Continuous animations must move only `transform`/`opacity` (no animated SVG attributes, box-shadow, filters or
   background-position on many elements): the old per-row sparkline ping kept the page repainting. `AmbientGlow.js`
   (site illumination, night and day palettes: drifting aurora ribbons, still edge flames, a sweeping light beam, runners tracing the screen
-  edges, rising embers, glowing rim) follows this rule; its CSS lives in `globals.css`. Phones and reduce-motion get the still picture
+  edges, rising embers, glowing rim) follows this rule; its CSS lives in `globals.css`. The Community page turns it purple (`setGlow("community")` from `page.js` sets `<html data-glow>`, AmbientGlow swaps to its `comm`/`commLight` palette and fades in), and the Community header has its own rotating purple rim, drifting glows, sweep and sparks (`.comm-*` in `globals.css`; feed/tabs/marquee/side panel have still neon glows, a light runs along the feed's top, new callouts flash purple; phones and reduce-motion keep the still picture). Phones and reduce-motion get the still picture
   (`.amb-desk` layers hidden). Full-screen fading layers were tried and cost too much on weak computers: keep the flames still.
 - Mini charts on screen are live: rows subscribe to the shared clock only while on screen (`isOnScreen`), their line
   runs to the current time (moved every 5 s) at the live price, and `.spark-live` (an HTML dot, transform/opacity only) pulses at the

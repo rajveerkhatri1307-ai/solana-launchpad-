@@ -16,7 +16,7 @@ import { CATS, META, figuresOf } from "./HubCallouts";
 import { isGenuine } from "./coinQuality";
 
 const short = (a) => `${a.slice(0, 4)}…${a.slice(-4)}`;
-const pct = (v) => `${v >= 0 ? "+" : ""}${Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(1)}%`;
+const pct = (v) => (Math.abs(v) < 0.05 ? "0.0%" : `${v >= 0 ? "+" : ""}${Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(1)}%`);
 const usd = (n) => (n >= 1e9 ? `$${(n / 1e9).toFixed(2)}B` : n >= 1e6 ? `$${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `$${(n / 1e3).toFixed(2)}K` : `$${n.toFixed(2)}`);
 const money = (n) => `${n < 0 ? "-" : "+"}$${Math.abs(n) >= 1000 ? Math.abs(n).toLocaleString("en-US", { maximumFractionDigits: 0 }) : Math.abs(n).toFixed(2)}`;
 const ago = (ms) => {
@@ -79,17 +79,17 @@ export function CommunityTicker({ leaders = [], signals = [], calls = [], onPick
         )}
         <span className="font-bold text-white/90">{it.who}</span>
         <span className={`font-black ${it.up ? "text-emerald-400" : "text-red-400"}`}>{it.value}</span>
-        <span className="text-[10.5px] text-emerald-100/40">{it.sub}</span>
+        <span className="text-[10.5px] text-purple-100/40">{it.sub}</span>
       </button>
     ));
   return (
-    <div className="relative overflow-hidden rounded-xl border border-emerald-900/60 bg-[#06100b] py-2" title="Best real results: callers' median move since their calls, and the best calls today">
+    <div className="comm-tick relative overflow-hidden rounded-xl border border-fuchsia-500/25 bg-[#0c0716] py-2" title="Best real results: callers' median move since their calls, and the best calls today">
       <div className="comm-ticker flex w-max">
         {row("a")}
         {row("b")}
       </div>
-      <div className="pointer-events-none absolute inset-y-0 left-0 w-8 bg-gradient-to-r from-[#06100b] to-transparent" />
-      <div className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-[#06100b] to-transparent" />
+      <div className="pointer-events-none absolute inset-y-0 left-0 w-8 bg-gradient-to-r from-[#0c0716] to-transparent" />
+      <div className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-[#0c0716] to-transparent" />
     </div>
   );
 }
@@ -205,12 +205,12 @@ export default function CallFeed({ calls = [], coins = [], withSignals = true, s
     const position = bal != null && x.priceNow > 0 ? bal * x.priceNow : null;
     const profit = isCall && x.balAt > 0 && x.priceAt > 0 && x.priceNow > 0 ? x.balAt * (x.priceNow - x.priceAt) : null;
     return (
-      <article key={x.key} className={`flex gap-3 px-3 sm:px-4 py-3.5 border-b border-emerald-900/50 hover:bg-emerald-500/[0.03] ${fresh.has(x.key) ? "callout-in" : ""}`}>
+      <article key={x.key} className={`relative flex gap-3 px-3 sm:px-4 py-3.5 border-b border-purple-900/45 hover:bg-fuchsia-500/[0.05] ${fresh.has(x.key) ? "callout-in" : ""}`}>
         {/* avatar */}
         {isCall ? (
-          <button type="button" onClick={() => onProfile?.(x.wallet)} className="shrink-0 w-10 h-10 sm:w-11 sm:h-11 rounded-full" style={{ background: `linear-gradient(135deg, hsl(${hue(x.wallet)} 75% 58%), hsl(${(hue(x.wallet) + 60) % 360} 70% 42%))` }} aria-label="Caller's record" />
+          <button type="button" onClick={() => onProfile?.(x.wallet)} className="comm-av shrink-0 w-10 h-10 sm:w-11 sm:h-11 rounded-full" style={{ background: `linear-gradient(135deg, hsl(${hue(x.wallet)} 75% 58%), hsl(${(hue(x.wallet) + 60) % 360} 70% 42%))` }} aria-label="Caller's record" />
         ) : (
-          <span className={`shrink-0 w-10 h-10 sm:w-11 sm:h-11 rounded-full grid place-items-center border ${m?.chip || "bg-emerald-500/15 text-emerald-300 border-emerald-400/30"}`}>
+          <span className={`comm-av shrink-0 w-10 h-10 sm:w-11 sm:h-11 rounded-full grid place-items-center border ${m?.chip || "bg-emerald-500/15 text-emerald-300 border-emerald-400/30"}`}>
             <Icon className="w-5 h-5" />
           </span>
         )}
@@ -230,14 +230,14 @@ export default function CallFeed({ calls = [], coins = [], withSignals = true, s
               </span>
             )}
             {!isCall && <span className={`shrink-0 text-[10px] font-black px-1.5 rounded border ${m?.chip || ""}`}>{m?.label || "Signal"}</span>}
-            <span className="shrink-0 text-emerald-100/40">· {ago(x.at)}</span>
+            <span className="shrink-0 text-purple-100/40">· {ago(x.at)}</span>
             {isCall && FollowBtn && <FollowBtn wallet={x.wallet} follows={follows} onFollow={onFollow} me={me} small />}
-            <MoreHorizontal className="ml-auto w-4 h-4 text-emerald-100/30 shrink-0" />
+            <MoreHorizontal className="ml-auto w-4 h-4 text-purple-100/30 shrink-0" />
           </div>
           {/* text */}
-          <p className="mt-0.5 text-[14px] leading-snug text-white/90 break-words">{isCall ? x.note || <span className="text-emerald-100/40">Called ${sym(x.symbol) || "this coin"}</span> : reasonOf(x)}</p>
+          <p className="mt-0.5 text-[14px] leading-snug text-white/90 break-words">{isCall ? x.note || <span className="text-purple-100/40">Called ${sym(x.symbol) || "this coin"}</span> : reasonOf(x)}</p>
           {/* coin card */}
-          <div className="mt-2 max-w-md flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl bg-white/[0.04] border border-emerald-900/50 px-3 py-2">
+          <div className="mt-2 max-w-md flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl bg-purple-500/[0.07] border border-purple-900/45 px-3 py-2">
             <button type="button" onClick={() => onOpen?.(x)} className="shrink-0" aria-label="Open the coin">
               <TokenLogo src={x.icon} mint={x.mint} symbol={x.symbol} sizeClass="w-11 h-11 rounded-xl text-[11px]" />
             </button>
@@ -246,32 +246,32 @@ export default function CallFeed({ calls = [], coins = [], withSignals = true, s
                 <button type="button" onClick={() => onOpen?.(x)} className="font-black text-white text-[14px] truncate hover:underline">
                   {x.name || x.symbol || short(x.mint)}
                 </button>
-                <button type="button" onClick={() => onCopy?.(x.mint)} className="shrink-0 text-emerald-100/40 hover:text-white" title="Copy the coin's address">
+                <button type="button" onClick={() => onCopy?.(x.mint)} className="shrink-0 text-purple-100/40 hover:text-white" title="Copy the coin's address">
                   {copied === x.mint ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
                 </button>
               </div>
-              <p className="text-[12px] text-emerald-100/45 truncate">{x.symbol ? `$${sym(x.symbol)}` : ""}</p>
+              <p className="text-[12px] text-purple-100/45 truncate">{x.symbol ? `$${sym(x.symbol)}` : ""}</p>
             </div>
             <div className="flex items-center gap-3 ml-auto">
             {isCall ? (
               <>
                 <div className="text-right shrink-0" title="The caller's real holding of this coin now (read on-chain) × its price">
-                  <p className="text-[10.5px] text-emerald-100/45">Position</p>
+                  <p className="text-[10.5px] text-purple-100/45">Position</p>
                   <p className="font-black text-white text-[13px]">{position != null ? `$${position >= 1000 ? position.toLocaleString("en-US", { maximumFractionDigits: 0 }) : position.toFixed(2)}` : "—"}</p>
                 </div>
                 <div className="text-right shrink-0" title="What the coins the caller held when calling have gained or lost since the call (real prices)">
-                  <p className="text-[10.5px] text-emerald-100/45">Profit</p>
+                  <p className="text-[10.5px] text-purple-100/45">Profit</p>
                   <p className={`font-black text-[13px] ${tone(profit)}`}>{profit != null ? money(profit) : x.move != null ? pct(x.move) : "—"}</p>
                 </div>
               </>
             ) : (
               <>
                 <div className="text-right shrink-0" title="The real price when the signal was called (Jupiter)">
-                  <p className="text-[10.5px] text-emerald-100/45">Called at</p>
+                  <p className="text-[10.5px] text-purple-100/45">Called at</p>
                   <p className="font-black text-white text-[12px] font-mono">{formatExactPrice(x.priceAt)}</p>
                 </div>
                 <div className="text-right shrink-0" title="Real price move since the call">
-                  <p className="text-[10.5px] text-emerald-100/45">Since</p>
+                  <p className="text-[10.5px] text-purple-100/45">Since</p>
                   <p className={`font-black text-[13px] ${tone(x.move)}`}>{x.move != null ? pct(x.move) : "—"}</p>
                 </div>
               </>
@@ -283,15 +283,15 @@ export default function CallFeed({ calls = [], coins = [], withSignals = true, s
             <button type="button" onClick={() => onOpen?.(x, "buy")} className="px-3 py-1 rounded-lg text-[12px] font-black text-white" style={{ background: "#16c784" }}>
               Buy
             </button>
-            <button type="button" onClick={() => onOpen?.(x)} className="p-1.5 rounded-lg text-emerald-100/50 hover:text-white hover:bg-white/5" title="Chart">
+            <button type="button" onClick={() => onOpen?.(x)} className="p-1.5 rounded-lg text-purple-100/50 hover:text-white hover:bg-white/5" title="Chart">
               <LineChart className="w-4 h-4" />
             </button>
-            <button type="button" onClick={() => onShare?.(x)} className="p-1.5 rounded-lg text-emerald-100/50 hover:text-white hover:bg-white/5" title="Share">
+            <button type="button" onClick={() => onShare?.(x)} className="p-1.5 rounded-lg text-purple-100/50 hover:text-white hover:bg-white/5" title="Share">
               {copied === (x.sig || x.key) ? <Check className="w-4 h-4 text-emerald-400" /> : <Share2 className="w-4 h-4" />}
             </button>
             {x.mcapNow > 0 && (
               <span className="ml-auto text-[13px]" title={x.mcapAt > 0 ? `Market cap when called: ${usd(x.mcapAt)}` : "Market cap now"}>
-                <span className="font-black text-amber-300">{usd(x.mcapNow)}</span> <span className="text-emerald-100/45">MC</span>
+                <span className="font-black text-amber-300">{usd(x.mcapNow)}</span> <span className="text-purple-100/45">MC</span>
               </span>
             )}
           </div>
@@ -317,7 +317,7 @@ export default function CallFeed({ calls = [], coins = [], withSignals = true, s
         </div>
       )}
       {page.length === 0 ? empty || null : page.map(post)}
-      {visible.length > limit && <div ref={moreRef} className="py-4 text-center text-[11px] text-emerald-100/40">Loading more callouts…</div>}
+      {visible.length > limit && <div ref={moreRef} className="py-4 text-center text-[11px] text-purple-100/40">Loading more callouts…</div>}
     </div>
   );
 }
@@ -336,14 +336,14 @@ export function FeedSidebar({ coins = [], leaders = [], onOpenCoin, FollowBtn, f
   return (
     <aside className="space-y-3">
       {movers.length > 0 && (
-        <section className="rounded-2xl border border-emerald-900/60 bg-[#06100b] p-3">
+        <section className="comm-side rounded-2xl border border-fuchsia-500/25 bg-[#0c0716] p-3">
           <h3 className="font-black text-white text-[15px] mb-2">What&apos;s happening</h3>
           {movers.map((c) => (
             <button key={c.baseToken.address} type="button" onClick={() => onOpenCoin?.(c)} className="w-full flex items-center gap-2.5 py-2 text-left hover:bg-white/[0.03] rounded-lg">
               <TokenLogo src={c.info?.imageUrl} mint={c.baseToken.address} symbol={c.baseToken.symbol} sizeClass="w-9 h-9 rounded-xl text-[9px]" />
               <span className="min-w-0 flex-1">
                 <span className="block font-black text-white text-[13px] truncate">{c.baseToken.symbol}</span>
-                <span className="block text-[11px] text-emerald-100/45 font-mono truncate">{formatExactPrice(Number(c.priceUsd))}</span>
+                <span className="block text-[11px] text-purple-100/45 font-mono truncate">{formatExactPrice(Number(c.priceUsd))}</span>
               </span>
               <span className="text-right">
                 <span className="block font-black text-white text-[13px]">{Number(c.marketCap) > 0 ? usd(Number(c.marketCap)) : ""}</span>
@@ -354,14 +354,14 @@ export function FeedSidebar({ coins = [], leaders = [], onOpenCoin, FollowBtn, f
         </section>
       )}
       {leaders.length > 0 && (
-        <section className="rounded-2xl border border-emerald-900/60 bg-[#06100b] p-3">
+        <section className="comm-side rounded-2xl border border-fuchsia-500/25 bg-[#0c0716] p-3">
           <h3 className="font-black text-white text-[15px] mb-2">Who to follow</h3>
           {leaders.slice(0, 6).map((l) => (
             <div key={l.wallet} className="flex items-center gap-2.5 py-2">
               <button type="button" onClick={() => onProfile?.(l.wallet)} className="w-9 h-9 rounded-full shrink-0" style={{ background: `linear-gradient(135deg, hsl(${hue(l.wallet)} 75% 58%), hsl(${(hue(l.wallet) + 60) % 360} 70% 42%))` }} aria-label="Caller's record" />
               <span className="min-w-0 flex-1">
                 <span className="block font-black text-white text-[13px] truncate">{short(l.wallet)}</span>
-                <span className="block text-[11px] text-emerald-100/45">
+                <span className="block text-[11px] text-purple-100/45">
                   {l.calls} calls · median <span className={tone(l.median)}>{l.median != null ? pct(l.median) : "—"}</span>
                 </span>
               </span>

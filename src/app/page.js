@@ -21,6 +21,7 @@ import CoinAnalyzer from "./CoinAnalyzer";
 import { startBrowserDiscovery } from "./browserDiscovery";
 import LaunchCopilot from "./LaunchCopilot";
 import CommunityPage from "./CommunityPage";
+import { setGlow } from "./AmbientGlow";
 import { captureRef } from "./referral";
 
 const COIN_SNAP_KEY = "pr_coins_snap_v1";
@@ -152,6 +153,11 @@ export default function HomePage() {
       window.scrollTo({ top: 0, left: 0, behavior: "instant" });
     }
   }, [section]);
+
+  // The Community page lights the whole site purple (not while a coin's page covers it)
+  useEffect(() => {
+    setGlow(section === "community" && !chartCoin ? "community" : "");
+  }, [section, chartCoin]);
 
   // A link to a coin's own page (?mycoin=<mint>) opens My Coins
   useEffect(() => {

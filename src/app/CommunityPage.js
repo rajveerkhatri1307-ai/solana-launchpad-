@@ -21,6 +21,8 @@ import { useLiveQuotesVersion, withLiveQuote } from "./liveQuotes";
 const MEMO = new PublicKey("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr");
 const FOLLOW_KEY = "pr_follow_v1";
 const TAB_KEY = "pr_comm_tab_v1";
+// rising sparks in the header: [left %, seconds to rise, delay]
+const SPARKS = [[5, 4.2, 0], [13, 5.1, 1.6], [22, 3.8, 3.1], [31, 4.6, 0.7], [40, 5.4, 2.4], [49, 4.1, 4.0], [58, 4.9, 1.1], [67, 3.9, 2.9], [76, 5.2, 0.4], [85, 4.4, 3.5], [93, 4.8, 1.9]];
 const short = (a) => `${a.slice(0, 4)}…${a.slice(-4)}`;
 const pct = (v) => `${v >= 0 ? "+" : ""}${Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(1)}%`;
 const usd = (n) => (n >= 1e9 ? `$${(n / 1e9).toFixed(2)}B` : n >= 1e6 ? `$${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `$${(n / 1e3).toFixed(1)}K` : `$${Math.round(n)}`);
@@ -279,8 +281,8 @@ export default function CommunityPage({ allCoins = [], onChart }) {
   ];
 
   const Stat = ({ icon: Icon, label, value, sub, cls = "text-white" }) => (
-    <div className="bg-black/30 border border-fuchsia-500/15 rounded-xl px-3 py-2 min-w-0">
-      <p className="flex items-center gap-1 text-[10px] font-bold text-emerald-200/55 truncate">
+    <div className="bg-[#120a20]/60 border border-fuchsia-500/20 rounded-xl px-3 py-2 min-w-0">
+      <p className="flex items-center gap-1 text-[10px] font-bold text-purple-200/60 truncate">
         <Icon className="w-3 h-3" /> {label}
       </p>
       <p className={`font-black text-base leading-tight truncate ${cls}`}>{value}</p>
@@ -291,7 +293,19 @@ export default function CommunityPage({ allCoins = [], onChart }) {
   return (
     <div className="space-y-3">
       {/* header */}
-      <section className="relative overflow-hidden rounded-2xl border border-fuchsia-500/30 bg-gradient-to-br from-fuchsia-500/[0.12] via-[#06100c] to-emerald-500/[0.08] p-3.5 sm:p-5">
+      <section className="comm-aura rounded-2xl">
+        <div className="comm-inner relative overflow-hidden rounded-[14px] p-3.5 sm:p-5">
+        {/* purple lights: drifting glows, a sweeping shine and rising sparks (transform/opacity only; still on phones) */}
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+          <span className="comm-orb comm-orb-a" />
+          <span className="comm-orb comm-orb-b" />
+          <span className="comm-orb comm-orb-c" />
+          <span className="comm-sweep" />
+          {SPARKS.map(([l, d, w], i) => (
+            <span key={i} className="comm-spark" style={{ left: `${l}%`, animationDuration: `${d}s`, animationDelay: `${w}s` }} />
+          ))}
+        </div>
+        <div className="relative">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
             <h1 className="flex items-center gap-2 font-black text-xl sm:text-2xl text-white">
@@ -299,14 +313,14 @@ export default function CommunityPage({ allCoins = [], onChart }) {
                 <span className="absolute inset-0 rounded-full bg-fuchsia-400 animate-ping opacity-60" />
                 <span className="relative w-2.5 h-2.5 rounded-full bg-fuchsia-400" />
               </span>
-              Community
+              <span className="comm-title">Community</span>
             </h1>
-            <p className="text-[12px] text-emerald-100/60 mt-0.5 max-w-2xl">
+            <p className="text-[12px] text-purple-100/65 mt-0.5 max-w-2xl">
               Call coins with your wallet, follow the best callers and see every call scored on the real price. Calls are on-chain, so nobody can edit or delete them, and
               coins that fail the safety check can&apos;t be called.
             </p>
           </div>
-          <button type="button" onClick={toggleAlerts} title="Browser alerts when someone you follow calls a coin (while CreateCrypto is open)" className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-black ${alerts ? "bg-fuchsia-500 text-black" : "bg-[#08130e] border border-emerald-900/70 text-emerald-200/80 hover:text-white"}`}>
+          <button type="button" onClick={toggleAlerts} title="Browser alerts when someone you follow calls a coin (while CreateCrypto is open)" className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-black ${alerts ? "bg-fuchsia-500 text-black" : "bg-[#120a20]/80 border border-fuchsia-500/30 text-fuchsia-100/85 hover:text-white"}`}>
             {alerts ? <Bell className="w-3.5 h-3.5" /> : <BellOff className="w-3.5 h-3.5" />} {alerts ? "Alerts on" : "Alerts for people I follow"}
           </button>
         </div>
@@ -321,23 +335,25 @@ export default function CommunityPage({ allCoins = [], onChart }) {
         )}
 
         {/* call box */}
-        <form ref={formRef} onSubmit={call} className="mt-3 flex flex-col sm:flex-row gap-2 bg-[#08130e]/90 border border-fuchsia-500/25 rounded-xl p-2">
-          <input value={ca} onChange={(e) => setCa(e.target.value)} placeholder="Coin address to call" aria-label="Coin address to call" className="sm:flex-[3] min-w-0 bg-[#040a07] border border-emerald-900/70 focus:border-fuchsia-400 rounded-lg px-3 py-2.5 text-xs text-white font-mono outline-none" />
-          <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={60} placeholder="Why? (e.g. strong community, dev active)" aria-label="Why are you calling it" className="sm:flex-[2] min-w-0 bg-[#040a07] border border-emerald-900/70 focus:border-fuchsia-400 rounded-lg px-3 py-2.5 text-xs text-white outline-none" />
+        <form ref={formRef} onSubmit={call} className="mt-3 flex flex-col sm:flex-row gap-2 bg-[#0c0716]/85 border border-fuchsia-500/30 rounded-xl p-2 comm-callbox">
+          <input value={ca} onChange={(e) => setCa(e.target.value)} placeholder="Coin address to call" aria-label="Coin address to call" className="sm:flex-[3] min-w-0 bg-[#07040d] border border-purple-900/60 focus:border-fuchsia-400 rounded-lg px-3 py-2.5 text-xs text-white font-mono outline-none" />
+          <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={60} placeholder="Why? (e.g. strong community, dev active)" aria-label="Why are you calling it" className="sm:flex-[2] min-w-0 bg-[#07040d] border border-purple-900/60 focus:border-fuchsia-400 rounded-lg px-3 py-2.5 text-xs text-white outline-none" />
           <button type="submit" disabled={!!busy} className="inline-flex items-center justify-center gap-1.5 bg-fuchsia-500 hover:bg-fuchsia-400 text-black font-black text-xs px-5 py-2.5 rounded-lg shrink-0 disabled:opacity-50">
             <Send className="w-3.5 h-3.5" /> {busy || (!publicKey ? "Connect wallet to call" : waitMs > 0 ? `Next call in ${left(waitMs)}` : "Call it")}
           </button>
         </form>
-        <p className="mt-1.5 text-[10.5px] text-emerald-200/45">Free: only Solana&apos;s network fee (a fraction of a paisa). Your call is judged 15 minutes after you make it.</p>
+        <p className="mt-1.5 text-[10.5px] text-purple-200/55">Free: only Solana&apos;s network fee (a fraction of a paisa). Your call is judged 15 minutes after you make it.</p>
         {msg && <div className="mt-1.5 text-xs text-fuchsia-200/90">{msg}</div>}
+        </div>
+        </div>
       </section>
 
       <CommunityTicker leaders={data?.leadersBy?.week || data?.leaders || []} signals={signals || []} calls={allCalls} onPick={(it) => (it.item ? openCall(it.item) : it.wallet ? setProfile(it.wallet) : null)} />
 
       {/* tabs */}
-      <div role="tablist" className="flex gap-1.5 overflow-x-auto no-scrollbar p-1 bg-[#08130e] border border-emerald-900/60 rounded-xl">
+      <div role="tablist" className="comm-tabs flex gap-1.5 overflow-x-auto no-scrollbar p-1 bg-[#0c0716] border border-fuchsia-500/25 rounded-xl">
         {TABS.map((t) => (
-          <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)} className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-black whitespace-nowrap ${tab === t.id ? "bg-fuchsia-500 text-black" : "text-emerald-200/70 hover:text-white"}`}>
+          <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)} className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-black whitespace-nowrap ${tab === t.id ? "bg-fuchsia-500 text-black comm-tab-on" : "text-purple-200/70 hover:text-white"}`}>
             <t.icon className="w-3.5 h-3.5" /> {t.label}
           </button>
         ))}
@@ -348,19 +364,20 @@ export default function CommunityPage({ allCoins = [], onChart }) {
       {(tab === "feed" || tab === "following" || tab === "mine") && (
         <div className="space-y-2">
           <div className="flex items-center justify-end gap-1 text-[11px]">
-            <span className="text-emerald-200/50 font-bold mr-1">Sort</span>
+            <span className="text-purple-200/55 font-bold mr-1">Sort</span>
             {[
               ["new", "Newest"],
               ["best", "Best since call"],
               ["top", "Top callers first"],
             ].map(([id, label]) => (
-              <button key={id} type="button" onClick={() => setFeedSort(id)} className={`px-2 py-1 rounded-md font-black ${feedSort === id ? "bg-white text-black" : "text-emerald-200/60 hover:text-white"}`}>
+              <button key={id} type="button" onClick={() => setFeedSort(id)} className={`px-2 py-1 rounded-md font-black ${feedSort === id ? "bg-white text-black" : "text-purple-200/65 hover:text-white"}`}>
                 {label}
               </button>
             ))}
           </div>
           <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_300px] xl:grid-cols-[minmax(0,1fr)_340px] gap-3 items-start">
-            <div className="rounded-2xl border border-emerald-900/60 bg-[#040a07] overflow-hidden min-w-0">
+            <div className="comm-feed relative rounded-2xl border border-fuchsia-500/25 bg-[#07040d] overflow-hidden min-w-0">
+              <span aria-hidden="true" className="comm-scan" />
               {!data && !(tab === "feed" && signals) ? (
                 <div className="text-xs text-emerald-200/50 text-center py-10">Loading callouts…</div>
               ) : (

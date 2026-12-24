@@ -267,3 +267,84 @@ html.light .hero-glint { mix-blend-mode: normal; background: linear-gradient(90d
 .comm-ticker { animation: hubTicker 70s linear infinite; }
 .comm-ticker:hover { animation-play-state: paused; }
 @media (prefers-reduced-motion: reduce) { .callout-in, .comm-ticker { animation: none; } }
+
+/* ---------- Community: purple illumination (moving parts use transform/opacity only) ---------- */
+.amb-in { animation: ambIn 0.9s ease-out both; }
+@keyframes ambIn { from { opacity: 0; } to { opacity: 1; } }
+
+/* header: rotating purple rim around the card */
+.comm-aura { position: relative; padding: 2px; overflow: hidden; isolation: isolate;
+  box-shadow: 0 0 28px -6px rgba(192, 38, 211, 0.6), 0 0 90px -26px rgba(139, 92, 246, 0.8), 0 0 160px -60px rgba(236, 72, 153, 0.6); }
+.comm-aura::before { content: ""; position: absolute; left: 50%; top: 50%; width: max(110%, 760px); aspect-ratio: 1; z-index: -1;
+  transform: translate(-50%, -50%);
+  background: conic-gradient(from 0deg, #a855f7, #f5d0fe, #d946ef, #6366f1, #a855f7, #f472b6, #c4b5fd, #8b5cf6, #a855f7);
+  animation: kingSpin 7s linear infinite; will-change: transform; }
+.comm-inner { background:
+  radial-gradient(90% 150% at 0% 0%, rgba(168, 85, 247, 0.26), transparent 55%),
+  radial-gradient(80% 150% at 100% 100%, rgba(236, 72, 153, 0.18), transparent 55%),
+  radial-gradient(60% 120% at 60% -20%, rgba(99, 102, 241, 0.18), transparent 60%),
+  linear-gradient(135deg, #0e061a, #140a26 45%, #08040f); }
+.comm-orb { position: absolute; border-radius: 9999px; pointer-events: none; will-change: transform, opacity; }
+.comm-orb-a { width: 460px; height: 460px; top: -250px; left: -90px; background: radial-gradient(closest-side, rgba(168, 85, 247, 0.6), transparent); animation: commDriftA 15s ease-in-out infinite; }
+.comm-orb-b { width: 420px; height: 420px; bottom: -260px; right: 4%; background: radial-gradient(closest-side, rgba(236, 72, 153, 0.45), transparent); animation: commDriftB 18s ease-in-out infinite; }
+.comm-orb-c { width: 320px; height: 320px; top: -170px; right: 32%; background: radial-gradient(closest-side, rgba(99, 102, 241, 0.42), transparent); animation: commDriftC 12s ease-in-out infinite; }
+.comm-sweep { position: absolute; top: 0; bottom: 0; left: 0; width: 28%; pointer-events: none;
+  background: linear-gradient(100deg, transparent, rgba(245, 208, 254, 0.16), rgba(255, 255, 255, 0.07), transparent);
+  animation: commSweep 7s ease-in-out infinite 1.2s; will-change: transform; }
+.comm-spark { position: absolute; bottom: -6px; width: 3px; height: 3px; border-radius: 9999px; pointer-events: none; opacity: 0;
+  background: #f5d0fe; box-shadow: 0 0 8px 2px rgba(232, 121, 249, 0.9); animation: commSpark 4.5s linear infinite; will-change: transform, opacity; }
+.comm-title { background: linear-gradient(90deg, #f5d0fe, #e879f9 35%, #c084fc 65%, #f9a8d4); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.comm-callbox { box-shadow: 0 0 26px -10px rgba(217, 70, 239, 0.55); }
+@keyframes commDriftA { 0%, 100% { transform: translate(0, 0) scale(1); opacity: 0.8; } 50% { transform: translate(140px, 46px) scale(1.15); opacity: 1; } }
+@keyframes commDriftB { 0%, 100% { transform: translate(0, 0) scale(1.05); opacity: 0.85; } 50% { transform: translate(-160px, -34px) scale(0.92); opacity: 0.6; } }
+@keyframes commDriftC { 0%, 100% { transform: translate(0, 0); opacity: 0.5; } 50% { transform: translate(-70px, 34px); opacity: 0.95; } }
+@keyframes commSweep { 0%, 50% { transform: translateX(-120%) skewX(-14deg); } 100% { transform: translateX(480%) skewX(-14deg); } }
+@keyframes commSpark { 0% { transform: translateY(0) scale(0.6); opacity: 0; } 15% { opacity: 1; } 100% { transform: translateY(-150px) scale(1.15); opacity: 0; } }
+
+/* tabs, marquee, feed and side panel: still neon glow; a light runs along the top of the feed */
+.comm-tabs { box-shadow: 0 0 32px -14px rgba(192, 38, 211, 0.65); }
+.comm-tab-on { box-shadow: 0 0 18px rgba(217, 70, 239, 0.65), inset 0 0 8px rgba(255, 255, 255, 0.25); }
+.comm-tick { box-shadow: 0 0 28px -12px rgba(217, 70, 239, 0.7); }
+.comm-feed { box-shadow: 0 0 0 1px rgba(168, 85, 247, 0.16), 0 0 50px -16px rgba(168, 85, 247, 0.65), 0 0 120px -54px rgba(236, 72, 153, 0.6); }
+.comm-side { box-shadow: 0 0 36px -16px rgba(168, 85, 247, 0.65); }
+.comm-av { box-shadow: 0 0 0 2px rgba(217, 70, 239, 0.22), 0 0 16px -3px rgba(168, 85, 247, 0.6); }
+.comm-scan { position: absolute; top: 0; left: 0; z-index: 2; height: 2px; width: 30%; pointer-events: none; border-radius: 9999px;
+  background: linear-gradient(90deg, transparent, #c084fc 30%, #f5d0fe 50%, #f472b6 70%, transparent);
+  box-shadow: 0 0 14px 3px rgba(217, 70, 239, 0.6); animation: commScan 5.5s linear infinite; will-change: transform; }
+@keyframes commScan { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+
+/* a new callout arrives: purple flash across it and a bar on its left (plays once) */
+.callout-in::after { content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(90deg, rgba(192, 38, 211, 0.3), rgba(168, 85, 247, 0.12) 40%, transparent 80%); animation: calloutFlash 1.9s ease-out both; }
+.callout-in::before { content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; border-radius: 3px; pointer-events: none;
+  background: linear-gradient(#f5d0fe, #d946ef, #8b5cf6); box-shadow: 0 0 12px 2px rgba(217, 70, 239, 0.75); transform-origin: top;
+  animation: calloutBar 1.9s ease-out both; }
+@keyframes calloutFlash { from { opacity: 1; } to { opacity: 0; } }
+@keyframes calloutBar { 0% { transform: scaleY(0); opacity: 1; } 25% { transform: scaleY(1); opacity: 1; } 100% { transform: scaleY(1); opacity: 0; } }
+
+/* day mode: the same purple, softer on white */
+html.light .comm-inner { background:
+  radial-gradient(90% 150% at 0% 0%, rgba(192, 132, 252, 0.32), transparent 55%),
+  radial-gradient(80% 150% at 100% 100%, rgba(244, 114, 182, 0.2), transparent 55%),
+  linear-gradient(135deg, #faf5ff, #f5edff 45%, #fdf4ff); }
+html.light .comm-title { background-image: linear-gradient(90deg, #7e22ce, #a21caf 40%, #6d28d9 70%, #be185d); }
+html.light .comm-orb-a { background: radial-gradient(closest-side, rgba(192, 132, 252, 0.45), transparent); }
+html.light .comm-orb-b { background: radial-gradient(closest-side, rgba(244, 114, 182, 0.32), transparent); }
+html.light .comm-orb-c { background: radial-gradient(closest-side, rgba(129, 140, 248, 0.3), transparent); }
+html.light .comm-sweep { background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.55), transparent); }
+html.light .comm-spark { background: #c026d3; box-shadow: 0 0 8px 2px rgba(192, 38, 211, 0.55); }
+html.light .comm-aura { box-shadow: 0 0 24px -8px rgba(192, 38, 211, 0.45), 0 0 70px -30px rgba(139, 92, 246, 0.55); }
+html.light .comm-feed, html.light .comm-side, html.light .comm-tick, html.light .comm-tabs { box-shadow: 0 0 0 1px rgba(168, 85, 247, 0.14), 0 0 34px -16px rgba(168, 85, 247, 0.45); }
+html.light .comm-av { box-shadow: 0 0 0 2px rgba(192, 38, 211, 0.18), 0 0 12px -4px rgba(168, 85, 247, 0.45); }
+html.light .callout-in::after { background: linear-gradient(90deg, rgba(217, 70, 239, 0.18), rgba(168, 85, 247, 0.07) 40%, transparent 80%); }
+
+/* phones and reduce-motion: the purple picture stays, the motion stops */
+@media (max-width: 767px) {
+  .comm-aura::before, .comm-orb { animation: none !important; }
+  .comm-sweep, .comm-spark, .comm-scan { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .amb-in, .comm-aura::before, .comm-orb { animation: none !important; }
+  .comm-sweep, .comm-spark, .comm-scan { display: none; }
+  .callout-in::after, .callout-in::before { content: none; }
+}

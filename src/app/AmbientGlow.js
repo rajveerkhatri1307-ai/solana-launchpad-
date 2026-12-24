@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useSyncExternalStore } from "react";
 import { useTheme } from "./theme";
 
 // Site-wide illumination ("unreal" mode), two palettes: night = emerald, mint, gold and a touch of violet on
@@ -12,6 +12,8 @@ import { useTheme } from "./theme";
 //  - light runners tracing the four screen edges
 //  - embers rising from the bottom
 // Phones and "reduce motion" get the still picture (globals.css), and the runners, beam and embers are hidden there.
+// The Community page turns the whole site purple (violet, fuchsia, magenta and indigo; page.js sets
+// <html data-glow="community"> and fires "pr-glow"); the new palette fades in (opacity only).
 
 const PAL = {
   dark: {
@@ -22,6 +24,25 @@ const PAL = {
     v: "139,92,246", // violet accent
     hot: "236,253,245",
     rim: "inset 0 0 140px rgba(16,185,129,0.42), inset 0 0 44px rgba(251,191,36,0.22), inset 0 0 6px rgba(110,231,183,0.5)",
+  },
+  // Community: purple night and day
+  comm: {
+    a: "168,85,247", // purple
+    b: "217,70,239", // fuchsia
+    c: "139,92,246", // violet
+    g: "244,114,182", // pink
+    v: "99,102,241", // indigo
+    hot: "250,245,255",
+    rim: "inset 0 0 170px rgba(168,85,247,0.55), inset 0 0 54px rgba(236,72,153,0.3), inset 0 0 7px rgba(232,121,249,0.6)",
+  },
+  commLight: {
+    a: "168,85,247",
+    b: "217,70,239",
+    c: "139,92,246",
+    g: "236,72,153",
+    v: "99,102,241",
+    hot: "255,255,255",
+    rim: "inset 0 0 150px rgba(168,85,247,0.32), inset 0 0 46px rgba(236,72,153,0.18), inset 0 0 6px rgba(192,132,252,0.5)",
   },
   light: {
     a: "6,182,212", // cyan
@@ -80,9 +101,27 @@ const EMBERS = [
   [55, 4, 10, 2.2], [63, 2, 12.5, 7.4], [71, 3, 11.5, 0.8], [79, 2, 13.5, 5.3], [87, 4, 10.8, 9.1], [94, 2, 12.2, 3.7],
 ];
 
+const GLOW_EVENT = "pr-glow";
+const subscribeGlow = (cb) => {
+  window.addEventListener(GLOW_EVENT, cb);
+  return () => window.removeEventListener(GLOW_EVENT, cb);
+};
+const getGlow = () => (typeof document === "undefined" ? "" : document.documentElement.dataset.glow || "");
+
+// Pages pick the site's lighting: "community" (purple) or "" (the standard palette)
+export function setGlow(name) {
+  const el = document.documentElement;
+  if ((el.dataset.glow || "") === (name || "")) return;
+  if (name) el.dataset.glow = name;
+  else delete el.dataset.glow;
+  window.dispatchEvent(new Event(GLOW_EVENT));
+}
+
 export default function AmbientGlow() {
   const light = useTheme() === "light";
-  const p = light ? PAL.light : PAL.dark;
+  const glow = useSyncExternalStore(subscribeGlow, getGlow, () => "");
+  const comm = glow === "community";
+  const p = comm ? (light ? PAL.commLight : PAL.comm) : light ? PAL.light : PAL.dark;
   const k = light ? 0.75 : 1;
   const fl = flames(p, k);
   const runner = (dir) =>
@@ -90,7 +129,7 @@ export default function AmbientGlow() {
   const runnerGlow = `0 0 14px 3px ${rgba(p.a, light ? 0.45 : 0.7)}, 0 0 34px 8px ${rgba(p.b, light ? 0.22 : 0.35)}`;
 
   return (
-    <div aria-hidden="true" className="amb-root pointer-events-none fixed inset-0 z-[1] overflow-hidden">
+    <div key={comm ? "comm" : "std"} aria-hidden="true" className={`amb-root amb-in pointer-events-none fixed inset-0 z-[1] overflow-hidden ${comm ? "amb-comm" : ""}`}>
       {/* aurora ribbons */}
       {ribbons(p, k).map(([style, anim], i) => (
         <div key={"r" + i} className="amb-move absolute rounded-full" style={{ ...style, animation: anim }} />
