@@ -11,6 +11,7 @@ import { Markdown } from "./LaunchCopilot";
 import { collect, analyse, brief, usd, monthName } from "./aiAnalyst";
 import { formatExactPrice } from "./chartHelpers";
 import { binanceJson } from "./binance";
+import { MarketScan, PastAnalyses, saveAnalysis } from "./AnalystExtras";
 
 const COINS = [
   ["BTC", "Bitcoin"],
@@ -23,7 +24,7 @@ const COINS = [
   ["TRX", "TRON"],
   ["AVAX", "Avalanche"],
   ["LINK", "Chainlink"],
-  ["TON", "Toncoin"],
+  ["BCH", "Bitcoin Cash"],
   ["SUI", "Sui"],
   ["DOT", "Polkadot"],
   ["LTC", "Litecoin"],
@@ -308,7 +309,10 @@ export default function HubAnalyst() {
     setSteps({});
     try {
       const pair = `${sym}USDT`;
-      const ok = await binanceJson(`/api/v3/ticker/price?symbol=${pair}`, 8000);
+      const [ok, info] = await Promise.all([binanceJson(`/api/v3/ticker/price?symbol=${pair}`, 8000), binanceJson(`/api/v3/exchangeInfo?symbol=${pair}`, 8000).catch(() => null)]);
+      // Binance keeps answering with the last price of a pair it has stopped trading (status BREAK): never analyse stale data
+      const status = info?.symbols?.[0]?.status;
+      if (ok?.price && status && status !== "TRADING") throw new Error(`Binance isn't trading ${sym}/USDT right now (status: ${status}), so its candles are out of date. Try another coin.`);
       if (!ok?.price) throw new Error(`${sym} isn't traded against USDT on Binance, so there's no deep history to analyse. Try BTC, ETH, SOL or another major coin.`);
       const data = await collect(pair, step);
       step("compute", "Working out levels, past setups and order flow…");
@@ -317,6 +321,7 @@ export default function HubAnalyst() {
       step("compute", `Checked ${num(a.analogs?.count || 0)} similar past setups, ${a.buyZones.length + a.sellZones.length} price zones`, true);
       const report = { sym, name, a, ai: "", aiState: "loading", provider: "", news: null, chat: [], at: Date.now() };
       setRep(report);
+      saveAnalysis(a, NAME[sym.replace(/USDT$/, "")]);
       setBusy(false);
       writeUp(report);
     } catch (e) {
@@ -960,6 +965,13 @@ export default function HubAnalyst() {
             Every figure comes from Binance's real data at the time shown; the AI only writes them up. "What history says" counts what really followed similar setups in the past: it isn't a forecast. Not financial
             advice. Crypto can fall fast; never risk money you can't afford to lose.
           </p>
+        </>
+      )}
+
+      {!busy && (
+        <>
+          <MarketScan coins={COINS} busy={busy} onPick={(s) => (setInput(s), run(s), window.scrollTo({ top: 0, behavior: "smooth" }))} />
+          <PastAnalyses busy={busy} onPick={(s) => (setInput(s), run(s), window.scrollTo({ top: 0, behavior: "smooth" }))} />
         </>
       )}
     </div>

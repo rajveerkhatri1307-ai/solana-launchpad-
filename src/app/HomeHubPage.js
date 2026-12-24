@@ -20,6 +20,8 @@ import MarketBreadth from "./MarketBreadth";
 import HubMomentumMatrix from "./HubMomentumMatrix";
 import HubDexShare from "./HubDexShare";
 import HubScanners from "./HubScanners";
+import HubDerivatives from "./HubDerivatives";
+import HubCorrelation from "./HubCorrelation";
 import HubChartLab from "./HubChartLab";
 import HubAnalyst from "./HubAnalyst";
 import { InteractiveMiniSparkline } from "./CoinTable";
@@ -349,6 +351,7 @@ export default function HomeHubPage({ allCoins = [], onChart, onGoToTable }) {
           </div>
 
           <MarketBreadth coins={mergedCoins} onChart={onChart} />
+          <HubDerivatives />
           <HubOrderFlow coins={mergedCoins} />
           <HubScanners coins={mergedCoins} onChart={onChart} />
           <HubLeaders coins={mergedCoins} onChart={onChart} />
@@ -359,6 +362,7 @@ export default function HomeHubPage({ allCoins = [], onChart, onGoToTable }) {
           <HubMultiChart coins={filteredSolanaPairsAll} onChart={onChart} />
           <SolanaDexEmbedChart />
           <CryptoHeatmapAndCompare onChart={onChart} />
+          <HubCorrelation />
           <MarketPulse />
           <TradingViewScreener onChart={onChart} />
         </div>

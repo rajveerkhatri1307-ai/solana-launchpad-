@@ -47,9 +47,11 @@ html.light .bg-emerald-500\/15 { background-color: rgba(6, 182, 212, 0.15); }
 html.light .bg-emerald-500\/20 { background-color: rgba(6, 182, 212, 0.2); }
 html.light .bg-emerald-500\/25 { background-color: rgba(6, 182, 212, 0.25); }
 html.light .bg-emerald-500\/5 { background-color: rgba(6, 182, 212, 0.05); }
+html.light .bg-emerald-500\/70 { background-color: rgba(6, 182, 212, 0.7); }
 html.light .bg-emerald-500\/80 { background-color: rgba(6, 182, 212, 0.8); }
 html.light .bg-emerald-500\/\[0\.05\] { background-color: rgba(6, 182, 212, 0.05); }
 html.light .bg-emerald-500\/\[0\.07\] { background-color: rgba(6, 182, 212, 0.07); }
+html.light .bg-emerald-800\/60 { background-color: rgba(207, 250, 254, 0.6); }
 html.light .bg-emerald-900 { background-color: rgb(236, 254, 255); }
 html.light .bg-emerald-900\/60 { background-color: rgba(236, 254, 255, 0.6); }
 html.light .bg-emerald-900\/70 { background-color: rgba(236, 254, 255, 0.7); }
@@ -65,6 +67,7 @@ html.light .bg-lime-500\/15 { background-color: rgba(6, 182, 212, 0.15); }
 html.light .bg-teal-300 { background-color: rgb(103, 232, 249); }
 html.light .bg-teal-500\/15 { background-color: rgba(6, 182, 212, 0.15); }
 html.light .bg-white\/10 { background-color: rgba(15, 23, 42, 0.06); }
+html.light .bg-white\/15 { background-color: rgba(15, 23, 42, 0.09); }
 html.light .bg-white\/5 { background-color: rgba(15, 23, 42, 0.03); }
 html.light .bg-white\/80 { background-color: rgba(15, 23, 42, 0.48); }
 html.light .bg-white\/\[0\.02\] { background-color: rgba(15, 23, 42, 0.012); }
@@ -231,6 +234,7 @@ html.light .text-orange-400 { color: rgb(194, 65, 12); }
 html.light .text-red-100 { color: rgb(127, 29, 29); }
 html.light .text-red-200 { color: rgb(153, 27, 27); }
 html.light .text-red-300 { color: rgb(185, 28, 28); }
+html.light .text-red-300\/90 { color: rgba(185, 28, 28, 0.9); }
 html.light .text-red-400 { color: rgb(185, 28, 28); }
 html.light .text-red-400\/70 { color: rgba(185, 28, 28, 0.7); }
 html.light .text-sky-100 { color: rgb(12, 74, 110); }

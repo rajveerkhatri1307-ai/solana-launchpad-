@@ -142,13 +142,13 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   drawn (Callouts moved to the Community page). Market: moonshot/pair cards with real 24h sparklines (`/api/sparklines`), `MarketBreadth.js` (shares and
   money totals only, never coin counts), `HubMultiChart.js` (four `MiniCandleChart`s of real pool candles, fixed ~8px candle spacing anchored right like the coin page's chart: the busiest
   real trading coins, no stablecoins or wrapped BTC/ETH/SOL, one per ticker; all four load at once from `/api/chart-candles` and GeckoTerminal
-  in the browser in parallel, longer series wins, last candles kept in `pr_hubmc_v1:` 10 min, merged with fresh ones), `MarketPulse.js` (Binance candles for
+  in the browser in parallel, longer series wins, last candles kept in `pr_hubmc_v1:` 10 min, merged with fresh ones), `HubDerivatives.js` (`/api/derivatives`, server, cached 60 s: Binance USDⓈ-M funding/next funding/24h for every perp, open interest + 24h change and accounts-long share for the 16 busiest, highest/lowest funding, volume-weighted average funding, alternative.me Fear & Greed with 30 days), `HubCorrelation.js` (12 majors' Binance daily closes, 30/90 days: return correlation, move, annualised volatility, beta to BTC), `MarketPulse.js` (Binance candles for
   SOL/BTC/ETH/BONK/WIF/JUP with a buy/sell gauge from `technicalRead` per interval; replaced TradingView's widgets), `HubScanners.js` (buy pressure, volume surge, turnover, fresh runners, sell-off radar; real txns/volume/liquidity only, coins missing a figure are left out) and `HubCallouts.js` (callout cards; each lists the real figures that triggered it and the
   move since the price recorded when first called; user calls must resolve to a real priced coin).
 - `HubChartLab.js` (Chart Lab tab): search any coin (`/api/search`, plus the hub's own list), its real chart via
   `useChartHistory` + `useLiveCandleStream` in `AnalyzerChart` (drawings kept for the visit only, key `lab:<chain>:<addr>`: a refresh starts clean), and tools computed only
   from the candles shown: auto read (`technicalRead`), levels (swing S/R, Fibonacci, pivots), long-only backtests (EMA cross,
-  RSI, Bollinger, breakout; fee per side), a bar replay with paper trading (later real candles hidden and revealed one by one; every tool reads the replayed candles), a candle pattern scanner (what the coin really did over the next 5 candles), seasonality by hour/weekday (visitor's local time), a risk/position calculator and notes (`pr_lab_notes_v1:`, this browser only).
+  RSI, Bollinger, breakout; fee per side), a bar replay with paper trading (later real candles hidden and revealed one by one; every tool reads the replayed candles), a candle pattern scanner (what the coin really did over the next 5 candles), seasonality by hour/weekday (visitor's local time), a risk/position calculator, notes (`pr_lab_notes_v1:`, this browser only), and in `labTools.js`: Timeframes (`technicalRead` on longer timeframes aggregated from the chart's real candles: first open, highest high, lowest low, last close), Compare (vs BTC/ETH/SOL/BNB from Binance candles at the same times: move, correlation, beta) and Volume (`volumeProfile`: busiest price, 70% value area).
 
 - `HubAnalyst.js` (AI Analyst tab) + `aiAnalyst.js`: for coins traded against USDT on Binance, the browser reads the full daily history
   (paged), 1,000 weekly/4h/1h candles, the order book (1,000 levels) and 1,000 latest trades, and computes only from them: bias on 4
@@ -167,6 +167,8 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   Follow-up questions (`FollowUps` in `HubAnalyst.js`): sent with `analysisFollowUp: true`, the report and last 4 Q&As as history and the report's
   headlines (`analysisNews`, no new news fetch); `ANALYST_FOLLOWUP_RULES` answers from the same brief. The AI's final `>> q1 | q2` line is
   shown as tappable question chips (`splitFollow`), never as text.
+  `AnalystExtras.js`: Market scan (the 20 `COINS`, Binance 1d + 4h candles: trend score 60/40 from `technicalRead`, RSI, vs 200D, 7/30-day move, from 1-year high; cached 10 min; Deep analysis runs `run`) and Your past analyses
+  (`pr_ai_hist_v1`, 30 kept, one per coin per hour: price, bias, zones, stop at the time, and the real move since from Binance prices).
 
 ## Trade (top menu, section "trade")
 

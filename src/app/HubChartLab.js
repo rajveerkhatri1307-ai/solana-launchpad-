@@ -6,9 +6,11 @@
 // estimated or invented. Tools: auto read, levels (swing S/R, Fibonacci, pivots), strategy
 // backtest, bar replay with paper trading (the future candles are hidden, then revealed one by one),
 // candle pattern scanner (what really happened after each pattern on this coin), seasonality
-// (by hour / weekday, visitor's local time), position/risk calculator and private notes saved in this browser.
+// (by hour / weekday, visitor's local time), position/risk calculator, private notes saved in this browser, and (labTools.js)
+// the same read on longer timeframes, a comparison against BTC/ETH/SOL/BNB and volume by price.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Search, FlaskConical, Gauge, Layers, History, Calculator, NotebookPen, ExternalLink, Loader2, X, Rewind, Play, Pause, SkipBack, SkipForward, Shapes, CalendarClock } from "lucide-react";
+import { Search, FlaskConical, Gauge, Layers, History, Calculator, NotebookPen, ExternalLink, Loader2, X, Rewind, Play, Pause, SkipBack, SkipForward, Shapes, CalendarClock, GitCompare, Layers3, BarChartHorizontal } from "lucide-react";
+import { CompareTool, MtfTool, VolumeTool } from "./labTools";
 import AnalyzerChart from "./AnalyzerChart";
 import TokenLogo from "./TokenLogo";
 import { useChartHistory, TIMEFRAMES, BINANCE_SOLANA_MINTS } from "./useChartHistory";
@@ -27,6 +29,9 @@ const keyOf = (c) => `${coinChain(c) || "cex"}:${c?.baseToken?.address || ""}`;
 
 const TOOLS = [
   ["read", "Auto read", Gauge],
+  ["mtf", "Timeframes", Layers3],
+  ["compare", "Compare", GitCompare],
+  ["volume", "Volume", BarChartHorizontal],
   ["levels", "Levels", Layers],
   ["replay", "Replay", Rewind],
   ["patterns", "Patterns", Shapes],
@@ -942,6 +947,10 @@ export default function HubChartLab({ coins = [], onChart }) {
                 <p className="text-[9px] text-emerald-200/40">Fill from chart uses the last real price, the nearest support/resistance at least half an ATR away, or 2×/3× ATR.</p>
               </div>
             )}
+
+            {tool === "mtf" && <MtfTool clean={clean} />}
+            {tool === "compare" && <CompareTool clean={clean} sym={sym} />}
+            {tool === "volume" && <VolumeTool clean={clean} />}
 
             {tool === "notes" && (
               <div className="space-y-1">
