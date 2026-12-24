@@ -22,20 +22,42 @@ const notCurve = (m) => (NOT_CURVE.get(m) || 0) > Date.now();
 // on-chain one), so the % always belongs to the price shown next to it.
 // With no real figure yet, the change stays unknown (null).
 const okPct = (v) => v != null && Number.isFinite(Number(v)) && Number(v) > -100;
+
+// Reference prices the server's price robot checked (api/verify-prices, every 8-15 s for the rows on
+// screen): where the price was 24h / 1h ago, or a young coin's first real trade, picked from the sources
+// that match the coin's real price history. They win over a source's own reference for a minute.
+// -1 = no source matches the coin's real history: no figure is shown.
+const CHECKED_24H = new Map(); // mint -> { b, t }
+const CHECKED_1H = new Map();
+const CHECKED_MS = 60000;
+export function setCheckedBaselines(mint, b24, b1) {
+  if (!mint) return;
+  const t = Date.now();
+  if (b24 != null && (b24 > 0 || b24 === -1)) CHECKED_24H.set(mint, { b: b24, t });
+  if (b1 != null && (b1 > 0 || b1 === -1)) CHECKED_1H.set(mint, { b: b1, t });
+  if (CHECKED_24H.size > 3000) for (const [m, v] of CHECKED_24H) if (t - v.t > CHECKED_MS) CHECKED_24H.delete(m);
+  if (CHECKED_1H.size > 3000) for (const [m, v] of CHECKED_1H) if (t - v.t > CHECKED_MS) CHECKED_1H.delete(m);
+}
+const checkedOf = (map, mint) => {
+  const v = map.get(mint);
+  return v && Date.now() - v.t < CHECKED_MS ? v.b : 0;
+};
 export function computeLiveGrowthRates(mint, livePrice, h24 = null, h1 = null, fresh = false, refPrice = 0) {
   const p = Number(livePrice || 0);
   if (!mint || !(p > 0)) return { h24: okPct(h24) ? Number(h24) : null, h1: okPct(h1) ? Number(h1) : null };
   const ref = Number(refPrice) > 0 ? Number(refPrice) : p;
-  if ((fresh || !BASELINE_24H_CACHE.has(mint)) && okPct(h24)) BASELINE_24H_CACHE.set(mint, ref / (1 + Number(h24) / 100));
-  if ((fresh || !BASELINE_1H_CACHE.has(mint)) && okPct(h1)) BASELINE_1H_CACHE.set(mint, ref / (1 + Number(h1) / 100));
-  const b24 = BASELINE_24H_CACHE.get(mint);
-  const b1 = BASELINE_1H_CACHE.get(mint);
+  const k24 = checkedOf(CHECKED_24H, mint);
+  const k1 = checkedOf(CHECKED_1H, mint);
+  if (!k24 && (fresh || !BASELINE_24H_CACHE.has(mint)) && okPct(h24)) BASELINE_24H_CACHE.set(mint, ref / (1 + Number(h24) / 100));
+  if (!k1 && (fresh || !BASELINE_1H_CACHE.has(mint)) && okPct(h1)) BASELINE_1H_CACHE.set(mint, ref / (1 + Number(h1) / 100));
+  const b24 = k24 || BASELINE_24H_CACHE.get(mint);
+  const b1 = k1 || BASELINE_1H_CACHE.get(mint);
   // A coin that lost (almost) everything: the source rounds it to -100%, which has no
   // reference price to work from, so pass the source's own figure through
   const wiped = (v) => (v != null && Number.isFinite(Number(v)) && Number(v) <= -100 ? -100 : null);
   return {
-    h24: b24 > 0 ? Number(((p / b24 - 1) * 100).toFixed(2)) : wiped(h24),
-    h1: b1 > 0 ? Number(((p / b1 - 1) * 100).toFixed(2)) : wiped(h1),
+    h24: b24 === -1 ? null : b24 > 0 ? Number(((p / b24 - 1) * 100).toFixed(2)) : wiped(h24),
+    h1: b1 === -1 ? null : b1 > 0 ? Number(((p / b1 - 1) * 100).toFixed(2)) : wiped(h1),
   };
 }
 

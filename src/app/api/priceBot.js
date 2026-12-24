@@ -6,16 +6,22 @@
 //    x 2, like pools are reported). DexScreener lists such curves too, often seconds to minutes behind.
 //  - any other Solana coin: the newest real trades in its most-traded pool (pump.fun's feed, from the
 //    shared trade store), Jupiter's live price and DexScreener's most-traded pool; verified when two agree
-//  - % changes: the main pool's own figures (DexScreener), re-based to the verified price, so a change
-//    always belongs to the price shown next to it. A pool younger than 24h that opened well after the
-//    coin (its post-graduation pool) gives no 24h change.
+//  - % changes: where each source says the price was 24h / 1h ago (DexScreener's main pool, Jupiter),
+//    re-based to the verified price, so a change always belongs to the price shown next to it. When the
+//    two disagree, the coin's real price history decides (GeckoTerminal candles: its price 24h ago, or
+//    its first trade when it is younger than the window; pump.fun's trades when the store holds its
+//    whole life). A pool that opened well after the coin (its post-graduation pool) never gives the
+//    coin's change, and a young coin whose sources both miss its real first trade shows none.
 // /api/verify-prices (the table's checker), /api/pumpfun-onchain (the per-second feed's curve prices)
 // and /api/quote (coin pages) answer from these quotes; disagreements between sources are logged.
 // Status: /api/price-bot (?mint= for one coin), card on /admin.
+import fs from "fs";
+import os from "os";
+import path from "path";
 import { readCurves, peekCurve, noCurve, curveReads, curveUnsellable } from "./curveState";
 import { getSolUsd } from "./solUsd";
 import { pickTradingPool } from "../pickPool";
-import { tradeCoin, tradesFor } from "./tradeStore";
+import { tradeCoin, tradesFor, hasWholeLife } from "./tradeStore";
 
 const MINT_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const CYCLE_MS = 2000;
@@ -29,6 +35,10 @@ const DEX_EVERY_PAGE = 12000;
 const BUDGET = { jup: 40, dex: 80 }; // calls a minute at most from Hostinger's shared address (other routes use DexScreener too)
 const JUP = "https://lite-api.jup.ag/price/v3";
 const DEX = "https://api.dexscreener.com/token-pairs/v1/solana";
+const GT = "https://api.geckoterminal.com/api/v2/networks/solana";
+const HIST_BUDGET = 4; // GeckoTerminal calls a minute for checking disputed % changes (through gtGate, "warm")
+const DAY = 86400000;
+const HOUR = 3600000;
 
 const S = (globalThis.__prPriceBot ||= {
   timer: null,
@@ -48,6 +58,31 @@ const S = (globalThis.__prPriceBot ||= {
   sol: { usd: 0, at: 0 },
   totals: { cycles: 0, served: 0, jupCalls: 0, dexCalls: 0, failed: 0, dexBehindCurve: 0, jupOff: 0, conflicts: 0, unsellable: 0 },
 });
+S.hist ||= new Map(); // mint -> the coin's real price history used to check % changes
+// A coin's first real trade never changes: kept in a temp file, so a restart doesn't look them up again
+const LAUNCH_FILE = path.join(os.tmpdir(), "createcrypto-launch-prices-v1.json");
+function loadLaunches() {
+  try {
+    const j = JSON.parse(fs.readFileSync(LAUNCH_FILE, "utf8"));
+    for (const [m, v] of Object.entries(j || {})) if (v?.px > 0 && !S.hist.get(m)?.launch) S.hist.set(m, { ...(S.hist.get(m) || {}), launch: v });
+  } catch {}
+}
+function saveLaunches() {
+  if (S.saveT) return;
+  S.saveT = setTimeout(() => {
+    S.saveT = null;
+    const o = {};
+    const day2 = Date.now() - 2 * DAY;
+    for (const [m, h] of S.hist) if (h.launch?.px > 0 && (h.launch.t || 0) > day2) o[m] = h.launch;
+    try {
+      fs.writeFileSync(LAUNCH_FILE, JSON.stringify(o));
+    } catch {}
+  }, 30000);
+  S.saveT.unref?.();
+}
+S.calls.gt ||= [];
+S.totals.histCalls ||= 0;
+S.totals.gainsFixed ||= 0;
 
 const num = (v) => (v == null || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
 const near = (a, b, tol) => a > 0 && b > 0 && Math.abs(a / b - 1) <= tol;
@@ -114,7 +149,7 @@ async function refreshJupiter(mints, every = JUP_EVERY) {
         const at = Date.now();
         for (const m of part) {
           const v = d?.[m];
-          S.jup.set(m, { at, price: num(v?.usdPrice) > 0 ? num(v.usdPrice) : null, liq: num(v?.liquidity), h24: num(v?.priceChange24h) });
+          S.jup.set(m, { at, price: num(v?.usdPrice) > 0 ? num(v.usdPrice) : null, liq: num(v?.liquidity), h24: num(v?.priceChange24h), born: Date.parse(v?.createdAt || "") || null, pad: v?.launchpad || null });
         }
       } catch {
         S.totals.failed += 1;
@@ -149,9 +184,6 @@ function dexFigures(list, mint) {
     onCurve: p.dexId === "pumpfun",
     opened: opened || null,
     first,
-    // a pool that opened under 24h ago, well after the coin (e.g. after graduation): its "24h" change
-    // is measured from its own opening price, not the coin's
-    poolNot24h: opened > 0 && at - opened < 86400000 && first != null && opened - first > 600000,
   };
 }
 
@@ -257,9 +289,12 @@ function computeQuote(mint) {
     dexPrice: dex?.price ?? null,
     dexAt: dex?.at || 0,
     pc: { m5: null, h1: null, h6: null, h24: null },
-    poolNot24h: Boolean(dex?.poolNot24h),
+    pcStatus: { h24: "none", h1: "none" },
+    pcBase: { h24: null, h1: null },
+    pcSrc: { h24: null, h1: null },
+    poolNot24h: false,
     jupH24: jup?.h24 ?? null,
-    born: dex?.first || null,
+    born: null,
   };
   if (jup) q.sources.jup = jup.price;
   if (dex && now - dex.at < 60000) q.sources.dex = dex.price;
@@ -303,15 +338,271 @@ function computeQuote(mint) {
     q.onCurve = Boolean(dex?.onCurve) && !cv?.complete;
   }
 
-  // % changes: the main pool's own figures, re-based to the verified price
-  if (dex && q.price > 0 && dex.price > 0) {
-    for (const k of ["m5", "h1", "h6", "h24"]) {
-      const v = dex[k];
-      if (v == null || (k === "h24" && dex.poolNot24h)) continue;
-      q.pc[k] = v > -100 ? r2((q.price / (dex.price / (1 + v / 100)) - 1) * 100) : v;
+  Object.assign(q, pctChanges(mint, q.price, dex, jup, now));
+  return q;
+}
+
+// The coin's birth (its first possible trade): the earliest of DexScreener's and GeckoTerminal's oldest
+// pools and, for a coin made on a launchpad (pump.fun…: it trades from the moment it is made), Jupiter's
+// token creation time. A coin's main pool can be much younger than the coin; a plain token can be
+// minted long before any pool exists, so its mint time alone isn't its birth.
+function bornOf(mint, dex, jup) {
+  const pad = jup?.pad || peekCurve(mint)?.pda;
+  const xs = [pad ? jup?.born : 0, dex?.first, S.hist.get(mint)?.born].filter((x) => x > 0);
+  return xs.length ? Math.min(...xs) : 0;
+}
+
+// The coin's real price at the start of the window, when known: 24h ago (GeckoTerminal's 5-minute
+// candles of the pool that traded then) or, for a coin younger than a day, its first real trade
+// (pump.fun's feed when the trade store holds its whole life, else GeckoTerminal's first candle)
+function historyBase(mint, now, born, young) {
+  const H = S.hist.get(mint);
+  if (young) {
+    if (H?.launch?.px > 0) return { kind: "launch", px: H.launch.px };
+    const c = born > 0 ? tradeCoin(mint) : null;
+    if (c && hasWholeLife(c, born)) {
+      const t = c.trades.find((x) => x.price > 0);
+      if (t) {
+        const h = H || {};
+        h.launch = { px: t.price, t: t.ms, at: now, from: "pump.fun trades" };
+        S.hist.set(mint, h);
+        saveLaunches();
+        return { kind: "launch", px: t.price };
+      }
+    }
+    return null;
+  }
+  const h = H?.hist;
+  const t = now - DAY;
+  if (!h?.candles?.length || now > h.until || h.candles[0][0] > t) return null;
+  let px = null;
+  for (const [ts, c] of h.candles) {
+    if (ts > t) break;
+    px = c;
+  }
+  return px > 0 ? { kind: "24h", px } : null;
+}
+
+// % changes, each with the reference price it is measured from (where the price was 24h / 1h ago).
+// Every source's reference is its own price and change: DexScreener's main pool and Jupiter (24h).
+//   verified: two sources agree (within 3%), or one matches the coin's real price history
+//   history:  both sources miss the real price 24h ago: the real one (GeckoTerminal candles) is used
+//   single:   one source, nothing to check it against yet
+//   conflict: the sources disagree and the real history isn't known yet (the robot looks it up)
+//   wrong:    a coin younger than the window whose sources both miss its real first trade: no figure
+function pctChanges(mint, price, dex, jup, now) {
+  const born = bornOf(mint, dex, jup);
+  const opened = dex?.opened || 0;
+  // a pool that opened well after the coin (e.g. after graduation) measures from its own opening price
+  const late = (w) => opened > 0 && now - opened < w && born > 0 && opened - born > 600000;
+  const out = {
+    pc: { m5: null, h1: null, h6: null, h24: null },
+    pcStatus: { h24: "none", h1: "none" },
+    pcBase: { h24: null, h1: null },
+    pcSrc: { h24: null, h1: null },
+    born: born || null,
+    poolNot24h: late(DAY),
+  };
+  if (!(price > 0)) return out;
+  const pct = (b) => (b > 0 ? r2((price / b - 1) * 100) : null);
+  const baseOf = (p, ch) => (p > 0 && ch != null && ch > -100 ? p / (1 + ch / 100) : null);
+  if (dex?.price > 0) {
+    for (const [k, w] of [["m5", 300000], ["h6", 6 * HOUR]]) {
+      if (dex[k] != null && !late(w)) out.pc[k] = dex[k] > -100 ? pct(baseOf(dex.price, dex[k])) : dex[k];
     }
   }
-  return q;
+  const young = born > 0 && now - born < DAY;
+  const ref = historyBase(mint, now, born, young);
+
+  // 24h
+  const c = [];
+  const bd = late(DAY) ? null : baseOf(dex?.price, dex?.h24);
+  const bj = baseOf(jup?.price, jup?.h24);
+  if (bd) c.push(["dex", bd]);
+  if (bj) c.push(["jup", bj]);
+  let r24 = ["none", null, null];
+  if (c.length === 2 && near(c[0][1], c[1][1], 0.03)) r24 = ["verified", c[0][1], "dex+jup"];
+  else if (ref) {
+    // a first trade is a looser reference (sources start from slightly different first prices)
+    const tol = ref.kind === "launch" ? 0.12 : 0.1;
+    const m = c.map(([k, b]) => [k, b, Math.abs(b / ref.px - 1)]).filter((x) => x[2] <= tol).sort((a, b) => a[2] - b[2])[0];
+    if (m) r24 = ["verified", m[1], `${m[0]}+history`];
+    else if (ref.kind === "24h") r24 = ["history", ref.px, "history"];
+    else r24 = ["wrong", null, null];
+  } else if (c.length === 1) r24 = ["single", c[0][1], c[0][0]];
+  else if (c.length === 2) r24 = ["conflict", null, null];
+  [out.pcStatus.h24, out.pcBase.h24, out.pcSrc.h24] = r24;
+  out.pc.h24 = pct(out.pcBase.h24);
+  // a coin that lost (almost) everything has no reference price: the source's own -100% passes through
+  if (out.pc.h24 == null && r24[0] === "none" && !late(DAY) && dex?.h24 != null && dex.h24 <= -100) out.pc.h24 = -100;
+
+  // 1h: DexScreener's main pool (Jupiter's price API gives no 1h change)
+  const b1 = late(HOUR) ? null : baseOf(dex?.price, dex?.h1);
+  if (b1) {
+    if (born > 0 && now - born < HOUR + 120000 && ref?.kind === "launch") {
+      // under an hour old: its 1h change is its change since its first real trade
+      if (near(b1, ref.px, 0.12)) [out.pcStatus.h1, out.pcBase.h1, out.pcSrc.h1] = ["verified", b1, "dex+history"];
+      else out.pcStatus.h1 = "wrong";
+    } else [out.pcStatus.h1, out.pcBase.h1, out.pcSrc.h1] = ["single", b1, "dex"];
+  } else if (!late(HOUR) && dex?.h1 != null && dex.h1 <= -100) out.pc.h1 = -100;
+  out.pc.h1 = out.pc.h1 ?? pct(out.pcBase.h1);
+  return out;
+}
+
+// A 24h change the site shows from another list (e.g. pump.fun's own figure): when it matches the
+// coin's real history, its reference price (where it says the price was 24h ago); else null
+export function shownChangeMatches(mint, price, h24) {
+  const q = S.quotes.get(mint);
+  if (!q || !(price > 0) || h24 == null || !(h24 > -100)) return null;
+  const now = Date.now();
+  const born = q.born || 0;
+  const ref = historyBase(mint, now, born, born > 0 && now - born < DAY);
+  if (!ref) return null;
+  const b = price / (1 + h24 / 100);
+  return near(b, ref.px, ref.kind === "launch" ? 0.12 : 0.1) ? b : null;
+}
+
+// GeckoTerminal, through the site's gate (cached, budgeted; "warm" never waits, so charts keep room)
+async function gtJson(path) {
+  S.calls.gt.push(Date.now());
+  S.totals.histCalls += 1;
+  const r = await fetch(GT + path, { headers: { Accept: "application/json;version=20230302", "x-pr-prio": "warm" }, cache: "no-store", signal: AbortSignal.timeout(9000) });
+  if (!r.ok) throw new Error(String(r.status));
+  return r.json();
+}
+const candlesOf = (d) =>
+  (d?.data?.attributes?.ohlcv_list || [])
+    .map((x) => [Number(x[0]) * 1000, num(x[1]), num(x[4])])
+    .filter((x) => x[0] > 0 && x[1] > 0 && x[2] > 0)
+    .sort((a, b) => a[0] - b[0]);
+
+// Looks up the real price history a coin's disputed % change needs (one or two GeckoTerminal calls)
+async function lookupHistory(mint, born) {
+  const H = S.hist.get(mint) || {};
+  S.hist.set(mint, H);
+  H.busy = true;
+  try {
+    const now = Date.now();
+    const cv = peekCurve(mint);
+    // first candles from the coin's birth: 1-minute candles of its first 99 minutes (at most 100, so
+    // the oldest is always among them)
+    const firstOf = async (pool, from) =>
+      candlesOf(await gtJson(`/pools/${pool}/ohlcv/minute?aggregate=1&before_timestamp=${Math.floor(from / 1000) + 5940}&limit=100&token=${mint}&currency=usd`));
+    if (born > 0 && now - born < DAY && cv?.pda) {
+      // a pump.fun coin: it launched on its bonding curve (GeckoTerminal's pool address = the curve account)
+      let list = await firstOf(cv.pda, born);
+      let from = "first trade on its bonding curve (GeckoTerminal)";
+      // Its whole curve was bought at launch (often in the launch transaction itself) and it moved to a
+      // pool right away: nobody else could trade at the curve's price, so its first market price is the
+      // first trade in that pool, where the sources measure from
+      const dx = S.dex.get(mint);
+      if (cv.complete && dx?.pool && dx.pool !== cv.pda && dx.opened > 0 && dx.opened - born <= 180000) {
+        list = await firstOf(dx.pool, born);
+        from = "first trade after its curve filled at launch (GeckoTerminal)";
+      }
+      H.launch = list.length ? { px: list[0][1], t: list[0][0], at: now, from } : { none: true, at: now };
+      if (list.length) saveLaunches();
+      return;
+    }
+    if (!H.pools || now - H.poolsAt > 3 * HOUR) {
+      const d = await gtJson(`/tokens/${mint}/pools?page=1`);
+      H.pools = (d?.data || [])
+        .map((p) => ({ addr: p?.attributes?.address, dex: p?.relationships?.dex?.data?.id || "", created: Date.parse(p?.attributes?.pool_created_at || "") || 0, vol: num(p?.attributes?.volume_usd?.h24) || 0 }))
+        .filter((p) => p.addr && p.created > 0);
+      H.poolsAt = now;
+      H.born = H.pools.length ? Math.min(...H.pools.map((p) => p.created)) : null;
+    }
+    const b = Math.min(born > 0 ? born : Infinity, H.born > 0 ? H.born : Infinity);
+    if (!Number.isFinite(b)) {
+      H.hist = { none: true, at: now };
+      return;
+    }
+    if (now - b < DAY) {
+      // under a day old: its first real trade, in the pool it launched in (if GeckoTerminal lists it;
+      // pools made in the same minute: a launchpad's curve first, else the busiest)
+      const first = [...H.pools].sort((x, y) => x.created - y.created || (/pump|curve|launch|dbc/.test(y.dex) ? 1 : 0) - (/pump|curve|launch|dbc/.test(x.dex) ? 1 : 0) || y.vol - x.vol)[0];
+      if (!first || first.created - b > 900000) {
+        H.launch = { none: true, at: now };
+        return;
+      }
+      const list = await firstOf(first.addr, first.created);
+      H.launch = list.length ? { px: list[0][1], t: list[0][0], at: now, from: "first trade in its first pool (GeckoTerminal)" } : { none: true, at: now };
+      if (list.length) saveLaunches();
+      return;
+    }
+    // over a day old: the busiest pool that already traded 24h ago, its newest 15-minute candles (100
+    // reach about 25 hours back). Its prices are put in the site's units by its latest close vs the
+    // verified price now, so its own 24h change is compared (a pool quoted in an odd token, or trading
+    // at its own premium, is more than 15% off the coin's price and isn't used)
+    const t24 = now - DAY;
+    const olds = H.pools.filter((p) => p.created < t24).sort((x, y) => y.vol - x.vol);
+    if (!olds.length) {
+      H.hist = { none: true, at: now };
+      return;
+    }
+    const list = candlesOf(await gtJson(`/pools/${olds[0].addr}/ohlcv/minute?aggregate=15&limit=100&token=${mint}&currency=usd`));
+    const last = list.at(-1);
+    const px = S.quotes.get(mint)?.price;
+    const k = last && px > 0 && now - last[0] < 3 * HOUR ? last[2] / px : 0;
+    H.hist =
+      k > 0.85 && k < 1.15 && list[0][0] <= t24
+        ? { pool: olds[0].addr, k: r2(k * 1000) / 1000, candles: list.map((x) => [x[0], x[2] / k]), at: now, until: now + 3 * HOUR }
+        : { none: true, at: now, why: !list.length ? "no candles" : !k ? "no recent trade" : list[0][0] > t24 ? "too few candles" : "its price differs from the coin's" };
+  } catch {
+    H.failAt = Date.now();
+    S.totals.failed += 1;
+  } finally {
+    H.busy = false;
+    if (S.hist.size > 3000) for (const [m, h] of S.hist) if (!h.busy && Date.now() - (h.at || h.launch?.at || h.hist?.at || 0) > 6 * HOUR) S.hist.delete(m);
+  }
+}
+
+// How much a quote's % changes need the coin's real history (0 = not at all)
+function historyNeed(q) {
+  const now = Date.now();
+  const H = S.hist.get(q.mint);
+  if (!q.born || !(q.price > 0) || H?.busy || (H?.failAt && now - H.failAt < 120000)) return 0;
+  const st = q.pcStatus?.h24;
+  if (now - q.born < DAY) {
+    // known, or GeckoTerminal doesn't list the pool it launched in (asked again after 10 min while the
+    // coin is under an hour old: GeckoTerminal can take a minute or two to list a new pool)
+    if (H?.launch && !(H.launch.none && now - q.born < HOUR && now - H.launch.at > 600000)) return 0;
+    if (st === "conflict") return 3;
+    if (st === "single") return 2;
+    return q.pcStatus?.h1 === "single" && now - q.born < HOUR ? 1 : 0;
+  }
+  const h = H?.hist;
+  if (h?.none ? now - h.at < HOUR : h && now <= h.until) return 0;
+  if (st === "conflict") return 3;
+  if (st === "single" || st === "history" || String(q.pcSrc?.h24 || "").includes("history")) return 2;
+  return 0;
+}
+
+// Room at the GeckoTerminal gate: not while it is paused after a 429, and only in the quieter half of
+// its budget (opened charts and coin lists come first)
+function gtRoom() {
+  const g = typeof globalThis.__gtGateStats === "function" ? globalThis.__gtGateStats() : null;
+  if (!g) return true;
+  return !(g.pausedUntil > Date.now()) && g.sentLastMinute < 13;
+}
+
+// One lookup at a time, within its own budget: coin pages first, then the most disputed
+function scheduleHistory(list) {
+  if (S.histBusy || used("gt") + 2 > HIST_BUDGET || !gtRoom()) return;
+  let best = null;
+  let score = 0;
+  for (const m of list) {
+    const q = S.quotes.get(m);
+    const need = q ? historyNeed(q) : 0;
+    if (!need) continue;
+    const sc = need + (onPage(m) ? 10 : 0);
+    if (sc > score) [best, score] = [q, sc];
+  }
+  if (!best) return;
+  S.histBusy = true;
+  lookupHistory(best.mint, best.born)
+    .catch(() => {})
+    .finally(() => (S.histBusy = false));
 }
 
 function noteDisagreements(q) {
@@ -327,6 +618,11 @@ function noteDisagreements(q) {
   }
   if (q.status === "conflict") {
     issue(q.mint, "conflict", `Sources disagree: ${Object.entries(q.sources).map(([k, v]) => `${k} ${v.toPrecision(4)}`).join(", ")}`, "conflicts");
+  }
+  const s24 = q.pcStatus?.h24;
+  if (s24 === "history" || s24 === "wrong" || String(q.pcSrc?.h24 || "") === "jup+history") {
+    const what = s24 === "history" ? "both sources' 24h change missed the real price 24h ago (GeckoTerminal): the real one is shown" : s24 === "wrong" ? "no source's change matches its real first trade: no 24h change is shown" : "DexScreener's 24h change missed the coin's real price history: Jupiter's (which matches it) is shown";
+    issue(q.mint, "gain", `24h change: ${what}`, "gainsFixed");
   }
 }
 
@@ -351,6 +647,7 @@ async function cycle() {
       S.quotes.set(m, q);
       noteDisagreements(q);
     }
+    scheduleHistory(list);
     if (S.quotes.size > 4000) for (const [m, q] of S.quotes) if (Date.now() - q.at > 600000) S.quotes.delete(m);
     S.totals.cycles += 1;
   } finally {
@@ -380,6 +677,7 @@ export async function quotesFor(mints, { page = false, waitMs = 3500 } = {}) {
     noteDisagreements(q);
     out[m] = q;
   }
+  if (page) scheduleHistory(list);
   S.totals.served += list.length;
   return out;
 }
@@ -409,6 +707,7 @@ export const verifiedQuote = (mint) => {
 export function startPriceBot() {
   if (S.timer) return;
   S.startedAt = Date.now();
+  loadLaunches();
   S.timer = setInterval(() => {
     cycle().catch(() => {});
   }, CYCLE_MS);
@@ -435,19 +734,34 @@ export function priceBotStatus(mint = "") {
       unsellableCurves: count((q) => q.unsellable),
       checkedLast10s: count((q) => now - q.at < 10000),
     },
+    changes24h: {
+      verified: count((q) => q.pcStatus?.h24 === "verified"),
+      fromRealHistory: count((q) => q.pcStatus?.h24 === "history"),
+      singleSource: count((q) => q.pcStatus?.h24 === "single"),
+      sourcesDisagree: count((q) => q.pcStatus?.h24 === "conflict"),
+      hiddenNoMatch: count((q) => q.pcStatus?.h24 === "wrong"),
+    },
     sources: {
       solUsd: S.sol.usd,
       curveReads: curveReads(),
       jupiterCallsLastMinute: used("jup"),
       dexscreenerCallsLastMinute: used("dex"),
-      budgetPerMinute: BUDGET,
+      historyCallsLastMinute: used("gt"),
+      budgetPerMinute: { ...BUDGET, history: HIST_BUDGET },
+      historyKnown: S.hist.size,
     },
     totals: S.totals,
     issues: S.issues.slice(-20).reverse().map((x) => ({ ...x, t: new Date(x.t).toISOString() })),
   };
   if (mint) {
     out.coin = S.quotes.get(mint) || null;
-    out.coinSources = { jupiter: S.jup.get(mint) || null, dexscreener: S.dex.get(mint) || null, curve: peekCurve(mint) };
+    const h = S.hist.get(mint);
+    out.coinSources = {
+      jupiter: S.jup.get(mint) || null,
+      dexscreener: S.dex.get(mint) || null,
+      curve: peekCurve(mint),
+      history: h ? { born: h.born || null, launch: h.launch || null, hist: h.hist ? { ...h.hist, candles: h.hist.candles?.length || 0 } : null, failAt: h.failAt || null } : null,
+    };
   }
   return out;
 }

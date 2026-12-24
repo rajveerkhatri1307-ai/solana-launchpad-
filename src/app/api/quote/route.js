@@ -19,6 +19,12 @@ export async function GET(request) {
         liq: q.liq,
         vol: q.vol,
         pc: q.pc,
+        // where the price was 24h / 1h ago (or a young coin's first trade) and how that was checked:
+        // verified | history | single | conflict | wrong (no source matches the coin's real history)
+        pcBase: q.pcBase,
+        pcStatus: q.pcStatus,
+        pcSrc: q.pcSrc,
+        born: q.born,
         onCurve: q.onCurve,
         status: q.status,
         src: q.src,

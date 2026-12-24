@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { quotesFor } from "../priceBot";
+import { quotesFor, shownChangeMatches } from "../priceBot";
 
 export const dynamic = "force-dynamic";
 
@@ -8,13 +8,14 @@ export const dynamic = "force-dynamic";
 //   - a pump.fun coin still on its bonding curve: the curve account on-chain (exact, read every 2.5 s)
 //   - any other Solana coin: the newest real trades in its most-traded pool (pump.fun feed), Jupiter's
 //     live price and DexScreener's most-traded pool (token-pairs); verified when two agree
-//   - % changes: that pool's own figures, re-based to the verified price; Jupiter's 24h change confirms
+//   - % changes: each with the reference price it is measured from (where the price was 24h / 1h ago):
+//     DexScreener's main pool and Jupiter, checked against the coin's real price history when they
+//     disagree (GeckoTerminal candles / pump.fun trades: the price 24h ago, or a young coin's first trade)
 // Nothing is estimated: a source with no answer is left out, and a coin no source can confirm is
 // reported as such. The coins sent are the rows on the visitor's screen: the robot keeps them fresh.
 
 const MINT_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const num = (v) => (v == null || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
-const gainsAgree = (a, b) => a != null && b != null && Math.abs(a - b) <= Math.max(5, Math.abs(a) * 0.15);
 const offPct = (shown, real) => (shown > 0 && real > 0 ? Number(((shown / real - 1) * 100).toFixed(2)) : null);
 
 export async function POST(request) {
@@ -38,14 +39,30 @@ export async function POST(request) {
     const q = quotes[mint];
     if (!q) continue;
     const vals = Object.values(q.sources || {}).filter((x) => x > 0);
-    const h24 = q.poolNot24h ? null : q.pc?.h24 ?? null;
     const s = shown.get(mint);
     const shownPrice = num(s?.price);
     const shownH24 = num(s?.h24);
+    let b24 = q.pcBase?.h24 ?? null;
+    let h24Status = q.pcStatus?.h24 || "none";
+    let h24Src = q.pcSrc?.h24 || null;
+    // DexScreener and Jupiter both miss the coin's real history, but the figure on the visitor's screen
+    // (another list's own, e.g. pump.fun's) matches it: that one stays, a source's own figure
+    if (h24Status === "wrong" || h24Status === "history") {
+      const b = shownChangeMatches(mint, shownPrice, shownH24);
+      if (b > 0) [b24, h24Status, h24Src] = [b, "verified", "list+history"];
+    }
+    const h24 = b24 > 0 && q.price > 0 ? Number(((q.price / b24 - 1) * 100).toFixed(2)) : h24Status === "wrong" ? null : q.pc?.h24 ?? null;
     out[mint] = {
       price: q.price,
       h24,
       h1: q.pc?.h1 ?? null,
+      // where the price was 24h / 1h ago (or at a young coin's first trade): the live % follows these
+      b24,
+      b1: q.pcBase?.h1 ?? null,
+      // verified | history | single | conflict | wrong (no source matches the real history) | none
+      h24Status,
+      h1Status: q.pcStatus?.h1 || "none",
+      h24Src,
       mcap: q.mcap > 0 ? q.mcap : null,
       liq: q.liq,
       vol: q.vol,
@@ -58,7 +75,6 @@ export async function POST(request) {
       // exact (on-chain curve) | verified (two sources agree) | single | conflict | unverified
       status: q.status,
       src: q.src,
-      h24Status: q.poolNot24h ? "pool-under-24h" : h24 != null && q.jupH24 != null ? (gainsAgree(h24, q.jupH24) ? "verified" : "conflict") : h24 != null ? "single" : "unknown",
       sources: q.sources,
       jupH24: q.jupH24,
       priceOffPct: offPct(shownPrice, q.price),

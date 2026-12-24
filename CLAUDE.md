@@ -61,8 +61,20 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   cap = price × supply, liquidity = the curve's REAL SOL × 2 (like pools; 0 = it holds none and the table shows "On curve"). DexScreener's copy
   of a curve can be minutes behind and never replaces it. Other coins: the newest real trades in the most-traded pool (trade store, no extra
   read), Jupiter's price (`lite-api.jup.ag/price/v3`, every 5 s, 50 per call) and DexScreener `token-pairs` (`pickTradingPool`, every 40 s,
-  12 s on coin pages); two that agree within 3% = `verified` (else `single` / `conflict`). % changes are the main pool's own, re-based to the
-  verified price (a pool <24h old that opened well after the coin gives no 24h). Budgets per minute: Jupiter 40, DexScreener 80, on-chain
+  12 s on coin pages); two that agree within 3% = `verified` (else `single` / `conflict`). % changes (`pctChanges`): each source's reference
+  price (where it says the price was 24h / 1h ago = its price / (1 + change)): DexScreener's main pool and Jupiter (24h; Jupiter's
+  `createdAt` gives the coin's birth, so a main pool that opened well after the coin, e.g. after graduation, never gives the coin's change).
+  Two references within 3% = verified; when they disagree, the coin's real price history decides (`lookupHistory`, GeckoTerminal through
+  gtGate "warm", 4 calls/min, one coin at a time, coin pages first, only while the gate isn't paused and has used under half its budget): a coin over a day old = the busiest pool that traded 24h ago: its own
+  24h change from its 15m candles, put in the site's price units by its latest close (a pool >15% off the coin's price, e.g. quoted in an
+  odd token, isn't used; 10% tolerance; both sources off = that pool's change, status `history`); a younger coin = its first real trade
+  (pump.fun's trades when the trade store holds its whole life, else GeckoTerminal's first 1m candle; a pump.fun coin's GeckoTerminal pool
+  is its curve account; 12% tolerance; both off = `wrong`, no figure, "—"). 1h: DexScreener's own (`single`), checked against the first
+  trade for coins under an hour old. A curve bought out at launch (complete, main pool opened within 3 min) uses the first trade in
+  that pool. `/api/verify-prices` keeps the figure already on screen (another list's, e.g. pump.fun's) when it matches the real history
+  and the robot's sources don't (`shownChangeMatches`). Launch prices are kept in a temp file. The browser pins the checked references (`setCheckedBaselines` in `useEverySecondPrices.js`, 60 s,
+  refreshed by every check) so the per-second feed moves the % from them; the coin page computes its 24h/1h chips from `quote.pcBase`.
+  Budgets per minute: Jupiter 40, DexScreener 80, on-chain
   reads 60 "live" (on-screen prices) + 30 "list" (coin lists, safety) with in-flight reads shared; over budget, cached states serve (live up
   to 15 s, list 60 s); an `exact` quote needs a read under 15 s old. Disagreements are logged once per 10 min per coin. Answers:
   `/api/verify-prices` (the table's checker: `priceVerifier.js`, every 8 s, 15 s on phones, corrects price >1.5% off (1% off an exact curve

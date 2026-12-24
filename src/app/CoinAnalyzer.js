@@ -428,11 +428,24 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
   const exactFresh = Boolean(exact && Date.now() - exact.at < 30000);
   const robotPc = exactFresh && quote?.src === "curve" && quote.pc ? Object.fromEntries(Object.entries(quote.pc).filter(([, v]) => v != null)) : {};
   const pc = { ...(coin.priceChange || {}), ...(main?.priceChange || {}), ...robotPc };
+  // 24h / 1h: from the reference prices the price robot checked against the coin's real history
+  // (where the price was 24h / 1h ago, or a young coin's first trade), at the price shown here
+  const quoteFresh = isSolana && !useBinanceSource && quote && Date.now() - (quote.at || 0) < 20000;
+  const checkedPc = (k) => {
+    if (!quoteFresh) return undefined;
+    const st = quote.pcStatus?.[k];
+    if (st === "wrong") return null; // no source matches the coin's real history
+    const b = num(quote.pcBase?.[k]);
+    if ((st === "verified" || st === "history" || (k === "h24" && st === "single")) && b > 0 && price > 0) return Number(((price / b - 1) * 100).toFixed(2));
+    return undefined;
+  };
+  const c24 = checkedPc("h24");
+  const c1 = checkedPc("h1");
   const changes = [
     { k: "5M", v: num(pc.m5) },
-    { k: "1H", v: num(pc.h1) },
+    { k: "1H", v: c1 !== undefined ? c1 : num(pc.h1) },
     { k: "6H", v: num(pc.h6) },
-    { k: "24H", v: liveH24 != null ? liveH24 : num(pc.h24) },
+    { k: "24H", v: c24 !== undefined ? c24 : liveH24 != null ? liveH24 : num(pc.h24) },
   ];
   // Only real, positive figures count; anything else is "unknown" and its box is hidden
   const pos = (...vals) => {
