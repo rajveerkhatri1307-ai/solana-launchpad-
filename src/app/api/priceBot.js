@@ -42,6 +42,10 @@ const BATCH_COINS = 10;
 const BATCH_POOLS = 24; // expected pools per call, kept under DexScreener's cap of 30
 const GT = "https://api.geckoterminal.com/api/v2/networks/solana";
 const HIST_BUDGET = 4; // GeckoTerminal calls a minute for checking disputed % changes (through gtGate, "warm")
+// How long a source's 24h reference stays usable after its last read: a young coin's reference is its
+// launch price as that source saw it, which never moves; an older coin's (the price 24h ago) moves slowly
+const REF_MS_YOUNG = 10 * 60000;
+const REF_MS_OLD = 2 * 60000;
 const DAY = 86400000;
 const HOUR = 3600000;
 
@@ -64,6 +68,7 @@ const S = (globalThis.__prPriceBot ||= {
   totals: { cycles: 0, served: 0, jupCalls: 0, dexCalls: 0, failed: 0, dexBehindCurve: 0, jupOff: 0, conflicts: 0, unsellable: 0 },
 });
 S.hist ||= new Map(); // mint -> the coin's real price history used to check % changes
+S.refs ||= new Map(); // mint -> { dex, jup: { b, at } }: each source's last 24h reference price (where it says the price was)
 S.failedBy ||= { jup: 0, dex: 0, history: 0, busy: 0 };
 S.pause ||= { jup: 0, dex: 0 }; // a source that answered "too many requests" rests 20 s
 // counts a failed call; a 429 (too many requests) pauses that source for 20 s
@@ -534,23 +539,56 @@ function pctChanges(mint, price, dex, jup, now) {
   const ref = historyBase(mint, now, born, young);
 
   // 24h
+  let bd = late(DAY) ? null : baseOf(dex?.price, dex?.h24);
+  let bj = baseOf(jup?.price, jup?.h24);
+  // Each source's reference is remembered for a while: a source whose latest read is a few seconds old
+  // (Jupiter is read every 5 s, DexScreener every 20 s, and either can be busy) still says where it measures
+  // from, so a coin's figure never flips from one source's to the other's as their reads age
+  const R = S.refs.get(mint) || {};
+  const keep = young ? REF_MS_YOUNG : REF_MS_OLD;
+  if (bd) R.dex = { b: bd, at: now };
+  else if (R.dex && now - R.dex.at < keep && !late(DAY)) bd = R.dex.b;
+  if (bj) R.jup = { b: bj, at: now };
+  else if (R.jup && now - R.jup.at < keep) bj = R.jup.b;
+  if (R.dex || R.jup) {
+    S.refs.set(mint, R);
+    if (S.refs.size > 4000) S.refs.delete(S.refs.keys().next().value);
+  }
   const c = [];
-  const bd = late(DAY) ? null : baseOf(dex?.price, dex?.h24);
-  const bj = baseOf(jup?.price, jup?.h24);
   if (bd) c.push(["dex", bd]);
   if (bj) c.push(["jup", bj]);
+  // The source used when the two disagree and the coin's real history doesn't settle it, always the same one
+  // for the same kind of coin: a young coin off its bonding curve, Jupiter's coin-level figure (its main pool
+  // can have opened after the coin's first trades); any other coin, its main pool's own (DexScreener; for a
+  // coin on its curve that is the curve itself, which opened with the coin)
+  const cvNow = peekCurve(mint);
+  const onCurveNow = Boolean((cvNow && !cvNow.complete) || dex?.onCurve);
+  const pick = () => (young && !onCurveNow ? c.find((x) => x[0] === "jup") : c.find((x) => x[0] === "dex")) || c[0];
   let r24 = ["none", null, null];
+  let disputed = false;
   if (c.length === 2 && near(c[0][1], c[1][1], 0.03)) r24 = ["verified", c[0][1], "dex+jup"];
   else if (ref) {
     // a first trade is a looser reference (sources start from slightly different first prices)
     const tol = ref.kind === "launch" ? 0.12 : 0.1;
     const m = c.map(([k, b]) => [k, b, Math.abs(b / ref.px - 1)]).filter((x) => x[2] <= tol).sort((a, b) => a[2] - b[2])[0];
     if (m) r24 = ["verified", m[1], `${m[0]}+history`];
-    else if (ref.kind === "24h") r24 = ["history", ref.px, "history"];
-    else r24 = ["wrong", null, null];
+    else if (ref.kind === "24h" || !c.length) r24 = ["history", ref.px, "history"];
+    else {
+      // a young coin whose sources all miss the first trade GeckoTerminal recorded (it can list a new pool a
+      // minute late, after the first trades): the source's own figure for that kind of coin stays
+      const p = pick();
+      r24 = ["single", p[1], `${p[0]} (first trade differs)`];
+    }
   } else if (c.length === 1) r24 = ["single", c[0][1], c[0][0]];
-  else if (c.length === 2) r24 = ["conflict", null, null];
+  else if (c.length === 2) {
+    // the sources disagree and the real history isn't known yet (the robot looks it up first): one source's
+    // figure is shown meanwhile, the same one every time, never a figure that flips with each read
+    const p = pick();
+    r24 = ["single", p[1], `${p[0]} (sources differ)`];
+    disputed = true;
+  }
   [out.pcStatus.h24, out.pcBase.h24, out.pcSrc.h24] = r24;
+  out.pcDisputed = disputed;
   out.pc.h24 = pct(out.pcBase.h24);
   // a coin that lost (almost) everything has no reference price: the source's own -100% passes through
   if (out.pc.h24 == null && r24[0] === "none" && !late(DAY) && dex?.h24 != null && dex.h24 <= -100) out.pc.h24 = -100;
@@ -686,13 +724,13 @@ function historyNeed(q) {
     // known, or GeckoTerminal doesn't list the pool it launched in (asked again after 10 min while the
     // coin is under an hour old: GeckoTerminal can take a minute or two to list a new pool)
     if (H?.launch && !(H.launch.none && now - q.born < HOUR && now - H.launch.at > 600000)) return 0;
-    if (st === "conflict") return 3;
+    if (st === "conflict" || q.pcDisputed) return 3;
     if (st === "single") return 2;
     return q.pcStatus?.h1 === "single" && now - q.born < HOUR ? 1 : 0;
   }
   const h = H?.hist;
   if (h?.none ? now - h.at < HOUR : h && now <= h.until) return 0;
-  if (st === "conflict") return 3;
+  if (st === "conflict" || q.pcDisputed) return 3;
   if (st === "single" || st === "history" || String(q.pcSrc?.h24 || "").includes("history")) return 2;
   return 0;
 }
@@ -884,7 +922,7 @@ export function priceBotStatus(mint = "") {
       verified: count((q) => q.pcStatus?.h24 === "verified"),
       fromRealHistory: count((q) => q.pcStatus?.h24 === "history"),
       singleSource: count((q) => q.pcStatus?.h24 === "single"),
-      sourcesDisagree: count((q) => q.pcStatus?.h24 === "conflict"),
+      sourcesDisagree: count((q) => q.pcStatus?.h24 === "conflict" || q.pcDisputed),
       hiddenNoMatch: count((q) => q.pcStatus?.h24 === "wrong"),
     },
     sources: {

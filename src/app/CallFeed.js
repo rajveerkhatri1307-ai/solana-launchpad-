@@ -14,9 +14,10 @@ import TokenLogo from "./TokenLogo";
 import { formatExactPrice } from "./chartHelpers";
 import { CATS, META, figuresOf } from "./HubCallouts";
 import { isGenuine } from "./coinQuality";
+import { fmtPct } from "./pctFormat";
 
 const short = (a) => `${a.slice(0, 4)}…${a.slice(-4)}`;
-const pct = (v) => (Math.abs(v) < 0.05 ? "0.0%" : `${v >= 0 ? "+" : ""}${Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(1)}%`);
+const pct = (v) => (Math.abs(v) < 0.005 ? "0.00%" : fmtPct(v));
 const usd = (n) => (n >= 1e9 ? `$${(n / 1e9).toFixed(2)}B` : n >= 1e6 ? `$${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `$${(n / 1e3).toFixed(2)}K` : `$${n.toFixed(2)}`);
 const money = (n) => `${n < 0 ? "-" : "+"}$${Math.abs(n) >= 1000 ? Math.abs(n).toLocaleString("en-US", { maximumFractionDigits: 0 }) : Math.abs(n).toFixed(2)}`;
 const ago = (ms) => {

@@ -9,6 +9,8 @@ import { isGenuine } from "./coinQuality";
 import TokenLogo from "./TokenLogo";
 import { coinChain } from "./chains";
 import { lifeAge } from "./lifeAge";
+import { useCoinCheck } from "./priceVerifier";
+import { fmtPct } from "./pctFormat";
 
 // King of the Hill: the #1 banner on the Market page and the Pro Hub.
 // A paid claim (1 SOL, verified on-chain by /api/king-throne) shows to every visitor for 24h;
@@ -70,9 +72,9 @@ export default function KingSpotlight({ allCoins = [], onChart }) {
 
   const list = useMemo(() => (Array.isArray(allCoins) ? allCoins.filter((c) => c && c.baseToken) : []), [allCoins]);
 
-  // Top real 24h gainer among genuine Solana coins with trading behind it
-  const autoKing = useMemo(() => {
-    let best = null;
+  // Top real 24h gainers among genuine Solana coins with trading behind it: the first one is the king
+  const contenders = useMemo(() => {
+    const out = [];
     for (const c of list) {
       if ((c.baseToken?.address || "").length < 32) continue;
       // the throne is a Solana feature (claims are Solana payments for Solana coins)
@@ -80,14 +82,18 @@ export default function KingSpotlight({ allCoins = [], onChart }) {
       const h = Number(c.priceChange?.h24);
       if (c.priceChange?.h24 == null || !Number.isFinite(h) || !(Number(c.volume?.h24) > 1000)) continue;
       if (!isGenuine(c)) continue;
-      if (!best || h > Number(best.priceChange.h24)) best = c;
+      out.push(c);
     }
-    return best;
+    return out.sort((a, b) => Number(b.priceChange.h24) - Number(a.priceChange.h24)).slice(0, 5);
   }, [list]);
+  const autoKing = contenders[0] || null;
 
   const paid = throne?.king && throne.king.expiresAt > now ? throne.king : null;
   // Prefer the table's live row for the crowned coin (freshest figures)
   const king = paid ? list.find((c) => c.baseToken?.address === paid.mint) || paid.coin : autoKing;
+  // the king and the next contenders get the robot's checked figures, like the table's rows: the banner shows
+  // the same price and % as the table, and the crown goes to a gain the sources really agree on
+  useCoinCheck([...(paid?.mint ? [paid.mint] : []), ...contenders.map((c) => c.baseToken.address)]);
 
   const placeholder = <div className="h-[106px] sm:h-[62px] rounded-2xl border border-yellow-500/20 bg-gradient-to-r from-[#0a1c14] via-[#0d261b] to-[#08130e] animate-pulse" />;
 
@@ -193,8 +199,7 @@ export default function KingSpotlight({ allCoins = [], onChart }) {
                 <span className="king-title text-[9px] sm:text-[10px] font-black uppercase tracking-[0.18em]">King of the Hill</span>
                 {h24 != null && Number.isFinite(h24) && (
                   <span className={`inline-flex items-center gap-0.5 text-[10px] font-black px-1.5 rounded ${h24 >= 0 ? "bg-emerald-500/20 text-emerald-300" : "bg-red-500/20 text-red-300"}`}>
-                    <Flame className="w-3 h-3" /> {h24 >= 0 ? "+" : ""}
-                    {h24.toFixed(1)}%
+                    <Flame className="w-3 h-3" /> {fmtPct(h24)}
                     {life && <span className="font-bold opacity-70" title={`Change since its first trade, ${life} ago`}>&nbsp;· {life}</span>}
                   </span>
                 )}

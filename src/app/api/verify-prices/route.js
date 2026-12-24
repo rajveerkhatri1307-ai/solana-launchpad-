@@ -45,9 +45,10 @@ export async function POST(request) {
     let b24 = q.pcBase?.h24 ?? null;
     let h24Status = q.pcStatus?.h24 || "none";
     let h24Src = q.pcSrc?.h24 || null;
-    // DexScreener and Jupiter both miss the coin's real history, but the figure on the visitor's screen
-    // (another list's own, e.g. pump.fun's) matches it: that one stays, a source's own figure
-    if (h24Status === "wrong" || h24Status === "history") {
+    // DexScreener and Jupiter both miss the coin's real history (or disagree and one stands in), but the figure
+    // on the visitor's screen (another list's own, e.g. pump.fun's) matches it: that one stays, a source's own
+    // figure (it needs the real history: a figure no history confirms never wins this way)
+    if (h24Status === "wrong" || h24Status === "history" || q.pcDisputed || /differs/.test(String(h24Src || ""))) {
       const b = shownChangeMatches(mint, shownPrice, shownH24);
       if (b > 0) [b24, h24Status, h24Src] = [b, "verified", "list+history"];
     }
@@ -61,6 +62,8 @@ export async function POST(request) {
       b1: q.pcBase?.h1 ?? null,
       // verified | history | single | conflict | wrong (no source matches the real history) | none
       h24Status,
+      // the sources disagree and the real history hasn't settled it yet: one source's figure stands in
+      h24Disputed: Boolean(q.pcDisputed) && h24Status === "single",
       h1Status: q.pcStatus?.h1 || "none",
       h24Src,
       mcap: q.mcap > 0 ? q.mcap : null,

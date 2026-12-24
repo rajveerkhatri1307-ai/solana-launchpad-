@@ -149,6 +149,44 @@ function rowFromGt(pool, tok, knownNet = "") {
 }
 
 // DexScreener pair -> the coin's row. born = its first pool's opening (when it started trading).
+// Each coin's real prices as the robot reads its main pool (every few minutes): the server's mini chart for coins
+// on other chains (the sparkline route draws Solana coins from its own records). One point a minute at most, the
+// last 25 hours, and a line starts over when the coin's main pool changes (another pool's prices are another
+// market). Kept in memory only (times and prices in two flat number arrays, 400 points and 3,000 coins at most:
+// under ~20 MB): after a restart the visitor's browser fills the earlier hours from GeckoTerminal.
+const LINE_COINS = 3000;
+const LINE_POINTS = 400;
+S.lines ||= new Map(); // chain:address -> { pool, t: [unix s], p: [price] }
+function notePoint(c, price) {
+  if (!(price > 0) || !c.pool) return;
+  const key = keyOf(c.chain, c.addr);
+  const t = Math.floor(Date.now() / 1000);
+  let L = S.lines.get(key);
+  if (!L || L.pool !== c.pool) L = { pool: c.pool, t: [], p: [] };
+  const n = L.t.length;
+  if (n && t - L.t[n - 1] < 60) L.p[n - 1] = price; // a newer real price within the same minute
+  else {
+    L.t.push(t);
+    L.p.push(price);
+  }
+  let cut = 0;
+  while (cut < L.t.length && L.t[cut] < t - 25 * 3600) cut++;
+  cut = Math.max(cut, L.t.length - LINE_POINTS);
+  if (cut > 0) {
+    L.t.splice(0, cut);
+    L.p.splice(0, cut);
+  }
+  S.lines.delete(key); // newest last: the coins read longest ago go first when the map is full
+  S.lines.set(key, L);
+  while (S.lines.size > LINE_COINS) S.lines.delete(S.lines.keys().next().value);
+}
+// The recorded line of a coin on another chain (address as the lists key it) and the pool it comes from
+export function chainSpark(chain, addr) {
+  const L = S.lines.get(keyOf(chain, norm(addr)));
+  if (!L || L.t.length < 2) return null;
+  return { pts: L.t.map((t, i) => [t, L.p[i]]), pool: L.pool };
+}
+
 function rowFromPair(p, born) {
   const poolBorn = ms(p.pairCreatedAt);
   const first = born && poolBorn ? Math.min(born, poolBorn) : born || poolBorn || 0;
@@ -173,8 +211,11 @@ function rowFromPair(p, born) {
     marketCap: num(p.marketCap) || num(p.fdv) || 0,
     fdv: num(p.fdv),
     createdAt: first || null,
-    // the main pool is where the coin first traded: its young windows are the coin's own change
-    lifeStart: (!late && born > 0 && poolBorn > 0) || undefined,
+    // the main pool is where the coin first traded: its young windows are the coin's own change. Not for a
+    // Solana coin: its change since launch comes from coin-level sources (pump.fun, Jupiter, its curve) and the
+    // price robot's check, never from one DexScreener pool (a pool that opened as its curve filled at launch
+    // measures from DexScreener's own first record, e.g. +1,839% where the first real trade says +790%)
+    lifeStart: (!late && born > 0 && poolBorn > 0 && p.chainId !== "solana") || undefined,
     onCurve: curve || undefined,
   };
   return gateByAge(row);
@@ -182,7 +223,12 @@ function rowFromPair(p, born) {
 
 async function sweepGt() {
   const now = Date.now();
-  if (now - S.lastGt < 10000) return;
+  // one GeckoTerminal list every 30 s, and none while the gate rests after a 429 or is busy: Hostinger's shared
+  // address gets few GeckoTerminal answers, which opened charts and the price robot's checks need first
+  // (visitors' browsers scout the other chains' lists too: chainScout.js)
+  if (now - S.lastGt < 30000) return;
+  const g = typeof globalThis.__gtGateStats === "function" ? globalThis.__gtGateStats() : null;
+  if (g && (g.pausedUntil > now || g.sentLastMinute >= 12)) return;
   S.lastGt = now;
   // global lists every other turn, one network's lists in between
   const turn = S.gtIdx;
@@ -283,6 +329,7 @@ async function resolve(k) {
     c.pool = best.pairAddress;
     c.row = rowFromPair(best, c.born);
     c.at = Date.now();
+    notePoint(c, Number(best.priceUsd));
   } catch {
     S.stats.dsFailed++;
   }
@@ -337,6 +384,7 @@ async function refreshBatch(chain, batch) {
       }
       c.at = Date.now();
       c.row = rowFromPair(p, c.born);
+      notePoint(c, Number(p.priceUsd));
       S.stats.refreshed++;
     }
   } catch {

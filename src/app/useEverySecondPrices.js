@@ -82,7 +82,10 @@ const okPct = (v) => v != null && Number.isFinite(Number(v)) && Number(v) > -100
 // -1 = no source matches the coin's real history: no figure is shown.
 const CHECKED_24H = new Map(); // mint -> { b, t }
 const CHECKED_1H = new Map();
-const CHECKED_MS = 60000;
+// pinned 3 min: rows off screen are checked in turn (about every minute), and a figure must never fall back to
+// a source's own reference between two checks (a young coin's sources can differ 2x); every check renews or
+// replaces it
+const CHECKED_MS = 180000;
 export function setCheckedBaselines(mint, b24, b1) {
   if (!mint) return;
   const t = Date.now();

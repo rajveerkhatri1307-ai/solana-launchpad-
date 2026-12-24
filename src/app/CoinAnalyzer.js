@@ -26,6 +26,7 @@ import { fakeReason } from "./coinQuality";
 import { useCoinSafety } from "./coinSafety";
 import { setChartFocus } from "./gtPriority";
 import { coinChain, gtNetworkOf, chainLabel, explorerUrl } from "./chains";
+import { fmtPct } from "./pctFormat";
 
 // Full-screen Coin Analyzer: opens when any coin is clicked. Every figure is real:
 // candles from Binance / GeckoTerminal / pump.fun / on-chain swaps, pool stats from
@@ -39,7 +40,7 @@ const money = (v) => {
   if (n >= 1e3) return "$" + (n / 1e3).toFixed(1) + "K";
   return "$" + n.toFixed(n < 10 ? 2 : 0);
 };
-const pct = (v, d = 2) => (v == null || !Number.isFinite(Number(v)) ? "—" : (Number(v) >= 0 ? "+" : "") + Number(v).toFixed(d) + "%");
+const pct = (v) => fmtPct(v);
 const pctColor = (v) => (v == null ? "text-gray-400" : Number(v) >= 0 ? "text-emerald-400" : "text-red-400");
 const num = (v) => (v == null || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
 const toMs = (t) => {

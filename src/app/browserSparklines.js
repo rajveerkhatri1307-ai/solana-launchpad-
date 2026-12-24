@@ -78,15 +78,20 @@ async function work() {
   running = true;
   try {
     while (QUEUE.length > 0) {
-      // Rows on screen first, then the rest in table order
-      let pick = QUEUE.findIndex((q) => ON_SCREEN.has(q.addr));
+      // Rows on screen with no line at all first (a coin on another chain has only this one, or the server's
+      // recent few minutes), then the rest on screen, then the rest in table order
+      let pick = QUEUE.findIndex((q) => q.bare && ON_SCREEN.has(q.addr));
+      if (pick < 0) pick = QUEUE.findIndex((q) => ON_SCREEN.has(q.addr));
       if (pick < 0) pick = 0;
-      const { addr, pair, net, isWanted } = QUEUE.splice(pick, 1)[0];
+      const { addr, pair, net, bare, isWanted } = QUEUE.splice(pick, 1)[0];
       QUEUED.delete(addr);
       if (!isWanted(addr)) continue; // server delivered it meanwhile
       DONE.set(addr, Date.now());
       const { pts, pool } = await lineFor(addr, pair, net || "solana");
       if (pts.length >= 2) listener(addr, pts, pool);
+      // nothing came back (GeckoTerminal busy, or it lists the pool a little later): a row with no line is
+      // asked again in a minute instead of three
+      else if (bare) DONE.set(addr, Date.now() - 120000);
     }
   } finally {
     running = false;
@@ -100,12 +105,12 @@ async function work() {
  */
 export function queueBrowserSparks(coins, isWanted, onSpark) {
   listener = onSpark;
-  for (const { addr, pair, net } of coins) {
+  for (const { addr, pair, net, bare } of coins) {
     if (QUEUED.has(addr)) continue;
     const last = DONE.get(addr);
     if (last && Date.now() - last < 180000) continue;
     QUEUED.add(addr);
-    QUEUE.push({ addr, pair, net, isWanted });
+    QUEUE.push({ addr, pair, net, bare: Boolean(bare), isWanted });
   }
   work();
 }

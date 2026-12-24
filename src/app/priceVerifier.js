@@ -4,6 +4,7 @@ import { useEffect, useRef, useSyncExternalStore } from "react";
 import { isOnScreen } from "./browserSparklines";
 import { noteExactCurve, computeLiveGrowthRates, setCheckedBaselines } from "./useEverySecondPrices";
 import { curveSeenAt } from "./useSolanaLiveTape";
+import { putQuotes, liveQuote } from "./liveQuotes";
 
 // Keeps the coin table honest: every few seconds the price, market cap, liquidity and 24h gain of the
 // rows on screen (then the rest, in turn) are sent to /api/verify-prices, where the server's price
@@ -21,6 +22,19 @@ const VERIFIED_POOL = new Map(); // mint -> { pool, t }: the pool the verifier c
 const STALE_DEX = new Map(); // mint -> { price, t }: a DexScreener price real trades showed was behind
 const CONFIRMED = new Map(); // mint -> { price, t }: a price two sources agreed on
 const STATUS = { checkedAt: 0, checked: 0, fixed: 0, verified: 0, exact: 0 };
+const LAST_CHECK = new Map(); // mint -> when its figures last came back from the robot (any checker on the page)
+const noteChecked = (mints) => {
+  const t = Date.now();
+  for (const m of mints) LAST_CHECK.set(m, t);
+  if (LAST_CHECK.size > 3000) LAST_CHECK.delete(LAST_CHECK.keys().next().value);
+};
+// The reference prices a checked answer gives (where the price was 24h / 1h ago, or a young coin's first trade):
+// -1 = the coin's real history matches no source (no figure), null = nothing checked to pin
+export function checkedRefs(v) {
+  const b24 = v?.h24Status === "wrong" ? -1 : ["verified", "history", "single"].includes(v?.h24Status) && v.b24 > 0 ? v.b24 : null;
+  const b1 = v?.h1Status === "wrong" ? -1 : v?.h1Status === "verified" && v.b1 > 0 ? v.b1 : null;
+  return { b24, b1 };
+}
 let version = 0;
 const listeners = new Set();
 const emit = () => {
@@ -101,6 +115,7 @@ export function usePriceVerifier(rows, onFix) {
         });
         if (!r.ok) return;
         const { results = {} } = await r.json();
+        noteChecked(Object.keys(results));
         const updates = {};
         let fixed = 0;
         let verified = 0;
@@ -124,8 +139,7 @@ export function usePriceVerifier(rows, onFix) {
           const now = latest.get(mint) || {};
           // % changes: the reference prices the robot checked (where the price was 24h / 1h ago); the
           // row's % is recomputed from them at the price it shows now
-          const b24 = v.h24Status === "wrong" ? -1 : ["verified", "history", "single"].includes(v.h24Status) && v.b24 > 0 ? v.b24 : null;
-          const b1 = v.h1Status === "wrong" ? -1 : v.h1Status === "verified" && v.b1 > 0 ? v.b1 : null;
+          const { b24, b1 } = checkedRefs(v);
           setCheckedBaselines(mint, b24, b1);
           const pcAt = computeLiveGrowthRates(mint, now.price > 0 ? now.price : v.price);
           const differs = (a, b) => (a == null) !== (b == null) || (a != null && Math.abs(a - b) > 0.3);
@@ -243,4 +257,66 @@ export function usePriceVerifier(rows, onFix) {
       clearInterval(timer);
     };
   }, []);
+}
+
+// Coins shown outside the table (the King of the Hill banner, the top ticker) are checked the same way, every
+// 15 s, unless the table's own checker sent them a moment ago: they pin the same reference prices and the quote
+// store gets the robot's figures, so the banner, the ticker and the table show one price and one % per coin
+// (the table's checker only sends its own rows, and a banner coin can be on another tab)
+export function useCoinCheck(mints, everyMs = 15000) {
+  // the same coins in another order are the same check (the lists re-sort every few seconds)
+  const key = Array.from(new Set((mints || []).filter((m) => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(String(m || "")))))
+    .slice(0, 30)
+    .sort()
+    .join(",");
+  useEffect(() => {
+    if (!key) return undefined;
+    let stop = false;
+    let busy = false;
+    const run = async () => {
+      if (stop || busy || (typeof document !== "undefined" && document.visibilityState !== "visible")) return;
+      const due = key.split(",").filter((m) => Date.now() - (LAST_CHECK.get(m) || 0) > everyMs - 1500);
+      if (!due.length) return;
+      busy = true;
+      try {
+        const r = await fetch("/api/verify-prices", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ coins: due.map((mint) => ({ mint })) }),
+        });
+        if (!r.ok || stop) return;
+        const { results = {} } = await r.json();
+        noteChecked(Object.keys(results));
+        const out = {};
+        for (const [mint, v] of Object.entries(results)) {
+          if (!(v?.price > 0)) continue;
+          if (v.status === "exact") noteExactCurve(mint);
+          const { b24, b1 } = checkedRefs(v);
+          setCheckedBaselines(mint, b24, b1);
+          // a live tick the table published in the last 10 s is newer than the check: its price stays
+          const q = liveQuote(mint);
+          const price = q?.priceUsd > 0 && Date.now() - q.t < 10000 ? q.priceUsd : v.price;
+          const g = computeLiveGrowthRates(mint, price, null, v.h1Status === "single" ? v.h1 : null);
+          out[mint] = {
+            priceUsd: price,
+            h24: g.h24,
+            h1: g.h1,
+            ...(v.mcap > 0 ? { mcap: Math.round(v.mcap * (price / v.price)) } : {}),
+            ...(v.liq != null ? { liq: v.liq } : {}),
+            ...(v.vol != null ? { vol: v.vol } : {}),
+          };
+        }
+        if (Object.keys(out).length) putQuotes(out);
+      } catch {} finally {
+        busy = false;
+      }
+    };
+    const first = setTimeout(run, 1500);
+    const timer = setInterval(run, Math.max(5000, Math.floor(everyMs / 3)));
+    return () => {
+      stop = true;
+      clearTimeout(first);
+      clearInterval(timer);
+    };
+  }, [key, everyMs]);
 }

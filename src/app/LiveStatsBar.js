@@ -2,6 +2,7 @@
 
 import React from "react";
 import { Activity, TrendingUp, Layers, Zap } from "lucide-react";
+import { fmtPct } from "./pctFormat";
 
 export default function LiveStatsBar({ coins, formatMoney }) {
   const totalVol = coins.reduce((acc, c) => acc + (c.volume?.h24 || 0), 0);
@@ -15,7 +16,7 @@ export default function LiveStatsBar({ coins, formatMoney }) {
       </div>
       <div className="bg-[#07150f] border border-emerald-900/60 rounded-xl p-4">
         <span className="text-[11px] text-emerald-200/60 flex items-center gap-1"><TrendingUp className="w-3.5 h-3.5 text-emerald-400" /> Top 24h Gainer</span>
-        <b className="text-base md:text-lg font-black text-emerald-400 mt-1 block">+{topChg.toFixed(1)}%</b>
+        <b className="text-base md:text-lg font-black text-emerald-400 mt-1 block">{fmtPct(topChg)}</b>
       </div>
       <div className="bg-[#07150f] border border-emerald-900/60 rounded-xl p-4">
         <span className="text-[11px] text-emerald-200/60 flex items-center gap-1"><Layers className="w-3.5 h-3.5 text-emerald-400" /> Live Solana Pairs</span>

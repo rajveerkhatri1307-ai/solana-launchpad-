@@ -13,6 +13,7 @@ import { useEverySecondPrices, computeLiveGrowthRates } from "./useEverySecondPr
 import { usePriceVerifier } from "./priceVerifier";
 import { useLiveExchangeStream } from "./useLiveExchangeStream";
 import { jupStats, jupChange, jupVolume24, jupBorn, useSpotStats } from "./spotStats";
+import { fmtPct } from "./pctFormat";
 
 const fmtMoney = (n) => {
   const v = Number(n || 0);
@@ -29,7 +30,7 @@ const fmtMoney = (n) => {
 // Jupiter or cross-chain trade box) already switched to that side. Figures are the coin list's own (with the table's live price), else Jupiter's own record
 // of the coin (spotStats.js); a row missing any figure isn't shown, so the list never has a blank cell.
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
-const pctTxt = (v) => `${v >= 0 ? "+" : ""}${Math.abs(v) >= 1000 ? Math.round(v).toLocaleString("en-US") : v.toFixed(2)}%`;
+const pctTxt = (v) => fmtPct(v);
 const STABLE = /^(USD|EUR|DAI|FDUSD|TUSD|PYUSD|BUSD|USDE)/i;
 // Leave out dollar stablecoins (price pinned near $1) and wash-traded or collapsed coins
 // (24h volume over 50× the market cap, or down 95%+), which nobody should be pointed at

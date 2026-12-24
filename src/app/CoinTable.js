@@ -9,6 +9,7 @@ import { formatExactPrice } from "./chartHelpers";
 import { queueBrowserSparks, watchRow, isOnScreen } from "./browserSparklines";
 import { fillHoles, longestHole } from "./sparkMath";
 import { coinChain, gtNetworkOf, chainLabel } from "./chains";
+import { fmtPct, pctTitle } from "./pctFormat";
 import { prefetchChart } from "./useChartHistory";
 import { storedSparks, rememberSparks, forgetSparks } from "./sparkStore";
 import { rowPoolFor } from "./useEverySecondPrices";
@@ -62,10 +63,10 @@ export async function prefetchSparks(coins) {
     if (!addr || seen.has(addr) || Number(c?.priceUsd || 0) <= 0) continue;
     seen.add(addr);
     const chain = coinChain(c);
-    if (chain !== "solana" && chain !== "") continue;
     const cached = SPARKLINE_CACHE.get(addr);
     if (cached && cached.ts && Date.now() - cached.ts < 60000) continue;
-    items.push({ addr, sym: c.baseToken?.symbol || "", pair: SERVER_POOL.get(addr) || c.pairAddress || "" });
+    // a coin on another chain: the server's line from the real prices the all-chains robot reads
+    items.push({ addr, sym: c.baseToken?.symbol || "", pair: SERVER_POOL.get(addr) || c.pairAddress || "", ...(chain && chain !== "solana" ? { chain } : {}) });
   }
   if (!items.length) return;
   prefetching = true;
@@ -725,11 +726,12 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, show24 = true, cexCols =
             // flashes with each live price tick, like the 24h change
             <>
             <span
+              title={pctTitle(h1, c.pcWin?.h1 || (life1 ? `${life1} (since its first trade)` : "1h"))}
               className={`py-0.5 rounded transition-colors duration-200 ${
                 flashDir === "up" ? "bg-emerald-500 text-black" : flashDir === "down" ? "bg-red-500 text-white" : ""
               }`}
             >
-              {`${h1 >= 0 ? "+" : ""}${h1.toLocaleString("en-US", Math.abs(h1) >= 100 ? { minimumFractionDigits: 1, maximumFractionDigits: 1 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`}
+              {fmtPct(h1)}
             </span>
             {c.pcWin?.h1 ? <WinTag w={c.pcWin.h1} full="1h" /> : life1 && <WinTag w={life1} full="1h" life />}
             </>
@@ -745,7 +747,7 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, show24 = true, cexCols =
         {hasLiveStats && h24Known ? (
           <>
           <span
-            title={h24 >= 1000 ? `${h24.toLocaleString("en-US", { maximumFractionDigits: 1 })}% in 24h (×${(1 + h24 / 100).toLocaleString("en-US", { maximumFractionDigits: 1 })})` : undefined}
+            title={pctTitle(h24, c.pcWin?.h24 || (life24 ? `${life24} (since its first trade)` : "24h"))}
             className={`py-0.5 rounded transition-colors duration-200 ${
               flashDir === "up"
                 ? "bg-emerald-500 text-black"
@@ -756,7 +758,7 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, show24 = true, cexCols =
                 : "text-red-400"
             }`}
           >
-            {`${up24 ? "+" : ""}${h24.toLocaleString("en-US", Math.abs(h24) >= 100 ? { minimumFractionDigits: 1, maximumFractionDigits: 1 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`}
+            {fmtPct(h24)}
           </span>
           {c.pcWin?.h24 ? <WinTag w={c.pcWin.h24} full="24h" /> : life24 && <WinTag w={life24} full="24h" life />}
           </>
@@ -1126,13 +1128,20 @@ export default function CoinTable({
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            // the server records Solana coins and exchange-listed coins; other chains load in the browser
-            items: [...candidates.filter((x) => isOnScreen(x.addr)), ...candidates.filter((x) => !isOnScreen(x.addr))]
-              .filter((x) => x.chain === "solana" || x.chain === "")
-              // row/born: the chart robot gets the coin page's chart (that pool) ready for the top rows
-              // vis: on this visitor's screen now (a young coin there gets its newest trades read every 30 s)
-              .map(({ addr, sym, pair, row, created }) => ({ addr, sym, pair, row, born: created || 0, vis: isOnScreen(addr) ? 1 : 0 }))
-              .slice(0, 120),
+            // the server records Solana coins and exchange-listed coins; a coin on another chain gets the real
+            // prices the all-chains robot read from its main pool (its earlier hours load in the browser)
+            items: [
+              ...[...candidates.filter((x) => isOnScreen(x.addr)), ...candidates.filter((x) => !isOnScreen(x.addr))]
+                .filter((x) => x.chain === "solana" || x.chain === "")
+                // row/born: the chart robot gets the coin page's chart (that pool) ready for the top rows
+                // vis: on this visitor's screen now (a young coin there gets its newest trades read every 30 s)
+                .map(({ addr, sym, pair, row, created }) => ({ addr, sym, pair, row, born: created || 0, vis: isOnScreen(addr) ? 1 : 0 }))
+                .slice(0, 120),
+              ...[...candidates.filter((x) => isOnScreen(x.addr)), ...candidates.filter((x) => !isOnScreen(x.addr))]
+                .filter((x) => x.chain && x.chain !== "solana")
+                .map(({ addr, sym, pair, chain, created }) => ({ addr, sym, pair, chain, born: created || 0, vis: isOnScreen(addr) ? 1 : 0 }))
+                .slice(0, 40),
+            ],
           }),
         });
         // applied even if the list changed meanwhile: the lines are real and already here
@@ -1199,7 +1208,7 @@ export default function CoinTable({
       };
       const stale = candidates
         .filter((x) => x.chain && gtNetworkOf(x.chain) && needDay(x.addr) && isOnScreen(x.addr))
-        .map((x) => ({ ...x, net: gtNetworkOf(x.chain) }));
+        .map((x) => ({ ...x, net: gtNetworkOf(x.chain), bare: !SPARKLINE_CACHE.get(x.addr)?.pts?.length }));
       if (stale.length > 0) {
         queueBrowserSparks(stale, needDay, (addr, pts, pool) => {
           BROWSER_DAY.set(addr, pts);

@@ -83,11 +83,22 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   24h change from its 15m candles, put in the site's price units by its latest close (a pool >15% off the coin's price, e.g. quoted in an
   odd token, isn't used; 10% tolerance; both sources off = that pool's change, status `history`); a younger coin = its first real trade
   (pump.fun's trades when the trade store holds its whole life, else GeckoTerminal's first 1m candle; a pump.fun coin's GeckoTerminal pool
-  is its curve account; 12% tolerance; both off = `wrong`, no figure, "—"). 1h: DexScreener's own (`single`), checked against the first
+  is its curve account; 12% tolerance; both off = the source below, never a blank). Each source's reference is remembered (`S.refs`:
+  10 min for a coin under a day old, whose launch price never moves; 2 min otherwise), so a figure never flips between sources as their
+  reads age. While the sources disagree and history hasn't settled it, ONE source stands in, always the same for the same kind of coin
+  (`pick`: a young coin off its curve = Jupiter's coin-level figure; any other = its main pool's / curve pair's own, DexScreener), status
+  `single` with `pcDisputed` (first in the history queue). Sources differ a lot on young coins (KEKIUS: pump.fun +4,196% from its curve's last
+  price, DexScreener +1,839%, Jupiter +790% = GeckoTerminal's first pool trade); pump.fun's `price_change_24h_bps` is not a since-launch figure
+  for quiet coins (it reads ~0% for coins up 20-40% since launch), so it is never the robot's reference. 1h: DexScreener's own (`single`), checked against the first
   trade for coins under an hour old. A curve bought out at launch (complete, main pool opened within 3 min) uses the first trade in
   that pool. `/api/verify-prices` keeps the figure already on screen (another list's, e.g. pump.fun's) when it matches the real history
-  and the robot's sources don't (`shownChangeMatches`). Launch prices are kept in a temp file. The browser pins the checked references (`setCheckedBaselines` in `useEverySecondPrices.js`, 60 s,
-  refreshed by every check) so the per-second feed moves the % from them; the coin page computes its 24h/1h chips from `quote.pcBase`.
+  and the robot's sources don't (`shownChangeMatches`, also for disputed coins). Launch prices are kept in a temp file. The browser pins the checked references (`setCheckedBaselines` in `useEverySecondPrices.js`, 3 min,
+  refreshed by every check; DexScreener's ticks never re-base a pinned coin) so the per-second feed moves the % from them; the coin page computes its 24h/1h chips from `quote.pcBase`.
+  Coins shown outside the table get the same check: `useCoinCheck` (priceVerifier.js) for the King banner's top 5 contenders (KingSpotlight.js)
+  and the ticker's Solana coins (page.js), every 15-20 s unless the table checked them a moment ago; it pins their references and puts the
+  robot's figures in the quote store, so the banner, ticker and table show one price and one % per coin whatever tab is open.
+  Every % on the site is written by `fmtPct` (pctFormat.js): 2 decimals under 100%, 1 under 1,000%, whole numbers to 100,000%, then
+  K/M ("+682.9K%"); `pctTitle` puts the exact figure and the multiple in the cell's tooltip.
   Budgets per minute: Jupiter 40, DexScreener 80, on-chain
   reads 60 "live" (on-screen prices) + 30 "list" (coin lists, safety) with in-flight reads shared; over budget, cached states serve (live up
   to 15 s, list 60 s); an `exact` quote needs a read under 15 s old. Disagreements are logged once per 10 min per coin. Answers:
@@ -166,7 +177,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   ~175 more GeckoTerminal pool pages (top volume/tx, trending, new, each Solana DEX) in the background.
 - All-chains coin robot (`api/chainCoins.js`, started in `instrumentation.js`, every 5 s; state on `globalThis.__prChainCoins`): finds every
   coin being traded on any chain: GeckoTerminal's global trending (5m/1h/6h/24h, 3 pages) and newest pools (5 pages), and each of ~35
-  networks' trending (24h/1h) and most-traded pools (gtGate priority `back`, one call per 10 s), plus DexScreener's latest profiles, boosts,
+  networks' trending (24h/1h) and most-traded pools (gtGate priority `back`, one call per 30 s while the gate has room), plus DexScreener's latest profiles, boosts,
   top boosts, community takeovers and ads (every minute); a GeckoTerminal page refused for want of budget is asked again next turn (3 tries).
   Visitors' desktop browsers scout too (`chainScout.js`: one GeckoTerminal list of another chain every 25 s at background priority,
   random start, never while a chart is open; addresses reported once a minute by POST `/api/all-chains` → `scoutCoins`: known chains
@@ -175,7 +186,13 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   re-read 30 at a time per chain (`latest/dex/pairs`, busiest first, two batches every 5 s, each coin at most every 4 min); a row is served only
   while its pool was read in the last 30 min. The list survives restarts (deploys) in a temp file (`createcrypto-chain-coins-v1.json`, saved
   every 3 min). `rowFromPair`: a main pool that opened >10 min after the coin's first pool has no
-  window longer than its life; one that is the first pool carries `lifeStart`. Dropped: under $1K liquidity, no volume for a day, unseen
+  window longer than its life; one that is the first pool carries `lifeStart` (not on Solana:
+  a Solana coin's since-launch change comes from coin-level sources and the price robot, never one DexScreener pool). Each coin's main-pool
+  reads are kept as its mini chart (`notePoint` → `chainSpark`, one point a minute at most, 25 h, 400 points, 3,000 coins, memory only, restarts with a new main pool):
+  `/api/sparklines` serves it for items carrying `chain` (CoinTable sends up to 40 other-chain rows besides 120 Solana ones, and its tab prefetch
+  too), marked partial when it starts late; the browser's GeckoTerminal fill (`browserSparklines.js`) takes on-screen rows with no line first
+  and asks again after 1 min when nothing came back. The GeckoTerminal sweep runs one list every 30 s and skips while the gate is paused or
+  has sent 12+ calls in the last minute (charts and the price robot's history checks come first). Dropped: under $1K liquidity, no volume for a day, unseen
   in every source for 2 days, an address with no pool; 8,000 coins at most; stablecoins (USD-tickers, or a coin holding $1.00 all day) and wrapped majors are never DEX rows. Other-chain
   coins are served only after `chainSafety` passed them (`chainSafe`); Solana coins it finds ride as `fillOnly` (like Jupiter's: another
   list's row wins) and pass the browser's usual Solana check. `/api/all-chains` (gzip, rebuilt every 15 s: the top of each table tab, i.e. 700 busiest,

@@ -6,6 +6,7 @@ import TokenLogo from "./TokenLogo";
 import { formatExactPrice } from "./chartHelpers";
 import { isGenuine } from "./coinQuality";
 import { coinChain, chainLabel } from "./chains";
+import { fmtPct } from "./pctFormat";
 
 // Signal callouts (Community → Signals). Each category ranks coins by its OWN measure, computed only from the live
 // figures the coin lists carry (price change per window, buys vs sells, volume, trades, liquidity, age): nothing is
@@ -15,7 +16,7 @@ import { coinChain, chainLabel } from "./chains";
 
 const DAY = 86400000;
 const num = (v) => (v == null || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
-const pct = (v) => `${v >= 0 ? "+" : ""}${Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(1)}%`;
+const pct = (v) => fmtPct(v);
 const usd = (n) => (n >= 1e9 ? `$${(n / 1e9).toFixed(2)}B` : n >= 1e6 ? `$${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `$${(n / 1e3).toFixed(1)}K` : `$${Math.round(n)}`);
 const int = (n) => Math.round(n).toLocaleString("en-US");
 const ago = (ms) => {

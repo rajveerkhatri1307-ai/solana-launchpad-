@@ -5,13 +5,14 @@ import { Radar, BarChart2 } from "lucide-react";
 import TokenLogo from "./TokenLogo";
 import { formatExactPrice } from "./chartHelpers";
 import { isGenuine } from "./coinQuality";
+import { fmtPct } from "./pctFormat";
 
 // Pro scanners for the Pro Hub. Every figure is the source's own (DexScreener / GeckoTerminal /
 // pump.fun): trade counts, volumes, liquidity and % changes. A coin missing the figure a scanner
 // needs is left out of that scanner, never estimated. No coin counts are shown.
 const num = (v) => (v == null || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
 const usd = (n) => (n == null ? "—" : n >= 1e9 ? `$${(n / 1e9).toFixed(2)}B` : n >= 1e6 ? `$${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `$${(n / 1e3).toFixed(1)}K` : `$${Math.round(n)}`);
-const pct = (v) => (v == null ? "—" : `${v >= 0 ? "+" : ""}${v.toLocaleString("en-US", Math.abs(v) >= 100 ? { maximumFractionDigits: 0 } : { maximumFractionDigits: 1 })}%`);
+const pct = (v) => fmtPct(v);
 const ageMs = (c) => {
   const t = typeof c.createdAt === "number" ? c.createdAt : Date.parse(c.createdAt || "");
   return Number.isFinite(t) && t > 0 ? Date.now() - t : null;

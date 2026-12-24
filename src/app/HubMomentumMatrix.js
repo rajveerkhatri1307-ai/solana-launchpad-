@@ -4,6 +4,7 @@ import React, { useMemo, useState } from "react";
 import { Grid3x3, ArrowDownUp } from "lucide-react";
 import TokenLogo from "./TokenLogo";
 import { isGenuine } from "./coinQuality";
+import { fmtPct } from "./pctFormat";
 
 // Momentum matrix: the most-traded genuine coins with their real 5m / 1h / 6h / 24h moves
 // side by side, coloured by strength. A missing figure stays "—" (never derived).
@@ -14,7 +15,7 @@ const COLS = [
   { id: "h6", label: "6h" },
   { id: "h24", label: "24h" },
 ];
-const fmt = (v) => (v == null ? "—" : `${v >= 0 ? "+" : ""}${Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(1)}%`);
+const fmt = (v) => fmtPct(v);
 const usd = (n) => (n >= 1e9 ? `$${(n / 1e9).toFixed(2)}B` : n >= 1e6 ? `$${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `$${(n / 1e3).toFixed(1)}K` : `$${Math.round(n)}`);
 
 // Cell colour: stronger with the size of the move (log scale, capped)

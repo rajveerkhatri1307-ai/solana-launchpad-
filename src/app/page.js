@@ -8,6 +8,7 @@ import { useSafeCoins } from "./coinSafety";
 import Navbar from "./Navbar";
 import LiveTicker from "./LiveTicker";
 import { withLiveQuote, useLiveQuotesVersion } from "./liveQuotes";
+import { useCoinCheck } from "./priceVerifier";
 import HeroBanner from "./HeroBanner";
 import HomeHubPage from "./HomeHubPage";
 import TradePage from "./TradePage";
@@ -407,6 +408,9 @@ export default function HomePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [safeCoins, quotesVersion]
   );
+  // the ticker's Solana coins get the robot's checked figures like the table's rows (one price and one %
+  // per coin on the whole page, whichever tab the table shows)
+  useCoinCheck(hotCoins.filter((c) => !c.chainId || c.chainId === "solana").map((c) => c.baseToken?.address), 20000);
 
   return (
     <div className="min-h-screen w-full overflow-x-hidden bg-transparent text-white flex flex-col justify-between pb-16 md:pb-0">

@@ -4,14 +4,14 @@ import React, { memo } from "react";
 import TokenLogo from "./TokenLogo";
 import { formatExactPrice } from "./chartHelpers";
 import { lifeAge } from "./lifeAge";
+import { fmtPct } from "./pctFormat";
 
 // Top marquee: the site's own trending coins (real prices and 24h changes from the coin list),
 // scrolling right to left. Moves only with transform (hub-ticker in globals.css); hover pauses it.
 function pct(v) {
   const n = Number(v);
-  if (!Number.isFinite(n)) return null;
-  const abs = Math.abs(n);
-  return `${n >= 0 ? "+" : ""}${n.toLocaleString("en-US", abs >= 100 ? { maximumFractionDigits: 0 } : { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
+  if (v == null || !Number.isFinite(n)) return null;
+  return fmtPct(n);
 }
 
 const Item = memo(function Item({ c, rank, onSelectCoin }) {

@@ -9,6 +9,7 @@ import os from "os";
 import path from "path";
 import { last24h, combine, finish, gtTradeRows, fillHoles, DAY_SEC } from "../../sparkMath";
 import { noteTop } from "../chartBot";
+import { chainSpark } from "../chainCoins";
 
 export const dynamic = "force-dynamic";
 
@@ -593,7 +594,7 @@ async function fromBinance(sym, pair) {
 export async function POST(request) {
   try {
     const body = await request.json();
-    const items = Array.isArray(body?.items) ? body.items.slice(0, 150) : [];
+    const items = Array.isArray(body?.items) ? body.items.slice(0, 170) : [];
     const sparks = {};
     const binance = [];
     const partial = [];
@@ -601,11 +602,25 @@ export async function POST(request) {
     drainListPrices(); // prices the coin-list routes just served
     if (Array.isArray(body?.share)) body.share.slice(0, 10).forEach(acceptShared);
     noteTop(items); // the chart robot gets the charts of the rows at the top of the screen ready
+    const chainPools = {};
 
     items.forEach((item, idx) => {
       const addr = String(item?.addr || "").trim();
       if (!addr) return;
       const pair = String(item?.pair || "").trim();
+      // A coin on another chain: the real prices the all-chains robot read from its main pool (every few
+      // minutes); earlier hours missing (it was found or the site restarted later): the browser fills them in
+      const chain = String(item?.chain || "");
+      if (chain && chain !== "solana") {
+        const L = chainSpark(chain, addr);
+        if (!L) return;
+        sparks[addr] = L.pts;
+        chainPools[addr] = L.pool;
+        const born = Number(item?.born) || 0;
+        const want = Math.max(now / 1000 - 86400, born > 0 ? born / 1000 : 0);
+        if (L.pts[0][0] - want > 45 * 60) partial.push(addr);
+        return;
+      }
       if (!isSolana(addr)) {
         const c = BINANCE.get(addr);
         if (c?.pts?.length) sparks[addr] = c.pts;
@@ -653,6 +668,7 @@ export async function POST(request) {
     runTrades();
     const pools = {};
     for (const k of Object.keys(sparks)) if (POOLS.get(k) && POOLS.get(k) !== "*") pools[k] = POOLS.get(k);
+    Object.assign(pools, chainPools);
     // lines withdrawn in the last 30 min (moved pool, or off the coin's price): browsers drop older copies
     const drop = {};
     for (const item of items) {
