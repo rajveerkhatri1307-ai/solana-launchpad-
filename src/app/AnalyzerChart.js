@@ -152,7 +152,7 @@ function Countdown({ lastTime, intervalSec }) {
   return <span title="Time until this candle closes" className="text-emerald-200/50">Next candle in <b className="text-emerald-200">{txt}</b></span>;
 }
 
-export default function AnalyzerChart({ candles: rawCandles, loading, supplyMultiplier = 0, intervalSec = 60, showPanes = false, emptyText = "", storageKey = "", title = "", onAlertAt, height = 420, visibleBars = 0, onNeedOlder }) {
+export default function AnalyzerChart({ candles: rawCandles, loading, supplyMultiplier = 0, intervalSec = 60, showPanes = false, emptyText = "", storageKey = "", title = "", onAlertAt, height = 420, visibleBars = 0, onNeedOlder, overlayLines = null, overlayMarkers = null }) {
   const [style, setStyle] = useState("candles");
   const [typeOpen, setTypeOpen] = useState(false);
   const [scaleMode, setScaleMode] = useState(0);
@@ -487,6 +487,32 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
   // The highest high and lowest low of the candles on screen, marked with their exact prices
   // (like Binance). Read from the real candles shown; redrawn when the view moves.
   const hlFrame = useRef(0);
+  const overlayRef = useRef(overlayMarkers);
+  overlayRef.current = overlayMarkers;
+  useEffect(() => {
+    markHighLow();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [overlayMarkers]);
+  // price lines from the page (Chart Lab: levels, risk plan, volume profile); redrawn when they or the chart style change
+  const overlayLineRefs = useRef([]);
+  useEffect(() => {
+    const x = s.current;
+    if (!x?.candle) return undefined;
+    const st = styleRef.current;
+    const target = st === "bars" ? x.bars : st === "line" ? x.line : st === "area" ? x.area : st === "baseline" ? x.baseline : x.candle;
+    const made = (overlayLines || [])
+      .filter((l) => Number.isFinite(l.price) && l.price > 0)
+      .slice(0, 24)
+      .map((l) => ({ target, line: target.createPriceLine({ price: l.price, color: l.color || "#facc15", lineWidth: l.width || 1, lineStyle: l.solid ? LineStyle.Solid : LineStyle.Dashed, axisLabelVisible: true, title: l.title || "" }) }));
+    overlayLineRefs.current = made;
+    return () => {
+      for (const m of made) {
+        try {
+          m.target.removePriceLine(m.line);
+        } catch {}
+      }
+    };
+  }, [overlayLines, style, ready]);
   const lastMarkTarget = useRef(null);
   // the H / L price texts, drawn as labels kept inside the chart (the library centres marker text on the
   // candle, so a high or low near either edge was cut off: "84,878.10" without its "H $")
@@ -523,9 +549,13 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
       const f = fmtRef.current;
       const hiP = lineLike ? list[hi].close : list[hi].high;
       const loP = lineLike ? list[lo].close : list[lo].low;
+      // tool markers from the page (Chart Lab: trades, signals, patterns), only on candles that exist
+      const times = new Set(list.map((c) => c.time));
+      const extra = (overlayRef.current || []).filter((m) => times.has(m.time));
       const marks = [
         { time: list[hi].time, position: "aboveBar", color: "#9ca3af", shape: "arrowDown", size: 0.6 },
         { time: list[lo].time, position: "belowBar", color: "#9ca3af", shape: "arrowUp", size: 0.6 },
+        ...extra,
       ].sort((a, b) => a.time - b.time);
       target.setMarkers(marks);
       const ts = main.timeScale();

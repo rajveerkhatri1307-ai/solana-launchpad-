@@ -149,6 +149,11 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   `useChartHistory` + `useLiveCandleStream` in `AnalyzerChart` (drawings kept for the visit only, key `lab:<chain>:<addr>`: a refresh starts clean), and tools computed only
   from the candles shown: auto read (`technicalRead`), levels (swing S/R, Fibonacci, pivots), long-only backtests (EMA cross,
   RSI, Bollinger, breakout; fee per side), a bar replay with paper trading (later real candles hidden and revealed one by one; every tool reads the replayed candles), a candle pattern scanner (what the coin really did over the next 5 candles), seasonality by hour/weekday (visitor's local time), a risk/position calculator, notes (`pr_lab_notes_v1:`, this browser only), and in `labTools.js`: Timeframes (`technicalRead` on longer timeframes aggregated from the chart's real candles: first open, highest high, lowest low, last close), Compare (vs BTC/ETH/SOL/BNB from Binance candles at the same times: move, correlation, beta) and Volume (`volumeProfile`: busiest price, 70% value area).
+  Also in `labTools.js`: Signals (`signalScan`: RSI 30/70, MACD, EMA 9/21 crosses, 20-candle breakouts, 3× volume; how often each went the signal's way
+  after 5 candles and the median move after 5/10; tap one to mark it on the chart) and Volatility (`volatilityStats`: ATR and Bollinger width now vs
+  their own percentile on the candles shown → squeeze / wild, ±1 ATR band, drawdown, streaks). Tools draw on the chart through `AnalyzerChart`'s
+  `overlayLines` / `overlayMarkers` props (levels, volume zone, risk plan, ±1 ATR, backtest buys/sells, patterns, signals, replay trades; "On chart"
+  toggle); a help line explains each tool; a stats strip sits above the chart; "/" focuses the search.
 
 - `HubAnalyst.js` (AI Analyst tab) + `aiAnalyst.js`: for coins traded against USDT on Binance, the browser reads the full daily history
   (paged), 1,000 weekly/4h/1h candles, the order book (1,000 levels) and 1,000 latest trades, and computes only from them: bias on 4

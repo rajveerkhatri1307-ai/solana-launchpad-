@@ -9,8 +9,8 @@
 // (by hour / weekday, visitor's local time), position/risk calculator, private notes saved in this browser, and (labTools.js)
 // the same read on longer timeframes, a comparison against BTC/ETH/SOL/BNB and volume by price.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Search, FlaskConical, Gauge, Layers, History, Calculator, NotebookPen, ExternalLink, Loader2, X, Rewind, Play, Pause, SkipBack, SkipForward, Shapes, CalendarClock, GitCompare, Layers3, BarChartHorizontal } from "lucide-react";
-import { CompareTool, MtfTool, VolumeTool } from "./labTools";
+import { Search, FlaskConical, Gauge, Layers, History, Calculator, NotebookPen, ExternalLink, Loader2, X, Rewind, Play, Pause, SkipBack, SkipForward, Shapes, CalendarClock, GitCompare, Layers3, BarChartHorizontal, Radar, Activity, Eye, EyeOff, Info } from "lucide-react";
+import { CompareTool, MtfTool, VolumeTool, SignalsTool, VolatilityTool, signalScan, volatilityStats, volumeSummary, SIGNALS } from "./labTools";
 import AnalyzerChart from "./AnalyzerChart";
 import TokenLogo from "./TokenLogo";
 import { useChartHistory, TIMEFRAMES, BINANCE_SOLANA_MINTS } from "./useChartHistory";
@@ -29,6 +29,8 @@ const keyOf = (c) => `${coinChain(c) || "cex"}:${c?.baseToken?.address || ""}`;
 
 const TOOLS = [
   ["read", "Auto read", Gauge],
+  ["signals", "Signals", Radar],
+  ["volat", "Volatility", Activity],
   ["mtf", "Timeframes", Layers3],
   ["compare", "Compare", GitCompare],
   ["volume", "Volume", BarChartHorizontal],
@@ -40,6 +42,23 @@ const TOOLS = [
   ["risk", "Risk calc", Calculator],
   ["notes", "Notes", NotebookPen],
 ];
+
+// One line under the tool buttons saying what the open tool does (and what it draws on the chart)
+const TOOL_HELP = {
+  read: "A quick verdict from trend, momentum and volume on the candles shown.",
+  signals: "Where RSI, MACD, EMA, breakout and volume signals fired on this coin, and what price did next. Tap one to mark it on the chart.",
+  volat: "How wild the coin is now vs its own past: ATR, squeezes, drawdowns. Draws ±1 ATR on the chart.",
+  mtf: "The same read on longer timeframes, built from the chart's real candles.",
+  compare: "Move, correlation and beta against BTC, ETH, SOL or BNB over the same candles.",
+  volume: "Which prices traded the most volume. Draws the busiest price and the 70% zone on the chart.",
+  levels: "Support/resistance, Fibonacci and pivots. Draws them on the chart.",
+  replay: "Go back in time and play candles one by one; practise trades without seeing the future.",
+  patterns: "Candle patterns on this coin and what really happened 5 candles later. Marks them on the chart.",
+  backtest: "Test a simple strategy on the candles shown, fees included. Marks every buy and sell on the chart.",
+  season: "Average move by hour of day or day of week (your local time).",
+  risk: "Position size from your account, risk and stop. Draws entry, stop and target on the chart.",
+  notes: "Private notes for this coin, kept in this browser.",
+};
 
 // ---------- candle patterns (real candles only) ----------
 const PATTERNS = {
@@ -249,7 +268,24 @@ export default function HubChartLab({ coins = [], onChart }) {
   const [resolvedPool, setResolvedPool] = useState("");
   const [source, setSource] = useState("");
   const [tool, setTool] = useState("read");
+  const [overlayOn, setOverlayOn] = useState(true);
+  const [sigPick, setSigPick] = useState("");
   const boxRef = useRef(null);
+  const searchRef = useRef(null);
+  // "/" jumps to the search box (like most trading sites)
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
+      const t = e.target;
+      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+      const box = searchRef.current;
+      if (!box || !box.offsetParent) return;
+      e.preventDefault();
+      box.focus();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   const quick = useMemo(
     () =>
@@ -455,6 +491,83 @@ export default function HubChartLab({ coins = [], onChart }) {
     return { long, riskUsd, coinsN, size, lev: size / A, rr: reward != null ? reward / perCoin : null, gain: reward != null ? reward * coinsN : null, stopPct: ((S / E) - 1) * 100, targetPct: T > 0 ? ((T / E) - 1) * 100 : null };
   }, [acct, riskPct, entry, stop, target]);
 
+  // Signals, volatility and volume summary (computed only while their tool is open)
+  const sigScan = useMemo(() => (tool === "signals" ? signalScan(clean) : null), [tool, clean]);
+  const volat = useMemo(() => (tool === "volat" ? volatilityStats(clean) : null), [tool, clean]);
+  const vsum = useMemo(() => (tool === "volume" ? volumeSummary(clean) : null), [tool, clean]);
+  useEffect(() => setSigPick(""), [addr, tf]);
+
+  // What the open tool draws on the chart (real figures only; "Show on chart" turns it off)
+  const overlay = useMemo(() => {
+    if (!overlayOn) return { lines: null, marks: null };
+    const G = "rgba(14,203,129,0.85)", R = "rgba(246,70,93,0.85)", A = "rgba(250,204,21,0.8)";
+    if (tool === "levels" && levels) {
+      const lines = [
+        ...(levels.resistance || []).slice(0, 3).map((l) => ({ price: l.price, color: R, title: l.touches > 1 ? `R ×${l.touches}` : "R" })),
+        ...(levels.support || []).slice(0, 3).map((l) => ({ price: l.price, color: G, title: l.touches > 1 ? `S ×${l.touches}` : "S" })),
+        ...levels.fib.filter((f) => f.f === 0.382 || f.f === 0.5 || f.f === 0.618).map((f) => ({ price: f.price, color: "rgba(167,139,250,0.75)", title: `Fib ${f.f}` })),
+      ];
+      const piv = levels.pivots.find(([k]) => k === "Pivot");
+      if (piv) lines.push({ price: piv[1], color: A, title: "Pivot" });
+      return { lines, marks: null };
+    }
+    if (tool === "volume" && vsum)
+      return {
+        lines: [
+          { price: vsum.vp.poc, color: A, title: "Busiest", solid: true, width: 2 },
+          { price: vsum.vaHigh, color: "rgba(16,185,129,0.7)", title: "70% top" },
+          { price: vsum.vaLow, color: "rgba(16,185,129,0.7)", title: "70% low" },
+        ],
+        marks: null,
+      };
+    if (tool === "risk") {
+      const E = Number(entry), S = Number(stop), T = Number(target);
+      return {
+        lines: [E > 0 && { price: E, color: "rgba(255,255,255,0.8)", title: "Entry", solid: true }, S > 0 && { price: S, color: R, title: "Stop", solid: true }, T > 0 && { price: T, color: G, title: "Target", solid: true }].filter(Boolean),
+        marks: null,
+      };
+    }
+    if (tool === "volat" && volat?.atrAbs)
+      return { lines: [{ price: volat.last + volat.atrAbs, color: A, title: "+1 ATR" }, { price: volat.last - volat.atrAbs, color: A, title: "−1 ATR" }], marks: null };
+    if (tool === "backtest" && bt) {
+      const marks = [];
+      for (const t of bt.trades.slice(-60)) {
+        marks.push({ time: t.from, position: "belowBar", color: G, shape: "arrowUp", text: "B", size: 0.8 });
+        marks.push({ time: t.to, position: "aboveBar", color: t.ret >= 0 ? G : R, shape: "arrowDown", text: `${t.ret >= 0 ? "+" : ""}${t.ret.toFixed(1)}%`, size: 0.8 });
+      }
+      if (bt.open) marks.push({ time: bt.open.from, position: "belowBar", color: A, shape: "arrowUp", text: "open", size: 0.8 });
+      return { lines: null, marks };
+    }
+    if (tool === "patterns" && pat) {
+      const short = { bullEngulf: "Engulf", bearEngulf: "Engulf", hammer: "Hammer", star: "Star", soldiers: "3 up", crows: "3 down" };
+      const marks = pat.hits
+        .filter((h) => PATTERNS[h.k].bias !== 0)
+        .slice(-40)
+        .map((h) => ({ time: h.time, position: PATTERNS[h.k].bias > 0 ? "belowBar" : "aboveBar", color: PATTERNS[h.k].bias > 0 ? G : R, shape: "circle", text: short[h.k], size: 0.5 }));
+      return { lines: null, marks };
+    }
+    if (tool === "signals" && sigScan && sigPick) {
+      const bias = SIGNALS[sigPick].bias;
+      const marks = sigScan.hits
+        .filter((h) => h.k === sigPick)
+        .slice(-60)
+        .map((h) => ({ time: h.time, position: bias > 0 ? "belowBar" : "aboveBar", color: bias > 0 ? G : R, shape: bias > 0 ? "arrowUp" : "arrowDown", text: SIGNALS[sigPick].short, size: 0.8 }));
+      return { lines: null, marks };
+    }
+    if (tool === "replay" && replay) {
+      const marks = [];
+      for (const t of paper.trades) {
+        marks.push({ time: t.time, position: t.side === "long" ? "belowBar" : "aboveBar", color: t.side === "long" ? G : R, shape: t.side === "long" ? "arrowUp" : "arrowDown", text: t.side === "long" ? "Long" : "Short", size: 0.8 });
+        const exitT = full[t.idx + t.bars]?.time;
+        if (exitT) marks.push({ time: exitT, position: "aboveBar", color: t.ret >= 0 ? G : R, shape: "square", text: `${t.ret >= 0 ? "+" : ""}${t.ret.toFixed(1)}%`, size: 0.6 });
+      }
+      if (paper.pos) marks.push({ time: paper.pos.time, position: paper.pos.side === "long" ? "belowBar" : "aboveBar", color: A, shape: paper.pos.side === "long" ? "arrowUp" : "arrowDown", text: "open", size: 0.8 });
+      return { lines: paper.pos ? [{ price: paper.pos.entry, color: A, title: "Entry", solid: true }] : null, marks };
+    }
+    return { lines: null, marks: null };
+  }, [overlayOn, tool, levels, vsum, entry, stop, target, volat, bt, pat, sigScan, sigPick, replay, paper, full]);
+  const drawsOnChart = ["levels", "volume", "risk", "volat", "backtest", "patterns", "signals", "replay"].includes(tool);
+
   // Notes, per coin, in this browser only
   const noteKey = addr ? `pr_lab_notes_v1:${keyOf(coin)}` : "";
   const [note, setNote] = useState("");
@@ -499,9 +612,10 @@ export default function HubChartLab({ coins = [], onChart }) {
               setQ(e.target.value);
               setOpen(true);
             }}
+            ref={searchRef}
             onFocus={() => setOpen(true)}
             onKeyDown={(e) => e.key === "Enter" && results[0] && pick(results[0])}
-            placeholder="Search a coin by name, ticker or address (Bitcoin, SOL, BONK, PEPE…)"
+            placeholder="Search any coin: name, ticker or address (press / to jump here)"
             className="w-full bg-black/40 border border-emerald-900/70 rounded-xl pl-8 pr-8 py-2 text-xs text-white outline-none focus:border-emerald-400"
             aria-label="Search a coin to analyse"
           />
@@ -578,12 +692,31 @@ export default function HubChartLab({ coins = [], onChart }) {
                 ))}
               </div>
             </div>
+            {stats && clean.length >= 5 && (
+              <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+                {[
+                  ["Change (shown)", pct(stats.range), tone(stats.range)],
+                  ["High", fp(stats.hi), "text-white"],
+                  ["Low", fp(stats.lo), "text-white"],
+                  ["From high / low", `${pct(stats.fromHi, 1)} / ${pct(stats.fromLo, 1)}`, "text-emerald-100"],
+                  ["Typical candle", stats.atrPct != null ? `±${stats.atrPct.toFixed(2)}%` : "—", "text-amber-200"],
+                  ["Green candles", `${Math.round(stats.upBars)}%`, stats.upBars >= 50 ? "text-emerald-300" : "text-red-300"],
+                ].map(([l, v, c]) => (
+                  <div key={l} className="bg-black/30 border border-emerald-900/50 rounded-lg px-2 py-1 min-w-0">
+                    <p className="text-[9px] uppercase tracking-wide font-bold text-emerald-200/45 truncate">{l}</p>
+                    <p className={`font-mono font-black text-[11.5px] truncate ${c}`}>{v}</p>
+                  </div>
+                ))}
+              </div>
+            )}
             <AnalyzerChart
               title={`$${sym}`}
               candles={replay ? clean : candles}
               loading={loading}
               intervalSec={TF_SECONDS[effectiveTf] || 60}
               storageKey={`lab:${keyOf(coin)}`}
+              overlayLines={overlay.lines}
+              overlayMarkers={overlay.marks}
               emptyText={otherChain && !gtNet ? "Charts for this chain are not available yet." : "Loading real candles…"}
             />
             <div className="flex items-center justify-between gap-2 text-[10px] text-emerald-200/50">
@@ -602,7 +735,7 @@ export default function HubChartLab({ coins = [], onChart }) {
 
           {/* Tools */}
           <div className="min-w-0 bg-black/25 border border-emerald-900/60 rounded-xl p-2.5 space-y-2.5">
-            <div className="grid grid-cols-4 gap-1">
+            <div className="grid grid-cols-4 sm:grid-cols-5 xl:grid-cols-4 gap-1">
               {TOOLS.map(([k, label, Icon]) => (
                 <button
                   key={k}
@@ -615,6 +748,24 @@ export default function HubChartLab({ coins = [], onChart }) {
                 </button>
               ))}
             </div>
+
+            <div className="flex items-start gap-2 rounded-lg bg-emerald-500/5 border border-emerald-900/50 px-2 py-1.5">
+              <Info className="w-3.5 h-3.5 text-emerald-300/70 shrink-0 mt-px" />
+              <p className="flex-1 text-[10.5px] leading-snug text-emerald-100/70">{TOOL_HELP[tool]}</p>
+              {drawsOnChart && (
+                <button
+                  type="button"
+                  onClick={() => setOverlayOn((v) => !v)}
+                  className={`shrink-0 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[9.5px] font-black border ${overlayOn ? "border-emerald-500/60 text-emerald-200 bg-emerald-500/10" : "border-emerald-900/70 text-emerald-200/50"}`}
+                  title="Draw this tool on the chart"
+                >
+                  {overlayOn ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />} On chart
+                </button>
+              )}
+            </div>
+
+            {tool === "signals" && <SignalsTool scan={sigScan} pick={sigPick} setPick={setSigPick} />}
+            {tool === "volat" && <VolatilityTool v={volat} />}
 
             {tool === "read" &&
               (!read?.enough ? (
