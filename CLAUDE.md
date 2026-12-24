@@ -194,7 +194,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   every 3 min). `rowFromPair`: a main pool that opened >10 min after the coin's first pool has no
   window longer than its life; one that is the first pool carries `lifeStart` (not on Solana:
   a Solana coin's since-launch change comes from coin-level sources and the price robot, never one DexScreener pool). Each coin's main-pool
-  reads are kept as its mini chart (`notePoint` → `chainSpark`, one point a minute at most, 25 h, 400 points, 3,000 coins, memory only, restarts with a new main pool):
+  reads are kept as its mini chart (`notePoint` → `chainSpark`, one point a minute at most, 25 h, 400 points, 3,000 coins, restarts with a new main pool; saved every 6 min to `createcrypto-chain-lines-v1.json`, ≤150 points each, so a deploy doesn't blank them; coins on a visitor's screen (`noteWanted`, items with `vis`) have their pool read every 2 min before any other, the rest every 4 min):
   `/api/sparklines` serves it for items carrying `chain` (CoinTable sends up to 40 other-chain rows besides 120 Solana ones, and its tab prefetch
   too), marked partial when it starts late; the browser's GeckoTerminal fill (`browserSparklines.js`) takes on-screen rows with no line first
   and asks again after 1 min when nothing came back. Pools are compared with `sameAddr` (sparkMath.js): an EVM pool is the same pool in any letter case (DexScreener writes it mixed-case, GeckoTerminal lowercase; a plain `!==` dropped the browser's full day for the server's few points). The GeckoTerminal sweep runs one list every 30 s and skips while the gate is paused or

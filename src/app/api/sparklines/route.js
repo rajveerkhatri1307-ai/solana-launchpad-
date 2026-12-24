@@ -9,7 +9,7 @@ import os from "os";
 import path from "path";
 import { last24h, combine, finish, gtTradeRows, fillHoles, DAY_SEC } from "../../sparkMath";
 import { noteTop } from "../chartBot";
-import { chainSpark } from "../chainCoins";
+import { chainSpark, noteWanted } from "../chainCoins";
 
 export const dynamic = "force-dynamic";
 
@@ -612,6 +612,8 @@ export async function POST(request) {
       // minutes); earlier hours missing (it was found or the site restarted later): the browser fills them in
       const chain = String(item?.chain || "");
       if (chain && chain !== "solana") {
+        // on this visitor's screen: the all-chains robot reads its pool first (its line grows faster)
+        if (Number(item?.vis) === 1) noteWanted(chain, addr);
         const L = chainSpark(chain, addr);
         if (!L) return;
         sparks[addr] = L.pts;

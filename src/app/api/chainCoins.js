@@ -25,6 +25,9 @@ const GT = "https://api.geckoterminal.com/api/v2";
 const GT_HEADERS = { Accept: "application/json;version=20230302", "x-pr-prio": "back" };
 const MAX_COINS = 8000;
 const FILE = path.join(os.tmpdir(), "createcrypto-chain-coins-v1.json");
+// the mini charts (notePoint) survive restarts too: every deploy restarts the site, and with hundreds of coins
+// each one's pool is read only every 10-15 min (DexScreener's budget), so a fresh line took half an hour
+const LINES_FILE = path.join(os.tmpdir(), "createcrypto-chain-lines-v1.json");
 const SERVE_FRESH = 30 * 60000; // a row is served while its pool was read in the last 30 min
 const MIN_LIQ = 1000;
 const DAY = 864e5;
@@ -179,6 +182,15 @@ function notePoint(c, price) {
   S.lines.delete(key); // newest last: the coins read longest ago go first when the map is full
   S.lines.set(key, L);
   while (S.lines.size > LINE_COINS) S.lines.delete(S.lines.keys().next().value);
+}
+// Coins on a visitor's screen (the sparkline route reports them): their pools are read first, every 2 min
+S.wanted ||= new Map(); // chain:address -> last time a visitor's screen showed it
+export function noteWanted(chain, addr) {
+  if (!chain || chain === "solana" || !addr) return;
+  const k = keyOf(chain, norm(addr));
+  if (!S.coins.has(k)) return;
+  S.wanted.set(k, Date.now());
+  if (S.wanted.size > 2000) S.wanted.delete(S.wanted.keys().next().value);
 }
 // The recorded line of a coin on another chain (address as the lists key it) and the pool it comes from
 export function chainSpark(chain, addr) {
@@ -347,6 +359,16 @@ function loadSaved() {
       S.coins.set(keyOf(c.chain, c.addr), c);
     }
   } catch {}
+  try {
+    const j = JSON.parse(fs.readFileSync(LINES_FILE, "utf8"));
+    const from = Math.floor(Date.now() / 1000) - 25 * 3600;
+    for (const [k, pool, t, p] of Array.isArray(j?.lines) ? j.lines : []) {
+      if (!S.coins.has(k) || S.coins.get(k).pool !== pool || !Array.isArray(t) || !Array.isArray(p) || t.length !== p.length) continue;
+      const i = t.findIndex((x) => x >= from);
+      if (i < 0 || t.length - i < 2) continue;
+      S.lines.set(k, { pool, t: t.slice(i), p: p.slice(i) });
+    }
+  } catch {}
 }
 function saveSoon() {
   const now = Date.now();
@@ -354,15 +376,31 @@ function saveSoon() {
   S.savedAt = now;
   const coins = [...S.coins.values()].filter((c) => c.resolvedAt);
   fs.promises.writeFile(FILE, JSON.stringify({ coins, ts: now })).catch(() => {});
+  // the mini charts, at most 150 points each (every k-th real point, the newest always kept): a few MB
+  if (now - (S.linesSavedAt || 0) < 6 * 60000) return;
+  S.linesSavedAt = now;
+  const lines = [];
+  for (const [k, L] of S.lines) {
+    if (L.t.length < 2) continue;
+    const step = Math.ceil(L.t.length / 150);
+    const idx = [];
+    for (let i = 0; i < L.t.length; i += step) idx.push(i);
+    if (idx[idx.length - 1] !== L.t.length - 1) idx.push(L.t.length - 1);
+    lines.push([k, L.pool, idx.map((i) => L.t[i]), idx.map((i) => L.p[i])]);
+  }
+  fs.promises.writeFile(LINES_FILE, JSON.stringify({ ts: now, lines })).catch(() => {});
 }
 
 // Re-reads main pools in batches of 30 per chain (busiest coins first)
 async function refresh() {
   const now = Date.now();
   if (now < S.pausedDs) return;
+  // a coin on a visitor's screen in the last 3 min: read again after 2 min, before any other (its row and its
+  // mini chart are being looked at); the rest every 4 min, busiest first
+  const seen = (c) => now - (S.wanted.get(keyOf(c.chain, c.addr)) || 0) < 3 * 60000;
   const due = [...S.coins.values()]
-    .filter((c) => c.pool && now - Math.max(c.at || 0, c.tried || 0) > 4 * 60000)
-    .sort((a, b) => Number(b.row?.volume?.h24 || 0) - Number(a.row?.volume?.h24 || 0));
+    .filter((c) => c.pool && now - Math.max(c.at || 0, c.tried || 0) > (seen(c) ? 2 : 4) * 60000)
+    .sort((a, b) => seen(b) - seen(a) || Number(b.row?.volume?.h24 || 0) - Number(a.row?.volume?.h24 || 0));
   if (!due.length) return;
   const chain = due[0].chain;
   const batch = due.filter((c) => c.chain === chain).slice(0, 30);
