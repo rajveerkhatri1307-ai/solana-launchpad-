@@ -32,7 +32,7 @@ const emit = () => {
 // sticks to it, so the table never flips between two pools' figures)
 export function verifiedPoolFor(mint) {
   const v = VERIFIED_POOL.get(mint);
-  return v && Date.now() - v.t < 60000 ? v.pool : null;
+  return v && Date.now() - v.t < 600000 ? v.pool : null;
 }
 
 // True while DexScreener's price is still where the verifier found it behind the real trades
@@ -109,7 +109,9 @@ export function usePriceVerifier(rows, onFix) {
           const sure = v.status === "verified" || v.status === "exact";
           if (v.status === "verified") verified += 1;
           if (v.status === "exact") exact += 1;
-          if (v.pool && v.status !== "unverified") VERIFIED_POOL.set(mint, { pool: v.pool, t: Date.now() });
+          // the coin's main pool (the robot's pick: most trades in the last hour) is remembered 10 min, so the
+          // per-second feed never fills a row from a minor pool DexScreener happened to answer with
+          if (v.pool) VERIFIED_POOL.set(mint, { pool: v.pool, t: Date.now() });
           if (sure) CONFIRMED.set(mint, { price: Number(v.price), t: Date.now() });
           else CONFIRMED.delete(mint);
           if (sure && v.dexPrice > 0 && v.dexPrice !== v.price) STALE_DEX.set(mint, { price: Number(v.dexPrice), verified: Number(v.price), t: Date.now() });

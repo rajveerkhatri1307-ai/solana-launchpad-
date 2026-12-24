@@ -35,6 +35,11 @@ const DEX_EVERY_PAGE = 12000;
 const BUDGET = { jup: 40, dex: 80 }; // calls a minute at most from Hostinger's shared address (other routes use DexScreener too)
 const JUP = "https://lite-api.jup.ag/price/v3";
 const DEX = "https://api.dexscreener.com/token-pairs/v1/solana";
+// Up to 30 coins' pools in one call, but at most 30 pools in all: asked for up to 10 coins at a time (a
+// coin's every pool came back for 29 coins of 29 in a test, against 23 of 30 when asked for 30 at once)
+const DEX_BATCH = "https://api.dexscreener.com/latest/dex/tokens";
+const BATCH_COINS = 10;
+const BATCH_POOLS = 24; // expected pools per call, kept under DexScreener's cap of 30
 const GT = "https://api.geckoterminal.com/api/v2/networks/solana";
 const HIST_BUDGET = 4; // GeckoTerminal calls a minute for checking disputed % changes (through gtGate, "warm")
 const DAY = 86400000;
@@ -183,6 +188,7 @@ function dexFigures(list, mint) {
   const opened = Number(p.pairCreatedAt || 0);
   return {
     at,
+    n: list.filter((x) => x?.baseToken?.address === mint).length, // the coin's own pools (batch reads check it)
     price: num(p.priceUsd),
     m5: num(p.priceChange?.m5),
     h1: num(p.priceChange?.h1),
@@ -207,6 +213,7 @@ export function dexMain(mint, maxAgeMs = DEX_EVERY) {
   if (used("dex") >= BUDGET.dex || paused("dex")) return Promise.resolve(old);
   S.calls.dex.push(Date.now());
   S.totals.dexCalls += 1;
+  S.totals.dexSingle = (S.totals.dexSingle || 0) + 1;
   const p = getJson(`${DEX}/${mint}`, 6000)
     .then((pairs) => {
       const f = dexFigures(Array.isArray(pairs) ? pairs : [], mint);
@@ -223,18 +230,88 @@ export function dexMain(mint, maxAgeMs = DEX_EVERY) {
   return p;
 }
 
+// Several coins' pools in one call. An answer holding DexScreener's 30 pools may have cut some off: a coin
+// that came back with fewer pools than its last full read, or none, is read on its own instead.
+async function dexBatch(mints) {
+  if (used("dex") >= BUDGET.dex || paused("dex")) return [];
+  S.calls.dex.push(Date.now());
+  S.totals.dexCalls += 1;
+  S.totals.dexBatched = (S.totals.dexBatched || 0) + mints.length;
+  const p = getJson(`${DEX_BATCH}/${mints.join(",")}`, 8000).then(
+    (j) => {
+      const all = Array.isArray(j?.pairs) ? j.pairs : [];
+      const capped = all.length >= 30;
+      const pairs = all.filter((x) => x?.chainId === "solana");
+      const alone = [];
+      for (const m of mints) {
+        const own = pairs.filter((x) => x?.baseToken?.address === m);
+        if (capped && (!own.length || own.length < (S.dex.get(m)?.n || 1))) {
+          alone.push(m);
+          continue;
+        }
+        S.dex.set(m, dexFigures(own, m));
+      }
+      return alone;
+    },
+    (e) => {
+      failed("dex", e);
+      return [];
+    }
+  );
+  for (const m of mints) S.dexWait.set(m, p.then(() => { const d = S.dex.get(m); return d && !d.none ? d : null; }));
+  try {
+    return await p;
+  } finally {
+    for (const m of mints) S.dexWait.delete(m);
+  }
+}
+
+S.dexQueued ||= new Set(); // coins a running refresh will read (another refresh leaves them to it)
 async function refreshDex(mints) {
   const now = Date.now();
   const due = mints
     .filter((m) => {
       const d = S.dex.get(m);
-      return !d || now - d.at >= (onPage(m) ? DEX_EVERY_PAGE : DEX_EVERY);
+      return !S.dexWait.has(m) && !S.dexQueued.has(m) && (!d || now - d.at >= (onPage(m) ? DEX_EVERY_PAGE : DEX_EVERY));
     })
     .sort((a, b) => (S.dex.get(a)?.at || 0) - (S.dex.get(b)?.at || 0));
+  if (!due.length) return;
+  due.forEach((m) => S.dexQueued.add(m));
+  try {
+    await readDexDue(due);
+  } finally {
+    due.forEach((m) => S.dexQueued.delete(m));
+  }
+}
+
+async function readDexDue(due) {
+  // coins with many pools would crowd a batch out: they keep their own call
+  const alone = due.filter((m) => (S.dex.get(m)?.n || 0) > 8);
+  const batches = [];
+  let cur = [];
+  let pools = 0;
+  for (const m of due) {
+    if ((S.dex.get(m)?.n || 0) > 8) continue;
+    const n = S.dex.get(m)?.n || 2; // a coin never read yet: most have one or two
+    if (cur.length && (cur.length >= BATCH_COINS || pools + n > BATCH_POOLS)) {
+      batches.push(cur);
+      cur = [];
+      pools = 0;
+    }
+    cur.push(m);
+    pools += n;
+  }
+  if (cur.length) batches.push(cur);
   let i = 0;
   await Promise.all(
-    Array.from({ length: 4 }, async () => {
-      while (i < due.length && used("dex") < BUDGET.dex) await dexMain(due[i++], 0);
+    Array.from({ length: 2 }, async () => {
+      while (i < batches.length && used("dex") < BUDGET.dex && !paused("dex")) alone.push(...(await dexBatch(batches[i++])));
+    })
+  );
+  let k = 0;
+  await Promise.all(
+    Array.from({ length: 3 }, async () => {
+      while (k < alone.length && used("dex") < BUDGET.dex && !paused("dex")) await dexMain(alone[k++], 0);
     })
   );
 }
@@ -675,10 +752,13 @@ export async function quotesFor(mints, { page = false, waitMs = 3500 } = {}) {
   notePriceView(list, { page });
   const work = (async () => {
     await solUsd();
+    // DexScreener: coins already being read are waited for, the rest read in batches (up to 10 a call)
+    const inflight = list.filter((m) => S.dexWait.has(m)).map((m) => S.dexWait.get(m).catch(() => null));
     await Promise.all([
       refreshCurves(list).catch(() => {}),
       refreshJupiter(list, page ? 3000 : JUP_EVERY).catch(() => {}),
-      Promise.all(list.map((m) => dexMain(m, page ? DEX_EVERY_PAGE : DEX_EVERY).catch(() => null))),
+      refreshDex(list).catch(() => {}),
+      ...inflight,
     ]);
   })();
   await Promise.race([work, new Promise((r) => setTimeout(r, waitMs))]);

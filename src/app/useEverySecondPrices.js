@@ -14,6 +14,14 @@ const BASELINE_1H_CACHE = new Map();
 const CURVES = new Map(); // mint -> last on-chain answer (ms)
 const NOT_CURVE = new Map(); // mint -> until when it isn't asked again (it trades in a pool)
 const isCurve = (m) => Date.now() - (CURVES.get(m) || 0) < 120000;
+// Each coin's main pool as seen in DexScreener's full list of its pools (latest/dex), kept 10 min, and when
+// each coin was last asked that way
+const MAIN_POOL = new Map();
+const FULL_SEEN = new Map();
+const mainPoolFor = (m) => {
+  const v = MAIN_POOL.get(m);
+  return v && Date.now() - v.t < 600000 ? v.pool : null;
+};
 const notCurve = (m) => (NOT_CURVE.get(m) || 0) > Date.now();
 
 // Keeps % changes live between data refreshes without inventing anything: a real figure
@@ -116,11 +124,16 @@ export function useEverySecondPrices(visibleCoins = [], onPriceUpdates) {
         // Two DexScreener views of the same 30 coins: tokens/v1 always covers every coin (one
         // pool each, sometimes its old bonding curve), latest/dex lists more pools but stops
         // at 30 pools in all. Each coin then uses the pool where it is trading right now.
+        // latest/dex stops at 30 pools in all, so it is asked for the ten coins of the batch it saw longest
+        // ago: every coin's whole pool list comes at least every 3 s and tokens/v1 still prices all 30
+        const full = [...batch].sort((a, b) => (FULL_SEEN.get(a) || 0) - (FULL_SEEN.get(b) || 0)).slice(0, 10);
+        full.forEach((m) => FULL_SEEN.set(m, Date.now()));
+        if (FULL_SEEN.size > 3000) FULL_SEEN.delete(FULL_SEEN.keys().next().value);
         const [v1, all] = await Promise.all([
           fetch(`https://api.dexscreener.com/tokens/v1/solana/${batch.join(",")}`, { cache: "no-store" })
             .then((r) => (r.ok ? r.json() : null))
             .catch(() => null),
-          fetch(`${dexOrigin}/${batch.join(",")}`, { cache: "no-store" })
+          fetch(`${dexOrigin}/${full.join(",")}`, { cache: "no-store" })
             .then((r) => (r.ok ? r.json() : null))
             .catch(() => null),
         ]);
@@ -189,11 +202,21 @@ export function useEverySecondPrices(visibleCoins = [], onPriceUpdates) {
               imageUrl: x.info?.imageUrl || "",
             });
           }
+          // A whole pool list (the answer didn't reach the 30-pool cap): its best pool is the coin's main pool
+          if (Array.isArray(all?.pairs) && all.pairs.length < 30) {
+            for (const m of full) {
+              const b = best.get(m);
+              if (b && all.pairs.some((x) => x?.pairAddress === b.pairAddress)) MAIN_POOL.set(m, { pool: b.pairAddress, t: Date.now() });
+            }
+            if (MAIN_POOL.size > 3000) MAIN_POOL.delete(MAIN_POOL.keys().next().value);
+          }
           best.forEach((pair0, mint) => {
             if (isCurve(mint)) return;
-            // Stick to the pool the verifier confirmed (DexScreener's two views list different pools)
+            // Stick to the coin's main pool (the robot's pick, else the one its whole pool list showed):
+            // tokens/v1 answers with one pool per coin, often a minor one, whose liquidity and volume
+            // aren't the coin's
             let pair = pair0;
-            const vp = verifiedPoolFor(mint);
+            const vp = verifiedPoolFor(mint) || mainPoolFor(mint);
             if (vp && pair.pairAddress !== vp) {
               const exact = pairs.find((x) => x.pairAddress === vp && x.baseToken?.address === mint && Number(x.priceUsd) > 0);
               if (!exact) return held.add(mint);

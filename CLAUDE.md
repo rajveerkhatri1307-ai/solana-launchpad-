@@ -60,8 +60,9 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   (`readCurves` in `curveState.js`, re-read every 2.5 s while on screen; status `exact`): price = virtual SOL / virtual coins × SOL/USD, market
   cap = price × supply, liquidity = the curve's REAL SOL × 2 (like pools; 0 = it holds none and the table shows "On curve"). DexScreener's copy
   of a curve can be minutes behind and never replaces it. Other coins: the newest real trades in the most-traded pool (trade store, no extra
-  read), Jupiter's price (`lite-api.jup.ag/price/v3`, every 5 s, 50 per call) and DexScreener `token-pairs` (`pickTradingPool`, every 40 s,
-  12 s on coin pages); two that agree within 3% = `verified` (else `single` / `conflict`). % changes (`pctChanges`): each source's reference
+  read), Jupiter's price (`lite-api.jup.ag/price/v3`, every 5 s, 50 per call) and DexScreener's pools (`pickTradingPool`, every 40 s,
+  12 s on coin pages; read up to 10 coins per call through `latest/dex/tokens`, ≤24 expected pools per call since an answer stops at
+  30 pools: a coin that came back from a full answer with fewer pools than its last read, or with >8 pools, is read alone via `token-pairs`); two that agree within 3% = `verified` (else `single` / `conflict`). % changes (`pctChanges`): each source's reference
   price (where it says the price was 24h / 1h ago = its price / (1 + change)): DexScreener's main pool and Jupiter (24h; Jupiter's
   `createdAt` gives the coin's birth, so a main pool that opened well after the coin, e.g. after graduation, never gives the coin's change).
   Two references within 3% = verified; when they disagree, the coin's real price history decides (`lookupHistory`, GeckoTerminal through
@@ -165,6 +166,10 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 - Mini charts on screen are live: rows subscribe to the shared clock only while on screen (`isOnScreen`), their line
   runs to the current time (moved every 5 s) at the live price, and `.spark-live` (an HTML dot, transform/opacity only) pulses at the
   end. `useEverySecondPrices` fetches on-screen rows two polls out of three, the rest in rotation (every 1 s; 2 s on phones).
+  DexScreener's `tokens/v1` prices every coin of the batch but answers with ONE pool per coin (often a minor one), so `latest/dex/tokens`
+  (every pool, but 30 pools at most per answer) is asked for the 10 coins of the batch it saw longest ago; each coin's main pool (the
+  robot's pick from the checker, `verifiedPoolFor`, else the best pool of its whole list, `MAIN_POOL`, 10 min) is the only pool a row's
+  price, liquidity and volume are taken from (a coin whose main pool isn't in that second's answer is held).
   Phones turn off decorative motion (edge glow, hero/king rims, create-button glow) in `globals.css`.
 - On phones (<768px) the coin table scrolls sideways and shows every column; star + coin stay pinned (`.ctm` rules in
   `globals.css`, column widths by `data-col` on the header cells). Wider screens keep their breakpoint layout.
