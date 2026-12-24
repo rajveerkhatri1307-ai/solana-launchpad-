@@ -69,7 +69,7 @@ const short = (a) => (a ? `${a.slice(0, 5)}…${a.slice(-4)}` : "");
 const mins = (s) => (s < 60 ? `${Math.max(1, Math.round(s))} s` : `${Math.round(s / 60)} min`);
 // same-chain swaps land in one transaction; cross-chain ones are delivered by the bridge
 
-export default function CrossChainPanel({ target, priceUsd = 0, heading = "", sideReq = null }) {
+export default function CrossChainPanel({ target, priceUsd = 0, heading = "", sideReq = null, sellOnly = false }) {
   const { connection } = useConnection();
   const wallet = useWallet();
   const { setVisible } = useWalletModal();
@@ -80,10 +80,19 @@ export default function CrossChainPanel({ target, priceUsd = 0, heading = "", si
   const [tInfo, setTInfo] = useState(null); // LI.FI token facts of the target coin
   const [nInfo, setNInfo] = useState(null); // native coin of the target chain
   const [chainName, setChainName] = useState("");
-  const [side, setSide] = useState("buy");
+  const [side, setSide] = useState(sellOnly ? "sell" : "buy");
+  // a coin that failed the safety check: holders can only sell it
+  useEffect(() => {
+    if (sellOnly && side !== "sell") {
+      setSide("sell");
+      setPay("native");
+      setAmount("");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sellOnly]);
   // The bar's Buy / Sell buttons switch the side (selling needs an EVM coin)
   useEffect(() => {
-    if (!sideReq?.side || (sideReq.side === "sell" && !tIsEvm)) return;
+    if (!sideReq?.side || (sideReq.side === "sell" && !tIsEvm) || (sellOnly && sideReq.side === "buy")) return;
     setSide(sideReq.side);
     setAmount("");
     setResult(null);

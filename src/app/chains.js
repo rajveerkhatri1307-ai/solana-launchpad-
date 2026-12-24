@@ -24,6 +24,19 @@ const LABEL = {
   aptos: "APT", near: "NEAR", cardano: "ADA", xrpl: "XRPL", monad: "MON",
 };
 
+const NAME = {
+  solana: "Solana", ethereum: "Ethereum", bsc: "BNB Chain", base: "Base", arbitrum: "Arbitrum", polygon: "Polygon",
+  avalanche: "Avalanche", optimism: "Optimism", sui: "Sui", ton: "TON", tron: "Tron", sonic: "Sonic", hyperevm: "HyperEVM",
+  pulsechain: "PulseChain", berachain: "Berachain", abstract: "Abstract", cronos: "Cronos", zksync: "zkSync", linea: "Linea",
+  unichain: "Unichain", aptos: "Aptos", near: "NEAR", cardano: "Cardano", xrpl: "XRP Ledger", monad: "Monad", ink: "Ink",
+  mantle: "Mantle", blast: "Blast", celo: "Celo", worldchain: "World Chain", apechain: "ApeChain", seiv2: "Sei", sei: "Sei",
+  katana: "Katana", plasma: "Plasma", story: "Story", soneium: "Soneium", scroll: "Scroll", fantom: "Fantom", gnosis: "Gnosis",
+  metis: "Metis", ronin: "Ronin", kava: "Kava", core: "Core", manta: "Manta", mode: "Mode", zora: "Zora", bob: "BOB",
+  taiko: "Taiko", flowevm: "Flow EVM", hedera: "Hedera", starknet: "Starknet", injective: "Injective", stellar: "Stellar",
+  algorand: "Algorand", kaia: "Kaia", merlinchain: "Merlin", hyperliquid: "Hyperliquid",
+};
+export const chainName = (chainId) => NAME[chainId] || String(chainId || "").replace(/^./, (x) => x.toUpperCase());
+
 const SOL_ADDR = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
 /** "solana", another DexScreener chain id, or "" for exchange-listed coins */

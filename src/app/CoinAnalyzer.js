@@ -231,7 +231,8 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
   const [showWrapped, setShowWrapped] = useState(false);
   const tradeBoxes = () => {
     const solBox = tradable ? <TradePanel mint={tradeMint} symbol={sym} priceUsd={price} solanaVersion={!isSolana} wrapped={cexWrapped} sideReq={sideReq} sellOnly={unsafe} /> : null;
-    const realBox = xTarget ? <CrossChainPanel target={xTarget} priceUsd={price} heading={chain ? "" : `Real ${sym} on its own network`} sideReq={sideReq} /> : null;
+    // a coin on another chain that failed its check: its box only sells (where the chain allows selling)
+    const realBox = xTarget ? <CrossChainPanel target={xTarget} priceUsd={price} heading={chain ? "" : `Real ${sym} on its own network`} sideReq={sideReq} sellOnly={unsafe && !isSolana && Boolean(chain)} /> : null;
     if (!realFirst) return <div id="pr-trade-box" className="space-y-4 scroll-mt-24">{solBox}{realBox}</div>;
     return (
       <div id="pr-trade-box" className="space-y-4 scroll-mt-24">

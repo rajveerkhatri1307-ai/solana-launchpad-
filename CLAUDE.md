@@ -130,12 +130,23 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   in a temp file and in the browser (`pr_safe_v1`). `page.js` hands every list `safeCoins` (`useSafeCoins`); search (`useCoinSearch`,
   table search), old local pools, King of the Hill (`?mint=` refuses, a failing paid king isn't shown), community calls (check refuses,
   board hides) and callouts use it too. Unchecked coins wait (hidden) unless the check can't be reached twice (then shown, so an outage
-  never empties the site). Other chains: listed only with $50K+ liquidity and a pool 3+ days old. A failing coin opened by link shows a red
+  never empties the site). Other chains: checked by `api/chainSafety.js` (GoPlus Security's free token-security API: its contract analysis and
+  buy/sell simulation; hidden: honeypot, can't sell all, can't buy, buy/sell tax >10%, unpublished code, hidden owner, owner can take control
+  back / change balances / set a tax per wallet / self-destruct, a creator who made honeypots, airdrop scam, copy of a known coin, and while the owner is still in control: mintable, pausable, blacklist, adjustable tax, cooldown, sell caps, proxy; wallets
+  holding >60% (contracts are pools, lockers, bridges or launchpad vaults and don't count, nor locked or burnt coins: GoPlus's holder list
+  can be stale for a new coin, e.g. a flap.sh vault still shown with 84%); GoPlus's trust list passes; a chain it answers "not supported"
+  (code 2022, e.g. Ink) is `unchecked`; not analysed yet, or no pool it can test (`is_in_dex` 0) = `wait` (hidden), asked again in 10 min; 20 calls/min,
+  cached 30 min ok / 6 h bad in a temp file). `/api/coin-safety` takes `{mint, chain}` items (key `chain:address`, EVM lowercase); chains
+  GoPlus doesn't cover (`unchecked`) and an unreachable check keep the old rule: $50K+ liquidity and a pool 3+ days old. A failing coin opened by link shows a red
   "Hidden from CreateCrypto" banner and its trade box is sell-only (`sellOnly`), with no Buy button.
 - Coin table figures are the sources' own (pump.fun `price_change_24h_bps`, `volume_24h_usd`,
   `canonical_pool_liquidity_usd`; DexScreener/GeckoTerminal pools). A missing figure stays `null`
-  and shows "—"; never derive 1h/6h from 24h, estimate volume/liquidity from market cap, or
-  compute "gain since launch" as a 24h change. `src/app/coinQuality.js` (`isGenuine`) hides coins
+  and shows "—"; never derive 1h/6h from 24h or estimate volume/liquidity from market cap. A coin younger than a window
+  (24h/1h) shows its real change since its first trade only from coin-level sources (pump.fun's API, Jupiter's stats: rows carry
+  `lifeStart`) or its curve, tagged with its age in the table (`WinTag` `life`: "19h") and in Spot (`figures()` `life`); a pool that
+  opened after the coin started trading elsewhere gives no such figure (`gateByAge` nulls it, "—"). `page.js` keeps each window's
+  last known figure 10 min (`keepKnownChanges`, re-based to the new price; `pcAt` per window) when a later list has none, and a
+  coin's age is the earliest of its lists' (`earliestTime`). `src/app/coinQuality.js` (`isGenuine`) hides coins
   whose market cap isn't backed by liquidity/trading, and 1000%+ gains that trading didn't drive.
   GeckoTerminal no longer sorts pools by price change (only `h24_volume_usd_desc`, `h24_tx_count_desc`).
 - Graduated pump.fun coins: DexScreener and GeckoTerminal keep listing the finished curve pair (its address is the curve account)
@@ -153,6 +164,25 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   every list feed blanks it or, where a feed requires real liquidity (`solanaFeeds.js`, solana-gainers/-discovery, moonshot runners), skips the pool.
   `browserDiscovery.js` adds GeckoTerminal trending/new pools fetched by each visitor's browser, then sweeps
   ~175 more GeckoTerminal pool pages (top volume/tx, trending, new, each Solana DEX) in the background.
+- All-chains coin robot (`api/chainCoins.js`, started in `instrumentation.js`, every 5 s; state on `globalThis.__prChainCoins`): finds every
+  coin being traded on any chain: GeckoTerminal's global trending (5m/1h/6h/24h, 3 pages) and newest pools (5 pages), and each of ~35
+  networks' trending (24h/1h) and most-traded pools (gtGate priority `back`, one call per 10 s), plus DexScreener's latest profiles, boosts,
+  top boosts, community takeovers and ads (every minute). Each new coin's pools are read once (`token-pairs/v1/{chain}/{addr}`, 5 every 5 s,
+  again every 30 min, and at once when its main pool vanishes): main pool = `pickTradingPool`, age = its first pool's opening; main pools
+  re-read 30 at a time per chain (`latest/dex/pairs`, busiest first, two batches every 5 s, each coin at most every 4 min); a row is served only
+  while its pool was read in the last 30 min. The list survives restarts (deploys) in a temp file (`createcrypto-chain-coins-v1.json`, saved
+  every 3 min). `rowFromPair`: a main pool that opened >10 min after the coin's first pool has no
+  window longer than its life; one that is the first pool carries `lifeStart`. Dropped: under $1K liquidity, no volume for a day, unseen
+  in every source for 2 days, an address with no pool; 8,000 coins at most; stablecoins (USD-tickers, or a coin holding $1.00 all day) and wrapped majors are never DEX rows. Other-chain
+  coins are served only after `chainSafety` passed them (`chainSafe`); Solana coins it finds ride as `fillOnly` (like Jupiter's: another
+  list's row wins) and pass the browser's usual Solana check. `/api/all-chains` (gzip, rebuilt every 15 s: the top of each table tab, i.e. 700 busiest,
+  500 biggest 24h gainers, 400 newest, 400 biggest 1h movers, so phones don't download thousands of rows; `?chain=` one chain's list, 2,000 at
+  most; `?status=1` the robot's and the checker's counters); `page.js` loads it every 60 s (phones 2 min). Rows key EVM addresses lowercase
+  (`applyCoinBatch`; the same address on two chains keeps the busier coin). The Market table has a chain picker (`pr_chain_v1`, All chains or
+  one; Trending/New/Movers/Watchlist… not Big Market Cap) listing the chains its rows hold (`chainName` in `chains.js`). On-screen
+  other-chain rows get live prices from their main pool every 3 s (5 s on phones; `pollOtherChains` in `useEverySecondPrices.js`: DexScreener
+  `latest/dex/pairs`, 30 pools of one chain per call, chains in turn, `dexNews` so copies never zigzag; a late pool's longer windows keep the
+  row's own figure).
 - `/api/search` finds any coin on any chain by name, ticker or contract address (DexScreener search and
   `latest/dex/tokens/{addr}`, pump.fun `coins/search-v2`, GeckoTerminal `search/pools` without a network filter, and
   the Solana bonding curve on-chain); the browser also asks DexScreener directly. Coins carry `chainId` (DexScreener
@@ -385,7 +415,8 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   `pumproyal-throne:<mint>` (also added to the launch transaction when "King of the Hill" is ticked).
   `/api/king-throne` reads claims from the treasury's on-chain history, queues them 24h each and returns the current
   king for every visitor; `?mint=` checks a coin is real before paying. With no paid claim the banner shows the top
-  genuine 24h gainer. Keep the price in step with the Copilot facts.
+  genuine 24h gainer among Solana coins (a coin under a day old shows its change since launch tagged with its age, `lifeAge.js`, as does
+  the top ticker `LiveTicker.js`). Keep the price in step with the Copilot facts.
 
 ## Coin Analyzer
 

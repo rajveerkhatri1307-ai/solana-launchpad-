@@ -148,14 +148,19 @@ export async function finishedCurves(mints) {
 
 const rebase = (h, oldP, newP) => (h == null || !(h > -100) || !(oldP > 0) ? h ?? null : Number(((newP / (oldP / (1 + h / 100)) - 1) * 100).toFixed(2)));
 
-// A % change over a window longer than the pool's life is the change since launch, not that
-// window's change: it is shown as "—" (null), like every missing figure.
+// A % change over a window longer than the coin's life is its change since its first trade: the coin
+// had no price before, so that IS its real change over the window (pump.fun, Jupiter and DexScreener
+// all report it that way, and the table tags it with the coin's age). It is kept only when the row's
+// figures start at the coin's first trading: a coin-level source (`lifeStart`: pump.fun's or
+// Jupiter's own figures) or a bonding curve (opened with the coin). A pool that opened after the coin
+// was already trading (e.g. its post-graduation pool) measures from its own opening, which is not the
+// coin's change: that figure is "—" (null), like every missing figure.
 const WINDOWS = [["m5", 5 * 60000], ["h1", 3600000], ["h6", 6 * 3600000], ["h24", 24 * 3600000]];
 export function gateByAge(c) {
   const t = c?.createdAt == null ? NaN : typeof c.createdAt === "number" ? (c.createdAt < 1e12 ? c.createdAt * 1000 : c.createdAt) : Date.parse(c.createdAt);
   if (!Number.isFinite(t) || !c.priceChange) return c;
   const age = Date.now() - t;
-  if (age >= 24 * 3600000) return c;
+  if (age >= 24 * 3600000 || c.lifeStart || c.onCurve) return c;
   const pc = { ...c.priceChange };
   let changed = false;
   for (const [k, ms] of WINDOWS) if (age < ms && pc[k] != null) (pc[k] = null), (changed = true);

@@ -7,6 +7,8 @@ import { PublicKey, SystemProgram, Transaction, TransactionInstruction, LAMPORTS
 import { TREASURY_ADDRESS } from "./treasury";
 import { isGenuine } from "./coinQuality";
 import TokenLogo from "./TokenLogo";
+import { coinChain } from "./chains";
+import { lifeAge } from "./lifeAge";
 
 // King of the Hill: the #1 banner on the Market page and the Pro Hub.
 // A paid claim (1 SOL, verified on-chain by /api/king-throne) shows to every visitor for 24h;
@@ -73,6 +75,8 @@ export default function KingSpotlight({ allCoins = [], onChart }) {
     let best = null;
     for (const c of list) {
       if ((c.baseToken?.address || "").length < 32) continue;
+      // the throne is a Solana feature (claims are Solana payments for Solana coins)
+      if (coinChain(c) !== "solana") continue;
       const h = Number(c.priceChange?.h24);
       if (c.priceChange?.h24 == null || !Number.isFinite(h) || !(Number(c.volume?.h24) > 1000)) continue;
       if (!isGenuine(c)) continue;
@@ -160,6 +164,8 @@ export default function KingSpotlight({ allCoins = [], onChart }) {
   const name = king.baseToken?.name || sym;
   const h24raw = king.priceChange?.h24;
   const h24 = h24raw == null ? null : Number(h24raw);
+  // a coin younger than a day: its change since its first trade, tagged with its age
+  const life = h24 != null && !king.pcWin?.h24 ? lifeAge(king) : null;
   const mc = king.marketCap ?? king.fdv;
   const vol = king.volume?.h24;
   // Only when someone holds the throne (or is queued) does a new claim wait
@@ -189,6 +195,7 @@ export default function KingSpotlight({ allCoins = [], onChart }) {
                   <span className={`inline-flex items-center gap-0.5 text-[10px] font-black px-1.5 rounded ${h24 >= 0 ? "bg-emerald-500/20 text-emerald-300" : "bg-red-500/20 text-red-300"}`}>
                     <Flame className="w-3 h-3" /> {h24 >= 0 ? "+" : ""}
                     {h24.toFixed(1)}%
+                    {life && <span className="font-bold opacity-70" title={`Change since its first trade, ${life} ago`}>&nbsp;· {life}</span>}
                   </span>
                 )}
                 {paid ? (

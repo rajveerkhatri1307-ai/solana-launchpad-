@@ -519,8 +519,15 @@ function compactNum(n) {
 
 // A coin younger than the column's window shows its real change over the shorter window it has lived (Spot);
 // the tag sits under the figure so a narrow column never cuts it off
-const WinTag = ({ w, full }) => (
-  <span title={`This coin is younger than ${full}, so this is its real change over the last ${w}`} className="block w-fit mt-0.5 px-1 rounded bg-white/10 text-[10px] leading-tight font-bold text-white/60">
+const WinTag = ({ w, full, life = false }) => (
+  <span
+    title={
+      life
+        ? `This coin started trading ${w} ago, so its ${full} change is its real change since its first trade`
+        : `This coin is younger than ${full}, so this is its real change over the last ${w}`
+    }
+    className="block w-fit mt-0.5 px-1 rounded bg-white/10 text-[10px] leading-tight font-bold text-white/60"
+  >
     {w}
   </span>
 );
@@ -585,6 +592,12 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, show24 = true, cexCols =
   const h1 = Number(c.priceChange?.h1 || 0);
   const h24Known = c.priceChange?.h24 != null && Number.isFinite(Number(c.priceChange.h24)) && Number(c.priceChange.h24) >= -100;
   const h24 = h24Known ? Number(c.priceChange.h24) : 0;
+  // A coin younger than a window: its figure is its real change since its first trade (it had no
+  // price before), tagged with its age, like pump.fun's 24h change of a coin launched today
+  const bornTs = typeof createdAt === "number" ? createdAt : Date.parse(createdAt || "");
+  const lifeFor = (win) => (bornTs > 0 && Date.now() - bornTs < win ? formatAge(bornTs, Date.now()) : null);
+  const life24 = h24Known && !c.pcWin?.h24 ? lifeFor(864e5) : null;
+  const life1 = h1Known && !c.pcWin?.h1 ? lifeFor(36e5) : null;
   const hasLiveStats = price > 0;
   const up24 = h24 >= 0;
   const rating = gradeCoin(c);
@@ -718,7 +731,7 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, show24 = true, cexCols =
             >
               {`${h1 >= 0 ? "+" : ""}${h1.toLocaleString("en-US", Math.abs(h1) >= 100 ? { minimumFractionDigits: 1, maximumFractionDigits: 1 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`}
             </span>
-            {c.pcWin?.h1 && <WinTag w={c.pcWin.h1} full="1h" />}
+            {c.pcWin?.h1 ? <WinTag w={c.pcWin.h1} full="1h" /> : life1 && <WinTag w={life1} full="1h" life />}
             </>
           ) : (
             "—"
@@ -745,7 +758,7 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, show24 = true, cexCols =
           >
             {`${up24 ? "+" : ""}${h24.toLocaleString("en-US", Math.abs(h24) >= 100 ? { minimumFractionDigits: 1, maximumFractionDigits: 1 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`}
           </span>
-          {c.pcWin?.h24 && <WinTag w={c.pcWin.h24} full="24h" />}
+          {c.pcWin?.h24 ? <WinTag w={c.pcWin.h24} full="24h" /> : life24 && <WinTag w={life24} full="24h" life />}
           </>
         ) : (
           <span className="text-emerald-200/30">—</span>

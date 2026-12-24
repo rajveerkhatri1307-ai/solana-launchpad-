@@ -3,6 +3,7 @@
 import React, { memo } from "react";
 import TokenLogo from "./TokenLogo";
 import { formatExactPrice } from "./chartHelpers";
+import { lifeAge } from "./lifeAge";
 
 // Top marquee: the site's own trending coins (real prices and 24h changes from the coin list),
 // scrolling right to left. Moves only with transform (hub-ticker in globals.css); hover pauses it.
@@ -17,6 +18,8 @@ const Item = memo(function Item({ c, rank, onSelectCoin }) {
   const sym = (c.baseToken?.symbol || "").toUpperCase();
   const ch = c.priceChange?.h24;
   const label = pct(ch);
+  // a coin younger than a day: its change since its first trade, tagged with its age
+  const life = label && !c.pcWin?.h24 ? lifeAge(c) : null;
   return (
     <button
       type="button"
@@ -28,6 +31,7 @@ const Item = memo(function Item({ c, rank, onSelectCoin }) {
       <span className="text-[13px] font-semibold text-white max-w-[110px] truncate">{sym}</span>
       <span className="text-[12px] text-emerald-200/70">{formatExactPrice(Number(c.priceUsd))}</span>
       {label && <span className={`text-[12px] font-bold ${Number(ch) >= 0 ? "text-emerald-400" : "text-red-400"}`}>{label}</span>}
+      {life && <span className="text-[10px] font-bold text-emerald-200/45" title={`Change since its first trade, ${life} ago`}>{life}</span>}
     </button>
   );
 });

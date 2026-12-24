@@ -15,6 +15,7 @@ import PriceVerifiedBadge from "./PriceVerifiedBadge";
 import { usePriceVerifier } from "./priceVerifier";
 import { binanceJson } from "./binance";
 import { useSafeCoins } from "./coinSafety";
+import { coinChain, chainName } from "./chains";
 
 const FILTERS = [
   { id: "trending", label: "Trending", icon: Flame },
@@ -60,6 +61,20 @@ export default function MarketTerminal({
   discovery = null,
 }) {
   const [filter, setFilter] = useState("trending");
+  // One chain or all of them (Trending, New and Movers; saved in this browser)
+  const [chainSel, setChainSel] = useState("all");
+  useEffect(() => {
+    try {
+      const v = localStorage.getItem("pr_chain_v1");
+      if (v) setChainSel(v);
+    } catch {}
+  }, []);
+  const pickChain = (v) => {
+    setChainSel(v);
+    try {
+      localStorage.setItem("pr_chain_v1", v);
+    } catch {}
+  };
   const [view, setView] = useState("table");
   const [query, setQuery] = useState("");
   const [liveMap, setLiveMap] = useState({});
@@ -261,6 +276,18 @@ export default function MarketTerminal({
     [secondPriceMap]
   );
 
+  // The chains the lists hold right now (Solana first), for the chain picker
+  const chainsHere = useMemo(() => {
+    const seen = new Set();
+    for (const c of baseCoins) {
+      const ch = coinChain(c);
+      if (ch) seen.add(ch);
+    }
+    return [...seen].sort((a, b) => (a === "solana" ? -1 : b === "solana" ? 1 : chainName(a).localeCompare(chainName(b))));
+  }, [baseCoins]);
+  // a saved chain the lists don't hold (yet) shows every chain, never an empty table
+  const chainOn = chainSel !== "all" && chainsHere.includes(chainSel) ? chainSel : "all";
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     const watchSet = new Set(watchlist);
@@ -288,8 +315,10 @@ export default function MarketTerminal({
 
     const active = [];
     const inactive = [];
+    const oneChain = chainOn !== "all" && filter !== "mcap";
     for (let i = 0; i < baseCoins.length; i++) {
       const c = baseCoins[i];
+      if (oneChain && coinChain(c) !== chainOn) continue;
       const priced = Number(c.priceUsd || 0) > 0;
       if (c.isRoyalVerified || c.isLocalPool || (priced && isGenuine(c))) {
         active.push(c);
@@ -317,7 +346,7 @@ export default function MarketTerminal({
     }
 
     return [...active, ...inactive];
-  }, [baseCoins, remoteHits, filter, query, watchlist, getTrueMcap]);
+  }, [baseCoins, remoteHits, filter, query, watchlist, getTrueMcap, chainOn]);
 
   // Every tab's first rows get their real 24h lines in the background, so switching tabs
   // shows each mini chart at once (one request per 120 coins to the server's line cache)
@@ -527,6 +556,25 @@ export default function MarketTerminal({
               </button>
             );
           })}
+          {filter !== "mcap" && filter !== "watchlist" && chainsHere.length > 1 && (
+            <select
+              value={chainOn}
+              onChange={(e) => {
+                pickChain(e.target.value);
+                setPage(1);
+              }}
+              title="Show one blockchain's coins"
+              aria-label="Blockchain"
+              className="shrink-0 bg-[#040a07] border border-emerald-900/60 rounded-lg px-2 py-1 sm:py-1.5 text-[10px] sm:text-xs font-black text-emerald-200/90 outline-none focus:border-emerald-400"
+            >
+              <option value="all">All chains</option>
+              {chainsHere.map((ch) => (
+                <option key={ch} value={ch}>
+                  {chainName(ch)}
+                </option>
+              ))}
+            </select>
+          )}
           <button
             type="button"
             onClick={() => onRefresh && onRefresh()}

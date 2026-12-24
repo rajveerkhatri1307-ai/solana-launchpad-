@@ -435,12 +435,78 @@ export function useEverySecondPrices(visibleCoins = [], onPriceUpdates) {
       }
     };
 
+    // Coins on other chains (BNB Chain, Base, Ethereum, Sui…) on screen: their main pool (the row's own,
+    // from the all-chains robot) is read from DexScreener every 3 s, up to 30 pools of one chain per call,
+    // chains in turn. Only news about the pool moves the row (dexNews, as above); a window longer than a
+    // late pool's life (a pool that opened well after the coin) leaves the row's own figure as it is.
+    let chainTurn = 0;
+    let chainBusy = false;
+    const pollOtherChains = async () => {
+      if (chainBusy || (typeof document !== "undefined" && document.visibilityState !== "visible")) return;
+      const rows = (coinsRef.current || []).filter(
+        (c) => c?.chainId && c.chainId !== "solana" && c.pairAddress && c.baseToken?.address && isOnScreen(c.baseToken.address)
+      );
+      if (!rows.length) return;
+      const byChain = new Map();
+      for (const c of rows) {
+        if (!byChain.has(c.chainId)) byChain.set(c.chainId, []);
+        byChain.get(c.chainId).push(c);
+      }
+      const chains = [...byChain.keys()];
+      const chain = chains[chainTurn++ % chains.length];
+      const list = byChain.get(chain).slice(0, 30);
+      chainBusy = true;
+      try {
+        const pools = [...new Set(list.map((c) => c.pairAddress))];
+        const r = await fetch(`https://api.dexscreener.com/latest/dex/pairs/${encodeURIComponent(chain)}/${pools.map(encodeURIComponent).join(",")}`, { cache: "no-store" });
+        const d = r.ok ? await r.json() : null;
+        const lc = (v) => String(v || "").toLowerCase();
+        const updates = {};
+        for (const c of list) {
+          const copies = (d?.pairs || []).filter(
+            (x) => lc(x?.pairAddress) === lc(c.pairAddress) && lc(x?.baseToken?.address) === lc(c.baseToken.address) && Number(x?.priceUsd) > 0
+          );
+          if (!copies.length) continue;
+          const news = dexNews(`${chain}:${lc(c.pairAddress)}`, copies.map((x) => Number(x.priceUsd)));
+          const cur = DEX_TRACK.get(`${chain}:${lc(c.pairAddress)}`)?.cur;
+          const pair = news == null ? copies.filter((x) => Number(x.priceUsd) === cur).at(-1) : copies.find((x) => Number(x.priceUsd) === news);
+          if (!pair) continue;
+          const p = Number(pair.priceUsd);
+          const opened = Number(pair.pairCreatedAt || 0);
+          const ms = (v) => (typeof v === "number" ? v : Date.parse(v || "") || 0);
+          const born = ms(c.createdAt);
+          const late = opened > 0 && born > 0 && opened - born > 600000;
+          const age = opened > 0 ? Date.now() - opened : Infinity;
+          const win = (k, span) => (late && age < span ? undefined : pair.priceChange?.[k] ?? null);
+          const h24 = win("h24", 864e5);
+          const h1 = win("h1", 36e5);
+          const growth = computeLiveGrowthRates(c.baseToken.address, p, h24 ?? null, h1 ?? null, true);
+          const curve = isOtherCurve(pair.dexId);
+          updates[c.baseToken.address] = {
+            priceUsd: p,
+            ...(news == null ? { keepPrice: true } : {}),
+            ...(h24 !== undefined ? { h24: growth.h24 } : {}),
+            ...(h1 !== undefined ? { h1: growth.h1 } : {}),
+            liq: curve ? null : Number(pair.liquidity?.usd || 0) || null,
+            mcap: Number(pair.marketCap || pair.fdv || 0) || null,
+            vol: pair.volume?.h24 ?? null,
+            onCurve: curve || undefined,
+          };
+        }
+        if (Object.keys(updates).length && typeof callbackRef.current === "function") callbackRef.current(updates);
+      } catch {} finally {
+        chainBusy = false;
+      }
+    };
+
     pollEverySecond();
     // Phones poll every 2 s: each answer repaints the visible rows, and small screens lagged at 1 s
     const phone = typeof window !== "undefined" && window.matchMedia && window.matchMedia("(max-width: 767px)").matches;
     const timer = setInterval(pollEverySecond, phone ? 2000 : 1000);
+    const chainTimer = setInterval(pollOtherChains, phone ? 5000 : 3000);
     return () => {
       clearInterval(timer);
+      clearInterval(chainTimer);
       offTicks();
       followCurves(owner, []);
     };

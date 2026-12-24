@@ -59,6 +59,11 @@ const pctOf = (c, k) => {
 };
 const mcapOf = (c) => num(c.marketCap) || num(c.fdv);
 const HOUR = 3600_000;
+// a coin's age as the table shows it ("49m", "19h"): the window its since-launch change covers
+const ageTxt = (t) => {
+  const m = Math.max(1, Math.floor((Date.now() - t) / 60000));
+  return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h`;
+};
 // each category shows its top 25; every other coin is reached by search
 const CAT_MAX = 25;
 
@@ -85,13 +90,17 @@ function figures(raw) {
   const age = born(c) || jupBorn(j);
   const ageH = age ? (Date.now() - age) / HOUR : null;
   const pick = (win, key) => pctOf(c, key) ?? jupChange(j, win);
+  // A coin younger than a window: its change since its first trade is its real change over that window
+  // (it had no price before), tagged with its age (`life`), like pump.fun's 24h change of a new coin
   let h1 = null;
   if (ageH == null || ageH >= 1) {
     const v = pick("1h", "h1");
     if (v != null) h1 = { v, w: "1h" };
   } else {
-    const v = pick("5m", "m5");
-    if (v != null) h1 = { v, w: "5m" };
+    const v = pick("1h", "h1");
+    const v5 = v == null ? pick("5m", "m5") : null;
+    if (v != null) h1 = { v, w: ageTxt(age), life: true };
+    else if (v5 != null) h1 = { v: v5, w: "5m" };
   }
   let h24 = null;
   const own24 = pctOf(c, "h24");
@@ -99,6 +108,8 @@ function figures(raw) {
   else if (ageH != null && ageH >= 24) {
     const v = jupChange(j, "24h");
     if (v != null) h24 = { v, w: "24h" };
+  } else if (ageH != null && (own24 != null || jupChange(j, "24h") != null)) {
+    h24 = { v: own24 ?? jupChange(j, "24h"), w: ageTxt(age), life: true };
   } else if (ageH != null) {
     for (const [win, key, need] of [["6h", "h6", 6], ["1h", "h1", 1], ["5m", "m5", 0]]) {
       if (ageH < need) continue;
@@ -256,8 +267,8 @@ export default function TradeSpot({ coins = [], onChart, watchlist = [], onToggl
       const f = figures(c);
       if (!f) continue;
       if (!q.trim()) {
-        if (filter === "movers" && f.h1.w !== "1h") continue;
-        if ((filter === "gainers" || filter === "losers") && f.h24.w !== "24h") continue;
+        if (filter === "movers" && f.h1.w !== "1h" && !f.h1.life) continue;
+        if ((filter === "gainers" || filter === "losers") && f.h24.w !== "24h" && !f.h24.life) continue;
         if (filter === "new" && !f.age) continue;
       }
       rows.push(f);
@@ -285,9 +296,9 @@ export default function TradeSpot({ coins = [], onChart, watchlist = [], onToggl
       if (coinChain(c) !== "solana" || !isGenuine(c) || !tradeable(c)) continue;
       const f = figures(c);
       if (!f) continue;
-      if (f.h24.w === "24h" && (!gain || f.h24.v > gain.h24.v)) gain = f;
+      if ((f.h24.w === "24h" || f.h24.life) && (!gain || f.h24.v > gain.h24.v)) gain = f;
       if (!vol || f.vol > vol.vol) vol = f;
-      if (f.h1.w === "1h" && f.h1.v > 0 && (!hot || f.h1.v > hot.h1.v)) hot = f;
+      if ((f.h1.w === "1h" || f.h1.life) && f.h1.v > 0 && (!hot || f.h1.v > hot.h1.v)) hot = f;
       if (f.age && (!fresh || f.age > fresh.age)) fresh = f;
     }
     return [

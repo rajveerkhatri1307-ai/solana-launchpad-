@@ -41,6 +41,38 @@ function loadCoinSnapshot() {
   }
 }
 
+// The earliest real time a source gives for the coin (its birth; a later pool's opening is later)
+function earliestTime(a, b) {
+  const t = (v) => (typeof v === "number" ? v : Date.parse(v || "") || 0);
+  const x = t(a), y = t(b);
+  if (x > 0 && y > 0) return x <= y ? a : b;
+  return x > 0 ? a : y > 0 ? b : null;
+}
+
+// A list that has no figure for a window (e.g. its pool opened after the coin, so its "24h" isn't
+// the coin's) never blanks one another source gave in the last 10 minutes: that figure is kept,
+// moved to the new price from the same reference price (where the price was at the window's start).
+// `pcAt` holds when a source last gave each window's figure.
+const PC_KEYS = ["m5", "h1", "h6", "h24"];
+function stampChanges(pc, at, now = Date.now()) {
+  const out = { ...(at || {}) };
+  for (const k of PC_KEYS) if (pc?.[k] != null) out[k] = now;
+  return out;
+}
+function keepKnownChanges(prev, c) {
+  const now = Date.now();
+  const out = { ...(c.priceChange || {}) };
+  const at = stampChanges(c.priceChange, prev.pcAt, now);
+  const np = Number(c.priceUsd) || 0;
+  const pp = Number(prev.priceUsd) || 0;
+  for (const k of PC_KEYS) {
+    const was = prev.priceChange?.[k];
+    if (out[k] != null || was == null || !(now - (at[k] || 0) < 600000) || !(np > 0) || !(pp > 0) || !(Number(was) > -100)) continue;
+    out[k] = Number(((np / (pp / (1 + Number(was) / 100)) - 1) * 100).toFixed(2));
+  }
+  return { priceChange: out, pcAt: at };
+}
+
 export default function HomePage() {
   const [allCoins, setAllCoins] = useState([]);
   const [section, setSection] = useState("market");
@@ -195,16 +227,25 @@ export default function HomePage() {
     if (!Array.isArray(batch) || batch.length === 0) return;
     const map = masterCoinsRef.current;
 
-    for (const c of batch) {
+    for (const c0 of batch) {
+      // an EVM address is one coin whatever its letter case (sources differ): kept lowercase
+      const a0 = c0?.baseToken?.address || "";
+      const c = /^0x[0-9a-fA-F]{40}$/.test(a0) && a0 !== a0.toLowerCase() ? { ...c0, baseToken: { ...c0.baseToken, address: a0.toLowerCase() } } : c0;
       const addr = c?.baseToken?.address || "";
       const sym = (c?.baseToken?.symbol || "").toUpperCase();
       if (!addr) continue;
       const key = addr.length >= 32 ? addr : `GLOBAL_${sym || addr}`;
       const prev = map.get(key);
+      // the same address on two chains (one deployer, two networks): the coin with the busier market keeps the
+      // row, whole (figures never mix across chains)
+      if (prev && c.chainId && prev.chainId && c.chainId !== prev.chainId) {
+        if (Number(c.volume?.h24 || 0) > Number(prev.volume?.h24 || 0)) map.set(key, { ...c, pcAt: stampChanges(c.priceChange) });
+        continue;
+      }
 
       if (!prev) {
-        map.set(key, c);
-      } else if (c.jup && !prev.jup) {
+        map.set(key, { ...c, pcAt: stampChanges(c.priceChange) });
+      } else if ((c.jup || c.fillOnly) && !(prev.jup || prev.fillOnly)) {
         // Jupiter's list only fills figures the coin's own sources (pump.fun, its pools) lack
         const fill = (a, b) => {
           if (!a) return b || a;
@@ -216,6 +257,7 @@ export default function HomePage() {
           ...prev,
           priceUsd: Number(prev.priceUsd || 0) > 0 ? prev.priceUsd : c.priceUsd,
           priceChange: fill(prev.priceChange, c.priceChange),
+          pcAt: stampChanges(Object.fromEntries(PC_KEYS.filter((k) => prev.priceChange?.[k] == null && c.priceChange?.[k] != null).map((k) => [k, 1])), prev.pcAt),
           volume: fill(prev.volume, c.volume),
           txns: fill(prev.txns, c.txns),
           liquidity: Number(prev.liquidity?.usd || 0) > 0 ? prev.liquidity : c.liquidity,
@@ -230,9 +272,10 @@ export default function HomePage() {
           ...prev,
           ...c,
           jup: Boolean(c.jup && prev.jup), // once a coin's own source lists it, Jupiter only fills gaps
-          createdAt: c.createdAt || prev.createdAt || null,
+          fillOnly: Boolean(c.fillOnly && prev.fillOnly),
+          createdAt: earliestTime(c.createdAt, prev.createdAt),
           priceUsd: hasNewPrice ? c.priceUsd : prev.priceUsd,
-          priceChange: hasNewPrice ? c.priceChange : prev.priceChange,
+          ...(hasNewPrice ? keepKnownChanges(prev, c) : { priceChange: prev.priceChange, pcAt: prev.pcAt }),
           volume: hasNewPrice && Number(c.volume?.h24 || 0) > 0 ? c.volume : prev.volume,
           liquidity: hasNewPrice && Number(c.liquidity?.usd || 0) > 0 ? c.liquidity : prev.liquidity,
           marketCap: hasNewPrice && Number(c.marketCap || 0) > 0 ? c.marketCap : prev.marketCap,
@@ -302,6 +345,29 @@ export default function HomePage() {
     };
     const first = setTimeout(load, 2500);
     const id = setInterval(load, 60000);
+    return () => {
+      clearTimeout(first);
+      clearInterval(id);
+    };
+  }, [applyCoinBatch]);
+
+  // Every actively traded coin on every other chain (BNB Chain, Base, Ethereum, Sui, TON…) that passed
+  // the safety checks, from the all-chains robot (api/chainCoins.js), plus Solana coins the other lists
+  // missed (they only fill gaps); every 60s
+  useEffect(() => {
+    const load = () => {
+      if (document.visibilityState !== "visible") return;
+      fetch("/api/all-chains", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (Array.isArray(d?.coins) && d.coins.length) applyCoinBatch(d.coins);
+        })
+        .catch(() => {});
+    };
+    const first = setTimeout(load, 3500);
+    // phones every 2 min (mobile data), else every minute
+    const phone = window.matchMedia && window.matchMedia("(max-width: 767px)").matches;
+    const id = setInterval(load, phone ? 120000 : 60000);
     return () => {
       clearTimeout(first);
       clearInterval(id);

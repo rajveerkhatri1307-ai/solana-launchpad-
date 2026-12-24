@@ -46,11 +46,11 @@ function toCoin(t) {
   const priceChange = {};
   const txns = {};
   const volume = {};
-  for (const [k, [field, span]] of Object.entries(WINDOWS)) {
+  for (const [k, [field]] of Object.entries(WINDOWS)) {
     const s = t[field];
-    // A window longer than the coin's life would be "gain since launch", not a window's change
-    const full = age != null && age >= span;
-    priceChange[k] = s && full && num(s.priceChange) != null ? Number(Number(s.priceChange).toFixed(2)) : null;
+    // Jupiter's stats are the coin's own, over all its pools: a window longer than the coin's life is
+    // its real change since its first trade (it had no price before), tagged with its age in the table
+    priceChange[k] = s && age != null && num(s.priceChange) != null ? Number(Number(s.priceChange).toFixed(2)) : null;
     txns[k] = s ? { buys: Number(s.numBuys || 0), sells: Number(s.numSells || 0) } : null;
     volume[k] = s ? Math.round(Number(s.buyVolume || 0) + Number(s.sellVolume || 0)) : null;
   }
@@ -61,6 +61,7 @@ function toCoin(t) {
     jup: true,
     pairAddress: t.graduatedPool || t.firstPool?.id || mint,
     createdAt: created,
+    lifeStart: true,
     onCurve,
     isPumpMarket: /pump/i.test(String(t.launchpad || "")) || undefined,
     baseToken: { address: mint, name: String(t.name || t.symbol || "").slice(0, 28), symbol: String(t.symbol || "").slice(0, 12) },

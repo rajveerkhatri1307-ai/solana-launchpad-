@@ -1,0 +1,430 @@
+// All-chains coin robot (started in instrumentation.js): finds every coin being actively traded on
+// any chain GeckoTerminal and DexScreener cover (BNB Chain, Base, Ethereum, Arbitrum, Sui, TON, Tron…
+// and Solana), keeps each one's real figures fresh, and serves the ones that pass the safety checks
+// (api/chainSafety.js; Solana coins are checked by api/coinSafety.js in the browser's path).
+//   Finding coins: GeckoTerminal's trending pools of every network (5m/1h/6h/24h) and its newest pools
+//   (through gtGate, priority "back": never in an opened chart's way), each network's own trending and
+//   most-traded pools, and DexScreener's latest profiles, boosts and community takeovers (all chains).
+//   Each new coin's pools are read once (DexScreener token-pairs): its main pool is the one it trades in
+//   (pickPool.js rule) and its first pool's opening is when it started trading (its age).
+//   Keeping figures fresh: main pools re-read in batches of 30 (DexScreener pairs), busiest first.
+//   Dropped: under $1K liquidity, no trading for a day, not seen in any source for 2 days.
+// Nothing is estimated: every figure is the main pool's own (a window longer than the coin's life is
+// its change since its first trade only when the main pool is its first pool; else "—").
+import fs from "fs";
+import os from "os";
+import path from "path";
+import { chainFromGt, splitGtId } from "../chains";
+import { pickTradingPool } from "../pickPool";
+import { isOtherCurve } from "../curveDex";
+import { gateByAge } from "./curveState";
+import { queueChainCoins, chainVerdict, chainChecked } from "./chainSafety";
+
+const DS = "https://api.dexscreener.com";
+const GT = "https://api.geckoterminal.com/api/v2";
+const GT_HEADERS = { Accept: "application/json;version=20230302", "x-pr-prio": "back" };
+const MAX_COINS = 8000;
+const FILE = path.join(os.tmpdir(), "createcrypto-chain-coins-v1.json");
+const SERVE_FRESH = 30 * 60000; // a row is served while its pool was read in the last 30 min
+const MIN_LIQ = 1000;
+const DAY = 864e5;
+
+// GeckoTerminal networks swept one by one (their own trending and most-traded pools)
+const NETS = [
+  "bsc", "base", "eth", "solana", "arbitrum", "sui-network", "ton", "tron", "polygon_pos", "avax", "sonic", "hyperevm",
+  "abstract", "berachain", "unichain", "ink", "optimism", "linea", "zksync", "mantle", "cro", "pulsechain", "aptos",
+  "near", "monad", "xrpl", "celo", "world-chain", "apechain", "sei-evm", "katana", "plasma", "blast", "story", "soneium",
+];
+const GLOBAL_URLS = [
+  ...[1, 2, 3].flatMap((p) => ["5m", "1h", "6h", "24h"].map((d) => `networks/trending_pools?include=base_token&page=${p}&duration=${d}`)),
+  ...[1, 2, 3, 4, 5].map((p) => `networks/new_pools?include=base_token&page=${p}`),
+];
+const NET_URLS = NETS.flatMap((n) => [
+  `networks/${n}/trending_pools?include=base_token&page=1&duration=24h`,
+  `networks/${n}/pools?include=base_token&page=1&sort=h24_volume_usd_desc`,
+  `networks/${n}/trending_pools?include=base_token&page=1&duration=1h`,
+]);
+const DS_FEEDS = ["token-profiles/latest/v1", "token-boosts/latest/v1", "token-boosts/top/v1", "community-takeovers/latest/v1", "ads/latest/v1"];
+
+// Stablecoins and wrapped majors are exchange coins (Big Market Cap), not DEX listings
+const NOT_A_LISTING = new Set([
+  "USDT", "USDC", "DAI", "USDE", "FDUSD", "TUSD", "USDD", "PYUSD", "USDS", "USD1", "BUSD", "USDB", "USDC.E", "USDT.E", "USDBC", "FRAX", "LUSD", "GHO", "CRVUSD",
+  "WETH", "WBNB", "WBTC", "CBBTC", "BTCB", "WSOL", "SOL", "ETH", "BNB", "WAVAX", "WMATIC", "WPOL", "WS", "WHYPE", "WBERA", "WTRX", "WTON", "STETH", "WSTETH", "WEETH", "RETH", "CBETH", "TBTC", "SOLVBTC", "LBTC",
+]);
+
+// a stablecoin by its ticker (USDT, USD1, sUSD, crvUSD, EURC…) or by its price (holding $1.00 all day)
+const STABLE_SYM = /USD|^EURC$|^EURT$|^U$|^DAI$|^GHO$|^FRAX$/i;
+function notAListing(r) {
+  const sym = String(r.baseToken?.symbol || "").toUpperCase();
+  if (NOT_A_LISTING.has(sym) || STABLE_SYM.test(sym)) return true;
+  const p = Number(r.priceUsd);
+  const h24 = r.priceChange?.h24;
+  return Math.abs(p - 1) < 0.01 && h24 != null && Math.abs(Number(h24)) < 0.5;
+}
+
+const g = globalThis;
+const S = (g.__prChainCoins = g.__prChainCoins || {
+  coins: new Map(), // "chain:addr" -> { chain, addr, pool, born, poolBorn, row, at, resolvedAt, seenAt, src }
+  resolveQ: new Map(), // "chain:addr" -> priority time
+  gtIdx: 0,
+  lastGt: 0,
+  lastFeeds: 0,
+  started: false,
+  pausedDs: 0,
+  served: null, // { all, byChain, chains, ts }
+  loaded: false,
+  savedAt: 0,
+  stats: { gtCalls: 0, gtFailed: 0, dsCalls: 0, dsFailed: 0, found: 0, resolved: 0, refreshed: 0, dropped: 0 },
+});
+
+const isEvm = (a) => /^0x[0-9a-fA-F]{40}$/.test(String(a || ""));
+const norm = (a) => (isEvm(a) ? String(a).toLowerCase() : String(a || ""));
+const keyOf = (chain, addr) => `${chain}:${norm(addr)}`;
+const num = (v) => (v == null || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
+const ms = (t) => {
+  if (!t) return 0;
+  const n = typeof t === "number" ? t : Date.parse(t);
+  return Number.isFinite(n) ? (n < 1e12 ? n * 1000 : n) : 0;
+};
+
+async function getJson(url, init = {}) {
+  const r = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(15000), ...init });
+  if (r.status === 429) {
+    if (url.startsWith(DS)) S.pausedDs = Date.now() + 60000;
+    throw new Error("429");
+  }
+  if (!r.ok) throw new Error(String(r.status));
+  return r.json();
+}
+
+// A coin a source just listed: remembered and queued for its pools to be read
+function found(chain, addr, src, hint = null) {
+  if (!chain || !addr) return;
+  const k = keyOf(chain, addr);
+  const now = Date.now();
+  const c = S.coins.get(k);
+  if (c) {
+    c.seenAt = now;
+    if (hint?.row && !c.row) c.row = hint.row;
+    return;
+  }
+  S.coins.set(k, { chain, addr: norm(addr), src, seenAt: now, at: 0, resolvedAt: 0, ...(hint || {}) });
+  S.resolveQ.set(k, now);
+  S.stats.found++;
+}
+
+// GeckoTerminal pool (+ its token) -> a first row, until its pools are read on DexScreener.
+// The network is the pool's own (Sui/Aptos coin types can hold "_", so the id is cut at the network).
+function rowFromGt(pool, tok, knownNet = "") {
+  const a = pool?.attributes || {};
+  const id = String(pool?.relationships?.base_token?.data?.id || "");
+  const net0 = pool?.relationships?.network?.data?.id || knownNet || String(pool?.id || "").split("_")[0];
+  const [net, addr] = net0 && id.startsWith(`${net0}_`) ? [net0, id.slice(net0.length + 1)] : splitGtId(id);
+  const chain = chainFromGt(net);
+  const price = num(a.base_token_price_usd);
+  if (!chain || !addr || !(price > 0)) return null;
+  const dexId = pool?.relationships?.dex?.data?.id || "";
+  const curve = isOtherCurve(dexId) || dexId === "pump-fun";
+  const pc = a.price_change_percentage || {};
+  const tx = a.transactions || {};
+  const t = (w) => (tx[w] ? { buys: Number(tx[w].buys || 0), sells: Number(tx[w].sells || 0) } : undefined);
+  const sym = String(tok?.symbol || String(a.name || "").split("/")[0] || "").trim();
+  return {
+    chain,
+    addr,
+    row: {
+      chainId: chain,
+      dexId,
+      pairAddress: a.address || "",
+      baseToken: { address: norm(addr), name: String(tok?.name || sym).slice(0, 28), symbol: sym.slice(0, 12) },
+      info: { imageUrl: tok?.image_url && !String(tok.image_url).includes("missing") ? tok.image_url : "" },
+      priceUsd: price,
+      priceChange: { m5: num(pc.m5), h1: num(pc.h1), h6: num(pc.h6), h24: num(pc.h24) },
+      volume: { m5: num(a.volume_usd?.m5), h1: num(a.volume_usd?.h1), h6: num(a.volume_usd?.h6), h24: num(a.volume_usd?.h24) },
+      txns: { m5: t("m5"), h1: t("h1"), h6: t("h6"), h24: t("h24") },
+      liquidity: { usd: curve ? null : num(a.reserve_in_usd) },
+      marketCap: num(a.market_cap_usd) || num(a.fdv_usd) || 0,
+      fdv: num(a.fdv_usd),
+      createdAt: ms(a.pool_created_at) || null,
+      onCurve: curve || undefined,
+    },
+  };
+}
+
+// DexScreener pair -> the coin's row. born = its first pool's opening (when it started trading).
+function rowFromPair(p, born) {
+  const poolBorn = ms(p.pairCreatedAt);
+  const first = born && poolBorn ? Math.min(born, poolBorn) : born || poolBorn || 0;
+  // a main pool that opened after the coin was already trading elsewhere: its windows longer than its
+  // own life measure from its opening, not the coin's change
+  const late = born > 0 && poolBorn > 0 && poolBorn - born > 10 * 60000;
+  const age = Date.now() - poolBorn;
+  const pc = p.priceChange || {};
+  const w = (k, span) => (late && age < span ? null : num(pc[k]));
+  const curve = p.dexId === "pumpfun" || isOtherCurve(p.dexId);
+  const row = {
+    chainId: p.chainId,
+    dexId: p.dexId || "",
+    pairAddress: p.pairAddress,
+    baseToken: { address: norm(p.baseToken?.address), name: String(p.baseToken?.name || p.baseToken?.symbol || "").slice(0, 28), symbol: String(p.baseToken?.symbol || "").slice(0, 12) },
+    info: { imageUrl: p.info?.imageUrl || "" },
+    priceUsd: Number(p.priceUsd),
+    priceChange: { m5: w("m5", 5 * 60000), h1: w("h1", 3600e3), h6: w("h6", 6 * 3600e3), h24: w("h24", DAY) },
+    volume: { m5: num(p.volume?.m5), h1: num(p.volume?.h1), h6: num(p.volume?.h6), h24: num(p.volume?.h24) },
+    txns: p.txns || undefined,
+    liquidity: { usd: curve ? null : num(p.liquidity?.usd) },
+    marketCap: num(p.marketCap) || num(p.fdv) || 0,
+    fdv: num(p.fdv),
+    createdAt: first || null,
+    // the main pool is where the coin first traded: its young windows are the coin's own change
+    lifeStart: (!late && born > 0 && poolBorn > 0) || undefined,
+    onCurve: curve || undefined,
+  };
+  return gateByAge(row);
+}
+
+async function sweepGt() {
+  const now = Date.now();
+  if (now - S.lastGt < 10000) return;
+  S.lastGt = now;
+  // global lists every other turn, one network's lists in between
+  const turn = S.gtIdx++;
+  const url = turn % 2 === 0 ? GLOBAL_URLS[(turn / 2) % GLOBAL_URLS.length] : NET_URLS[Math.floor(turn / 2) % NET_URLS.length];
+  const knownNet = url.startsWith("networks/") && !url.startsWith("networks/trending_pools") && !url.startsWith("networks/new_pools") ? url.split("/")[1] : "";
+  try {
+    const j = await getJson(`${GT}/${url}`, { headers: GT_HEADERS });
+    S.stats.gtCalls++;
+    const toks = new Map((j?.included || []).filter((x) => x.type === "token").map((x) => [x.id, x.attributes || {}]));
+    for (const pool of j?.data || []) {
+      const hit = rowFromGt(pool, toks.get(pool?.relationships?.base_token?.data?.id), knownNet);
+      if (hit) found(hit.chain, hit.addr, "gt", { row: hit.row });
+    }
+  } catch {
+    S.stats.gtFailed++;
+  }
+}
+
+async function readFeeds() {
+  const now = Date.now();
+  if (now - S.lastFeeds < 60000 || now < S.pausedDs) return;
+  S.lastFeeds = now;
+  await Promise.all(
+    DS_FEEDS.map(async (f) => {
+      try {
+        const j = await getJson(`${DS}/${f}`);
+        S.stats.dsCalls++;
+        for (const t of Array.isArray(j) ? j : []) if (t?.chainId && t?.tokenAddress) found(t.chainId, t.tokenAddress, "ds");
+      } catch {
+        S.stats.dsFailed++;
+      }
+    })
+  );
+}
+
+// Reads a coin's pools: its main pool and when it started trading
+async function resolve(k) {
+  const c = S.coins.get(k);
+  if (!c) return;
+  try {
+    const pairs = await getJson(`${DS}/token-pairs/v1/${encodeURIComponent(c.chain)}/${encodeURIComponent(c.addr)}`);
+    S.stats.dsCalls++;
+    const mine = (Array.isArray(pairs) ? pairs : []).filter((p) => norm(p?.baseToken?.address) === c.addr && Number(p?.priceUsd) > 0);
+    c.resolvedAt = Date.now();
+    S.stats.resolved++;
+    if (!mine.length) return;
+    const born = Math.min(...mine.map((p) => ms(p.pairCreatedAt)).filter((t) => t > 0));
+    c.born = Number.isFinite(born) ? born : 0;
+    const best = pickTradingPool(mine.map((p) => ({ ...p, baseToken: { ...p.baseToken, address: c.addr } })), c.addr, c.chain);
+    if (!best) return;
+    c.pool = best.pairAddress;
+    c.row = rowFromPair(best, c.born);
+    c.at = Date.now();
+  } catch {
+    S.stats.dsFailed++;
+  }
+}
+
+// The robot's list survives restarts (every deploy restarts the site): kept in a temp file, read at start
+function loadSaved() {
+  if (S.loaded) return;
+  S.loaded = true;
+  try {
+    const j = JSON.parse(fs.readFileSync(FILE, "utf8"));
+    const now = Date.now();
+    for (const c of Array.isArray(j?.coins) ? j.coins : []) {
+      if (!c?.chain || !c?.addr || now - (c.seenAt || 0) > 2 * DAY) continue;
+      S.coins.set(keyOf(c.chain, c.addr), c);
+    }
+  } catch {}
+}
+function saveSoon() {
+  const now = Date.now();
+  if (now - S.savedAt < 3 * 60000) return;
+  S.savedAt = now;
+  const coins = [...S.coins.values()].filter((c) => c.resolvedAt);
+  fs.promises.writeFile(FILE, JSON.stringify({ coins, ts: now })).catch(() => {});
+}
+
+// Re-reads main pools in batches of 30 per chain (busiest coins first)
+async function refresh() {
+  const now = Date.now();
+  if (now < S.pausedDs) return;
+  const due = [...S.coins.values()]
+    .filter((c) => c.pool && now - Math.max(c.at || 0, c.tried || 0) > 4 * 60000)
+    .sort((a, b) => Number(b.row?.volume?.h24 || 0) - Number(a.row?.volume?.h24 || 0));
+  if (!due.length) return;
+  const chain = due[0].chain;
+  const batch = due.filter((c) => c.chain === chain).slice(0, 30);
+  return refreshBatch(chain, batch);
+}
+
+async function refreshBatch(chain, batch) {
+  try {
+    const j = await getJson(`${DS}/latest/dex/pairs/${encodeURIComponent(chain)}/${batch.map((c) => encodeURIComponent(c.pool)).join(",")}`);
+    S.stats.dsCalls++;
+    const byPool = new Map((j?.pairs || []).map((p) => [norm(p.pairAddress), p]));
+    for (const c of batch) {
+      const p = byPool.get(norm(c.pool));
+      c.tried = Date.now();
+      if (!p || norm(p.baseToken?.address) !== c.addr || !(Number(p.priceUsd) > 0)) {
+        // its main pool is gone from DexScreener: its pools are read again (another may be its market now)
+        S.resolveQ.set(keyOf(c.chain, c.addr), Date.now());
+        continue;
+      }
+      c.at = Date.now();
+      c.row = rowFromPair(p, c.born);
+      S.stats.refreshed++;
+    }
+  } catch {
+    S.stats.dsFailed++;
+    for (const c of batch) c.tried = Date.now() - 2 * 60000; // try again in ~2 min
+  }
+}
+
+function prune() {
+  const now = Date.now();
+  for (const [k, c] of S.coins) {
+    const r = c.row;
+    const dead =
+      now - c.seenAt > 2 * DAY ||
+      (c.resolvedAt && !c.pool && now - c.resolvedAt > 30 * 60000) ||
+      (r && !r.onCurve && Number(r.liquidity?.usd || 0) < MIN_LIQ && c.resolvedAt) ||
+      (r && c.resolvedAt && Number(r.volume?.h24 || 0) <= 0 && now - (ms(r.createdAt) || now) > DAY);
+    if (dead) {
+      S.coins.delete(k);
+      S.resolveQ.delete(k);
+      S.stats.dropped++;
+    }
+  }
+  if (S.coins.size > MAX_COINS) {
+    const order = [...S.coins.entries()].sort((a, b) => Number(a[1].row?.volume?.h24 || 0) - Number(b[1].row?.volume?.h24 || 0));
+    for (const [k] of order.slice(0, S.coins.size - MAX_COINS)) S.coins.delete(k);
+  }
+}
+
+// The list the site serves: coins with real figures that passed the safety checks
+function build() {
+  const now = Date.now();
+  const rows = [];
+  const check = [];
+  for (const c of S.coins.values()) {
+    const r = c.row;
+    if (!r || !(Number(r.priceUsd) > 0) || !c.resolvedAt || now - (c.at || 0) > SERVE_FRESH) continue;
+    if (!r.onCurve && !(Number(r.liquidity?.usd || 0) >= MIN_LIQ)) continue;
+    if (notAListing(r)) continue;
+    if (c.chain !== "solana") {
+      if (chainChecked(c.chain)) {
+        const v = chainVerdict(c.chain, c.addr);
+        if (!v) check.push({ chain: c.chain, addr: c.addr });
+        if (!v?.ok) continue;
+      } else {
+        // no contract check for this chain: only real depth (the browser's rule for such chains)
+        const born = ms(r.createdAt);
+        if (!(Number(r.liquidity?.usd || 0) >= 50000) || !(born > 0 && now - born >= 3 * DAY)) continue;
+      }
+    }
+    rows.push({ ...r, chainSafe: c.chain !== "solana" ? true : undefined, fillOnly: c.chain === "solana" ? true : undefined });
+  }
+  if (check.length) queueChainCoins(check);
+  rows.sort((a, b) => Number(b.volume?.h24 || 0) - Number(a.volume?.h24 || 0));
+  const byChain = new Map();
+  for (const r of rows) {
+    if (!byChain.has(r.chainId)) byChain.set(r.chainId, []);
+    byChain.get(r.chainId).push(r);
+  }
+  // what every visitor downloads: the top of each table tab (busiest, biggest 24h gainers, newest, biggest
+  // 1h movers), not the whole list (phones on mobile data); one chain's full list comes by ?chain=
+  const pick = new Set();
+  const add = (list, n) => list.slice(0, n).forEach((r) => pick.add(r));
+  add(rows, 700);
+  add(rows.filter((r) => r.priceChange?.h24 != null).sort((a, b) => Number(b.priceChange.h24) - Number(a.priceChange.h24)), 500);
+  add([...rows].sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0)), 400);
+  add(rows.filter((r) => r.priceChange?.h1 != null).sort((a, b) => Math.abs(Number(b.priceChange.h1)) - Math.abs(Number(a.priceChange.h1))), 400);
+  // only the figures the site shows (5m/6h volumes and trade counts and fdv aren't used): a lighter download
+  const slim = (r) => ({
+    ...r,
+    fdv: undefined,
+    volume: { h1: r.volume?.h1 ?? null, h24: r.volume?.h24 ?? null },
+    txns: r.txns ? { h1: r.txns.h1, h24: r.txns.h24 } : undefined,
+  });
+  const all = rows.filter((r) => pick.has(r)).map(slim);
+  S.served = { all, byChain, chains: [...byChain.keys()], ts: now, total: rows.length };
+}
+
+let ticking = false;
+async function tick() {
+  if (ticking) return;
+  ticking = true;
+  try {
+    await Promise.all([sweepGt(), readFeeds()]);
+    // new coins first (their pools are read 5 at a time: ~60 a minute, DexScreener allows 300), then pools re-read
+    const todo = [...S.resolveQ.entries()].sort((a, b) => a[1] - b[1]).slice(0, 5).map(([k]) => k);
+    todo.forEach((k) => S.resolveQ.delete(k));
+    if (Date.now() >= S.pausedDs) await Promise.all(todo.map(resolve));
+    else todo.forEach((k) => S.resolveQ.set(k, Date.now()));
+    // a coin's pools are read again every 30 min (its main pool can change)
+    if (S.resolveQ.size < 20) {
+      const now = Date.now();
+      for (const [k, c] of S.coins) if (c.resolvedAt && now - c.resolvedAt > 30 * 60000 && now - c.seenAt < DAY) S.resolveQ.set(k, now + 60000);
+    }
+    // two batches of up to 30 pools (~24 calls a minute, DexScreener allows 300)
+    await refresh();
+    await refresh();
+    prune();
+    build();
+    saveSoon();
+  } finally {
+    ticking = false;
+  }
+}
+
+export function startChainCoins() {
+  if (S.started) return;
+  S.started = true;
+  loadSaved();
+  setTimeout(() => tick().catch(() => {}), 15000);
+  setInterval(() => tick().catch(() => {}), 5000);
+}
+
+/** The served list: all chains (busiest first) or one chain's coins */
+export function chainCoinsList(chain = "", limit = 2000) {
+  if (!S.served) build();
+  const list = chain ? S.served.byChain.get(chain) || [] : S.served.all;
+  return { coins: list.slice(0, limit), chains: S.served.chains, ts: S.served.ts };
+}
+
+export function chainCoinsStatus() {
+  const byChain = {};
+  for (const c of S.coins.values()) byChain[c.chain] = (byChain[c.chain] || 0) + 1;
+  return {
+    started: S.started,
+    tracked: S.coins.size,
+    waitingForPools: S.resolveQ.size,
+    served: S.served?.total || 0,
+    sentToVisitors: S.served?.all.length || 0,
+    servedChains: S.served?.chains.length || 0,
+    trackedByChain: byChain,
+    dexScreenerPaused: Date.now() < S.pausedDs,
+    ...S.stats,
+  };
+}

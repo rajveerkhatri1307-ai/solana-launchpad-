@@ -8,13 +8,16 @@ import { coinChain } from "./chains";
 // can sell it back). A coin that fails is hidden everywhere; one not checked yet waits a moment
 // (verdicts are kept in this browser for returning visits). Only when the check itself can't be
 // reached are unchecked coins shown, so the site never goes empty because of an outage.
-// Coins on other chains (no such checks) are listed only with real depth: $50K+ liquidity and a
-// pool at least 3 days old. Big exchange coins (CoinGecko) are always shown.
+// Coins on other chains are checked too (api/chainSafety.js: GoPlus's contract analysis and buy/sell
+// simulation: honeypots, sell taxes, owner tricks, holder concentration); the all-chains list only
+// carries coins that passed (`chainSafe`). Chains no contract check covers keep the depth rule: $50K+
+// liquidity and a pool at least 3 days old. Big exchange coins (CoinGecko) are always shown.
 const KEY = "pr_safe_v1";
 const OK_TTL = 30 * 60e3;
 const BAD_TTL = 6 * 3600e3;
 const RECHECK = 45e3; // ask again for coins whose sell check is still running
 const MINT = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+const EVM = /^0x[0-9a-fA-F]{40}$/;
 
 const S = { v: new Map(), pend: new Map(), subs: new Set(), ver: 0, fails: 0, open: false, timer: null, busy: false, loaded: false, saveT: null };
 
@@ -35,7 +38,8 @@ function save() {
       const o = {};
       let n = 0;
       for (const [k, v] of S.v) {
-        o[k] = { ok: v.ok, why: v.why, at: v.at };
+        if (v.wait) continue; // "being checked" is never kept
+        o[k] = { ok: v.ok, why: v.why, at: v.at, unchecked: v.unchecked || undefined };
         if (++n > 8000) break;
       }
       localStorage.setItem(KEY, JSON.stringify(o));
@@ -52,11 +56,21 @@ export function solanaMintOf(c) {
   return coinChain(c) === "solana" && MINT.test(a || "") ? a : null;
 }
 
-function due(mint) {
-  const v = S.v.get(mint);
+// The verdict's key: a Solana mint, or "chain:address" for a coin on another chain
+export function safetyKeyOf(c) {
+  const ch = coinChain(c);
+  const a = c?.baseToken?.address || "";
+  if (!ch || !a) return null;
+  if (ch === "solana") return MINT.test(a) ? a : null;
+  return `${ch}:${EVM.test(a) ? a.toLowerCase() : a}`;
+}
+
+function due(key) {
+  const v = S.v.get(key);
   if (!v) return true;
   const age = Date.now() - v.at;
-  if (age > (v.ok ? OK_TTL : BAD_TTL)) return true;
+  if (v.wait) return Date.now() - (v.asked || 0) > RECHECK;
+  if (age > (v.ok || v.unchecked ? OK_TTL : BAD_TTL)) return true;
   return v.ok && v.sell === "pending" && Date.now() - (v.asked || 0) > RECHECK;
 }
 
@@ -70,13 +84,16 @@ async function flush() {
     const r = await fetch("/api/coin-safety", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ items: batch.map(([mint, price]) => ({ mint, price })) }),
+      body: JSON.stringify({
+        items: batch.map(([key, x]) => (x.chain ? { mint: x.addr, chain: x.chain } : { mint: key, price: x.price })),
+      }),
       signal: AbortSignal.timeout(25000),
     });
     const d = r.ok ? await r.json() : null;
     if (!d?.verdicts) throw new Error("no verdicts");
     const now = Date.now();
-    for (const [m, x] of Object.entries(d.verdicts)) S.v.set(m, { ok: !!x.ok, why: x.why, sell: x.sell, at: now, asked: now });
+    for (const [m, x] of Object.entries(d.verdicts))
+      S.v.set(m, { ok: !!x.ok, why: x.why, sell: x.sell, wait: x.wait || undefined, unchecked: x.unchecked || undefined, at: now, asked: now });
     S.fails = 0;
     if (S.open) S.open = false;
     save();
@@ -100,24 +117,31 @@ export function requestSafety(coins) {
   load();
   let added = false;
   for (const c of coins || []) {
-    const m = solanaMintOf(c);
-    if (!m || S.pend.has(m) || !due(m)) continue;
+    const m = safetyKeyOf(c);
+    if (!m || S.pend.has(m)) continue;
+    const ch = coinChain(c);
+    // the all-chains list only carries coins the server's check passed
+    if (ch !== "solana" && c.chainSafe && !S.v.get(m)?.ok) {
+      S.v.set(m, { ok: true, at: Date.now() });
+      bumpSoon();
+      continue;
+    }
+    if (!due(m)) continue;
     const v = S.v.get(m);
     if (v) v.asked = Date.now();
-    S.pend.set(m, Number(c.priceUsd) || 0);
+    S.pend.set(m, ch === "solana" ? { price: Number(c.priceUsd) || 0 } : { chain: ch, addr: c.baseToken.address });
     added = true;
   }
   if (added && !S.timer && !S.busy) S.timer = setTimeout(flush, 120);
 }
 
-// { state: "ok" | "bad" | "checking", why }
-export function safetyOf(c) {
-  const m = solanaMintOf(c);
-  if (!m) return { state: "ok" };
-  load();
-  const v = S.v.get(m);
-  if (v) return v.ok ? { state: "ok" } : { state: "bad", why: v.why };
-  return { state: "checking" };
+let bumpT = null;
+function bumpSoon() {
+  if (bumpT) return;
+  bumpT = setTimeout(() => {
+    bumpT = null;
+    bump();
+  }, 200);
 }
 
 const DAY = 86400e3;
@@ -128,13 +152,28 @@ function otherChainOk(c) {
   return liq >= 50000 && born > 0 && Date.now() - born >= 3 * DAY;
 }
 
+// { state: "ok" | "bad" | "checking", why }
+export function safetyOf(c) {
+  const m = safetyKeyOf(c);
+  if (!m) return { state: "ok" };
+  load();
+  const v = S.v.get(m);
+  if (v?.unchecked) return otherChainOk(c) ? { state: "ok" } : { state: "bad", why: "no contract check on this chain, and under $50K liquidity or 3 days of trading" };
+  if (v && !v.wait) return v.ok ? { state: "ok" } : { state: "bad", why: v.why };
+  // the scanner hasn't finished this coin yet: one with real depth ($50K+ liquidity, 3+ days) is shown meanwhile
+  if (v?.wait && otherChainOk(c)) return { state: "ok" };
+  return { state: "checking" };
+}
+
 // Whether a coin may be shown in lists and search
 export function isShownSafe(c) {
   const ch = coinChain(c);
   if (!ch) return true; // exchange coin (CoinGecko)
-  if (ch !== "solana") return otherChainOk(c);
   const s = safetyOf(c);
-  return s.state === "ok" || (s.state === "checking" && S.open);
+  if (s.state === "ok") return true;
+  // the check itself can't be reached: Solana coins are shown (an outage never empties the site),
+  // other chains' only with real depth
+  return s.state === "checking" && S.open && (ch === "solana" || otherChainOk(c));
 }
 
 const subscribe = (f) => {
@@ -164,7 +203,7 @@ export function useSafeCoins(coins) {
 // One coin's verdict (coin page): asks right away
 export function useCoinSafety(c) {
   const ver = useSafetyVersion();
-  const m = solanaMintOf(c);
+  const m = safetyKeyOf(c);
   useEffect(() => {
     if (m) requestSafety([c]);
     // eslint-disable-next-line react-hooks/exhaustive-deps

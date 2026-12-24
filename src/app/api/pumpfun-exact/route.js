@@ -87,6 +87,9 @@ async function freshList() {
       map.set(mint, {
         pairAddress: item?.pool_address || item?.raydium_pool || item?.bonding_curve || mint,
         createdAt: createdMs,
+        // pump.fun's figures are the coin's own, from its first trade (curve and pools): a coin younger
+        // than a window gets its real change since launch for it (gateByAge keeps it, the table tags it)
+        lifeStart: true,
         isPumpMarket: true,
         onCurve: !graduated,
         baseToken: {
