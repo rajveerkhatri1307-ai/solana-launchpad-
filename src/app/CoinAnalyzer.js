@@ -379,8 +379,10 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
   );
   // Live updates follow where the candles really came from (Binance can be blocked in some countries)
   const binanceLive = useBinanceSource && chartSource === "binance";
+  // an exchange coin Binance doesn't trade: its price on the exchange it trades on most
+  const exLive = useBinanceSource && !isSolana && (chartSource.startsWith("ex:") || chartSource === "coingecko") ? coin?.cgId || addr : "";
   // Other chains: no live tick feed; the real candles refresh every 20s
-  useLiveCandleStream({ addr: coin && !otherChain ? addr : "", symbol: sym, pair: binanceLive ? `${BINANCE_SOLANA_MINTS[addr] || sym}USDT` : activePool, isSolana: !binanceLive && isSolana, onTick });
+  useLiveCandleStream({ addr: coin && !otherChain ? addr : "", symbol: sym, pair: binanceLive ? `${BINANCE_SOLANA_MINTS[addr] || sym}USDT` : activePool, isSolana: !binanceLive && isSolana, cexId: exLive, onTick });
 
   // On-chain safety, holders and every pool (refreshed each minute)
   useEffect(() => {
@@ -541,6 +543,7 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
                 {(main?.dex || (otherChain && coin.dexId)) && <span className="uppercase">{main?.dex || coin.dexId}</span>}
                 {chartSource === "binance" && <span className="text-amber-300">Binance feed</span>}
                 {chartSource === "coingecko" && <span className="text-amber-300">CoinGecko feed</span>}
+                {chartSource.startsWith("ex:") && <span className="text-amber-300">{chartSource.slice(3)} feed</span>}
               </div>
             </div>
           </div>

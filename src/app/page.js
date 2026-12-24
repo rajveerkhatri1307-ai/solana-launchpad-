@@ -264,9 +264,9 @@ export default function HomePage() {
       const c1 = /^0x[0-9a-fA-F]{40}$/.test(a0) && a0 !== a0.toLowerCase() ? { ...c0, baseToken: { ...c0.baseToken, address: a0.toLowerCase() } } : c0;
       const c = withCheckedRefs(c1); // a gain the price robot has checked stays, whatever this list says
       const addr = c?.baseToken?.address || "";
-      const sym = (c?.baseToken?.symbol || "").toUpperCase();
       if (!addr) continue;
-      const key = addr.length >= 32 ? addr : `GLOBAL_${sym || addr}`;
+      // an exchange coin by its CoinGecko id (several share a ticker)
+      const key = addr.length >= 32 ? addr : `GLOBAL_${addr}`;
       const prev = map.get(key);
       // the same address on two chains (one deployer, two networks): the coin with the busier market keeps the
       // row, whole (figures never mix across chains)
@@ -321,7 +321,7 @@ export default function HomePage() {
     setAllCoins(Array.from(map.values()));
     setAlerts((prev) =>
       prev.map((a) => {
-        const c = map.get(a.addr);
+        const c = map.get(a.addr) || map.get(`GLOBAL_${a.addr}`); // an exchange coin is kept by its CoinGecko id
         if (!c) return a;
         const hit = a.direction === "above" ? Number(c.priceUsd || 0) >= a.target : Number(c.priceUsd || 0) <= a.target;
         return hit ? { ...a, triggered: true } : a;
@@ -430,6 +430,26 @@ export default function HomePage() {
     };
   }, [applyCoinBatch]);
 
+  // The day's and hour's biggest moves among exchange coins outside the 250 biggest (Binance, CoinDCX, OKX…),
+  // for Trending and Movers; the whole list loads in pieces when Big Market Cap is opened
+  useEffect(() => {
+    const load = () => {
+      if (document.visibilityState !== "visible") return;
+      fetch("/api/cex-coins?top=1", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (Array.isArray(d?.coins) && d.coins.length) applyCoinBatch(d.coins);
+        })
+        .catch(() => {});
+    };
+    const first = setTimeout(load, 4500);
+    const id = setInterval(load, 120000);
+    return () => {
+      clearTimeout(first);
+      clearInterval(id);
+    };
+  }, [applyCoinBatch]);
+
   // Continuously poll newly generated daily Pump.fun & PumpSwap coins every 25s
   useEffect(() => {
     loadCoins(false);
@@ -485,6 +505,7 @@ export default function HomePage() {
             onChart={setChartCoin}
             watchlist={watchlist}
             onToggleWatch={toggleWatch}
+            onMoreCoins={applyCoinBatch}
             discovery={discovery}
           />
         )}

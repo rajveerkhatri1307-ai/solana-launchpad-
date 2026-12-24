@@ -634,14 +634,18 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, show24 = true, cexCols =
     : price;
   // ATH market cap: the source's own all-time high (pump.fun's ath_market_cap; CoinGecko's ATH
   // for exchange coins), raised if the real line has gone higher since. Without one, the highest
-  // point of the real 24h line, which is the all-time high only for a coin under a day old.
+  // point of the row's real line, tagged with the stretch it covers ("24h", "8h"); it is the all-time
+  // high only when the line goes back to a young coin's first minutes. With neither, nobody knows its
+  // high: "—", never today's market cap or the few seconds this page has been open.
   const lineHighMcap = mcap > 0 && price > 0 ? mcap * (observedMaxPrice / price) : 0;
   const cexAth = c.cex?.athPct != null && c.cex.athPct > -100 && mcap > 0 ? mcap / (1 + c.cex.athPct / 100) : 0;
   const sourceAth = Number(c.athMcap) > 0 ? Number(c.athMcap) : cexAth;
   const createdMs = typeof createdAt === "number" ? createdAt : createdAt ? Date.parse(createdAt) : 0;
-  const underADay = createdMs > 0 && Date.now() - createdMs < 86400000;
-  const realAthMcap = Math.max(sourceAth, lineHighMcap, mcap);
-  const athIsDayHigh = !(sourceAth > 0) && !underADay; // only the 24h high is known
+  const lineFrom = sparkBase && seriesTimes ? Number(seriesTimes[0]) * 1000 : 0;
+  const lineHours = lineFrom > 0 ? (Date.now() - lineFrom) / 3600000 : sparkBase && realSeries?.length >= 24 ? 24 : 0;
+  const wholeLife = lineFrom > 0 && createdMs > 0 && Date.now() - createdMs < 86400000 && lineFrom - createdMs < 600000;
+  const realAthMcap = sourceAth > 0 || wholeLife || lineHours >= 1 ? Math.max(sourceAth, lineHighMcap, mcap) : 0;
+  const athWin = sourceAth > 0 || wholeLife ? "" : lineHours >= 20 ? "24h" : `${Math.floor(lineHours)}h`; // only this stretch's high is known
   const athRatioPct = realAthMcap > 0 ? Math.min(100, Math.max(3, Math.round((mcap / realAthMcap) * 100))) : 0;
   // The live market cap set a new high while the row is open: the bar flashes once
   const athSeen = useRef({ v: 0, n: 0 });
@@ -794,12 +798,12 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, show24 = true, cexCols =
         {hasLiveStats && realAthMcap > 0 ? (
           <div
             className="flex flex-col gap-1 w-full max-w-[120px]"
-            title={`${athIsDayHigh ? "Highest market cap in the last 24h" : "All-time high market cap"}: ${formatMoney(realAthMcap)} · now ${athRatioPct}% of it`}
+            title={`${athWin ? `Highest market cap in the last ${athWin}` : "All-time high market cap"}: ${formatMoney(realAthMcap)} · now ${athRatioPct}% of it`}
           >
             <span className="flex items-baseline gap-1 min-w-0">
               <span className="font-medium text-white truncate">{formatMoney(realAthMcap)}</span>
-              {athIsDayHigh && athRatioPct < 97 && <span className="text-[9px] font-bold text-emerald-200/40 shrink-0">24h</span>}
-              {athRatioPct >= 97 && <span className="text-[9px] font-black text-amber-300 shrink-0">ATH</span>}
+              {athWin && <span className="text-[9px] font-bold text-emerald-200/40 shrink-0">{athWin}</span>}
+              {!athWin && athRatioPct >= 97 && <span className="text-[9px] font-black text-amber-300 shrink-0">ATH</span>}
             </span>
             {/* pump.fun-style bar: how close the market cap is to its high right now */}
             <span className="relative block h-1.5 w-full rounded-full bg-emerald-950/80 overflow-hidden">
@@ -1017,11 +1021,14 @@ export default function CoinTable({
   const cexIdsKey = useMemo(
     () =>
       (list || [])
-        .slice(0, 150)
         .filter((c) => {
           const a = c?.baseToken?.address || "";
-          return a && a.length < 32 && /^[a-z0-9-_.]+$/.test(a);
+          if (!a || a.length >= 32 || !/^[a-z0-9-_.]+$/.test(a)) return false;
+          // most rows bring their date with them
+          if (c.createdAt && c.firstTrade) FIRST_TRADE_ONLY.add(a);
+          return !c.createdAt;
         })
+        .slice(0, 300)
         .map((c) => [c.baseToken.address, c.baseToken.symbol || "", (c.baseToken.name || "").replace(/[,|]/g, " ")].join("|"))
         .join(","),
     [list]
@@ -1056,7 +1063,8 @@ export default function CoinTable({
           const [id, symbol, name] = x.split("|");
           return { id, symbol, name };
         })
-        .filter((c) => !RESOLVED_AGES_CACHE.has(c.id));
+        .filter((c) => !RESOLVED_AGES_CACHE.has(c.id))
+        .slice(0, 150);
       if (!coins.length) return;
       fetch("/api/coin-ages", { method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store", body: JSON.stringify({ coins }) })
         .then((r) => (r.ok ? r.json() : null))

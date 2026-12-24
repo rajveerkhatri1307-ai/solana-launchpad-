@@ -8,6 +8,7 @@ import { num, cleanLogo, fromDexPair, rankSearch } from "../../searchMappers";
 import { splitGtId, chainFromGt } from "../../chains";
 import { GET as coinListGET } from "../coins/route";
 import { isOtherCurve } from "../../curveDex";
+import { cexSearch } from "../cexCoins";
 
 // The ~2,000 exchange-listed coins the site already tracks (CoinGecko + CoinPaprika), kept 5 min:
 // big coins are always found, even while CoinGecko's search is rate-limited
@@ -169,6 +170,9 @@ export async function GET(request) {
   const gtHeaders = { Accept: "application/json;version=20230302" };
 
   const none = Promise.resolve(null);
+  // the exchange coins this server follows (live prices, no waiting); CoinGecko's own search only when they
+  // hardly know the word
+  const known = isAddr ? [] : cexSearch(q, 40);
   const [dex, dexAll, pf1, pf2, gt, cex] = await Promise.all([
     getJson(isMint ? `${DEX}/token-pairs/v1/solana/${enc}` : isAddr ? none : `${DEX}/latest/dex/search?q=${enc}`),
     // every chain's pools for an address (EVM tokens can live on several chains)
@@ -176,7 +180,7 @@ export async function GET(request) {
     isAddr && !isMint ? none : getJson(`${PF}/coins/search-v2?searchTerm=${enc}&offset=0&limit=50`, pfHeaders),
     isAddr ? none : getJson(`${PF}/coins/search-v2?searchTerm=${enc}&offset=50&limit=50`, pfHeaders),
     getJson(`${GT}/search/pools?query=${enc}&include=base_token&page=1`, gtHeaders),
-    isAddr ? Promise.resolve([]) : cexCoins(q).catch(() => []),
+    isAddr || known.length >= 3 ? Promise.resolve([]) : cexCoins(q).catch(() => []),
   ]);
   const lq0 = key.replace(/^\$/, "");
   const listed = isAddr
@@ -218,7 +222,7 @@ export async function GET(request) {
     const meta = new Map((gt.included || []).filter((x) => x.type === "token").map((x) => [x.id, x.attributes || {}]));
     for (const pool of gt.data) put(fromGtPool(pool, meta));
   }
-  for (const c of cex) if (!map.has(`cex:${c.cgId}`)) map.set(`cex:${c.cgId}`, c);
+  for (const c of [...known, ...cex]) if (!map.has(`cex:${c.cgId}`)) map.set(`cex:${c.cgId}`, c);
   // one row per exchange coin: CoinGecko's own id wins, CoinPaprika copies (e.g. "ada-cardano") are skipped
   const cexSyms = new Set(Array.from(map.values()).filter((c) => c.cgId).map((c) => `${c.baseToken.symbol}|${c.baseToken.name}`.toLowerCase()));
   for (const c of listed) {

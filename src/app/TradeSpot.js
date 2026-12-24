@@ -12,6 +12,7 @@ import { withLiveQuote, useLiveQuotesVersion, putQuotes, keptPrice, liveQuote } 
 import { useEverySecondPrices, computeLiveGrowthRates } from "./useEverySecondPrices";
 import { usePriceVerifier } from "./priceVerifier";
 import { useLiveExchangeStream } from "./useLiveExchangeStream";
+import { useCexLive } from "./useCexLive";
 import { jupStats, jupChange, jupVolume24, jupBorn, useSpotStats } from "./spotStats";
 import { fmtPct } from "./pctFormat";
 
@@ -75,12 +76,14 @@ const CAT_MAX = 25;
 // Binance's live ticks for exchange coins (the Market page's own feed), by ticker
 const CEX_TICKS = (globalThis.__ccSpotTicks ||= {});
 function withCexTick(c) {
-  const t = CEX_TICKS[(c.baseToken?.symbol || "").toUpperCase()];
+  // by coin id: the exchange it trades on most (useCexLive.js), else Binance's stream by ticker
+  const t = CEX_TICKS[`id:${c.baseToken?.address}`] || CEX_TICKS[(c.baseToken?.symbol || "").toUpperCase()];
   const ref = num(c.priceUsd);
   // only the same coin: a shared ticker far from this coin's own price is ignored
   if (!t || !(t.price > 0) || !(ref > 0) || Math.abs(t.price / ref - 1) >= 0.1) return c;
   const h1 = c.priceChange?.h1 != null && Number(c.priceChange.h1) > -100 ? Number(((t.price / (ref / (1 + Number(c.priceChange.h1) / 100)) - 1) * 100).toFixed(2)) : null;
-  return { ...c, priceUsd: t.price, priceChange: { ...c.priceChange, h24: Number(Number(t.pct24).toFixed(2)), h1 } };
+  const mcap = num(c.marketCap);
+  return { ...c, priceUsd: t.price, marketCap: mcap > 0 ? mcap * (t.price / ref) : c.marketCap, priceChange: { ...c.priceChange, h24: t.pct24 == null ? c.priceChange?.h24 ?? null : Number(Number(t.pct24).toFixed(2)), h1 } };
 }
 
 function figures(raw) {
@@ -251,7 +254,7 @@ export default function TradeSpot({ coins = [], onChart, watchlist = [], onToggl
     Object.assign(CEX_TICKS, u);
     setTickV((n) => n + 1);
   }, []);
-  useLiveExchangeStream(onCexTicks);
+  const bnUp = useLiveExchangeStream(onCexTicks);
   const onSecond = React.useCallback((updates) => {
     const out = {};
     for (const [mint, d0] of Object.entries(updates)) {
@@ -312,6 +315,11 @@ export default function TradeSpot({ coins = [], onChart, watchlist = [], onToggl
   }, [coins, statsV, quotesV, agesV]);
   const [showInfo, setShowInfo] = useState(false);
   useEverySecondPrices(liveCoins, onSecond);
+  const onCexLive = React.useCallback((u) => {
+    for (const [id, t] of Object.entries(u)) CEX_TICKS[`id:${id}`] = t;
+    setTickV((n) => n + 1);
+  }, []);
+  useCexLive(rows, onCexLive, !bnUp);
   // the Market page's checker: the price robot's verified price, market cap, liquidity and the 24h/1h
   // changes checked against the coins' real price history
   usePriceVerifier(liveCoins, onSecond);

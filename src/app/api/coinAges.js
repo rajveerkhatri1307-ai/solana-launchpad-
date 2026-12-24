@@ -52,7 +52,9 @@ const ts = (d) => {
 const norm = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
 
 async function getJson(url, ms = 15000) {
-  const r = await fetch(url, { headers: UA, cache: "no-store", signal: AbortSignal.timeout(ms) });
+  // CoinGecko's few calls a minute go to what visitors look at first (cgGate.js): this waits its turn
+  const headers = url.includes("api.coingecko.com") ? { ...UA, "x-pr-prio": "back" } : UA;
+  const r = await fetch(url, { headers, cache: "no-store", signal: AbortSignal.timeout(ms) });
   if (r.status === 429) {
     const e = new Error("429");
     e.status = 429;
@@ -206,7 +208,14 @@ async function cgWork() {
   }
 }
 
-// Called by /api/big-coins whenever it loads CoinGecko's list, so dates are looked up before anyone asks
+/** A date already known, or null: { t, first } (`first`: counted from its first trade, no published launch date). */
+export function ageOf(id) {
+  load();
+  const a = S.ages[id];
+  return a?.t ? { t: a.t, first: a.src === "first-trade" } : null;
+}
+
+// Called by the exchange coins robot for the coins it lists, so dates are looked up before anyone asks
 export function warmCoinAges(list) {
   load();
   for (const { id, symbol, name } of list) {

@@ -140,7 +140,8 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 - Chart robot (`api/chartBot.js`, started in `instrumentation.js`, every 10 s): also keeps the 60 biggest exchange coins' daily candles ready (Binance) and, while
   GeckoTerminal has room, on-screen rows of other chains; keeps the charts visitors have open (seen in the last 90 s, up to 30) and the top rows of their tables (first 12 rows of each sparkline request, `row`/`born` = the row's own pool and creation time) ready in the chart cache, reads their newest trades (`warm`), checks each chart's last close against the newest same-pool trade (else the latest observed price, `latestObserved` in `priceObs.js`; tolerance 6% on a curve, 2.5% elsewhere), rebuilds a chart that is off (at most once a minute per chart, logged as an issue) and asks the sparkline route to read trades first for small charts still missing (`globalThis.__sparkHooks`). The coin page shows "✓ Checked Ns ago" while the last check passed. Status: `/api/chart-bot` (`?mint=` for one coin), card on `/admin`.
 - The table's ATH column (pump.fun-style bar) uses pump.fun `ath_market_cap` (`/api/pumpfun-exact`), CoinGecko's ATH for exchange coins, else the
-  highest real price on the coin's 24h line (tagged "24h" for coins older than a day). The bar is current market cap / ATH.
+  highest real price on the coin's line, tagged with the stretch the line covers ("24h", "8h"; no tag only when the line starts within 10 min of a
+  young coin's birth). A line under an hour, or none = "—", never today's market cap. The bar is current market cap / that high.
 - Endless coin list: `/api/jup-coins` adds every coin Jupiter can trade with real figures (verified list every 10 min, top
   traded/trending/organic 5m-24h and newest every minute; gzip; pool coins under $1K liquidity, $200B+ caps and 50x-mcap wash
   volume dropped; a window longer than the coin's life gives no % change). It only fills gaps for coins other sources list.
@@ -229,8 +230,22 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 - Exchange coins' Age is their real launch date from `/api/coin-ages` (CoinPaprika `started_at`, else CoinGecko `genesis_date`, else first trade day;
   top coins pre-collected in `api/coinAgesSeed.json`, others looked up one coin at a time and kept in a temp file). No published date shows "—", never "1y+". In Big Market Cap the
   Liquidity/Trades columns become Supply and From ATH (CoinGecko), since exchange coins have no single pool.
-- Big exchange coins: the browser asks CoinGecko, else `/api/big-coins` (CoinGecko top 250 cached in memory); Binance
-  only updates coins CoinGecko knows (never adds nameless pairs) and never replaces CoinGecko's all-exchange volume.
+- Exchange coins robot (`api/cexCoins.js` + `api/exchanges.js`, started in `instrumentation.js`, every 5 s; state `globalThis.__prCex`, file
+  `createcrypto-exchange-coins-v1.json`): every coin traded on Binance, OKX, Bybit, KuCoin, Gate, Bitget, MEXC, and (listing only) CoinDCX, WazirX,
+  Coinbase. Who a coin is, supply, market cap, ATH, 24h line: CoinGecko (14 pages of 250 in turn). Price, 24h change and where it trades: the exchanges'
+  own public price lists (every 60 s; 3 min when nobody looks). A pair is tied to a coin only when ticker AND price agree (without a usable price: ticker +
+  full name); "1000X" pairs are scaled. Listed: the 250 biggest and coins with $10K+ daily volume ($50K+ when only Gate/MEXC list them); ids of 32+
+  characters (funds, share certificates) are left out: the site tells an exchange coin from a contract address by its id being under 32 characters.
+  1h change from the robot's own minute record once it is an hour long, else CoinGecko's. CoinSwitch has no public coin list.
+  Rows carry `cex: { supply, athPct, on: [exchanges], live }` (`live` "binance" = the browser follows Binance's stream; "bn" or another exchange =
+  `/api/cex-live`), `cexMore` outside the top 250, and `createdAt` (+ `firstTrade`) from `coinAges.js`. Routes: `/api/cex-coins` (`from`, `n`, `ex`, `sort`,
+  `top=1`, `id`, `q`, `india=1`, `status=1`), `/api/cex-live?ids=` (`bn=1` also prices Binance's coins, for browsers that can't hear its stream;
+  `useCexLive.js` asks for on-screen rows every 3 s), `/api/cex-market?id=` (order book + trades; `&tf=&end=` candles). `/api/big-coins` serves the robot's
+  top 250; the browser reads CoinGecko/Binance itself only when the server has none (`browserBigCoins`). Exchange rows are keyed by CoinGecko id
+  (`GLOBAL_<id>`; several coins share a ticker). In the table a small exchange coin that also trades in a DEX pool here ($20K+) is shown as its DEX row
+  with the exchange figures (`withCex`). Big Market Cap has an exchange picker (`pr_exchange_v1`) and loads 250 more coins at a time while scrolling.
+  Charts of coins not on Binance: `cexCandles` (`exchange_ohlcv`, the page shows e.g. "OKX feed").
+- CoinGecko calls from the server all go through `src/cgGate.js` (4-12 a minute, `x-pr-prio` chart > normal > back; a 429 pauses as long as it says).
 - SOL/USD comes from `api/solUsd.js` (Binance → CoinGecko → DexScreener). Never fall back
   to a hard-coded SOL price.
 

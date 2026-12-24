@@ -11,6 +11,7 @@ import os from "node:os";
 import path from "node:path";
 import { pickTradingPool } from "../pickPool";
 import { binanceJson } from "../binance";
+import { cexCandles } from "./cexCoins";
 import { freshTrades, deepenTrades, storeCandles, tradeCoin, tradesFor, inPumpFeed, hasWholeLife, ageFor } from "./tradeStore";
 
 export const TF_CONFIG = {
@@ -28,7 +29,7 @@ export const TF_CONFIG = {
 // background; a fresh answer is reused for 20 s.
 export const FRESH_MS = 20000;
 export const STALE_MS = 20 * 60000;
-const RANK = { spot_ohlcv: 3, geckoterminal: 3, pumpfun_trades: 1, none: 0 };
+const RANK = { spot_ohlcv: 3, exchange_ohlcv: 3, geckoterminal: 3, pumpfun_trades: 1, none: 0 };
 const G = (globalThis.__prChartData ||= { cache: new Map(), inflight: new Map(), pools: new Map() });
 const GT_ROOT = "https://api.geckoterminal.com/api/v2/networks";
 const GT = `${GT_ROOT}/solana`;
@@ -162,7 +163,11 @@ async function compute({ mint, pair, symbol, tf, born = 0, prio = "chart", net =
   const cfg = TF_CONFIG[tf];
   if (cg) {
     const candles = await binanceCandles(symbol, cfg, Number(price) || 0);
-    return { candles, source: candles.length ? "spot_ohlcv" : "none", alt: null, pool: "" };
+    if (candles.length) return { candles, source: "spot_ohlcv", alt: null, pool: "" };
+    // not on Binance: the exchange it trades on most (OKX, KuCoin, Gate…), its own pair's candles
+    const got = await cexCandles(cg, cfg.bnInt).catch(() => null);
+    const own = sanitizeCandles(got?.candles || []);
+    return { candles: own, source: own.length ? "exchange_ohlcv" : "none", via: got?.name || "", alt: null, pool: "" };
   }
   if (net) return otherChain({ mint, pair, tf, prio, net });
   if (!SOL.test(mint)) return { candles: [], source: "none", alt: null, pool: "" };
@@ -237,12 +242,12 @@ export function refreshCandles(key, args) {
       if (keepOld) {
         old.ts = Date.now() - FRESH_MS / 2; // try the better source again soon
         if (r.alt) old.alt = r.alt;
-        return { candles: old.data, source: old.source, alt: old.alt || null, pool: old.pool || r.pool };
+        return { candles: old.data, source: old.source, via: old.via || "", alt: old.alt || null, pool: old.pool || r.pool };
       }
       if (r.candles.length || r.alt) {
         // kept without the priority, so a later refresh from this entry uses its own caller's
         const { prio, ...plain } = args;
-        const entry = { data: r.candles, source: r.source, alt: r.alt, pool: r.pool, ts: Date.now(), args: plain };
+        const entry = { data: r.candles, source: r.source, via: r.via || "", alt: r.alt, pool: r.pool, ts: Date.now(), args: plain };
         G.cache.set(key, entry);
         // the page often asks next with the pool it learns from this answer: same series
         if (!args.pair && r.pool && !args.net && !args.cg) G.cache.set(cacheKey(args.mint, r.pool, args.symbol, args.tf), entry);
@@ -260,7 +265,7 @@ export async function serveCandles(args) {
   const key = cacheKey(args.mint, args.pair, args.symbol, args.tf, args.net, args.cg);
   const hit = G.cache.get(key);
   const age = hit ? Date.now() - hit.ts : Infinity;
-  const pack = (e) => ({ candles: e.data, source: e.source, alt: e.alt || null, pool: e.pool || "" });
+  const pack = (e) => ({ candles: e.data, source: e.source, via: e.via || "", alt: e.alt || null, pool: e.pool || "" });
   if (hit && age < FRESH_MS) return { ...pack(hit), hit: "fresh" };
   if (hit && age < STALE_MS) {
     refreshCandles(key, args);

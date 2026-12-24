@@ -301,6 +301,23 @@ export function useChartHistory({
           // A big coin Binance doesn't list (Monero, Kaspa, LEO, OKB...): CoinGecko's real OHLC
           const cgId = coin?.cgId || (!isSolana && /^[a-z0-9-]+$/.test(requestedAddr) ? requestedAddr : "");
           if (!network && cgId) {
+            // the exchange it trades on most (OKX, KuCoin, Gate…): that pair's own candles, every timeframe
+            const xr = await fetch(`/api/chart-candles?cg=${encodeURIComponent(cgId)}&tf=${encodeURIComponent(tf)}`, { cache: "no-store" }).catch(() => null);
+            const xj = xr && xr.ok ? await xr.json().catch(() => null) : null;
+            if (cancelled || activeAddrRef.current !== requestedAddr) return;
+            const xs = normalizeRealCandles(xj?.candles || []);
+            if (xs.length >= 2) {
+              const xtf = tf === "15s" || tf === "30s" ? "1m" : tf;
+              if (typeof setSource === "function") setSource(`ex:${xj.via || "exchange"}`);
+              if (typeof setEffectiveTf === "function") setEffectiveTf(xtf);
+              rememberChart(showKey, xtf, xs, 4);
+              setCandles((prev) => {
+                const newer = refresh ? prev.filter((c) => c.time > xs.at(-1).time) : [];
+                return newer.length ? xs.concat(newer) : xs;
+              });
+              setLoadingChart(false);
+              return;
+            }
             const cRes = await fetch(`/api/cg-ohlc?id=${encodeURIComponent(cgId)}&tf=${encodeURIComponent(tf)}`, { cache: "no-store" }).catch(() => null);
             let cj = cRes && cRes.ok ? await cRes.json().catch(() => null) : null;
             if (!cj?.candles?.length) {

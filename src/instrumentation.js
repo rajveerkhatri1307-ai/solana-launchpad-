@@ -10,6 +10,9 @@ export async function register() {
     // pump.fun's trade feed: one budget for the whole server, open charts first
     const { installPumpGate } = await import("./pumpGate");
     installPumpGate();
+    // CoinGecko: the free API allows only a few calls a minute, shared by the whole server
+    const { installCgGate } = await import("./cgGate");
+    installCgGate();
     // Chart robot: keeps the charts people open ready and checks them against the live price
     const { startChartBot } = await import("./app/api/chartBot");
     startChartBot();
@@ -22,6 +25,9 @@ export async function register() {
     // All-chains coin robot: every actively traded coin on every chain, safety-checked (honeypots hidden)
     const { startChainCoins } = await import("./app/api/chainCoins");
     startChainCoins();
+    // Exchange coins robot: every coin on Binance, CoinDCX, WazirX, OKX… with its live price
+    const { startCexCoins } = await import("./app/api/cexCoins");
+    startCexCoins();
     // Fee robot: collects the treasury's earnings every 2 hours (only when FEE_BOT_SECRET is set)
     const feeJob = { id: "fees", name: "Fee robot", job: "Collects the treasury's launch and trading fees every 2 hours", everyMs: 2 * 3600000 };
     if (process.env.FEE_BOT_SECRET) {

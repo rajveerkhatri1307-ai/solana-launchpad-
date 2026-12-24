@@ -8,6 +8,8 @@
 //   - Remembers when the server was restarted and why it last crashed (temp file).
 // Status: /api/speed-guard, card on /admin.
 import http from "node:http";
+import https from "node:https";
+import dc from "node:diagnostics_channel";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -50,10 +52,20 @@ const routeName = (url = "/", method = "GET") => {
 // answers that stream for a long time by design
 const STREAMS = new Set(["/api/ai-chat"]);
 
-function track(server, req, res) {
+const SEEN = new WeakSet(); // requests already being timed (they can be heard in more than one way)
+function noteAddress(server) {
+  try {
+    const a = server?.address?.();
+    if (a && !S.address) S.address = a;
+  } catch {}
+}
+function track(server, req, res, how) {
+  if (SEEN.has(req)) return;
+  SEEN.add(req);
+  S.heard = { ...(S.heard || {}), [how]: (S.heard?.[how] || 0) + 1 };
   const t0 = performance.now();
   const doctor = Boolean(req.headers["x-pr-doctor"]);
-  if (!S.address) S.address = server.address();
+  if (!S.address) noteAddress(server);
   const name = routeName(req.url, req.method);
   S.open++;
   let ended = false;
@@ -76,14 +88,41 @@ function track(server, req, res) {
   res.once("close", end);
 }
 
+// The web server this process runs, found among its open handles: hosts start the site in their own way (Hostinger's
+// runner listens on its own socket, not on port 3000), so neither its address nor its class can be taken for granted.
+function findServer() {
+  const list = typeof process._getActiveHandles === "function" ? process._getActiveHandles() : [];
+  let n = 0;
+  for (const h of list) {
+    if (typeof h?.listenerCount !== "function" || typeof h.address !== "function" || !h.listenerCount("request")) continue;
+    n++;
+    noteAddress(h);
+    if (h.__prTimed) continue;
+    h.__prTimed = true;
+    h.prependListener("request", (req, res) => {
+      try {
+        track(h, req, res, "server");
+      } catch {}
+    });
+  }
+  S.servers = n;
+}
+
 function watchRequests() {
   if (globalThis.__prHttpWatched) return;
   globalThis.__prHttpWatched = true;
+  for (const ms of [500, 5000, 20000, 60000, 180000]) setTimeout(findServer, ms).unref?.();
+  // Node's own announcement of each HTTP request, whatever started the server
+  dc.subscribe("http.server.request.start", (m) => {
+    try {
+      track(m.server, m.request, m.response, "node");
+    } catch {}
+  });
   const emit = http.Server.prototype.emit;
   http.Server.prototype.emit = function (ev, req, res) {
     if (ev === "request" && res) {
       try {
-        track(this, req, res);
+        track(this, req, res, "emit");
       } catch {}
     }
     return emit.apply(this, arguments);
@@ -244,6 +283,8 @@ export function speedGuardStatus() {
       blockedMsTypical: q(lag.map((x) => x[1]), 0.5),
       minutesWithAHangLastHour: lag.filter((x) => x[2] > 500).length,
       cores: os.cpus()?.length || null,
+      // how the host runs this program (to see that requests are timed and the robots reach the site)
+      runs: { node: process.version, entry: path.basename(process.argv[1] || ""), listensOn: S.address ? (typeof S.address === "string" ? "a socket" : "a port") : "not found", serversFound: S.servers ?? null, requestsHeard: S.heard || null, robotsAskThrough: S.door || null },
     },
     slowestRoutes: routes.filter((r) => r.answers >= 3 && !r.streams).sort((a, b) => (b.slowest5 || 0) - (a.slowest5 || 0)).slice(0, 12),
     busiestRoutes: [...routes].sort((a, b) => b.answers - a.answers).slice(0, 8),
@@ -252,44 +293,75 @@ export function speedGuardStatus() {
   };
 }
 
-/** Asks this same server for one of its own pages, the way a visitor would (site doctor, tools robot). */
-export function askSelf(url, { method = "GET", body = null, timeoutMs = 20000, headers = {} } = {}) {
+// Where this server can be asked: its own address when it is known, else the port it was given, else the public site
+// (some hosts let the program answer only through their own web server).
+const SITE = (process.env.SITE_URL || "https://createcrypto.in").replace(/\/+$/, "");
+function doors() {
+  const out = [];
   const a = S.address;
-  const target = typeof a === "string" ? { socketPath: a } : { host: "127.0.0.1", port: a?.port || Number(process.env.PORT) || 3000 };
-  const text = body == null ? null : typeof body === "string" ? body : JSON.stringify(body);
+  if (typeof a === "string" && a) out.push({ key: "socket", target: { socketPath: a } });
+  else if (a?.port) out.push({ key: "port", target: { host: "127.0.0.1", port: a.port } });
+  else if (Number(process.env.PORT)) out.push({ key: "env port", target: { host: "127.0.0.1", port: Number(process.env.PORT) } });
+  if (process.env.NODE_ENV === "production") out.push({ key: "public site", site: true });
+  // the one that answered last time first
+  return S.door ? out.sort((x, y) => (y.key === S.door) - (x.key === S.door)) : out;
+}
+const NOT_HERE = /ECONNREFUSED|ENOENT|EACCES|EINVAL|ENOTSOCK|EPERM|ENOTFOUND|EAI_AGAIN/;
+
+function askOnce(door, url, { method, text, timeoutMs, headers }) {
   return new Promise((resolve) => {
     const t0 = Date.now();
     const done = (x) => resolve({ ms: Date.now() - t0, ...x });
-    const req = http.request(
-      { ...target, path: url, method, headers: { host: "localhost", accept: "application/json", "x-pr-doctor": "1", ...(text ? { "content-type": "application/json", "content-length": Buffer.byteLength(text) } : {}), ...headers }, timeout: timeoutMs },
-      (res) => {
-        const parts = [];
-        let n = 0;
-        res.on("data", (d) => {
-          n += d.length;
-          if (n < 6e6) parts.push(d);
-        });
-        res.on("end", async () => {
-          let buf = Buffer.concat(parts);
-          if (/gzip/.test(res.headers["content-encoding"] || "")) {
-            const { gunzipSync } = await import("node:zlib");
-            try {
-              buf = gunzipSync(buf);
-            } catch {}
-          }
-          const t = buf.toString("utf8");
-          let json = null;
+    const opts = {
+      path: url,
+      method,
+      headers: { accept: "application/json", "accept-encoding": "gzip", "x-pr-doctor": "1", ...(door.site ? {} : { host: "localhost" }), ...(text ? { "content-type": "application/json", "content-length": Buffer.byteLength(text) } : {}), ...headers },
+      timeout: timeoutMs,
+    };
+    const site = door.site ? new URL(SITE) : null;
+    const lib = site ? (site.protocol === "http:" ? http : https) : http;
+    const req = lib.request(site ? { ...opts, hostname: site.hostname, port: site.port || undefined } : { ...door.target, ...opts }, (res) => {
+      const parts = [];
+      let n = 0;
+      res.on("data", (d) => {
+        n += d.length;
+        if (n < 6e6) parts.push(d);
+      });
+      res.on("end", async () => {
+        let buf = Buffer.concat(parts);
+        if (/gzip/.test(res.headers["content-encoding"] || "")) {
+          const { gunzipSync } = await import("node:zlib");
           try {
-            json = JSON.parse(t);
+            buf = gunzipSync(buf);
           } catch {}
-          done({ status: res.statusCode, json, text: json ? "" : t.slice(0, 2000), bytes: n });
-        });
-        res.on("error", (e) => done({ status: 0, error: e.message }));
-      }
-    );
+        }
+        const t = buf.toString("utf8");
+        let json = null;
+        try {
+          json = JSON.parse(t);
+        } catch {}
+        done({ status: res.statusCode, json, text: json ? "" : t.slice(0, 2000), bytes: n });
+      });
+      res.on("error", (e) => done({ status: 0, error: e.message }));
+    });
     req.on("timeout", () => req.destroy(new Error(`no answer in ${Math.round(timeoutMs / 1000)} s`)));
-    req.on("error", (e) => done({ status: 0, error: e.message }));
+    req.on("error", (e) => done({ status: 0, error: e.message, notHere: NOT_HERE.test(`${e.code} ${e.message}`) }));
     if (text) req.write(text);
     req.end();
   });
+}
+
+/** Asks this same server for one of its own pages, the way a visitor would (site doctor, first screen, tools robot). */
+export async function askSelf(url, { method = "GET", body = null, timeoutMs = 20000, headers = {} } = {}) {
+  if (!S.address) findServer();
+  const text = body == null ? null : typeof body === "string" ? body : JSON.stringify(body);
+  let last = { status: 0, error: "the server's own address isn't known yet", ms: 0 };
+  for (const door of doors()) {
+    last = await askOnce(door, url, { method, text, timeoutMs, headers });
+    if (!last.notHere) {
+      if (last.status) S.door = door.key;
+      return last;
+    }
+  }
+  return last;
 }

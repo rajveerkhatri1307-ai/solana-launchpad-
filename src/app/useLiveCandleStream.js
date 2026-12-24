@@ -67,7 +67,7 @@ export function applyLiveTickToCandles(prevCandles, price, tf = "1m", volumeDelt
   return copy;
 }
 
-export function useLiveCandleStream({ addr, symbol, pair, isSolana, onTick }) {
+export function useLiveCandleStream({ addr, symbol, pair, isSolana, cexId = "", onTick }) {
   const onTickRef = useRef(onTick);
   onTickRef.current = onTick;
 
@@ -226,6 +226,20 @@ export function useLiveCandleStream({ addr, symbol, pair, isSolana, onTick }) {
           if (ws && ws.readyState === WebSocket.OPEN) ws.close();
         } catch {}
       };
+    } else if (cexId) {
+      // An exchange coin Binance doesn't trade: its live price on the exchange it trades on most
+      const poll = async () => {
+        if (closed || (typeof document !== "undefined" && document.hidden)) return;
+        const d = await fetch(`/api/cex-live?ids=${encodeURIComponent(cexId)}`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+        const x = d?.prices?.[cexId];
+        if (!closed && x?.p > 0 && typeof onTickRef.current === "function") onTickRef.current({ price: x.p, volDelta: 0, h24: x.c ?? undefined });
+      };
+      poll();
+      const id = setInterval(poll, 2500);
+      return () => {
+        closed = true;
+        clearInterval(id);
+      };
     } else {
       const sym = String(pair || `${symbol}USDT`).toLowerCase();
       let lastMsg = 0;
@@ -295,5 +309,5 @@ export function useLiveCandleStream({ addr, symbol, pair, isSolana, onTick }) {
         } catch {}
       };
     }
-  }, [addr, symbol, pair, isSolana]);
+  }, [addr, symbol, pair, isSolana, cexId]);
 }

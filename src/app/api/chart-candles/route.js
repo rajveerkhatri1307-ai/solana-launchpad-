@@ -27,7 +27,7 @@ export async function GET(request) {
     if (!c) return NextResponse.json({ candles: [], source: "none" });
     const r = await serveCandles({ mint: "", pair: "", symbol: c.baseToken.symbol, tf, cg, price: Number(c.priceUsd) || 0 });
     noteAnswer(Date.now() - t0, r.hit);
-    return NextResponse.json({ candles: r.candles, source: r.source, ...(r.stale ? { stale: true } : {}) });
+    return NextResponse.json({ candles: r.candles, source: r.source, ...(r.via ? { via: r.via } : {}), ...(r.stale ? { stale: true } : {}) });
   }
   if (!mint) return NextResponse.json({ candles: [], source: "none" });
   noteView(mint, pair, tf, born, net);

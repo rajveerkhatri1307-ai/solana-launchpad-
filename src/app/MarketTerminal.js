@@ -5,6 +5,7 @@ import { RefreshCw, Search, LayoutGrid, List, Star, Flame, Crown, Zap, Sparkles,
 import { isGenuine, fakeReason } from "./coinQuality";
 import { fromDexPair, rankSearch } from "./searchMappers";
 import { useLiveExchangeStream } from "./useLiveExchangeStream";
+import { useCexLive } from "./useCexLive";
 import { useEverySecondPrices, computeLiveGrowthRates } from "./useEverySecondPrices";
 import { markRows } from "./speedWatch";
 import { putQuotes, withLiveQuote, useLiveQuotesVersion, keptPrice } from "./liveQuotes";
@@ -17,6 +18,18 @@ import { usePriceVerifier } from "./priceVerifier";
 import { binanceJson } from "./binance";
 import { useSafeCoins } from "./coinSafety";
 import { coinChain, chainName } from "./chains";
+
+// An exchange coin outside the 250 biggest that also trades in a DEX pool: which DEX row carries it
+const TWINS = new Map(); // coin id -> { addr, liq }
+// The same row object while nothing changed (rows are memoized by object)
+const WITH_CEX = new WeakMap();
+function withCex(c, cex) {
+  const hit = WITH_CEX.get(c);
+  if (hit && hit.cex === cex) return hit;
+  const out = { ...c, cex };
+  WITH_CEX.set(c, out);
+  return out;
+}
 
 const FILTERS = [
   { id: "trending", label: "Trending", icon: Flame },
@@ -59,6 +72,7 @@ export default function MarketTerminal({
   onChart,
   watchlist = [],
   onToggleWatch,
+  onMoreCoins,
   discovery = null,
 }) {
   const [filter, setFilter] = useState("trending");
@@ -103,7 +117,54 @@ export default function MarketTerminal({
   const handleTicks = useCallback((updates) => {
     setLiveMap((prev) => ({ ...prev, ...updates }));
   }, []);
-  useLiveExchangeStream(handleTicks);
+  const bnUp = useLiveExchangeStream(handleTicks);
+  // exchange coins Binance doesn't trade, by coin id (kept in the same map under "id:<coin>")
+  const handleCexLive = useCallback((updates) => {
+    setLiveMap((prev) => {
+      const next = { ...prev };
+      for (const [id, t] of Object.entries(updates)) next[`id:${id}`] = t;
+      return next;
+    });
+  }, []);
+
+  // Big Market Cap: one exchange's coins or all of them (saved in this browser), 250 at a time as the list is scrolled
+  const [exSel, setExSel] = useState("all");
+  const [exchanges, setExchanges] = useState([]);
+  useEffect(() => {
+    try {
+      const v = localStorage.getItem("pr_exchange_v1");
+      if (v) setExSel(v);
+    } catch {}
+  }, []);
+  const pickExchange = (v) => {
+    setExSel(v);
+    try {
+      localStorage.setItem("pr_exchange_v1", v);
+    } catch {}
+  };
+  const cexPages = useRef({}); // exchange ("" = all) -> { from, more, busy, low: the smallest market cap loaded }
+  const loadCex = useCallback(
+    (ex) => {
+      const st = (cexPages.current[ex] ||= { from: ex ? 0 : 250, more: true, busy: false, low: Infinity, failed: 0 });
+      if (st.busy || !st.more || Date.now() < st.failed) return;
+      st.busy = true;
+      fetch(`/api/cex-coins?from=${st.from}&n=250${ex ? `&ex=${encodeURIComponent(ex)}` : ""}`, { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (!Array.isArray(d?.coins)) throw new Error("no answer");
+          if (d.exchanges?.length) setExchanges(d.exchanges);
+          st.from += 250;
+          st.more = Boolean(d.more);
+          if (d.coins.length) {
+            st.low = Number(d.coins[d.coins.length - 1].marketCap) || 0;
+            onMoreCoins?.(d.coins);
+          }
+        })
+        .catch(() => (st.failed = Date.now() + 8000))
+        .finally(() => (st.busy = false));
+    },
+    [onMoreCoins]
+  );
 
   const earliest = (a, b) => {
     const t = (v) => (typeof v === "number" ? v : Date.parse(v || "") || 0);
@@ -200,9 +261,8 @@ export default function MarketTerminal({
     const map = new Map();
     const upsert = (c) => {
       const addr = c?.baseToken?.address || "";
-      const sym = (c?.baseToken?.symbol || "").toUpperCase();
       if (!addr) return;
-      const key = addr.length >= 32 ? addr : `GLOBAL_${sym || addr}`;
+      const key = addr.length >= 32 ? addr : `GLOBAL_${addr}`;
       const existing = map.get(key);
       if (!existing) {
         map.set(key, c);
@@ -224,17 +284,38 @@ export default function MarketTerminal({
     allCoins.forEach(upsert);
     // A Solana token that is an exchange coin's own Solana version (USDC, JUP, RENDER… from
     // Jupiter or a pool) is listed once, as the exchange coin: same ticker and the same price
-    const globalPrice = new Map();
-    for (const [k, c] of map) if (k.startsWith("GLOBAL_")) globalPrice.set(k.slice(7), Number(c.priceUsd || 0));
-    const out = [];
+    // (one of the 250 biggest), or as the DEX coin it is (smaller ones: it trades right here, live from its own pool),
+    // then with its exchange figures: where it is listed, supply, all-time high.
+    const globals = new Map(); // ticker -> exchange coins
     for (const [k, c] of map) {
-      if (!k.startsWith("GLOBAL_") && !c.isLocalPool && !c.isRoyalVerified) {
-        const gp = globalPrice.get(String(c.baseToken?.symbol || "").toUpperCase());
+      if (!k.startsWith("GLOBAL_")) continue;
+      const s = String(c.baseToken?.symbol || "").toUpperCase();
+      if (globals.has(s)) globals.get(s).push(c);
+      else globals.set(s, [c]);
+    }
+    const out = [];
+    const twins = new Set(); // exchange rows whose coin is listed as its DEX row
+    for (const [k, c] of map) {
+      if (k.startsWith("GLOBAL_")) continue;
+      if (!c.isLocalPool && !c.isRoyalVerified) {
         const p = Number(c.priceUsd || 0);
-        if (gp > 0 && p > 0 && Math.abs(p / gp - 1) < 0.03) continue;
+        const g = p > 0 && globals.get(String(c.baseToken?.symbol || "").toUpperCase())?.find((x) => Number(x.priceUsd) > 0 && Math.abs(p / Number(x.priceUsd) - 1) < 0.03);
+        if (g && !g.cexMore) continue;
+        if (g && Number(c.liquidity?.usd || 0) >= 20000 && isGenuine(c)) {
+          // the deepest of a coin's DEX rows (several chains) carries it; the others stay as they are
+          const prev = TWINS.get(g.baseToken.address);
+          const mine = Number(c.liquidity?.usd || 0);
+          if (!prev || prev.addr === k || mine > prev.liq * 1.2 || !map.has(prev.addr)) TWINS.set(g.baseToken.address, { addr: k, liq: mine });
+          if (TWINS.get(g.baseToken.address).addr === k) {
+            twins.add(g.baseToken.address);
+            out.push(withCex(c, g.cex));
+            continue;
+          }
+        }
       }
       out.push(c);
     }
+    for (const [k, c] of map) if (k.startsWith("GLOBAL_") && !twins.has(c.baseToken.address)) out.push(c);
     return out;
   }, [safeLocalPools, allCoins]);
 
@@ -317,9 +398,11 @@ export default function MarketTerminal({
     const active = [];
     const inactive = [];
     const oneChain = chainOn !== "all" && filter !== "mcap";
+    const oneEx = filter === "mcap" && exSel !== "all";
     for (let i = 0; i < baseCoins.length; i++) {
       const c = baseCoins[i];
       if (oneChain && coinChain(c) !== chainOn) continue;
+      if (oneEx && !c.cex?.on?.includes(exSel)) continue;
       const priced = Number(c.priceUsd || 0) > 0;
       if (c.isRoyalVerified || c.isLocalPool || (priced && isGenuine(c))) {
         active.push(c);
@@ -347,7 +430,7 @@ export default function MarketTerminal({
     }
 
     return [...active, ...inactive];
-  }, [baseCoins, remoteHits, filter, query, watchlist, getTrueMcap, chainOn]);
+  }, [baseCoins, remoteHits, filter, query, watchlist, getTrueMcap, chainOn, exSel]);
 
   // Every tab's first rows get their real 24h lines in the background, so switching tabs
   // shows each mini chart at once (one request per 120 coins to the server's line cache)
@@ -393,12 +476,27 @@ export default function MarketTerminal({
     return () => io.disconnect();
   }, [hasMoreRows, shownRows]);
 
+  // Big Market Cap: the next 250 exchange coins before the visitor reaches the end of the ones loaded
+  const lastCap = pageSlice.length ? Number(pageSlice[pageSlice.length - 1].marketCap || 0) : 0;
+  useEffect(() => {
+    if (filter !== "mcap" || query.trim() || loading) return undefined;
+    const ex = exSel === "all" ? "" : exSel;
+    const check = () => {
+      const st = cexPages.current[ex];
+      if (!st || (st.more && (ex ? filtered.length - shownRows < 150 : lastCap <= st.low * 1.6))) loadCex(ex);
+    };
+    check();
+    const id = setInterval(check, 2500); // a piece that couldn't load is asked for again
+    return () => clearInterval(id);
+  }, [filter, exSel, shownRows, filtered.length, lastCap, query, loading, loadCex]);
+
   useEffect(() => {
     if (pageSlice.length) markRows(); // for the speed guard: how soon the first real rows were there
   }, [pageSlice.length]);
 
   // Every-second prices; coins on their bonding curve also move live with each trade on-chain (curveStream.js)
   useEverySecondPrices(pageSlice, handleSecondTicks);
+  useCexLive(pageSlice, handleCexLive, !bnUp);
 
   const visible = useMemo(() => {
     const updated = pageSlice.map((c) => {
@@ -447,7 +545,9 @@ export default function MarketTerminal({
         return merged;
       }
 
-      const tick = liveMap[sym];
+      // its own exchange's price by coin id, else Binance's stream by ticker (only for coins Binance trades)
+      const own = addr.length < 32 ? liveMap[`id:${addr}`] : null;
+      const tick = own || (c.cex?.live && c.cex.live !== "binance" ? null : liveMap[sym]);
       // Binance ticks only for the same coin: a ticker shared by two coins shows a price far
       // from this coin's own (CoinGecko) price, and is ignored
       const ref = Number(c.priceUsd || 0);
@@ -462,12 +562,13 @@ export default function MarketTerminal({
           // the list price / (1 + 1h change)); no 1h figure from the source stays unknown
           priceChange: {
             ...c.priceChange,
-            h24: Number(tick.pct24.toFixed(2)),
+            h24: tick.pct24 == null ? c.priceChange?.h24 ?? null : Number(Number(tick.pct24).toFixed(2)),
             h1: c.priceChange?.h1 != null && Number(c.priceChange.h1) > -100
               ? Number(((tick.price / (ref / (1 + Number(c.priceChange.h1) / 100)) - 1) * 100).toFixed(2))
               : c.priceChange?.h1 ?? null,
           },
-          // volume stays CoinGecko's all-exchange figure; Binance's stream only counts its own pair
+          // the same coins at the live price; volume stays CoinGecko's all-exchange figure (a stream counts one pair)
+          marketCap: Number(c.marketCap) > 0 ? Number(c.marketCap) * (tick.price / ref) : c.marketCap,
         };
         MERGED_ROWS.set(addr, { src: c, sig, out: merged });
         return merged;
@@ -576,6 +677,25 @@ export default function MarketTerminal({
               {chainsHere.map((ch) => (
                 <option key={ch} value={ch}>
                   {chainName(ch)}
+                </option>
+              ))}
+            </select>
+          )}
+          {filter === "mcap" && exchanges.length > 1 && (
+            <select
+              value={exSel}
+              onChange={(e) => {
+                pickExchange(e.target.value);
+                setPage(1);
+              }}
+              title="Show the coins of one exchange"
+              aria-label="Exchange"
+              className="shrink-0 bg-[#040a07] border border-emerald-900/60 rounded-lg px-2 py-1 sm:py-1.5 text-[10px] sm:text-xs font-black text-emerald-200/90 outline-none focus:border-emerald-400"
+            >
+              <option value="all">All exchanges</option>
+              {exchanges.map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.name}
                 </option>
               ))}
             </select>

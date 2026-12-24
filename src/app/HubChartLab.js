@@ -354,7 +354,8 @@ export default function HubChartLab({ coins = [], onChart }) {
     },
     [effectiveTf, resolvedPool]
   );
-  useLiveCandleStream({ addr: coin && !otherChain ? addr : "", symbol: sym, pair: binanceLive ? `${BINANCE_SOLANA_MINTS[addr] || sym}USDT` : activePool, isSolana: !binanceLive && isSolana, onTick });
+  const exLive = useBinanceSource && !isSolana && (String(source).startsWith("ex:") || source === "coingecko") ? coin?.cgId || addr : "";
+  useLiveCandleStream({ addr: coin && !otherChain ? addr : "", symbol: sym, pair: binanceLive ? `${BINANCE_SOLANA_MINTS[addr] || sym}USDT` : activePool, isSolana: !binanceLive && isSolana, cexId: exLive, onTick });
 
   const full = useMemo(() => cleanCandles(candles), [candles]);
 

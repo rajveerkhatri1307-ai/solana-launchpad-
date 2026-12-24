@@ -2,6 +2,7 @@
 // /api/chart-candles (?cg=). Kept in memory for 60 s and served at once (refreshed in the background).
 import { warmCoinAges } from "./coinAges";
 import { noteLogos } from "./logoBot";
+import { cexTop, cexRow } from "./cexCoins";
 
 const S = (globalThis.__prBigCoins ||= { coins: [], ts: 0, byId: new Map(), refreshing: null });
 
@@ -43,9 +44,12 @@ async function refresh() {
 // The list as it is now; asks CoinGecko again in the background when it is over a minute old.
 // `wait`: with nothing in memory yet, wait for the first answer.
 export async function bigCoins(wait = false) {
+  // the exchange coins robot keeps this same list, with live exchange prices: its copy while it is fresh
+  const top = cexTop();
+  if (top.coins.length >= 100 && Date.now() - top.ts < 15 * 60000) return top;
   if (Date.now() - S.ts > 60000 && !S.refreshing) S.refreshing = refresh().catch(() => {}).finally(() => (S.refreshing = null));
   if (wait && S.coins.length === 0 && S.refreshing) await S.refreshing;
   return { coins: S.coins, ts: S.ts };
 }
 
-export const bigCoin = (id) => S.byId.get(String(id || "").toLowerCase()) || null;
+export const bigCoin = (id) => cexRow(id) || S.byId.get(String(id || "").toLowerCase()) || null;

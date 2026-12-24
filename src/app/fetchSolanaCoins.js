@@ -28,6 +28,44 @@ function siteCoinRows(d) {
     }));
 }
 
+// The same 250 coins read by the visitor's browser: CoinGecko's figures, with Binance's live price for a coin whose
+// ticker and price both agree (Binance's LIT is Litentry, CoinGecko's top LIT is Lighter)
+async function browserBigCoins() {
+  const url = "https://" + ["api", "coingecko", "com"].join(".") + "/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&page=1&sparkline=true&price_change_percentage=1h,24h";
+  const [cg, bn] = await Promise.all([
+    fetch(url).then((r) => (r.ok ? r.json() : [])).catch(() => []),
+    binanceJson("/api/v3/ticker/24hr?type=MINI").catch(() => null),
+  ]);
+  const pairs = new Map((Array.isArray(bn) ? bn : []).map((t) => [t.symbol, t]));
+  const n = (v) => (v == null || !Number.isFinite(Number(v)) ? null : Number(v));
+  const r2 = (v) => (v == null ? null : Number(v.toFixed(2)));
+  return (Array.isArray(cg) ? cg : [])
+    .filter((c) => c?.id && c.id.length < 32 && Number(c.current_price) > 0)
+    .map((c) => {
+      const sym = String(c.symbol || "").toUpperCase();
+      const ref = Number(c.current_price);
+      const t = pairs.get(`${sym}USDT`);
+      const last = Number(t?.lastPrice || 0);
+      const open = Number(t?.openPrice || 0);
+      const live = last > 0 && open > 0 && Math.abs(last / ref - 1) <= 0.1 && Number(t.quoteVolume || 0) >= 5000;
+      const price = live ? last : ref;
+      const mcap = n(c.market_cap);
+      return {
+        cgId: c.id,
+        pairAddress: `${sym}USDT`,
+        baseToken: { address: c.id, name: String(c.name || sym).slice(0, 28), symbol: sym.slice(0, 12) },
+        info: { imageUrl: c.image || "" },
+        priceUsd: price,
+        sparkline: Array.isArray(c.sparkline_in_7d?.price) ? c.sparkline_in_7d.price.slice(-25) : null,
+        priceChange: { m5: null, h1: r2(n(c.price_change_percentage_1h_in_currency)), h6: null, h24: r2(live ? (last / open - 1) * 100 : n(c.price_change_percentage_24h_in_currency)) },
+        volume: { h24: Number(c.total_volume || 0) },
+        liquidity: { usd: null }, // an exchange coin has no single pool
+        marketCap: mcap > 0 ? mcap * (price / ref) : 0,
+        cex: { supply: n(c.circulating_supply), athPct: n(c.ath_change_percentage) },
+      };
+    });
+}
+
 export async function fetchSolanaCoins(onBackgroundReady, onEarly) {
   if (CACHED_FULL_LIST && Date.now() - LAST_FETCH_TS < 15000 && CACHED_FULL_LIST.length >= 50000) {
     return CACHED_FULL_LIST;
@@ -35,14 +73,8 @@ export async function fetchSolanaCoins(onBackgroundReady, onEarly) {
 
   const merged = new Map();
 
-  const cgUrl =
-    "https://" +
-    ["api", "coingecko", "com"].join(".") +
-    "/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&page=1&sparkline=true&price_change_percentage=1h,24h";
-
-  // Fetch Exact Pump.fun Live Feed + PumpSwap/DEX Gainers + CoinGecko + Binance + Unlimited Registry
-  const [pumpExactRes, pumpLiveRes, cgRes, bnRes, srvRes, siteRes] = await Promise.allSettled([
-    // The two Solana lists are shown as soon as each arrives (onEarly), before the big-coin sources
+  const [pumpExactRes, pumpLiveRes, bigRes, siteRes] = await Promise.allSettled([
+    // Each list is shown as soon as it arrives (onEarly)
     fetch("/api/pumpfun-exact", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : { coins: [] }))
       .then((d) => (Array.isArray(d?.coins) ? d.coins : []))
@@ -53,13 +85,14 @@ export async function fetchSolanaCoins(onBackgroundReady, onEarly) {
       .then((d) => (Array.isArray(d?.coins) ? d.coins : []))
       .then((list) => { try { if (list.length && onEarly) onEarly(list); } catch {} return list; })
       .catch(() => []),
-    fetch(cgUrl).then((r) => (r.ok ? r.json() : [])).catch(() => []),
-    binanceJson("/api/v3/ticker/24hr").then((d) => (Array.isArray(d) ? d : [])),
-    // The site's own list carries CoinGecko's big coins too, for browsers where CoinGecko refuses
+    // The 250 biggest coins: the server keeps them ready with the exchanges' live prices, where each one trades and its
+    // launch date (api/cexCoins.js). Only when it has none does this browser read CoinGecko and Binance itself.
     fetch("/api/big-coins", { cache: "no-store", signal: AbortSignal.timeout(6000) })
       .then((r) => (r.ok ? r.json() : []))
       .then((d) => (Array.isArray(d?.coins) ? d.coins : []))
-      .catch(() => []),
+      .catch(() => [])
+      .then((list) => (list.length >= 50 ? list : browserBigCoins().catch(() => list)))
+      .then((list) => { try { if (list.length && onEarly) onEarly(list); } catch {} return list; }),
     // Coins launched on this site (Meteora bonding curve, read on-chain by /api/curve)
     fetch("/api/curve?all=1", { cache: "no-store", signal: AbortSignal.timeout(8000) })
       .then((r) => (r.ok ? r.json() : {}))
@@ -96,96 +129,12 @@ export async function fetchSolanaCoins(onBackgroundReady, onEarly) {
     }
   }
 
-  // 3. Global Top 250 Coins With Official Logos (CoinGecko)
-  const cgBySym = new Map();
-  if (cgRes.status === "fulfilled" && Array.isArray(cgRes.value)) {
-    cgRes.value.forEach((c) => {
-      const sym = (c.symbol || "").toUpperCase();
-      // Several coins share a ticker: keep the biggest (CoinGecko's list is sorted by market cap)
-      if (!sym || cgBySym.has(sym)) return;
-      const spark = Array.isArray(c.sparkline_in_7d?.price) ? c.sparkline_in_7d.price.slice(-25) : null;
-      cgBySym.set(sym, {
-        image: c.image || "",
-        mcap: Number(c.market_cap || 0),
-        name: c.name || sym,
-        spark,
-        h1: Number(c.price_change_percentage_1h_in_currency || 0),
-      });
-      const key = `GLOBAL_${sym}`;
-      if (!merged.has(key)) {
-        merged.set(key, {
-          pairAddress: `${sym}USDT`,
-          baseToken: { address: c.id || sym, name: (c.name || sym).slice(0, 28), symbol: sym.slice(0, 12) },
-          info: { imageUrl: c.image || "" },
-          priceUsd: Number(c.current_price || 0),
-          sparkline: spark,
-          priceChange: {
-            m5: null,
-            h1: Number(Number(c.price_change_percentage_1h_in_currency || 0).toFixed(2)),
-            h6: null,
-            h24: Number(Number(c.price_change_percentage_24h_in_currency || 0).toFixed(2)),
-          },
-          volume: { h24: Number(c.total_volume || 0) },
-          liquidity: { usd: null },
-          marketCap: Number(c.market_cap || 0),
-          // CoinGecko's own figures for exchange coins (they have no single pool, so no pool liquidity or trade count)
-          cex: { supply: Number.isFinite(Number(c.circulating_supply)) && c.circulating_supply != null ? Number(c.circulating_supply) : null, athPct: Number.isFinite(Number(c.ath_change_percentage)) && c.ath_change_percentage != null ? Number(c.ath_change_percentage) : null },
-        });
-      }
-    });
-  }
-
-  // 3b. CoinGecko refused this browser: use the big coins the server already fetched
-  if (cgBySym.size === 0 && srvRes.status === "fulfilled") {
-    for (const c of srvRes.value) {
-      const addr = c?.baseToken?.address || "";
-      const sym = String(c?.baseToken?.symbol || "").toUpperCase();
-      if (!addr || addr.length >= 32 || !sym || cgBySym.has(sym)) continue;
-      cgBySym.set(sym, { image: c.info?.imageUrl || "", mcap: Number(c.marketCap || 0), name: c.baseToken?.name || sym, spark: c.sparkline || null, h1: c.priceChange?.h1 ?? null });
-      const key = `GLOBAL_${sym}`;
-      if (!merged.has(key)) merged.set(key, c);
+  // 3. The biggest exchange coins, by CoinGecko id (several coins share a ticker)
+  if (bigRes.status === "fulfilled") {
+    for (const c of bigRes.value) {
+      const id = c?.baseToken?.address || "";
+      if (id && id.length < 32 && !merged.has(`GLOBAL_${id}`)) merged.set(`GLOBAL_${id}`, c);
     }
-  }
-
-  // 4. Live Spot Markets (Binance): live price, 24h change and volume for the big coins above.
-  // A Binance pair with no CoinGecko coin behind it (no name, logo or market cap) is not added.
-  if (bnRes.status === "fulfilled" && Array.isArray(bnRes.value)) {
-    bnRes.value.forEach((t) => {
-      if (!t.symbol?.endsWith("USDT")) return;
-      const sym = t.symbol.slice(0, -4);
-      if (/(UP|DOWN|3L|3S|5L|5S)$/.test(sym)) return;
-      const price = Number(t.lastPrice || 0);
-      const pct24 = Number(t.priceChangePercent || 0);
-      const vol = Number(t.quoteVolume || 0);
-      if (!price || vol < 5000) return;
-
-      const extra = cgBySym.get(sym);
-      const key = `GLOBAL_${sym}`;
-      const prev = merged.get(key);
-      if (!extra || !prev) return;
-      // Same ticker, different coin? (Binance's LIT is Litentry, CoinGecko's top LIT is Lighter.)
-      // Only use Binance when its price agrees with CoinGecko's price for this coin.
-      const cgPrice = Number(prev.priceUsd || 0);
-      if (!(cgPrice > 0) || Math.abs(price / cgPrice - 1) > 0.1) return;
-      merged.set(key, {
-        ...prev,
-        pairAddress: t.symbol,
-        baseToken: { address: prev?.baseToken?.address || sym, name: extra?.name || sym, symbol: sym },
-        info: { imageUrl: extra?.image || prev?.info?.imageUrl || "" },
-        priceUsd: price,
-        sparkline: extra?.spark || prev?.sparkline || null,
-        priceChange: {
-          m5: null,
-          h1: extra?.h1 ?? null, // only CoinGecko's real 1h change; never derived from 24h
-          h6: null,
-          h24: Number(pct24.toFixed(2)),
-        },
-        // CoinGecko's volume covers every exchange; Binance's only its own pair
-        volume: Number(prev?.volume?.h24) > 0 ? prev.volume : { h24: Math.round(vol) },
-        liquidity: { usd: null },
-        marketCap: extra?.mcap || 0, // unknown without CoinGecko; shown as "—"
-      });
-    });
   }
 
   // (The 100k-token name registry is no longer downloaded here: it was 5 MB with no prices, and
