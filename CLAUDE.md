@@ -571,19 +571,27 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   `createcrypto-call:v1:<mint>|<note>` plus a 0-lamport self-transfer carrying the read-only key `CALLS_REF` (no payment). `/api/calls` + `api/callsStore.js`
   read them from that key's on-chain history, count one call per wallet per 2 h, record the price at call (Jupiter live price, else the GeckoTerminal 1-minute
   candle close) and return the latest 300 calls (each with the caller's 30-day rank/win rate, market cap then and now), leaderboards for 24 h / 7 d / 30 d
-  (`leadersBy`, judged after 15 min, median move), `hot` (coins called by the most wallets in 24 h) and `stats`. Live calls is a social feed (`CallFeed.js`, like pump.fun's): wallet calls and the server's signal calls (`/api/signal-log?feed=1`: `signalFeed`, the newest
-  120 with Jupiter names/logos/market caps, cached 20 s) in one timeline; a wallet call shows the caller's real Position (balance read on-chain × price,
-  `/api/calls?pos=wallet:mint,…`, `positionsOf`, cached 60 s) and Profit since the call (`balAt`, the balance read when the server saw the call within
-  15 min, × the price move; else the % move); signal posts show the price at call and the move since; new posts slide in one by one at the top
-  (a "N new callouts" pill when scrolled down); `CommunityTicker` (marquee of callers' medians and the best calls today) and `FeedSidebar`
-  (What's happening = biggest real 24h gainers passing `isGenuine`, Who to follow = top callers). Tabs: Live calls, Signals (`HubCallouts.js`:
+  (`leadersBy`, judged after 15 min, median move), `hot` (coins called by the most wallets in 24 h) and `stats`. People's own calls
+  (`CallFeed.js`: Following, My calls) show the caller's real Position (balance read on-chain × price, `/api/calls?pos=wallet:mint,…`, `positionsOf`, cached 60 s)
+  and Profit since the call (`balAt`, the balance read when the server saw the call within 15 min, × the price move; else the % move).
+  Tabs: World feed, 2x to 1000x club, Most called, Who calls best (each source's record, then the people's podium + table), Signals (`HubCallouts.js`:
   automatic callouts; `CATS` gives each category its own score from the live figures (Momentum, Buyers, New <24h, Volume surge, Big buyers = volume/trades,
   Bounces = up after an 8-60% drop (never a rug or dust), Steady uptrend, Deep liquidity), each tab ranked by its own score, "All" = the top of every category
   in turn, one coin per ticker, up to 1,000, grows as the visitor scrolls. Browsers report the coins being called to `/api/signal-log` (`api/signalLog.js`): the
   server records each coin's first call time and prices it itself from Jupiter (re-callable after 24 h, kept 48 h, temp file) and GET returns the 24 h track record
-  (judged after 15 min: share up, median, best, per category)), Top callers
-  (podium + table), Hot coins, Following, My calls; a caller's record opens in a sheet. Follows live in `pr_follow_v1`; alerts are browser notifications while the
-  site is open. Opening a call runs `offerRef(caller)` (referral.js: sets the referrer only when none is stored).
+  (judged after 15 min: share up, median, best, per category)), Following, My calls; a caller's record opens in a sheet. Follows live in `pr_follow_v1`; alerts are
+  browser notifications while the site is open (followed callers, a coin reaching 10x, a coin called by 3+ sources). Opening a person's call runs `offerRef(caller)`
+  (referral.js: sets the referrer only when none is stored).
+- World callout robot (`api/worldCalls.js`, started in `instrumentation.js`, every 10 s; state `globalThis.__prWorld`, file `createcrypto-world-calls-v1.json`; 7 days,
+  20,000 calls): hears coins called anywhere (`worldInbox.js` `heard(src, chain, addr, facts, tier)`), checks and follows them. Sources (`worldSources.js`: names and
+  `why()`, one plain sentence from the source's own facts): `run` (2x to 10,000x since launch or in 24 h, from checked references only; a higher multiple calls again),
+  `surge`, `list` (a pair an exchange never showed before: `hearNewPairs` in `cexCoins.js`, only after 12 h of following that exchange, never when 12+ appear at once),
+  `ex`, `ath`, `cg` (CoinGecko searches), `gt`, `cto` and `boost` (from the all-chains robot; boosts are labelled paid), `jup`, `live` (pump.fun streams with 5+
+  watching), `sig` and `wallet`. A coin becomes a callout only when it passed the scam check, is genuine, holds $1,000+ and can be priced right then; one call per source and
+  coin a day. A call's highest price counts only when two readings in a row reached it. A coin that lost its market or later failed the scam check leaves the feed but counts as a
+  total loss in its source's record (judged after 1 h). `/api/world-calls` (gzip): the feed (`src`, `chain`, `min`, `sort`, `from`, `n`), `?sums=1` (counts, records, club,
+  most called, last hour, DexScreener's themes), `?status=1`. Page: `WorldFeed.js` (posts; the small line is the coin's real 24 h with the call marked on it) and
+  `WorldBoards.js` (radar, club, most called, source records, ticker, side column).
 - `FirstBuyersKit.js` ("Get your first 10 buyers", creator's coin page before graduation): buyer count = top holders from `/api/analyzer` that are
   on-curve wallets other than the creator; steps saved in `pr_first10_v1:<mint>`.
 - Add money with UPI: `onmeta.js` + `BuyWithUpi.js` (one window, mounted in `WalletContextProvider.js`; `openUpi({ amountInr })` opens it). Onmeta's v1

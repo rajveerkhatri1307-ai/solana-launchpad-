@@ -566,7 +566,7 @@ function Venues({ venues, main, rate, sym }) {
                   {v.inr > 0 && v.price > 0 && <span className="block text-[10px] text-emerald-200/45">{px(v.price)}</span>}
                 </td>
                 <td className={pctCls(v.pct)}>{v.pct == null ? "—" : fmtPct(v.pct)}</td>
-                <td className="text-emerald-100/70">{big(v.vol)}</td>
+                <td className="text-emerald-100/70" title={!v.vol && v.ex === "coindcx" ? "CoinDCX trades this coin on another exchange's order book, so it has no volume of its own to show" : undefined}>{big(v.vol)}</td>
                 <td className={v.gap == null || Math.abs(v.gap) < 0.05 ? "text-emerald-200/45" : v.gap > 0 ? "text-amber-300" : "text-sky-300"}>{v.gap == null ? "—" : `${v.gap >= 0 ? "+" : ""}${v.gap.toFixed(2)}%`}</td>
               </tr>
             ))}

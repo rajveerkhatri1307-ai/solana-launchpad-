@@ -225,6 +225,9 @@ function counted() {
   return out;
 }
 
+/** Calls that count (one per wallet every 2 hours), oldest first: also shown in the world feed (worldCalls.js) */
+export const countedCalls = () => (load(), counted());
+
 const median = (a) => {
   const s = [...a].sort((x, y) => x - y);
   const n = s.length;

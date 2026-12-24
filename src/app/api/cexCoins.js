@@ -15,6 +15,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { EXCHANGES, EX_IDS } from "./exchanges";
+import { heard } from "./worldInbox";
 import { registerRobot, beat, easeLevel, onMemoryShort } from "./robots";
 import { noteLogos } from "./logoBot";
 import { warmCoinAges, ageOf } from "./coinAges";
@@ -176,7 +177,7 @@ async function readExchange(ex) {
   st.inr = inr || null;
   const best = new Map(); // coin id -> its busiest pair here
   const ids = new Map();
-  const rupee = new Map();
+  const rupee = new Map(); // coin id -> its rupee price here and what that market traded, in dollars
   let unknown = 0;
   for (const r of list) {
     if (LEVERAGED.test(r.sym) && r.sym.length > 4) continue;
@@ -190,7 +191,7 @@ async function readExchange(ex) {
     }
     const [c, mult] = w;
     ids.set(r.pair, c.id);
-    if (r.quote === "INR" && r.price > 0) rupee.set(c.id, r.price / mult);
+    if (r.quote === "INR" && r.price > 0) rupee.set(c.id, { price: r.price / mult, vol: inr > 0 ? r.vol / inr : 0 });
     const cur = best.get(c.id);
     const score = (r.quote === "USDT" ? 3 : isUsd ? 2 : 0) + (r.vol > 0 ? Math.min(1, r.vol / 1e12) : 0);
     if (!cur || score > cur.score) best.set(c.id, { pair: r.pair, vol: isUsd ? r.vol : inr > 0 ? r.vol / inr : 0, mult, price: isUsd && usd > 0 ? usd / mult : 0, pct: isUsd ? r.pct : null, at: now, score });
@@ -199,13 +200,39 @@ async function readExchange(ex) {
   for (const [id, p] of S.pairs) if (p[ex] && !best.has(id)) delete p[ex];
   for (const [id, b] of best) {
     const p = S.pairs.get(id) || {};
-    p[ex] = { pair: b.pair, vol: b.vol, mult: b.mult, price: b.price, pct: b.pct, at: b.at, inr: rupee.get(id) || undefined };
+    const own = rupee.get(id);
+    // both of its markets count: the dollar one and the rupee one
+    p[ex] = { pair: b.pair, vol: b.vol + (own && b.price > 0 ? own.vol : 0), mult: b.mult, price: b.price, pct: b.pct, at: b.at, inr: own?.price || undefined };
     S.pairs.set(id, p);
   }
+  hearNewPairs(ex, list, ids, now);
   Object.assign(st, { ok: now, err: null, pairs: list.length, coins: best.size, unknown, ids });
   // the same list serves live prices for the next seconds
   if (!EXCHANGES[ex].listOnly) S.live[ex] = { ...(S.live[ex] || {}), at: now, map: new Map(list.map((r) => [r.pair, r])) };
   return true;
+}
+
+// Listings: a pair an exchange has never shown before (its list followed for at least 12 hours) is a coin that
+// exchange has just started trading: told to the world callout robot. The pairs seen are kept in a file, so a
+// deploy never makes an old pair look new; more than 12 "new" ones at once is a list that came back changed.
+const PAIRS_FILE = path.join(os.tmpdir(), "createcrypto-exchange-pairs-v1.json");
+function hearNewPairs(ex, list, ids, now) {
+  if (!S.seenPairs) {
+    S.seenPairs = {};
+    try {
+      const j = JSON.parse(fs.readFileSync(PAIRS_FILE, "utf8"));
+      for (const [k, v] of Object.entries(j || {})) if (Array.isArray(v?.p)) S.seenPairs[k] = { since: v.since, p: new Set(v.p) };
+    } catch {}
+  }
+  const first = !S.seenPairs[ex];
+  const seen = (S.seenPairs[ex] ||= { since: now, p: new Set() });
+  const fresh = list.filter((r) => (USD.has(r.quote) || r.quote === "INR") && !seen.p.has(r.pair));
+  if (!fresh.length) return;
+  if (!first && now - seen.since > 12 * 3600000 && fresh.length <= 12) for (const r of fresh) if (ids.get(r.pair)) heard("list", "", ids.get(r.pair), { on: ex, t: now });
+  for (const r of fresh) seen.p.add(r.pair);
+  clearTimeout(S.pairsT);
+  S.pairsT = setTimeout(() => fs.promises.writeFile(PAIRS_FILE, JSON.stringify(Object.fromEntries(Object.entries(S.seenPairs).map(([k, v]) => [k, { since: v.since, p: [...v.p] }])))).catch(() => {}), 20000);
+  S.pairsT.unref?.();
 }
 
 // The pair a coin is priced and charted from: Binance when it trades there (visitors' browsers follow it live),

@@ -22,6 +22,7 @@ import { gateByAge, finishedCurves, peekCurve } from "./curveState";
 import { withCheckedChanges, recentQuote } from "./priceBot";
 import { queueChainCoins, chainVerdict, chainChecked } from "./chainSafety";
 import { noteLogos } from "./logoBot";
+import { heard } from "./worldInbox";
 
 const DS = "https://api.dexscreener.com";
 const GT = "https://api.geckoterminal.com/api/v2";
@@ -255,10 +256,18 @@ async function sweepGt() {
     S.gtIdx++;
     S.gtTries = 0;
     const toks = new Map((j?.included || []).filter((x) => x.type === "token").map((x) => [x.id, x.attributes || {}]));
-    for (const pool of j?.data || []) {
+    // the world callout robot hears each trending list as it is read: a coin's best place in it
+    const trend = /trending_pools/.test(url) ? { d: url.match(/duration=(\w+)/)?.[1] || "24h", page: Number(url.match(/page=(\d+)/)?.[1] || 1) } : null;
+    const placed = new Set();
+    (j?.data || []).forEach((pool, i) => {
       const hit = rowFromGt(pool, toks.get(pool?.relationships?.base_token?.data?.id), knownNet);
-      if (hit) found(hit.chain, hit.addr, "gt", { row: hit.row });
-    }
+      if (!hit) return;
+      found(hit.chain, hit.addr, "gt", { row: hit.row });
+      const k = keyOf(hit.chain, hit.addr);
+      if (!trend || placed.has(k)) return;
+      placed.add(k);
+      heard("gt", hit.chain, hit.addr, { r: (trend.page - 1) * 20 + i + 1, d: trend.d, n: knownNet ? hit.chain : "" });
+    });
   } catch (e) {
     S.stats.gtFailed++;
     // refused for want of budget (the gate answers 429) or a busy/slow GeckoTerminal: the same page is
@@ -318,7 +327,13 @@ async function readFeeds() {
       try {
         const j = await getJson(`${DS}/${f}`);
         S.stats.dsCalls++;
-        for (const t of Array.isArray(j) ? j : []) if (t?.chainId && t?.tokenAddress) found(t.chainId, t.tokenAddress, "ds");
+        for (const t of Array.isArray(j) ? j : []) {
+          if (!t?.chainId || !t?.tokenAddress) continue;
+          found(t.chainId, t.tokenAddress, "ds");
+          if (f.startsWith("community-takeovers")) heard("cto", t.chainId, t.tokenAddress, { t: ms(t.claimDate) || undefined });
+          // boosts are paid for by a coin's team: said so on every callout
+          else if (f.startsWith("token-boosts") && Number(t.totalAmount || t.amount) >= 50) heard("boost", t.chainId, t.tokenAddress, { b: Number(t.totalAmount || t.amount) });
+        }
       } catch {
         S.stats.dsFailed++;
       }
@@ -599,6 +614,16 @@ export function chainCoinsList(chain = "", limit = 2000) {
   const list = chain ? S.served.byChain.get(chain) || [] : S.served.all;
   return { coins: list.slice(0, limit), chains: S.served.chains, ts: S.served.ts };
 }
+
+/** Every listed row of every chain (not only what visitors download), for the site's own robots */
+export function chainRows() {
+  if (!S.served) build();
+  return [...S.served.byChain.values()].flat();
+}
+/** One coin's newest row (not whether it is safe: ask chainVerdict) */
+export const chainRow = (chain, addr) => S.coins.get(keyOf(chain, norm(addr)))?.row || null;
+/** When this coin's main pool was last read (0 = never) */
+export const chainReadAt = (chain, addr) => S.coins.get(keyOf(chain, norm(addr)))?.at || 0;
 
 export function chainCoinsStatus() {
   const byChain = {};

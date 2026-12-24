@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Megaphone, Trophy, Users, Bell, BellOff, UserPlus, UserCheck, Clock, Share2, Copy, Check, Send, Flame, Radio, X, Crown, Activity, Target, Star } from "lucide-react";
+import { Megaphone, Trophy, Users, Bell, BellOff, UserPlus, UserCheck, Send, Flame, Radio, X, Activity, Target, Star, Globe2, Rocket, TrendingUp } from "lucide-react";
 import { PublicKey, SystemProgram, Transaction, TransactionInstruction } from "@solana/web3.js";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { useWalletModal } from "@solana/wallet-adapter-react-ui";
@@ -9,18 +9,23 @@ import TokenLogo from "./TokenLogo";
 import { formatExactPrice } from "./chartHelpers";
 import { offerRef, refLink } from "./referral";
 import HubCallouts from "./HubCallouts";
-import CallFeed, { CommunityTicker, FeedSidebar, useSignalFeed } from "./CallFeed";
+import CallFeed from "./CallFeed";
+import WorldFeed, { coinRow, moveText } from "./WorldFeed";
+import { useWorldSums, Radar, WinnersClub, MostCalled, SourceBoard, WorldTicker, WorldSide } from "./WorldBoards";
+import { SOURCES, why, times } from "./worldSources";
 import { useLiveQuotesVersion, withLiveQuote } from "./liveQuotes";
 
-// Community: anyone calls a coin with their own wallet (a tiny on-chain message, no payment, one call every
-// 2 hours). Calls, the real price at each call, the caller leaderboards (24h / 7d / 30d), hot coins and the
-// community's stats come from /api/calls, which reads them from the chain. Visitors follow callers (this
-// browser) and get alerts for their calls. The Signals tab is the automatic callout board (HubCallouts),
-// built only from live market figures.
+// Community. The world feed: coins called all over the world (trending lists of every chain, new exchange listings,
+// community takeovers, streams, big winners, the site's signals and people's own calls), each one checked and followed by
+// the server's callout robot (WorldFeed.js, WorldBoards.js, /api/world-calls). And people's calls: anyone calls a coin
+// with their own wallet (a tiny on-chain message, no payment, one call every 2 hours); the real price at each call and
+// the callers' leaderboards come from /api/calls, which reads them from the chain. Visitors follow callers (this
+// browser) and get alerts. The Signals tab is the automatic board (HubCallouts), built only from live market figures.
 
 const MEMO = new PublicKey("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr");
 const FOLLOW_KEY = "pr_follow_v1";
 const TAB_KEY = "pr_comm_tab_v1";
+const TAB_IDS = ["feed", "club", "hot", "leaders", "signals", "following", "mine"];
 // rising sparks in the header: [left %, seconds to rise, delay]
 const SPARKS = [[5, 4.2, 0], [13, 5.1, 1.6], [22, 3.8, 3.1], [31, 4.6, 0.7], [40, 5.4, 2.4], [49, 4.1, 4.0], [58, 4.9, 1.1], [67, 3.9, 2.9], [76, 5.2, 0.4], [85, 4.4, 3.5], [93, 4.8, 1.9]];
 const short = (a) => `${a.slice(0, 4)}…${a.slice(-4)}`;
@@ -88,16 +93,16 @@ export default function CommunityPage({ allCoins = [], onChart }) {
   const [copied, setCopied] = useState("");
   const [profile, setProfile] = useState("");
   const [, tick] = useState(0);
-  const signals = useSignalFeed(true);
+  const sums = useWorldSums(true);
   const seen = useRef(null);
   const formRef = useRef(null);
-  const pickedTab = useRef(false); // the visitor (or a link) chose a tab
+  const [callOpen, setCallOpen] = useState(false); // phones: the call box opens from a button
+  const heardNews = useRef(null); // winners and most-called coins already known (for alerts)
 
   const quotesVersion = useLiveQuotesVersion();
   const coins = useMemo(() => allCoins.map((c) => withLiveQuote(c)), [allCoins, quotesVersion]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const setTab = (id) => {
-    pickedTab.current = true;
     setTabState(id);
     try {
       localStorage.setItem(TAB_KEY, id);
@@ -121,10 +126,7 @@ export default function CommunityPage({ allCoins = [], onChart }) {
     try {
       const qs = new URLSearchParams(window.location.search);
       const saved = qs.get("ctab") || localStorage.getItem(TAB_KEY);
-      if (["feed", "signals", "leaders", "hot", "following", "mine"].includes(saved)) {
-        pickedTab.current = true;
-        setTabState(saved);
-      }
+      if (TAB_IDS.includes(saved)) setTabState(saved);
       // A link like ?community=1&call=<mint> (from a creator's checklist) fills the form
       const pre = qs.get("call");
       if (pre && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(pre)) {
@@ -143,10 +145,23 @@ export default function CommunityPage({ allCoins = [], onChart }) {
     };
   }, [load]);
 
-  // Nobody has called a coin yet: open on the live signal callouts so the page is never empty
+  // Alerts: a coin reaching 10x, or called by three or more different sources
   useEffect(() => {
-    if (data && signals && !pickedTab.current && !(data.calls || []).length && !signals.length) setTabState("signals");
-  }, [data, signals]);
+    if (!sums) return;
+    const now = [...(sums.club || []).filter((c) => c.x >= 10).map((c) => [`x:${c.c}:${c.a}`, c, `${times(c.x)} ${c.age ? "since it launched" : "in 24 hours"}`]), ...(sums.hot || []).filter((h) => h.by.length >= 3).map((h) => [`h:${h.c}:${h.a}`, h, `Called by ${h.by.map((b) => SOURCES[b.s]?.name).join(", ")}`])];
+    if (!heardNews.current) {
+      heardNews.current = new Set(now.map((n) => n[0]));
+      return;
+    }
+    for (const [k, c, text] of now) {
+      if (heardNews.current.has(k)) continue;
+      heardNews.current.add(k);
+      if (!alerts || typeof Notification === "undefined" || Notification.permission !== "granted") continue;
+      try {
+        new Notification(`$${c.y}`, { body: text, tag: k });
+      } catch {}
+    }
+  }, [sums, alerts]);
 
   // Alerts: a new call from someone this visitor follows
   useEffect(() => {
@@ -258,6 +273,30 @@ export default function CommunityPage({ allCoins = [], onChart }) {
     setTimeout(() => setCopied(""), 1500);
   };
 
+  // a coin from the world feed or its boards
+  const openWorld = useCallback(
+    (c, side) => {
+      if (c.s === "wallet" && c.f?.w) offerRef(c.f.w);
+      onChart?.(coinRow(c, side));
+    },
+    [onChart]
+  );
+  const shareWorld = useCallback((c) => {
+    const url = c.c === "solana" ? refLink(me, { coin: c.a }) : `${window.location.origin}/?coin=${encodeURIComponent(c.a)}${c.c ? `&chain=${c.c}` : ""}`;
+    const text = `$${c.y}: ${why(c)}. ${c.d ? "" : `${moveText(c.p / c.p0)} since the call. `}Real prices on CreateCrypto`;
+    if (navigator.share) navigator.share({ title: `$${c.y}`, text, url }).catch(() => {});
+    else {
+      navigator.clipboard?.writeText(`${text}\n${url}`);
+      setCopied(c.id);
+      setTimeout(() => setCopied(""), 1500);
+    }
+  }, [me]);
+  const copyWorld = useCallback((a) => {
+    navigator.clipboard?.writeText(a);
+    setCopied(a);
+    setTimeout(() => setCopied(""), 1500);
+  }, []);
+
   const allCalls = data?.calls || [];
   const calls = useMemo(() => {
     let list = tab === "following" ? allCalls.filter((c) => follows.includes(c.wallet)) : tab === "mine" ? allCalls.filter((c) => c.wallet === me) : allCalls;
@@ -267,15 +306,16 @@ export default function CommunityPage({ allCoins = [], onChart }) {
   }, [allCalls, tab, follows, me, feedSort]);
 
   const leaders = data?.leadersBy?.[period] || data?.leaders || [];
-  const stats = data?.stats || null;
-  const hot = data?.hot || [];
+  const day = sums?.day || null;
+  const topCall = sums?.best?.day?.[0] || null;
   const prof = profile ? { wallet: profile, stats: (data?.leadersBy?.month || []).find((l) => l.wallet === profile) || null, calls: allCalls.filter((c) => c.wallet === profile) } : null;
 
   const TABS = [
-    { id: "feed", label: "Live calls", icon: Megaphone },
+    { id: "feed", label: "World feed", icon: Globe2 },
+    { id: "club", label: "2x to 1000x club", icon: Rocket },
+    { id: "hot", label: "Most called", icon: Flame },
+    { id: "leaders", label: "Who calls best", icon: Trophy },
     { id: "signals", label: "Signals", icon: Radio },
-    { id: "leaders", label: "Top callers", icon: Trophy },
-    { id: "hot", label: "Hot coins", icon: Flame },
     { id: "following", label: `Following${follows.length ? ` (${follows.length})` : ""}`, icon: Users },
     ...(me ? [{ id: "mine", label: "My calls", icon: UserCheck }] : []),
   ];
@@ -305,7 +345,8 @@ export default function CommunityPage({ allCoins = [], onChart }) {
             <span key={i} className="comm-spark" style={{ left: `${l}%`, animationDuration: `${d}s`, animationDelay: `${w}s` }} />
           ))}
         </div>
-        <div className="relative">
+        <div className="relative md:flex md:gap-5">
+        <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
             <h1 className="flex items-center gap-2 font-black text-xl sm:text-2xl text-white">
@@ -313,42 +354,51 @@ export default function CommunityPage({ allCoins = [], onChart }) {
                 <span className="absolute inset-0 rounded-full bg-fuchsia-400 animate-ping opacity-60" />
                 <span className="relative w-2.5 h-2.5 rounded-full bg-fuchsia-400" />
               </span>
-              <span className="comm-title">Community</span>
+              <span className="comm-title">Callouts from the whole world</span>
             </h1>
             <p className="text-[12px] text-purple-100/65 mt-0.5 max-w-2xl">
-              Call coins with your wallet, follow the best callers and see every call scored on the real price. Calls are on-chain, so nobody can edit or delete them, and
-              coins that fail the safety check can&apos;t be called.
+              Coins called on trending lists, exchanges, streams and wallets around the world, each one checked for scams and followed to its real result. Call one yourself: your
+              call is on-chain, so nobody can edit or delete it.
             </p>
           </div>
-          <button type="button" onClick={toggleAlerts} title="Browser alerts when someone you follow calls a coin (while CreateCrypto is open)" className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-black ${alerts ? "bg-fuchsia-500 text-black" : "bg-[#120a20]/80 border border-fuchsia-500/30 text-fuchsia-100/85 hover:text-white"}`}>
-            {alerts ? <Bell className="w-3.5 h-3.5" /> : <BellOff className="w-3.5 h-3.5" />} {alerts ? "Alerts on" : "Alerts for people I follow"}
+          <div className="flex gap-2">
+          <button type="button" onClick={() => setCallOpen((v) => !v)} aria-expanded={callOpen} className="sm:hidden inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-black bg-fuchsia-500 text-black">
+            <Send className="w-3.5 h-3.5" /> Call a coin
           </button>
+          <button type="button" onClick={toggleAlerts} title="Browser alerts while CreateCrypto is open: coins reaching 10x, coins called by three or more sources, and new calls of people you follow" className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-black ${alerts ? "bg-fuchsia-500 text-black" : "bg-[#120a20]/80 border border-fuchsia-500/30 text-fuchsia-100/85 hover:text-white"}`}>
+            {alerts ? <Bell className="w-3.5 h-3.5" /> : <BellOff className="w-3.5 h-3.5" />} {alerts ? "Alerts on" : "Alert me"}
+          </button>
+          </div>
         </div>
 
-        {stats?.calls24h > 0 && (
-          <div className="mt-3 grid grid-cols-2 lg:grid-cols-4 gap-2">
-            <Stat icon={Megaphone} label="Calls in 24h" value={stats.calls24h.toLocaleString("en-US")} sub={`One call per wallet every ${gap}h`} />
-            <Stat icon={Users} label="Callers in 24h" value={stats.callers24h.toLocaleString("en-US")} sub="Different wallets" />
-            <Stat icon={Target} label="Calls up since called" value={stats.winRate24h != null ? `${stats.winRate24h}%` : "—"} sub="Last 24h, judged after 15 min" cls={stats.winRate24h != null && stats.winRate24h >= 50 ? "text-emerald-400" : "text-white"} />
-            <Stat icon={Star} label="Best call today" value={stats.best24h ? `${stats.best24h.symbol ? `$${stats.best24h.symbol} ` : ""}${pct(stats.best24h.move)}` : "—"} sub={stats.best24h ? `by ${short(stats.best24h.wallet)}` : "Waiting for judged calls"} cls={stats.best24h ? moveCls(stats.best24h.move) : "text-white"} />
+        {day?.calls > 0 && (
+          <div className="mt-3 grid grid-cols-2 xl:grid-cols-4 gap-2">
+            <Stat icon={Megaphone} label="Callouts in 24h" value={day.calls.toLocaleString("en-US")} sub={`from ${sums.sources.filter((x) => x.day > 0).length} kinds of sources`} />
+            <Stat icon={Target} label="Up since called" value={day.judged >= 10 ? `${day.up}%` : "—"} sub="Last 24h, judged after an hour" cls={day.judged >= 10 && day.up >= 50 ? "text-emerald-400" : "text-white"} />
+            <Stat icon={TrendingUp} label="Doubled after the call" value={day.x2.toLocaleString("en-US")} sub="Last 24h, at their highest" cls={day.x2 > 0 ? "text-amber-300" : "text-white"} />
+            <Stat icon={Star} label="Best call today" value={topCall ? `$${topCall.y} ${moveText(topCall.pk / topCall.p0)}` : "—"} sub={topCall ? `called by ${SOURCES[topCall.s]?.name}` : "Waiting for the first results"} cls={topCall ? "text-emerald-400" : "text-white"} />
           </div>
         )}
 
         {/* call box */}
-        <form ref={formRef} onSubmit={call} className="mt-3 flex flex-col sm:flex-row gap-2 bg-[#0c0716]/85 border border-fuchsia-500/30 rounded-xl p-2 comm-callbox">
+        <form ref={formRef} onSubmit={call} className={`mt-3 ${callOpen || ca ? "flex" : "hidden sm:flex"} flex-col sm:flex-row gap-2 bg-[#0c0716]/85 border border-fuchsia-500/30 rounded-xl p-2 comm-callbox`}>
           <input value={ca} onChange={(e) => setCa(e.target.value)} placeholder="Coin address to call" aria-label="Coin address to call" className="sm:flex-[3] min-w-0 bg-[#07040d] border border-purple-900/60 focus:border-fuchsia-400 rounded-lg px-3 py-2.5 text-xs text-white font-mono outline-none" />
           <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={60} placeholder="Why? (e.g. strong community, dev active)" aria-label="Why are you calling it" className="sm:flex-[2] min-w-0 bg-[#07040d] border border-purple-900/60 focus:border-fuchsia-400 rounded-lg px-3 py-2.5 text-xs text-white outline-none" />
           <button type="submit" disabled={!!busy} className="inline-flex items-center justify-center gap-1.5 bg-fuchsia-500 hover:bg-fuchsia-400 text-black font-black text-xs px-5 py-2.5 rounded-lg shrink-0 disabled:opacity-50">
             <Send className="w-3.5 h-3.5" /> {busy || (!publicKey ? "Connect wallet to call" : waitMs > 0 ? `Next call in ${left(waitMs)}` : "Call it")}
           </button>
         </form>
-        <p className="mt-1.5 text-[10.5px] text-purple-200/55">Free: only Solana&apos;s network fee (a fraction of a paisa). Your call is judged 15 minutes after you make it.</p>
+        <p className={`mt-1.5 text-[10.5px] text-purple-200/55 ${callOpen || ca ? "" : "hidden sm:block"}`}>Free: only Solana&apos;s network fee (a fraction of a paisa). Your call is judged 15 minutes after you make it.</p>
         {msg && <div className="mt-1.5 text-xs text-fuchsia-200/90">{msg}</div>}
+        </div>
+        <div className="hidden md:block self-center">
+          <Radar sums={sums} onOpen={openWorld} />
+        </div>
         </div>
         </div>
       </section>
 
-      <CommunityTicker leaders={data?.leadersBy?.week || data?.leaders || []} signals={signals || []} calls={allCalls} onPick={(it) => (it.item ? openCall(it.item) : it.wallet ? setProfile(it.wallet) : null)} />
+      <WorldTicker sums={sums} onOpen={openWorld} />
 
       {/* tabs */}
       <div role="tablist" className="comm-tabs flex gap-1.5 overflow-x-auto no-scrollbar p-1 bg-[#0c0716] border border-fuchsia-500/25 rounded-xl">
@@ -361,7 +411,16 @@ export default function CommunityPage({ allCoins = [], onChart }) {
 
       {tab === "signals" && <HubCallouts coins={coins} onChart={onChart} />}
 
-      {(tab === "feed" || tab === "following" || tab === "mine") && (
+      {tab === "feed" && (
+        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_300px] xl:grid-cols-[minmax(0,1fr)_340px] gap-3 items-start">
+          <WorldFeed sums={sums} onOpen={openWorld} onShare={shareWorld} onCopy={copyWorld} copied={copied} FollowBtn={FollowBtn} follows={follows} onFollow={toggleFollow} me={me} onProfile={setProfile} />
+          <WorldSide sums={sums} onOpen={openWorld} />
+        </div>
+      )}
+      {tab === "club" && <WinnersClub sums={sums} onOpen={openWorld} />}
+      {tab === "hot" && <MostCalled sums={sums} onOpen={openWorld} />}
+
+      {(tab === "following" || tab === "mine") && (
         <div className="space-y-2">
           <div className="flex items-center justify-end gap-1 text-[11px]">
             <span className="text-purple-200/55 font-bold mr-1">Sort</span>
@@ -375,17 +434,14 @@ export default function CommunityPage({ allCoins = [], onChart }) {
               </button>
             ))}
           </div>
-          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_300px] xl:grid-cols-[minmax(0,1fr)_340px] gap-3 items-start">
+          <div>
             <div className="comm-feed relative rounded-2xl border border-fuchsia-500/25 bg-[#07040d] overflow-hidden min-w-0">
               <span aria-hidden="true" className="comm-scan" />
-              {!data && !(tab === "feed" && signals) ? (
+              {!data ? (
                 <div className="text-xs text-emerald-200/50 text-center py-10">Loading callouts…</div>
               ) : (
                 <CallFeed
                   calls={calls}
-                  coins={coins}
-                  withSignals={tab === "feed"}
-                  signals={signals}
                   sort={feedSort}
                   me={me}
                   follows={follows}
@@ -398,14 +454,11 @@ export default function CommunityPage({ allCoins = [], onChart }) {
                   onCopy={copyCa}
                   empty={
                     <div className="text-xs text-emerald-200/50 text-center py-10">
-                      {tab === "following" ? "Follow callers from Live calls or Top callers to see their calls here." : tab === "mine" ? "Your calls appear here, scored on the real price since." : "No callouts yet."}
+                      {tab === "following" ? "Follow callers from the World feed or Who calls best to see their calls here." : "Your calls appear here, scored on the real price since."}
                     </div>
                   }
                 />
               )}
-            </div>
-            <div className="hidden lg:block sticky top-24">
-              <FeedSidebar coins={coins} leaders={data?.leadersBy?.week?.length ? data.leadersBy.week : data?.leaders || []} onOpenCoin={(c) => onChart?.(c)} FollowBtn={FollowBtn} follows={follows} onFollow={toggleFollow} me={me} onProfile={setProfile} />
             </div>
           </div>
         </div>
@@ -413,6 +466,10 @@ export default function CommunityPage({ allCoins = [], onChart }) {
 
       {tab === "leaders" && (
         <div className="space-y-3">
+          <SourceBoard sums={sums} onPick={openWorld} />
+          <h3 className="flex items-center gap-2 pt-1 font-black text-white text-[15px]">
+            <Users className="w-4 h-4 text-pink-300" /> People
+          </h3>
           <div className="flex items-center gap-1 text-[11px]">
             {[
               ["day", "24 hours"],
@@ -505,52 +562,9 @@ export default function CommunityPage({ allCoins = [], onChart }) {
         </div>
       )}
 
-      {tab === "hot" && (
-        <div className="space-y-2">
-          <p className="text-[11px] text-emerald-200/55">Coins called by the most different wallets in the last 24 hours.</p>
-          {!hot.length && <div className="text-xs text-emerald-200/50 text-center py-10 bg-[#08130e] border border-emerald-900/60 rounded-2xl">No coins called in the last 24 hours yet.</div>}
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2.5">
-            {hot.map((h, i) => (
-              <div key={h.mint} onClick={() => openCall(h)} className="flex gap-3 p-3 rounded-2xl bg-[#040a07] border border-orange-500/25 hover:border-orange-400/60 cursor-pointer">
-                <div className="relative shrink-0">
-                  <TokenLogo src={h.icon} mint={h.mint} symbol={h.symbol} sizeClass="w-16 h-16 rounded-xl text-base" hd />
-                  <span className="absolute -top-1.5 -left-1.5 w-6 h-6 rounded-full bg-orange-500 text-black text-[11px] font-black flex items-center justify-center">{i + 1}</span>
-                </div>
-                <div className="min-w-0 flex-1 flex flex-col gap-0.5">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <span className="font-black text-white text-sm truncate">{h.name || h.symbol || short(h.mint)}</span>
-                    {h.symbol && <span className="text-xs font-bold text-emerald-200/55 shrink-0">${h.symbol}</span>}
-                  </div>
-                  <p className="text-[11px] font-black text-orange-300 flex items-center gap-1">
-                    <Flame className="w-3 h-3" /> {h.callers} caller{h.callers === 1 ? "" : "s"}
-                    {h.calls > h.callers ? ` · ${h.calls} calls` : ""}
-                  </p>
-                  {h.lastNote && <p className="text-[11px] text-fuchsia-200/80 truncate">“{h.lastNote}”</p>}
-                  <div className="mt-auto flex items-center gap-2 text-[11px]">
-                    {h.mcapNow > 0 && <span className="font-black text-emerald-300">{usd(h.mcapNow)}</span>}
-                    {h.median != null && <span className={`font-black ${moveCls(h.median)}`}>{pct(h.median)} typical since call</span>}
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        openCall(h, "buy");
-                      }}
-                      className="ml-auto px-2.5 py-1 rounded-md text-[11px] font-black text-white"
-                      style={{ background: "#16c784" }}
-                    >
-                      Buy
-                    </button>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
       <p className="text-[11px] text-emerald-200/40 leading-snug flex items-start gap-1.5">
         <Activity className="w-3.5 h-3.5 shrink-0 mt-px" />
-        Calls are people&apos;s opinions, not advice. Results compare today&apos;s real price with the real price when each call was made. Opening a call makes its caller your inviter for 30 days.
+        A callout says a coin is being talked about or traded, not that it is a good buy: most coins that rise fast fall just as fast. Results compare the real price now with the real price when each call was made. Opening a person&apos;s call makes its caller your inviter for 30 days.
       </p>
 
       {/* caller profile */}

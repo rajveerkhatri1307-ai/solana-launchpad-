@@ -1,0 +1,459 @@
+"use client";
+
+// Community → World feed: every coin called anywhere in the world, newest first (kept by the server's callout robot,
+// /api/world-calls). Each post says who called it and why, with that source's own figures, the real price at the call,
+// the price now, and the highest price it reached since. The small line is the coin's real last 24 hours with the moment
+// of the call marked on it. Nothing here is estimated; a figure nobody has is left out.
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Rocket, Zap, BadgePlus, TrendingUp, Mountain, Search, Flame, Sparkles, Video, Users, Megaphone, Radio, UserRound, ArrowUp, Copy, Check, Share2, LineChart, Skull } from "lucide-react";
+import TokenLogo from "./TokenLogo";
+import { formatExactPrice } from "./chartHelpers";
+import { fmtPct } from "./pctFormat";
+import { chainName } from "./chains";
+import { useLiveQuotesVersion, liveQuote } from "./liveQuotes";
+import { SOURCES, SOURCE_IDS, why, times, ageText } from "./worldSources";
+
+const LOOK = {
+  run: [Rocket, "bg-amber-500/15 text-amber-300 border-amber-400/40"],
+  surge: [Zap, "bg-yellow-500/15 text-yellow-300 border-yellow-400/40"],
+  list: [BadgePlus, "bg-sky-500/15 text-sky-300 border-sky-400/40"],
+  ex: [TrendingUp, "bg-emerald-500/15 text-emerald-300 border-emerald-400/40"],
+  ath: [Mountain, "bg-orange-500/15 text-orange-300 border-orange-400/40"],
+  cg: [Search, "bg-lime-500/15 text-lime-300 border-lime-400/40"],
+  gt: [Flame, "bg-cyan-500/15 text-cyan-300 border-cyan-400/40"],
+  jup: [Sparkles, "bg-teal-500/15 text-teal-300 border-teal-400/40"],
+  live: [Video, "bg-rose-500/15 text-rose-300 border-rose-400/40"],
+  cto: [Users, "bg-violet-500/15 text-violet-300 border-violet-400/40"],
+  boost: [Megaphone, "bg-slate-500/15 text-slate-300 border-slate-400/40"],
+  sig: [Radio, "bg-fuchsia-500/15 text-fuchsia-300 border-fuchsia-400/40"],
+  wallet: [UserRound, "bg-pink-500/15 text-pink-300 border-pink-400/40"],
+};
+export function SrcIcon({ s, size = "w-10 h-10", icon = "w-5 h-5", title }) {
+  const [Icon, cls] = LOOK[s] || LOOK.sig;
+  return (
+    <span className={`shrink-0 ${size} rounded-full grid place-items-center border ${cls}`} title={title || SOURCES[s]?.name}>
+      <Icon className={icon} />
+    </span>
+  );
+}
+
+export const usd = (n) => (n >= 1e9 ? `$${(n / 1e9).toFixed(2)}B` : n >= 1e6 ? `$${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `$${(n / 1e3).toFixed(1)}K` : `$${Math.round(n)}`);
+export const ago = (ms) => {
+  const s = Math.max(1, Math.floor((Date.now() - ms) / 1000));
+  return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m` : s < 86400 ? `${Math.floor(s / 3600)}h` : `${Math.floor(s / 86400)}d`;
+};
+const short = (a) => `${a.slice(0, 4)}…${a.slice(-4)}`;
+/** A move since a call: "+34.2%" under a doubling, "3.4x" from there on */
+export const moveText = (x) => (x >= 2 ? times(x) : fmtPct((x - 1) * 100));
+export const moveTone = (x) => (x >= 1.005 ? "text-emerald-400" : x <= 0.995 ? "text-red-400" : "text-white/60");
+export const chainText = (c) => (c ? chainName(c) : "Exchanges");
+/** The coin as the rest of the site opens it */
+export const coinRow = (c, side) => ({
+  ...(c.c ? { chainId: c.c } : {}),
+  baseToken: { address: c.a, name: c.n || c.y || "Coin", symbol: c.y || "" },
+  priceUsd: c.p,
+  marketCap: c.m || undefined,
+  ...(c.l ? { liquidity: { usd: c.l } } : {}),
+  createdAt: c.b || undefined,
+  info: { imageUrl: c.i || "" },
+  ...(side ? { tradeSide: side } : {}),
+});
+// the table's live price for this coin when it has one (one price per coin over the whole site), else the robot's
+export function livePrice(c) {
+  const q = liveQuote(c.a);
+  return q?.priceUsd > 0 && !c.d ? { p: q.priceUsd, m: c.m && c.p > 0 ? c.m * (q.priceUsd / c.p) : c.m } : { p: c.p, m: c.m };
+}
+
+/* ---------- small lines, asked for together for the posts on screen ---------- */
+const LINES = new Map(); // address -> { pts, part: it starts later than the coin's day }
+const asked = new Map();
+const waiting = new Map();
+const hearers = new Set();
+let timer = null;
+function askLine(c) {
+  const at = asked.get(c.a) || 0;
+  if (Date.now() - at < 60000) return;
+  waiting.set(c.a, c);
+  timer ||= setTimeout(async () => {
+    timer = null;
+    const list = [...waiting.values()].slice(0, 60);
+    list.forEach((x) => {
+      waiting.delete(x.a);
+      asked.set(x.a, Date.now());
+    });
+    try {
+      const r = await fetch("/api/sparklines", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items: list.map((x) => ({ addr: x.a, sym: x.y || "", chain: x.c || "", born: x.b || 0, vis: 1 })) }) });
+      const j = r.ok ? await r.json() : null;
+      for (const [k, pts] of Object.entries(j?.sparks || {})) if (Array.isArray(pts) && pts.length >= 2) LINES.set(k, { pts, part: (j.partial || []).includes(k) });
+      hearers.forEach((f) => f());
+    } catch {}
+  }, 180);
+}
+function useLine(c, on) {
+  const [, again] = useState(0);
+  useEffect(() => {
+    if (!on) return undefined;
+    const hear = () => again((n) => n + 1);
+    hearers.add(hear);
+    askLine(c);
+    const t = setInterval(() => document.visibilityState === "visible" && askLine(c), 61000);
+    return () => {
+      hearers.delete(hear);
+      clearInterval(t);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [c.a, on]);
+  return LINES.get(c.a) || null;
+}
+
+// The coin's real 24 hours. Before the call: grey. From the call on: green or red, by its real result. It is drawn in
+// a 300-wide picture stretched to the space it gets (lines keep their thickness; the dot is an element of its own).
+const W = 300;
+export const CallLine = memo(function CallLine({ coin, t, p0, price, h = 44, whole = false, className = "w-full" }) {
+  const box = useRef(null);
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    const el = box.current;
+    if (!el || typeof IntersectionObserver === "undefined") return setOn(true);
+    const io = new IntersectionObserver((e) => e.some((x) => x.isIntersecting) && setOn(true), { rootMargin: "200px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+  const line = useLine(coin, on);
+  const pts0 = whole && line?.part ? null : line?.pts; // whole: only a line that covers the coin's day
+  const g = useMemo(() => {
+    if (!pts0) return null;
+    const now = Date.now() / 1000;
+    const pts = price > 0 ? [...pts0.filter((p) => p[0] < now - 5), [now, price]] : pts0;
+    // a line that ends far away from the coin's price is another market's: not drawn
+    const end = pts0[pts0.length - 1][1];
+    if (price > 0 && (end / price > 1.6 || end / price < 0.625)) return null;
+    const t0 = pts[0][0], t1 = pts[pts.length - 1][0];
+    let lo = Infinity, hi = -Infinity;
+    if (p0 > 0 && t / 1000 > t0 && t / 1000 < t1) lo = hi = p0;
+    for (const p of pts) {
+      if (p[1] < lo) lo = p[1];
+      if (p[1] > hi) hi = p[1];
+    }
+    const X = (s) => ((s - t0) / (t1 - t0 || 1)) * W;
+    const Y = (v) => h - 4 - ((v - lo) / (hi - lo || 1)) * (h - 8);
+    const path = (list) => list.map((p, i) => `${i ? "L" : "M"}${X(p[0]).toFixed(1)} ${Y(p[1]).toFixed(1)}`).join("");
+    const call = t / 1000;
+    if (call <= t0 || call >= t1) return { after: path(pts), up: pts[pts.length - 1][1] >= pts[0][1] };
+    const i = pts.findIndex((p) => p[0] >= call);
+    const a = pts[i - 1], b = pts[i];
+    // the real price at the call, when it belongs to this line's market
+    const mid = a[1] + ((b[1] - a[1]) * (call - a[0])) / (b[0] - a[0] || 1);
+    const at = p0 > 0 && p0 / mid < 1.6 && p0 / mid > 0.625 ? p0 : mid;
+    return { before: path([...pts.slice(0, i), [call, at]]), after: path([[call, at], ...pts.slice(i)]), dot: [X(call), Y(at)], up: pts[pts.length - 1][1] >= at };
+  }, [pts0, t, p0, price, h]);
+  return (
+    <span ref={box} className={`relative block min-w-0 ${className}`} style={{ height: h }} title={g?.dot ? "The coin's real last 24 hours; the dot is the moment it was called" : g ? "The coin's real last 24 hours" : undefined}>
+      {g && (
+        <>
+          <svg viewBox={`0 0 ${W} ${h}`} preserveAspectRatio="none" className="absolute inset-0 w-full h-full">
+            {g.before && <path d={g.before} fill="none" className="stroke-purple-300/40" strokeWidth="1.4" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />}
+            <path d={g.after} fill="none" stroke={g.up ? "#16c784" : "#ea3943"} strokeWidth="1.9" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+          </svg>
+          {g.dot && (
+            <>
+              <span className="absolute top-0 bottom-0 w-px border-l border-dashed border-fuchsia-400/50" style={{ left: `${(g.dot[0] / W) * 100}%` }} />
+              <span className="absolute w-2 h-2 -ml-1 -mt-1 rounded-full bg-fuchsia-400 ring-1 ring-white/80" style={{ left: `${(g.dot[0] / W) * 100}%`, top: g.dot[1] }} />
+            </>
+          )}
+        </>
+      )}
+    </span>
+  );
+});
+
+/* ---------- one post ---------- */
+const Post = memo(function Post({ x, p, m, fresh, delay, onOpen, onShare, onCopy, copied, FollowBtn, follows, onFollow, me, onProfile }) {
+  const r = p / x.p0;
+  const peak = Math.max(x.pk / x.p0, 1);
+  const src = SOURCES[x.s] || {};
+  const person = x.s === "wallet" && x.f?.w;
+  return (
+    <article className={`relative flex gap-3 px-3 sm:px-4 py-3.5 border-b border-purple-900/45 hover:bg-fuchsia-500/[0.05] ${fresh ? "callout-in" : ""}`} style={{ contentVisibility: "auto", containIntrinsicSize: "auto 190px", ...(fresh && delay ? { animationDelay: `${delay}ms` } : {}) }}>
+      <SrcIcon s={x.s} title={src.about} />
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-1.5 min-w-0 text-[13px]">
+          {person ? (
+            <button type="button" onClick={() => onProfile?.(x.f.w)} className="font-black text-white truncate hover:underline font-mono">
+              {x.f.w === me ? "You" : short(x.f.w)}
+            </button>
+          ) : (
+            <span className="font-black text-white truncate" title={src.about}>
+              {src.name}
+            </span>
+          )}
+          {src.paid && <span className="shrink-0 text-[10px] font-black px-1.5 rounded border border-slate-400/40 bg-slate-500/15 text-slate-300">paid</span>}
+          <span className="shrink-0 text-purple-100/45" title={new Date(x.t).toLocaleString()}>
+            · {ago(x.t)}
+          </span>
+          {person && FollowBtn && <FollowBtn wallet={x.f.w} follows={follows} onFollow={onFollow} me={me} small />}
+          {x.o?.length > 0 && (
+            <span className="ml-auto shrink-0 flex items-center gap-1" title={`Also called by ${x.o.map((s) => SOURCES[s]?.name).join(", ")}`}>
+              <span className="hidden sm:inline text-[10.5px] text-purple-100/45">also</span>
+              {x.o.slice(0, 4).map((s) => (
+                <SrcIcon key={s} s={s} size="w-5 h-5" icon="w-3 h-3" />
+              ))}
+            </span>
+          )}
+        </div>
+        <p className="mt-0.5 text-[14px] leading-snug text-white/90 break-words">{why(x)}</p>
+        <div className="mt-2 max-w-4xl rounded-xl bg-purple-500/[0.07] border border-purple-900/45 px-3 py-2.5">
+          <div className="flex items-center gap-3">
+            <button type="button" onClick={() => onOpen(x)} className="shrink-0" aria-label={`Open ${x.y}`}>
+              <TokenLogo src={x.i} mint={x.a} symbol={x.y} sizeClass="w-11 h-11 rounded-xl text-[11px]" />
+            </button>
+            <div className="min-w-0 flex-1 sm:flex-none sm:w-48">
+              <div className="flex items-center gap-1 min-w-0">
+                <button type="button" onClick={() => onOpen(x)} className="font-black text-white text-[14px] truncate hover:underline">
+                  {x.n || x.y || short(x.a)}
+                </button>
+                <button type="button" onClick={() => onCopy(x.a)} className="shrink-0 text-purple-100/45 hover:text-white" title="Copy the coin's address">
+                  {copied === x.a ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                </button>
+              </div>
+              <p className="text-[12px] text-purple-100/50 truncate">
+                ${x.y} · {chainText(x.c)}
+              </p>
+            </div>
+            <span className="hidden sm:block flex-1 min-w-0">
+              <CallLine coin={x} t={x.t} p0={x.p0} price={p} />
+            </span>
+            <div className="text-right shrink-0 min-w-[62px]" title="Real price move since the call">
+              {x.d ? (
+                <span className="inline-flex items-center gap-1 text-[12px] font-black text-red-400" title="Nothing trades this coin any more">
+                  <Skull className="w-3.5 h-3.5" /> gone
+                </span>
+              ) : (
+                <p className={`font-black text-[17px] leading-tight ${moveTone(r)}`}>{moveText(r)}</p>
+              )}
+              <p className="text-[10.5px] text-purple-100/45">since call</p>
+            </div>
+          </div>
+          <span className="sm:hidden block mt-1.5">
+            <CallLine coin={x} t={x.t} p0={x.p0} price={p} h={38} />
+          </span>
+          <div className="mt-2 flex flex-wrap gap-x-4 gap-y-0.5 text-[11.5px] text-purple-100/55">
+            <span title={`Price when called: ${formatExactPrice(x.p0)}`}>
+              Called at <b className="text-white/85">{x.m0 ? usd(x.m0) : formatExactPrice(x.p0)}</b>
+            </span>
+            <span title={`Price now: ${formatExactPrice(p)}`}>
+              Now <b className="text-white/85">{m ? usd(m) : formatExactPrice(p)}</b>
+            </span>
+            {peak >= 1.05 && (
+              <span title="The highest price it reached since the call (two readings in a row)">
+                Highest <b className="text-amber-300">{moveText(peak)}</b> {x.kt > x.t + 60000 ? `after ${ageText(x.kt - x.t)}` : ""}
+              </span>
+            )}
+            {x.l > 0 && <span>Liquidity {usd(x.l)}</span>}
+          </div>
+        </div>
+        <div className="mt-2 flex items-center gap-1">
+          {!x.d && (
+            <button type="button" onClick={() => onOpen(x, "buy")} className="px-3 py-1 rounded-lg text-[12px] font-black text-white" style={{ background: "#16c784" }}>
+              Buy
+            </button>
+          )}
+          <button type="button" onClick={() => onOpen(x)} className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[12px] font-bold text-purple-100/60 hover:text-white hover:bg-white/5">
+            <LineChart className="w-4 h-4" /> Chart
+          </button>
+          <button type="button" onClick={() => onShare(x)} className="p-1.5 rounded-lg text-purple-100/50 hover:text-white hover:bg-white/5" title="Share" aria-label="Share">
+            {copied === x.id ? <Check className="w-4 h-4 text-emerald-400" /> : <Share2 className="w-4 h-4" />}
+          </button>
+        </div>
+      </div>
+    </article>
+  );
+});
+
+/* ---------- the feed ---------- */
+const PAGE = 40;
+const MINS = [
+  [0, "Any result"],
+  [1.5, "+50%"],
+  [2, "2x+"],
+  [5, "5x+"],
+  [10, "10x+"],
+  [100, "100x+"],
+  [1000, "1000x+"],
+];
+const SORTS = [
+  ["new", "Newest"],
+  ["now", "Best now"],
+  ["peak", "Highest reached"],
+];
+
+export default function WorldFeed({ sums, onOpen, onShare, onCopy, copied, FollowBtn, follows, onFollow, me, onProfile }) {
+  const [src, setSrc] = useState([]);
+  const [chain, setChain] = useState("");
+  const [min, setMin] = useState(0);
+  const [sort, setSort] = useState("new");
+  const [st, setSt] = useState({ rows: [], more: false, ready: false });
+  const [held, setHeld] = useState([]); // new calls waiting while the visitor reads further down
+  const [fresh, setFresh] = useState(() => new Map());
+  const top = useRef(null);
+  const rows = useRef([]);
+  rows.current = st.rows;
+  useLiveQuotesVersion();
+
+  const query = useMemo(() => new URLSearchParams({ ...(src.length ? { src: src.join(",") } : {}), ...(chain ? { chain } : {}), ...(min ? { min: String(min) } : {}), sort }).toString(), [src, chain, min, sort]);
+  const asking = useRef(query);
+  const read = useCallback(async (q, from, n) => {
+    const r = await fetch(`/api/world-calls?${q}&from=${from}&n=${n}`, { cache: "no-store" });
+    const j = r.ok ? await r.json() : null;
+    return Array.isArray(j?.calls) ? j : null;
+  }, []);
+  const nearTop = () => !top.current || top.current.getBoundingClientRect().top > -300;
+
+  useEffect(() => {
+    asking.current = query;
+    setSt({ rows: [], more: false, ready: false });
+    setHeld([]);
+    setFresh(new Map());
+    let dead = false;
+    read(query, 0, PAGE)
+      .then((j) => !dead && setSt({ rows: j?.calls || [], more: Boolean(j?.more), ready: true, failed: !j }))
+      .catch(() => !dead && setSt({ rows: [], more: false, ready: true, failed: true }));
+    // new calls and the newest prices of the ones already shown, every 10 s while someone is looking
+    const id = setInterval(async () => {
+      if (document.visibilityState !== "visible" || dead) return;
+      const now = rows.current;
+      const j = await read(query, 0, Math.min(100, Math.max(PAGE, now.length))).catch(() => null);
+      if (!j || dead || asking.current !== query) return;
+      const got = new Map(j.calls.map((c) => [c.id, c]));
+      if (sort !== "new") return setSt((s) => ({ ...s, rows: [...j.calls, ...s.rows.filter((c) => !got.has(c.id)).slice(0, Math.max(0, s.rows.length - j.calls.length))], ready: true, failed: false }));
+      const have = new Set(now.map((c) => c.id));
+      const add = j.calls.filter((c) => !have.has(c.id) && (!now.length || c.t >= now[now.length - 1].t));
+      setSt((s) => ({ ...s, rows: s.rows.map((c) => got.get(c.id) || c), ready: true, failed: false }));
+      if (add.length) setHeld((h) => [...add, ...h.filter((c) => !got.has(c.id))]);
+    }, 10000);
+    return () => {
+      dead = true;
+      clearInterval(id);
+    };
+  }, [query, read, sort]);
+
+  const release = useCallback(() => {
+    setHeld((h) => {
+      if (!h.length) return h;
+      const ids = new Map(h.map((c, i) => [c.id, Math.min(i, 8) * 90]));
+      setFresh(ids);
+      setSt((s) => {
+        const have = new Set(s.rows.map((c) => c.id));
+        return { ...s, rows: [...h.filter((c) => !have.has(c.id)), ...s.rows].sort((a, b) => b.t - a.t) };
+      });
+      return [];
+    });
+  }, []);
+  // at the top of the feed they come in by themselves
+  useEffect(() => {
+    if (held.length && nearTop()) release();
+  }, [held, release]);
+
+  const more = useRef(null);
+  const busy = useRef(false);
+  useEffect(() => {
+    const el = more.current;
+    if (!el || typeof IntersectionObserver === "undefined") return undefined;
+    const io = new IntersectionObserver(
+      async (e) => {
+        if (!e.some((x) => x.isIntersecting) || busy.current) return;
+        busy.current = true;
+        const j = await read(query, rows.current.length, PAGE).catch(() => null);
+        busy.current = false;
+        if (!j || asking.current !== query) return;
+        setSt((s) => {
+          const have = new Set(s.rows.map((c) => c.id));
+          return { ...s, rows: [...s.rows, ...j.calls.filter((c) => !have.has(c.id))], more: j.more };
+        });
+      },
+      { rootMargin: "900px" }
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [query, read, st.more, st.rows.length]);
+
+  const counts = useMemo(() => Object.fromEntries((sums?.sources || []).map((s) => [s.s, s.day])), [sums]);
+  const shownSrc = SOURCE_IDS.filter((s) => counts[s] > 0 || src.includes(s));
+  const flip = (s) => setSrc((v) => (v.includes(s) ? v.filter((x) => x !== s) : [...v, s]));
+  const pill = (on) => `shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11.5px] font-black whitespace-nowrap border ${on ? "bg-fuchsia-500 border-fuchsia-400 text-black" : "bg-[#120a20]/70 border-purple-900/60 text-purple-100/75 hover:text-white"}`;
+
+  return (
+    <div className="space-y-2 min-w-0">
+      <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5" role="group" aria-label="Who called">
+        <button type="button" onClick={() => setSrc([])} className={pill(!src.length)}>
+          Everyone
+        </button>
+        {shownSrc.map((s) => {
+          const [Icon] = LOOK[s];
+          return (
+            <button key={s} type="button" aria-pressed={src.includes(s)} onClick={() => flip(s)} title={SOURCES[s].about} className={pill(src.includes(s))}>
+              <Icon className="w-3.5 h-3.5" /> {SOURCES[s].name}
+              {counts[s] > 0 && <span className="opacity-60 font-bold">{counts[s]}</span>}
+            </button>
+          );
+        })}
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <select value={chain} onChange={(e) => setChain(e.target.value)} aria-label="Chain" className="bg-[#120a20] border border-purple-900/60 rounded-lg px-2 py-1.5 text-[11.5px] font-black text-purple-100/90 outline-none focus:border-fuchsia-400">
+          <option value="">Every chain</option>
+          {(sums?.chains || []).map(([c]) => (
+            <option key={c} value={c}>
+              {c === "exchanges" ? "Exchange coins" : chainName(c)}
+            </option>
+          ))}
+        </select>
+        <div className="flex gap-1 overflow-x-auto no-scrollbar" role="group" aria-label="Result since the call">
+          {MINS.map(([v, label]) => (
+            <button key={v} type="button" onClick={() => setMin(v)} title={v ? "Coins that reached this since they were called (big winners: since they launched)" : ""} className={pill(min === v)}>
+              {label}
+            </button>
+          ))}
+        </div>
+        <div className="flex gap-1 lg:ml-auto" role="group" aria-label="Order">
+          {SORTS.map(([v, label]) => (
+            <button key={v} type="button" onClick={() => setSort(v)} className={`px-2 py-1.5 rounded-md text-[11.5px] font-black ${sort === v ? "bg-white text-black" : "text-purple-100/65 hover:text-white"}`}>
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div ref={top} className="comm-feed relative rounded-2xl border border-fuchsia-500/25 bg-[#07040d] overflow-hidden min-w-0">
+        <span aria-hidden="true" className="comm-scan" />
+        {held.length > 0 && !nearTop() && (
+          <div className="sticky top-20 z-20 flex justify-center pointer-events-none">
+            <button
+              type="button"
+              onClick={() => {
+                release();
+                top.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+              }}
+              className="pointer-events-auto -mb-10 inline-flex items-center gap-2 px-4 py-2 rounded-full bg-fuchsia-500 text-black text-sm font-black shadow-xl"
+            >
+              <ArrowUp className="w-4 h-4" /> {held.length} new callout{held.length > 1 ? "s" : ""}
+            </button>
+          </div>
+        )}
+        {!st.ready && <div className="text-xs text-purple-100/50 text-center py-14">Listening to the world…</div>}
+        {st.ready && !st.rows.length && (
+          <div className="text-xs text-purple-100/50 text-center py-14 px-4">
+            {st.failed ? "The feed didn't answer. Trying again in a few seconds." : min || src.length || chain ? "No callout matches these filters yet. Results grow as each call is followed." : "The robot is hearing its first callouts. They appear here within a minute."}
+          </div>
+        )}
+        {st.rows.map((x) => {
+          const now = livePrice(x);
+          return <Post key={x.id} x={x} p={now.p} m={now.m} fresh={fresh.has(x.id)} delay={fresh.get(x.id) || 0} onOpen={onOpen} onShare={onShare} onCopy={onCopy} copied={copied === x.a || copied === x.id ? copied : ""} FollowBtn={FollowBtn} follows={follows} onFollow={onFollow} me={me} onProfile={onProfile} />;
+        })}
+        {st.more && (
+          <div ref={more} className="py-4 text-center text-[11px] text-purple-100/40">
+            Loading older callouts…
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -337,6 +337,15 @@ html[data-ease] .comm-aura::before, html[data-ease] .comm-orb, html[data-ease] .
   box-shadow: 0 0 14px 3px rgba(217, 70, 239, 0.6); animation: commScan 5.5s linear infinite; will-change: transform; }
 @keyframes commScan { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
 
+/* radar: one light turning around the last hour's calls (transform only) */
+.world-radar { box-shadow: 0 0 34px -10px rgba(217, 70, 239, 0.75), inset 0 0 44px -14px rgba(168, 85, 247, 0.7); }
+.world-sweep { position: absolute; inset: 0; border-radius: 9999px; pointer-events: none; will-change: transform;
+  background: conic-gradient(from 0deg, rgba(232, 121, 249, 0.5), rgba(232, 121, 249, 0.06) 70deg, transparent 90deg, transparent 360deg); animation: kingSpin0 5s linear infinite reverse; }
+@keyframes kingSpin0 { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+html[data-ease] .world-sweep { animation: none; }
+html.light .world-radar { background: #faf5ff !important; }
+@media (prefers-reduced-motion: reduce) { .world-sweep { animation: none; } }
+
 /* a new callout arrives: purple flash across it and a bar on its left (plays once) */
 .callout-in::after { content: ""; position: absolute; inset: 0; pointer-events: none;
   background: linear-gradient(90deg, rgba(192, 38, 211, 0.3), rgba(168, 85, 247, 0.12) 40%, transparent 80%); animation: calloutFlash 1.9s ease-out both; }

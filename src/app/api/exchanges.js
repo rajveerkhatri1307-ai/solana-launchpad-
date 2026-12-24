@@ -171,7 +171,10 @@ export const EXCHANGES = {
         .filter((m) => m.status === "active")
         .map((m) => {
           const t = px.get(m.coindcx_name) || {};
-          return { ...row(m.target_currency_short_name, m.base_currency_short_name, m.coindcx_name, t.last_price, t.change_24_hour, n(t.volume)), name: m.target_currency_name || "" };
+          // CoinDCX's dollar markets trade on another exchange's order book (ecode "B" = Binance, "KC" = KuCoin…) and
+          // carry that exchange's volume: only its own markets (ecode "I", mostly rupees) say what CoinDCX trades
+          const own = String(m.ecode || "").toUpperCase() === "I";
+          return { ...row(m.target_currency_short_name, m.base_currency_short_name, m.coindcx_name, t.last_price, t.change_24_hour, own ? n(t.volume) : 0), name: m.target_currency_name || "" };
         });
     },
   },

@@ -42,6 +42,9 @@ export async function register() {
       startLaunchAlerts();
       registerRobot({ ...alertJob, alive: () => true });
     } else registerRobot({ ...alertJob, off: "waiting for the Telegram bot token and channel on Hostinger" });
+    // World callout robot: coins called all over the world, each one checked and followed to its real result
+    const { startWorldCalls } = await import("./app/api/worldCalls");
+    startWorldCalls();
     // First screen robot: the coin table's first rows ready in one answer for every new visitor
     const { startFirstScreen } = await import("./app/api/firstScreen");
     startFirstScreen();
