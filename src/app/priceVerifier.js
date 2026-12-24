@@ -68,7 +68,9 @@ const shownOf = (c) => ({
   vol: c?.volume?.h24 != null && Number.isFinite(Number(c.volume.h24)) ? Number(c.volume.h24) : null,
 });
 
-// rows: the rows exactly as the table shows them; onFix(updates) applies corrections
+// rows: the rows exactly as the table shows them; onFix(updates) applies corrections. An update with keepPrice
+// corrects only other figures: its priceUsd is the row's price when the check came back, and a newer tick may
+// have landed since, so the table keeps its newest price (and scales a market cap sent with it to that price)
 export function usePriceVerifier(rows, onFix) {
   const rowsRef = useRef(rows);
   const fixRef = useRef(onFix);
@@ -131,7 +133,7 @@ export function usePriceVerifier(rows, onFix) {
           // the row's price stays as it is: only its % changes are set from the checked references
           const pcOnly = () => {
             if (!pcFix) return;
-            updates[mint] = { priceUsd: now.price, h24: pcAt.h24, h1: pcAt.h1 };
+            updates[mint] = { priceUsd: now.price, keepPrice: true, h24: pcAt.h24, h1: pcAt.h1 };
             fixed += 1;
           };
           // Market cap (at the row's own price), liquidity and 24h volume don't change in a second, so they
@@ -165,7 +167,7 @@ export function usePriceVerifier(rows, onFix) {
               ...(volFix ? { vol: v.vol } : {}),
             };
             if (!pcFix && !Object.keys(side).length) continue;
-            updates[mint] = { priceUsd: now.price, ...(pcFix ? { h24: pcAt.h24, h1: pcAt.h1 } : {}), ...side };
+            updates[mint] = { priceUsd: now.price, keepPrice: true, ...(pcFix ? { h24: pcAt.h24, h1: pcAt.h1 } : {}), ...side };
             fixed += 1;
             continue;
           }
@@ -198,6 +200,7 @@ export function usePriceVerifier(rows, onFix) {
           if (!priceFix) {
             updates[mint] = {
               priceUsd: now.price,
+              keepPrice: true,
               ...(pcFix ? { h24: pcAt.h24, h1: pcAt.h1 } : {}),
               ...(mcapFix ? { mcap: wantMcap } : {}),
               ...(liqFix ? { liq: v.liq, liqExact: true } : {}),

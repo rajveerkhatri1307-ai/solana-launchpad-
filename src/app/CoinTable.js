@@ -10,7 +10,8 @@ import { queueBrowserSparks, watchRow, isOnScreen } from "./browserSparklines";
 import { fillHoles, longestHole } from "./sparkMath";
 import { coinChain, gtNetworkOf, chainLabel } from "./chains";
 import { prefetchChart } from "./useChartHistory";
-import { storedSparks, rememberSparks } from "./sparkStore";
+import { storedSparks, rememberSparks, forgetSparks } from "./sparkStore";
+import { rowPoolFor } from "./useEverySecondPrices";
 
 const SPARKLINE_CACHE = new Map();
 // Lines saved in this browser from earlier visits: drawn at once, refreshed from the server (ts 0)
@@ -45,6 +46,8 @@ export function preloadSparks() {
 // Tables on screen re-draw when lines arrive for coins in other tabs (loaded ahead of time)
 const SPARK_LISTENERS = new Set();
 const notifySparks = (map) => SPARK_LISTENERS.forEach((fn) => fn(map));
+const DROP_LISTENERS = new Set();
+const notifyDrops = (fn) => DROP_LISTENERS.forEach((l) => l(fn));
 
 // Loads the real 24h lines of coins that are not on screen yet (the other tabs' first rows),
 // so switching tabs shows every chart at once
@@ -71,6 +74,7 @@ export async function prefetchSparks(coins) {
       const res = await fetch("/api/sparklines", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items: items.slice(i, i + 120) }) });
       if (!res.ok) continue;
       const json = await res.json();
+      applyDrops(json?.drop, (fn) => notifyDrops(fn));
       Object.entries(json?.pools || {}).forEach(([k, v]) => SERVER_POOL.set(k, v));
       (json?.partial || []).forEach((k) => PARTIAL.add(k));
       const map = {};
@@ -95,6 +99,31 @@ const BROWSER_DAY = new Map(); // addr -> full-day [[t,c]] this browser fetched 
 const BROWSER_POOL = new Map(); // addr -> the pool that browser line came from
 const SERVER_POOL = new Map(); // addr -> the pool the server draws that coin's line from
 
+// Lines the server withdrew (the coin's line moved to another pool, or ended far from the coin's checked
+// price): every copy this browser holds from before goes, so no row keeps another pool's line.
+// drop: { addr: when the server withdrew it }; each withdrawal is applied once
+const DROPPED = new Map();
+function applyDrops(drop, setReal) {
+  const gone = [];
+  for (const [k, t] of Object.entries(drop || {})) {
+    if (!(Number(t) > (DROPPED.get(k) || 0))) continue;
+    DROPPED.set(k, Number(t));
+    SPARKLINE_CACHE.delete(k);
+    BROWSER_DAY.delete(k);
+    BROWSER_POOL.delete(k);
+    SERVER_POOL.delete(k);
+    PARTIAL.delete(k);
+    gone.push(k);
+  }
+  if (!gone.length) return;
+  forgetSparks(gone);
+  setReal?.((prev) => {
+    const n = { ...prev };
+    gone.forEach((k) => delete n[k]);
+    return n;
+  });
+}
+
 // Real earlier hours (fetched by this browser) + the server's recorded recent prices. Joined
 // only when both come from the same pool: two pools of one coin can trade at different
 // prices, and splicing them makes the line jump between them.
@@ -102,10 +131,8 @@ function withEarlierHours(addr, serverPts) {
   const day = BROWSER_DAY.get(addr);
   if (!day?.length) return serverPts;
   const sp = SERVER_POOL.get(addr);
-  if (sp && BROWSER_POOL.get(addr) !== sp) {
-    const span = (pts) => (pts?.length > 1 ? pts.at(-1)[0] - pts[0][0] : 0);
-    return serverPts?.length && span(serverPts) >= span(day) / 2 ? serverPts : day;
-  }
+  // another pool's day is never drawn for this row (the row's price and the server's line are one pool)
+  if (sp && BROWSER_POOL.get(addr) !== sp) return serverPts;
   if (!serverPts?.length) return day;
   // Same pool: this browser's real candles fill the earlier hours and any hole in the server's line
   const rows = fillHoles(serverPts.map(([t, c]) => ({ t, c })), day.map(([t, c]) => ({ t, c })));
@@ -222,6 +249,8 @@ function formatAge(createdAt, nowTs, isGlobalSpot = false) {
 export const InteractiveMiniSparkline = memo(function InteractiveMiniSparkline({ points, times, up, w = 160, h = 52, trades = null, live = false }) {
   const [hoverIdx, setHoverIdx] = useState(null);
   const uid = "spk" + useId().replace(/[^a-zA-Z0-9]/g, "");
+  // each new real price at the live end flashes once (green up, red down)
+  const tickRef = useRef({ v: null, n: 0, dir: 0 });
 
   if (!Array.isArray(points) || points.length < 2) {
     // Fewer than two real trades: there is no line to draw yet, so say so instead of "loading"
@@ -300,6 +329,14 @@ export const InteractiveMiniSparkline = memo(function InteractiveMiniSparkline({
   const color = up ? GREEN : RED;
   const last = coordsArr[coordsArr.length - 1];
   const activePt = hoverIdx !== null ? coordsArr[hoverIdx] : null;
+  const tk = tickRef.current;
+  if (live) {
+    if (tk.v != null && last.v !== tk.v) {
+      tk.n += 1;
+      tk.dir = last.v > tk.v ? 1 : -1;
+    }
+    tk.v = last.v;
+  } else tk.v = null;
   const pctVsStart = (v) => (base > 0 ? ((v - base) / base) * 100 : 0);
   const hi = coordsArr[iMax];
   const lo = coordsArr[iMin];
@@ -308,6 +345,7 @@ export const InteractiveMiniSparkline = memo(function InteractiveMiniSparkline({
   return (
     <div
       className="relative inline-block select-none cursor-crosshair"
+      data-last={last.v}
       onMouseLeave={() => setHoverIdx(null)}
       onMouseMove={(e) => {
         const rect = e.currentTarget.getBoundingClientRect();
@@ -324,12 +362,12 @@ export const InteractiveMiniSparkline = memo(function InteractiveMiniSparkline({
           <clipPath id={`${uid}a`}><rect x="-2" y="-4" width={w + 4} height={Math.max(0, baseY + 4)} /></clipPath>
           <clipPath id={`${uid}b`}><rect x="-2" y={baseY} width={w + 4} height={Math.max(0, h - baseY + 4)} /></clipPath>
           <linearGradient id={`${uid}g`} x1="0" y1="0" x2="0" y2={baseY} gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor={GREEN} stopOpacity="0.38" />
+            <stop offset="0%" stopColor={GREEN} stopOpacity="0.42" />
             <stop offset="100%" stopColor={GREEN} stopOpacity="0.02" />
           </linearGradient>
           <linearGradient id={`${uid}r`} x1="0" y1={baseY} x2="0" y2={h} gradientUnits="userSpaceOnUse">
             <stop offset="0%" stopColor={RED} stopOpacity="0.02" />
-            <stop offset="100%" stopColor={RED} stopOpacity="0.38" />
+            <stop offset="100%" stopColor={RED} stopOpacity="0.42" />
           </linearGradient>
         </defs>
 
@@ -355,10 +393,10 @@ export const InteractiveMiniSparkline = memo(function InteractiveMiniSparkline({
 
         {/* The real line, two-tone around the start price */}
         <g clipPath={`url(#${uid}a)`}>
-          <path d={linePath} pathLength="1" className="spark-draw" fill="none" stroke={GREEN} strokeWidth="1.4" strokeLinejoin="round" strokeLinecap="round" />
+          <path d={linePath} pathLength="1" className="spark-draw" fill="none" stroke={GREEN} strokeWidth="1.6" strokeLinejoin="round" strokeLinecap="round" />
         </g>
         <g clipPath={`url(#${uid}b)`}>
-          <path d={linePath} pathLength="1" className="spark-draw" fill="none" stroke={RED} strokeWidth="1.4" strokeLinejoin="round" strokeLinecap="round" />
+          <path d={linePath} pathLength="1" className="spark-draw" fill="none" stroke={RED} strokeWidth="1.6" strokeLinejoin="round" strokeLinecap="round" />
         </g>
 
         {!sparse && !activePt &&
@@ -377,7 +415,7 @@ export const InteractiveMiniSparkline = memo(function InteractiveMiniSparkline({
           </>
         )}
 
-        {!activePt && (
+        {!activePt && !live && (
           <>
             {/* static halo: an animated ping on every row kept the browser repainting constantly */}
             <circle cx={last.x} cy={last.y} r="5" fill={color} fillOpacity="0.18" />
@@ -393,12 +431,14 @@ export const InteractiveMiniSparkline = memo(function InteractiveMiniSparkline({
       </svg>
       {/* Live: a pulse at the line's end (an HTML layer that only scales and fades, so the
           browser moves it without repainting the chart) */}
+      {/* Live head (HTML, moved by transform only): glides to each new real price, pulses once a second,
+          and each new trade flashes green (up) or red (down) */}
       {live && !activePt && (
-        <span
-          aria-hidden="true"
-          className="spark-live absolute w-3 h-3 -ml-1.5 -mt-1.5 rounded-full pointer-events-none"
-          style={{ left: last.x, top: last.y, background: color }}
-        />
+        <span aria-hidden="true" className="spark-head absolute left-0 top-0 pointer-events-none" style={{ transform: `translate(${last.x.toFixed(1)}px, ${last.y.toFixed(1)}px)` }}>
+          <span className="spark-live absolute w-3 h-3 -ml-1.5 -mt-1.5 rounded-full" style={{ background: color }} />
+          {tk.n > 0 && <span key={tk.n} className="spark-tick absolute w-3 h-3 -ml-1.5 -mt-1.5 rounded-full" style={{ background: tk.dir > 0 ? GREEN : RED }} />}
+          <span className="absolute w-[7px] h-[7px] -ml-[3.5px] -mt-[3.5px] rounded-full" style={{ background: color, boxShadow: "0 0 0 1px rgba(4,10,7,0.9), 0 0 6px " + color }} />
+        </span>
       )}
       {activePt && (
         <div
@@ -412,7 +452,8 @@ export const InteractiveMiniSparkline = memo(function InteractiveMiniSparkline({
           </span>
           {activePt.t > 0 && (
             <span className="text-emerald-300/60 ml-1">
-              {new Date(activePt.t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+              {/* a line under an hour long (a young coin's whole life): to the second */}
+              {new Date(activePt.t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", ...(tSpan > 0 && tSpan < 3600 ? { second: "2-digit" } : {}) })}
             </span>
           )}
         </div>
@@ -422,6 +463,25 @@ export const InteractiveMiniSparkline = memo(function InteractiveMiniSparkline({
 });
 
 
+
+// The small chart of a row on screen runs on to the current second. Every real price redraws it at once
+// (each trade on a bonding curve arrives live); in between, the line's end moves on with the clock as
+// often as that is visible: every second for a coin a couple of minutes old (2 s on phones), every few
+// minutes for a 24h line, where one second is 1/86,400 of its width. The line's last real price is carried
+// to now only while it is the row's live price, so the end of the line is always the coin's real current
+// price. Only this chart redraws, not the whole row.
+const LIVE_STEP = typeof window !== "undefined" && window.matchMedia?.("(max-width: 767px)").matches ? 2 : 1;
+const LiveSparkline = memo(function LiveSparkline({ addr, price, points, times, w = 160, ...rest }) {
+  const spanSec = times?.length > 1 ? times.at(-1) - times[0] : 0;
+  // seconds of time per ~0.6 px of width
+  const step = Math.min(300, Math.max(LIVE_STEP, Math.round((spanSec / Math.max(40, w)) * 0.6)));
+  const liveSec = useSyncExternalStore(subscribeClock, () => (isOnScreen(addr) ? Math.floor(getNow() / (step * 1000)) * step : 0), getServerNow);
+  const [pts, ts] = useMemo(() => {
+    if (!liveSec || !times || !points || points.length < 2 || !(price > 0) || points.at(-1) !== price || liveSec <= times.at(-1)) return [points, times];
+    return [[...points, price], [...times, liveSec]];
+  }, [points, times, price, liveSec]);
+  return <InteractiveMiniSparkline points={pts} times={ts} live={liveSec > 0} w={w} {...rest} />;
+});
 
 // One table row. Memoized: it re-renders only when its own coin, line, flash or watch state
 // changes, instead of the whole table re-rendering on every price tick.
@@ -482,14 +542,17 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, show24 = true, cexCols =
     return () => clearTimeout(t);
   }, [price]);
 
-  // Rows on screen tick once a second, so their line runs up to this second (off-screen rows
-  // don't re-render)
-  // The line's live end moves on every 5 s (one second is invisible on a 24h line, and redrawing
-  // every on-screen chart each second made phones lag); the pulse dot shows it's live
-  const liveSec = useSyncExternalStore(subscribeClock, () => (isOnScreen(addr) ? Math.floor(getNow() / 5000) * 5 : 0), getServerNow);
-
-  // The line ends exactly at the live price shown in the row; recomputed when the line or the
-  // price changes, and each second for rows on screen
+  // The line ends exactly at the live price shown in the row; recomputed when the line or the price
+  // changes. Running it on to the current second is LiveSparkline's job (only the chart redraws then)
+  // One market: a coin on its bonding curve (the row's price and the line both come from the curve on-chain:
+  // any real move is drawn, a crash of 90% in one trade too), or a pool coin whose line comes from the very pool
+  // its row is priced from (the server's line or this browser's own fill: moves up to 10x either way are drawn);
+  // otherwise the row's price may be another pool's and continues the line only within 10%
+  const linePool = SERVER_POOL.get(addr) || BROWSER_POOL.get(addr);
+  const onCurveRow = Boolean(c.onCurve);
+  const onePool = onCurveRow || !sparkBase || (Boolean(linePool) && rowPoolFor(addr) === linePool);
+  const fits = (v, last) =>
+    v > 0 && last > 0 && (onCurveRow || (onePool ? v / last < 10 && v / last > 0.1 : Math.abs(v / last - 1) < 0.1));
   const { realSeries, seriesTimes } = useMemo(() => {
     const liveTicks = LIVE_TICK_HISTORY.get(addr) || [];
     const base = sparkBase || (liveTicks.length >= 3 ? liveTicks : null);
@@ -500,25 +563,20 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, show24 = true, cexCols =
     // tick by tick while the page is open (each must continue the line: within 10% of the last)
     if (times && base !== liveTicks && vals.length >= 2) {
       for (const [t, v] of liveTicks) {
-        if (t <= times.at(-1) || !(v > 0) || Math.abs(v / vals.at(-1) - 1) >= 0.1) continue;
+        if (t <= times.at(-1) || !fits(v, vals.at(-1))) continue;
         vals = [...vals, v];
         times = [...times, t];
       }
     }
     // The row's live price may come from another of the coin's pools: it ends the line only
     // when it continues it (within 10% of the line's latest real price)
-    if (vals.length >= 2 && price > 0 && vals.at(-1) !== price && Math.abs(price / vals.at(-1) - 1) < 0.1) {
+    if (vals.length >= 2 && price > 0 && vals.at(-1) !== price && fits(price, vals.at(-1))) {
       vals = [...vals, price];
       if (times) times = [...times, Math.max(times.at(-1) + 1, Math.floor(Date.now() / 1000))];
     }
-    // Still the same live price this second: the line carries it on to now (the price is
-    // fetched every second or two, so this is the coin's real current price)
-    if (liveSec && times && vals.length >= 2 && price > 0 && vals.at(-1) === price && liveSec > times.at(-1)) {
-      vals = [...vals, price];
-      times = [...times, liveSec];
-    }
     return { realSeries: vals.length >= 2 ? vals : null, seriesTimes: vals.length >= 2 ? times : null };
-  }, [sparkBase, price, addr, liveSec]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sparkBase, price, addr, onePool, onCurveRow]);
 
   const sym = c.baseToken?.symbol || "SPL";
   const name = c.baseToken?.name || sym;
@@ -549,6 +607,13 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, show24 = true, cexCols =
   const realAthMcap = Math.max(sourceAth, lineHighMcap, mcap);
   const athIsDayHigh = !(sourceAth > 0) && !underADay; // only the 24h high is known
   const athRatioPct = realAthMcap > 0 ? Math.min(100, Math.max(3, Math.round((mcap / realAthMcap) * 100))) : 0;
+  // The live market cap set a new high while the row is open: the bar flashes once
+  const athSeen = useRef({ v: 0, n: 0 });
+  if (realAthMcap > 0) {
+    const a = athSeen.current;
+    if (a.v > 0 && realAthMcap > a.v * 1.001 && mcap >= realAthMcap * 0.999) a.n += 1;
+    a.v = Math.max(a.v, realAthMcap);
+  }
 
   return (
     <tr
@@ -634,7 +699,7 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, show24 = true, cexCols =
       </td>
 
       <td className="py-1.5 px-3 hidden sm:table-cell" data-addr={addr} ref={watchRow}>
-        <InteractiveMiniSparkline points={realSeries} times={realSeries ? seriesTimes : null} up={seriesUp} w={sparkW} h={sparkH} trades={tx24} live={liveSec > 0} />
+        <LiveSparkline addr={addr} price={price} points={realSeries} times={realSeries ? seriesTimes : null} up={seriesUp} w={sparkW} h={sparkH} trades={tx24} />
       </td>
 
       <td className="py-2.5 px-3 text-left font-medium text-white">
@@ -701,12 +766,14 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, show24 = true, cexCols =
             </span>
             {/* pump.fun-style bar: how close the market cap is to its high right now */}
             <span className="relative block h-1.5 w-full rounded-full bg-emerald-950/80 overflow-hidden">
+              {/* full-width bar slid left by the share still missing (transform only: it moves with every live tick) */}
               <span
-                className={`absolute inset-y-0 left-0 rounded-full transition-[width] duration-700 ${
+                className={`ath-fill absolute inset-0 rounded-full ${
                   athRatioPct >= 97 ? "bg-gradient-to-r from-amber-400 to-yellow-300" : athRatioPct >= 60 ? "bg-gradient-to-r from-emerald-500 to-emerald-300" : athRatioPct >= 25 ? "bg-gradient-to-r from-sky-500 to-sky-300" : "bg-gradient-to-r from-red-500 to-red-400"
                 }`}
-                style={{ width: `${athRatioPct}%` }}
+                style={{ transform: `translateX(${athRatioPct - 100}%)` }}
               />
+              {athSeen.current.n > 0 && <span key={athSeen.current.n} className="ath-flash absolute inset-0 rounded-full bg-gradient-to-r from-amber-300 to-yellow-200" />}
             </span>
           </div>
         ) : (
@@ -808,8 +875,13 @@ export default function CoinTable({
   hydrateSparks();
   useEffect(() => {
     const fn = (map) => setRealSparks((prev) => ({ ...prev, ...map }));
+    const dropFn = (update) => setRealSparks(update);
     SPARK_LISTENERS.add(fn);
-    return () => SPARK_LISTENERS.delete(fn);
+    DROP_LISTENERS.add(dropFn);
+    return () => {
+      SPARK_LISTENERS.delete(fn);
+      DROP_LISTENERS.delete(dropFn);
+    };
   }, []);
   const [sparkW, sparkH] = useSparkSize();
   const [resolvedAges, setResolvedAges] = useState({});
@@ -1002,7 +1074,7 @@ export default function CoinTable({
   useEffect(() => {
     const id = setInterval(() => {
       if (typeof document === "undefined" || document.visibilityState === "visible") setSparkTick((t) => t + 1);
-    }, 8000);
+    }, 5000);
     return () => clearInterval(id);
   }, []);
 
@@ -1016,8 +1088,12 @@ export default function CoinTable({
         const addr = c?.baseToken?.address || "";
         if (!addr || Number(c?.priceUsd || 0) <= 0) return false;
         const cached = SPARKLINE_CACHE.get(addr);
-        // Lines grow every minute on the server, so refresh them every 60s
-        return !cached || Date.now() - cached.ts > 60000;
+        // Lines grow every minute on the server, so refresh them every 60s; a coin under an hour old on
+        // screen every 15 s (the server re-reads its newest trades every 30 s and adds the robot's on-chain
+        // reads, so its whole short life is drawn in fine detail)
+        const born = toMs(c.createdAt || RESOLVED_AGES_CACHE.get(addr));
+        const young = born > 0 && Date.now() - born < 3600000 && isOnScreen(addr);
+        return !cached || Date.now() - cached.ts > (young ? 14000 : 60000);
       })
       .map((c) => ({
         addr: c.baseToken.address,
@@ -1041,7 +1117,8 @@ export default function CoinTable({
             items: [...candidates.filter((x) => isOnScreen(x.addr)), ...candidates.filter((x) => !isOnScreen(x.addr))]
               .filter((x) => x.chain === "solana" || x.chain === "")
               // row/born: the chart robot gets the coin page's chart (that pool) ready for the top rows
-              .map(({ addr, sym, pair, row, created }) => ({ addr, sym, pair, row, born: created || 0 }))
+              // vis: on this visitor's screen now (a young coin there gets its newest trades read every 30 s)
+              .map(({ addr, sym, pair, row, created }) => ({ addr, sym, pair, row, born: created || 0, vis: isOnScreen(addr) ? 1 : 0 }))
               .slice(0, 120),
           }),
         });
@@ -1049,6 +1126,7 @@ export default function CoinTable({
         if (res.ok) {
           const json = await res.json();
           const map = json?.sparks || {};
+          applyDrops(json?.drop, setRealSparks);
           Object.entries(json?.pools || {}).forEach(([k, v]) => SERVER_POOL.set(k, v));
           (json?.partial || []).forEach((k) => PARTIAL.add(k));
           Object.keys(map).forEach((k) => {
@@ -1075,6 +1153,7 @@ export default function CoinTable({
               .then((r) => (r.ok ? r.json() : null))
               .then((j) => {
                 const got = j?.sparks || {};
+                applyDrops(j?.drop, setRealSparks);
                 Object.entries(j?.pools || {}).forEach(([k, v]) => SERVER_POOL.set(k, v));
                 if (!Object.keys(got).length) return;
                 Object.entries(got).forEach(([k, pts]) => SPARKLINE_CACHE.set(k, { pts, ts: Date.now() }));

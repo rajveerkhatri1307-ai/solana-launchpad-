@@ -55,8 +55,24 @@ body {
   100% { transform: scale(2.2); opacity: 0; }
 }
 .spark-live { animation: sparkLive 1s ease-out infinite; will-change: transform, opacity; }
+/* The live head glides to each new real price; a new trade flashes once (transform + opacity only) */
+.spark-head { transition: transform 0.22s ease-out; }
+@keyframes sparkTick {
+  0% { transform: scale(0.5); opacity: 0.95; }
+  100% { transform: scale(3.2); opacity: 0; }
+}
+.spark-tick { animation: sparkTick 0.75s ease-out forwards; }
+/* ATH bar: slides to the live market cap; a new high flashes once */
+.ath-fill { transition: transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1); }
+@keyframes athFlash {
+  0% { opacity: 0.95; }
+  100% { opacity: 0; }
+}
+.ath-flash { animation: athFlash 0.9s ease-out forwards; }
 @media (prefers-reduced-motion: reduce) {
   .spark-draw, .spark-fade, .spark-ping, .spark-shimmer, .spark-live { animation: none; stroke-dashoffset: 0; }
+  .spark-head, .ath-fill { transition: none; }
+  .spark-tick, .ath-flash { animation: none; opacity: 0; }
 }
 
 /* Pro Hub callout feed: thin scrollbar */

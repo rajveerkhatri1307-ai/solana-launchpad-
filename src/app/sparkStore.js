@@ -48,13 +48,7 @@ export function storedSparks() {
   return out;
 }
 
-export function rememberSparks(map) {
-  if (typeof window === "undefined" || !map) return;
-  const s = read();
-  const now = Date.now();
-  for (const [addr, pts] of Object.entries(map)) {
-    if (Array.isArray(pts) && pts.length >= 2 && Array.isArray(pts[0])) s[addr] = { p: thin(pts), s: now };
-  }
+function scheduleSave(s) {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     try {
@@ -65,4 +59,24 @@ export function rememberSparks(map) {
       try { localStorage.removeItem(KEY); } catch {}
     }
   }, 1500);
+}
+
+export function rememberSparks(map) {
+  if (typeof window === "undefined" || !map) return;
+  const s = read();
+  const now = Date.now();
+  for (const [addr, pts] of Object.entries(map)) {
+    if (Array.isArray(pts) && pts.length >= 2 && Array.isArray(pts[0])) s[addr] = { p: thin(pts), s: now };
+  }
+  scheduleSave(s);
+}
+
+// Lines the server withdrew (the coin's line moved to another pool, or was off its price): never drawn
+// again from this browser's store
+export function forgetSparks(keys) {
+  if (typeof window === "undefined" || !keys?.length) return;
+  const s = read();
+  let n = 0;
+  for (const k of keys) if (s[k]) { delete s[k]; n++; }
+  if (n) scheduleSave(s);
 }

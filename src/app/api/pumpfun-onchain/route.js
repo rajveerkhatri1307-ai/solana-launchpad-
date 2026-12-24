@@ -24,7 +24,6 @@ export async function POST(request) {
     const mints = Array.isArray(body?.mints)
       ? body.mints.filter((m) => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(String(m))).slice(0, 30)
       : [];
-
     if (mints.length === 0) {
       return NextResponse.json({ prices: {} });
     }
@@ -37,7 +36,7 @@ export async function POST(request) {
     //    such curves too but can be minutes behind, so its figure never replaces the on-chain one.
     const exact = await curveQuotes(mints).catch(() => ({}));
     for (const [m, q] of Object.entries(exact)) {
-      prices[m] = { priceUsd: q.priceUsd, mcap: q.mcap, liq: q.liq, h1: null, h24: null, onCurve: true, source: "pump_curve" };
+      prices[m] = { priceUsd: q.priceUsd, mcap: q.mcap, liq: q.liq, h1: null, h24: null, onCurve: true, source: "pump_curve", ...(q.pda ? { pda: q.pda } : {}), ...(q.slot ? { slot: q.slot } : {}) };
     }
     // a coin DexScreener just said it has no pool for (another launchpad's new coin): the price robot's own
     // recent figure (Jupiter / real trades), without asking DexScreener again
@@ -220,7 +219,9 @@ export async function POST(request) {
       if (q) fromRobot(m, q);
     }
 
-    return NextResponse.json({ prices });
+    // SOL/USD the curve prices were computed with: the browser prices the curves it follows live with it
+    const curveSol = Object.values(exact).find((q) => q.sol > 0)?.sol;
+    return NextResponse.json({ prices, solUsd: curveSol || (solUsd > 0 ? solUsd : null) });
   } catch {
     return NextResponse.json({ prices: {} });
   }

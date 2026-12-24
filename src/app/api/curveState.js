@@ -28,7 +28,7 @@ export async function poolsOf(mint) {
 }
 
 const PUMP_PROGRAM_ID = new PublicKey("6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P");
-const STATE = new Map(); // mint -> { at, complete, priceSol|null, supply, pda, solQuote, vSol, vTok, realSol }
+const STATE = new Map(); // mint -> { at, complete, priceSol|null, supply, pda, solQuote, vSol, vTok, realSol, slot }
 const NONE = new Map(); // mint -> time it had no curve account (not a pump.fun coin)
 const OPEN_TTL = 5000;
 // RPC calls in the last minute, in two budgets: "live" = prices of coins on visitors' screens (the price
@@ -83,7 +83,11 @@ export async function readCurves(mints, { ttl = OPEN_TTL, prio = "list" } = {}) 
     parts.map(async (part) => {
       try {
         CALLS[kind].push(Date.now());
-        const infos = await withRpc((c) => c.getMultipleAccountsInfo(part.map(([, p]) => p)));
+        // with the slot it was read at: the visitor's browser follows the same accounts live and never lets
+        // an older state replace a newer one
+        const res = await withRpc((c) => c.getMultipleAccountsInfoAndContext(part.map(([, p]) => p)));
+        const slot = Number(res?.context?.slot) || 0;
+        const infos = Array.isArray(res?.value) ? res.value : [];
         infos.forEach((info, k) => {
           const m = part[k][0];
           const d = info?.data ? Buffer.from(info.data) : null;
@@ -97,7 +101,7 @@ export async function readCurves(mints, { ttl = OPEN_TTL, prio = "list" } = {}) 
           const realTok = u64(d, 24) / 1e6;
           // byte 81 (after the creator key): pump.fun's Mayhem mode, whose curves keep no real SOL
           const mayhem = d.length > 81 && d[81] === 1;
-          STATE.set(m, { at: Date.now(), complete, solQuote, vSol, vTok, realSol, realTok, mayhem, priceSol: !complete && solQuote && vTok > 0 && vSol > 0 ? vSol / vTok : null, supply: u64(d, 40) / 1e6 || 1e9, pda: part[k][1].toBase58() });
+          STATE.set(m, { at: Date.now(), complete, solQuote, vSol, vTok, realSol, realTok, mayhem, priceSol: !complete && solQuote && vTok > 0 && vSol > 0 ? vSol / vTok : null, supply: u64(d, 40) / 1e6 || 1e9, pda: part[k][1].toBase58(), slot });
         });
       } catch {}
     })

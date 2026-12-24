@@ -11,6 +11,17 @@ let version = 0;
 let timer = null;
 const listeners = new Set();
 
+// A checker update that keeps the row's price (keepPrice): the newest price already shown stays, and a market
+// cap sent with it is scaled to that price
+export function keptPrice(update, newest) {
+  if (!update?.keepPrice || !(Number(newest) > 0)) return update;
+  const { keepPrice, ...u } = update;
+  const at = Number(u.priceUsd);
+  if (u.mcap > 0 && at > 0) u.mcap = Math.round(u.mcap * (Number(newest) / at));
+  u.priceUsd = Number(newest);
+  return u;
+}
+
 export function putQuotes(updates) {
   const now = Date.now();
   for (const [mint, u] of Object.entries(updates || {})) {

@@ -6,8 +6,7 @@ import { isGenuine, fakeReason } from "./coinQuality";
 import { fromDexPair, rankSearch } from "./searchMappers";
 import { useLiveExchangeStream } from "./useLiveExchangeStream";
 import { useEverySecondPrices, computeLiveGrowthRates } from "./useEverySecondPrices";
-import { putQuotes, withLiveQuote, useLiveQuotesVersion } from "./liveQuotes";
-import { useSolanaLiveTape } from "./useSolanaLiveTape";
+import { putQuotes, withLiveQuote, useLiveQuotesVersion, keptPrice } from "./liveQuotes";
 import MarketPulseBar from "./MarketPulseBar";
 import KingSpotlight from "./KingSpotlight";
 import CoinTable, { prefetchSparks } from "./CoinTable";
@@ -101,8 +100,10 @@ export default function MarketTerminal({
     setSecondPriceMap((prev) => {
       const next = { ...prev };
       const published = {};
-      for (const [mint, data] of Object.entries(updates)) {
+      for (const [mint, data0] of Object.entries(updates)) {
         const existing = next[mint] || {};
+        // the checker's corrections of other figures never put back an older price (keepPrice)
+        const { keepPrice, ...data } = keptPrice(data0, existing.priceUsd);
         const growth = computeLiveGrowthRates(
           mint,
           data.priceUsd,
@@ -362,9 +363,8 @@ export default function MarketTerminal({
     return () => io.disconnect();
   }, [hasMoreRows, shownRows]);
 
-  // 1-second REST sync + Sub-second Solana Mainnet WebSocket trade listener
+  // Every-second prices; coins on their bonding curve also move live with each trade on-chain (curveStream.js)
   useEverySecondPrices(pageSlice, handleSecondTicks);
-  useSolanaLiveTape(pageSlice, liveSolUsd, handleSecondTicks);
 
   const visible = useMemo(() => {
     const updated = pageSlice.map((c) => {

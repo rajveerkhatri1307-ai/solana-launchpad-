@@ -5,6 +5,7 @@ import { isOnScreen } from "./browserSparklines";
 import { verifiedPoolFor, isStaleDexPrice } from "./priceVerifier";
 import { markCurveSeen } from "./useSolanaLiveTape";
 import { isOtherCurve } from "./curveDex";
+import { followCurves, onCurveTicks, setStreamSolUsd, streamSlot, noteSlot, streamState, streaming } from "./curveStream";
 
 const BASELINE_24H_CACHE = new Map();
 const BASELINE_1H_CACHE = new Map();
@@ -21,6 +22,38 @@ export function noteExactCurve(m) {
   CURVES.set(m, Date.now());
   NOT_CURVE.delete(m);
 }
+// What DexScreener served for each pool lately. Its servers hand out copies of a pool a few seconds apart
+// (tokens/v1 and latest/dex, and even one URL asked twice), so answers can alternate between the pool's
+// newer and older price. A price never served before is news and moves the row; one served before and then
+// left behind is an older copy, and the row goes back to it only when DexScreener keeps serving it (the
+// pool really returned there): rows and their live charts never zigzag between two copies.
+const DEX_TRACK = new Map(); // pool -> { cur, seen: Map(price -> first served), run, runN }
+function dexNews(pool, prices) {
+  const now = Date.now();
+  let t = DEX_TRACK.get(pool);
+  if (!t) {
+    t = { cur: null, seen: new Map(), run: null, runN: 0 };
+    DEX_TRACK.set(pool, t);
+    if (DEX_TRACK.size > 3000) DEX_TRACK.delete(DEX_TRACK.keys().next().value);
+  }
+  for (const [v, at] of t.seen) if (now - at > 90000 && v !== t.cur) t.seen.delete(v);
+  let out = null;
+  for (const v of prices) {
+    if (v === t.run) t.runN += 1;
+    else {
+      t.run = v;
+      t.runN = 1;
+    }
+    if (v === t.cur) continue;
+    const first = !t.seen.has(v);
+    if (first) t.seen.set(v, now);
+    if (first || t.runN >= 3) {
+      t.cur = v;
+      out = v;
+    }
+  }
+  return out;
+}
 // Each coin's main pool as seen in DexScreener's full list of its pools (latest/dex), kept 10 min, and when
 // each coin was last asked that way
 const MAIN_POOL = new Map();
@@ -30,6 +63,10 @@ const mainPoolFor = (m) => {
   return v && Date.now() - v.t < 600000 ? v.pool : null;
 };
 const notCurve = (m) => (NOT_CURVE.get(m) || 0) > Date.now();
+// The pool a row's live price is taken from: the checker's verified pool, else the coin's main pool
+// The pool a row's price came from (its last DexScreener tick), else the coin's main pool
+const ROW_POOL = new Map();
+export const rowPoolFor = (m) => ROW_POOL.get(m) || verifiedPoolFor(m) || mainPoolFor(m);
 
 // Keeps % changes live between data refreshes without inventing anything: a real figure
 // (DexScreener's own % change, passed with fresh=true) sets the reference price
@@ -83,12 +120,38 @@ export function useEverySecondPrices(visibleCoins = [], onPriceUpdates) {
   const inFlightRef = useRef(false);
   const cycleRef = useRef(0);
   const cursorRef = useRef(0);
+  const screenRef = useRef(0);
 
   coinsRef.current = visibleCoins;
   callbackRef.current = onPriceUpdates;
 
   useEffect(() => {
     const dexOrigin = "https://" + ["api", "dexscreener", "com"].join(".") + "/latest/dex/tokens";
+    const owner = {}; // this table's share of the live curve stream
+    const pdas = new Map(); // mint -> curve account (from the server's answers)
+
+    // Live curve states from the chain (curveStream.js): each trade on an on-screen curve coin reaches
+    // the row (price, market cap, liquidity, the % moved from the checked references) within a second
+    const offTicks = onCurveTicks((batch) => {
+      const mine = new Set((coinsRef.current || []).map((c) => c?.baseToken?.address));
+      const updates = {};
+      for (const [mint, t] of Object.entries(batch)) {
+        if (!mine.has(mint)) continue;
+        if (t.done) {
+          // graduated: priced from its pool from now on
+          CURVES.delete(mint);
+          NOT_CURVE.set(mint, Date.now() + 300000);
+          continue;
+        }
+        if (!(t.priceUsd > 0)) continue;
+        CURVES.set(mint, Date.now());
+        NOT_CURVE.delete(mint);
+        markCurveSeen(mint);
+        const growth = computeLiveGrowthRates(mint, t.priceUsd);
+        updates[mint] = { priceUsd: t.priceUsd, mcap: t.mcap, liq: t.liq, liqExact: true, onCurve: true, h24: growth.h24, h1: growth.h1 };
+      }
+      if (Object.keys(updates).length && typeof callbackRef.current === "function") callbackRef.current(updates);
+    });
 
     const pollEverySecond = async () => {
       if (inFlightRef.current) return;
@@ -109,9 +172,17 @@ export function useEverySecondPrices(visibleCoins = [], onPriceUpdates) {
       for (let i = 0; i < allMints.length; i += 30) batches.push(allMints.slice(i, i + 30));
       // Rows on screen first: two seconds out of three their prices are fetched (so their mini
       // charts move every second or two); the third second goes to the next batch of the rest
-      const onScreen = allMints.filter((a) => isOnScreen(a)).slice(0, 30);
+      // every row on screen, 30 per DexScreener call: more than 30 rows on screen take turns, so each of them
+      // still gets a fresh price every second or two
+      const allOnScreen = allMints.filter((a) => isOnScreen(a));
+      const screenChunks = [];
+      for (let i = 0; i < allOnScreen.length; i += 30) screenChunks.push(allOnScreen.slice(i, i + 30));
+      const onScreen = screenChunks.length ? screenChunks[screenRef.current % screenChunks.length] : [];
       let batch;
-      if (onScreen.length && cycleRef.current % 3 !== 2) batch = onScreen;
+      if (onScreen.length && cycleRef.current % 3 !== 2) {
+        batch = onScreen;
+        screenRef.current += 1;
+      }
       else {
         batch = batches[cursorRef.current % batches.length];
         cursorRef.current = (cursorRef.current + 1) % batches.length;
@@ -145,6 +216,7 @@ export function useEverySecondPrices(visibleCoins = [], onPriceUpdates) {
             .catch(() => null),
         ]);
         const pairs = [...(Array.isArray(v1) ? v1 : []), ...(all?.pairs || [])];
+        const fromAll = new Set(all?.pairs || []);
         if (pairs.length > 0) {
           const best = new Map(); // most-traded pool per token
           const thin = new Map(); // mint -> its biggest pool when every pool is under $500
@@ -229,9 +301,21 @@ export function useEverySecondPrices(visibleCoins = [], onPriceUpdates) {
               if (!exact) return held.add(mint);
               pair = exact;
             }
+            // Only news about this pool moves the row (an older copy DexScreener still serves doesn't; the
+            // latest/dex answer, which usually leads, is looked at last); nothing new: the row stays as it is
+            const copies = pairs.filter((x) => x.pairAddress === pair.pairAddress && x.baseToken?.address === mint && Number(x.priceUsd) > 0);
+            copies.sort((a, b) => Number(fromAll.has(a)) - Number(fromAll.has(b)));
+            const news = dexNews(pair.pairAddress, copies.map((x) => Number(x.priceUsd)));
+            // no new price: a copy at the row's current price still refreshes volume, liquidity, market cap and
+            // the % changes (the row's price itself stays as it is: keepPrice)
+            const same = news == null ? copies.filter((x) => Number(x.priceUsd) === DEX_TRACK.get(pair.pairAddress)?.cur).at(-1) : null;
+            if (news == null && !same) return held.add(mint);
+            pair = news == null ? same : copies.find((x) => Number(x.priceUsd) === news) || pair;
             // DexScreener still shows the pool price real trades already moved past: keep the verified one
             if (isStaleDexPrice(mint, pair.priceUsd)) return held.add(mint);
             const p = Number(pair.priceUsd);
+            ROW_POOL.set(mint, pair.pairAddress);
+            if (ROW_POOL.size > 4000) ROW_POOL.delete(ROW_POOL.keys().next().value);
             // A pool that opened less than 24h ago, well after the coin (e.g. its post-graduation
             // pool), measures "24h" from its own opening price: that is not the coin's 24h change,
             // so the coin's own figure (from its list) keeps moving with the price instead
@@ -241,6 +325,7 @@ export function useEverySecondPrices(visibleCoins = [], onPriceUpdates) {
             const growth = computeLiveGrowthRates(mint, p, notCoin24h ? null : pair.priceChange?.h24 ?? null, pair.priceChange?.h1 ?? null, true);
             updates[mint] = {
               priceUsd: p,
+              ...(news == null ? { keepPrice: true } : {}),
               h1: growth.h1,
               h24: growth.h24,
               liq: isOtherCurve(pair.dexId) ? 0 : Number(pair.liquidity?.usd ?? 0),
@@ -256,9 +341,13 @@ export function useEverySecondPrices(visibleCoins = [], onPriceUpdates) {
 
         // 2. Coins on a bonding curve (every second while on screen) and coins DexScreener didn't
         //    answer for: the server's price robot answers from the curve read on-chain
-        const curveCheckMints = solanaMints.filter(
-          (m) => isCurve(m) || curveCandidates.has(m) || (!updates[m] && !held.has(m) && !notCurve(m))
-        );
+        // Every curve coin on screen is read on-chain every second, whatever batch it is in, unless the
+        // live chain stream follows it (that one delivers each trade as it lands)
+        const inBatch = new Set(solanaMints);
+        const curveCheckMints = [
+          ...solanaMints.filter((m) => isCurve(m) || curveCandidates.has(m) || (!updates[m] && !held.has(m) && !notCurve(m))),
+          ...allOnScreen.filter((m) => !inBatch.has(m) && isCurve(m) && !streaming(m)),
+        ].slice(0, 30);
 
         if (curveCheckMints.length > 0) {
           const onchainRes = await fetch("/api/pumpfun-onchain", {
@@ -270,6 +359,7 @@ export function useEverySecondPrices(visibleCoins = [], onPriceUpdates) {
           if (onchainRes && onchainRes.ok) {
             const oJson = await onchainRes.json();
             const map = oJson?.prices || {};
+            setStreamSolUsd(oJson?.solUsd);
             curveCheckMints.slice(0, 30).forEach((m) => {
               const src = map[m]?.source;
               if (src === "pump_curve") return;
@@ -293,14 +383,20 @@ export function useEverySecondPrices(visibleCoins = [], onPriceUpdates) {
                 CURVES.set(mint, Date.now());
                 NOT_CURVE.delete(mint);
                 markCurveSeen(mint);
+                if (info.pda) pdas.set(mint, info.pda);
+                // The chain already showed this row a newer state live (curveStream): this answer was read
+                // a moment earlier, so the row keeps the newer figures (its % refs and volume still refresh)
+                const live = info.slot > 0 && info.slot < streamSlot(mint) ? streamState(mint) : null;
+                noteSlot(mint, info.slot);
+                const fig = live || info;
                 const d = dexFor.get(mint);
                 const growth = d
-                  ? computeLiveGrowthRates(mint, info.priceUsd, d.h24, d.h1, true, d.price)
-                  : computeLiveGrowthRates(mint, info.priceUsd);
+                  ? computeLiveGrowthRates(mint, fig.priceUsd, d.h24, d.h1, true, d.price)
+                  : computeLiveGrowthRates(mint, fig.priceUsd);
                 const u = {
-                  priceUsd: info.priceUsd,
-                  mcap: info.mcap,
-                  liq: Number(info.liq) || 0,
+                  priceUsd: fig.priceUsd,
+                  mcap: fig.mcap,
+                  liq: Number(fig.liq) || 0,
                   liqExact: true,
                   onCurve: true,
                   h24: growth.h24,
@@ -329,6 +425,11 @@ export function useEverySecondPrices(visibleCoins = [], onPriceUpdates) {
         if (Object.keys(updates).length > 0 && typeof callbackRef.current === "function") {
           callbackRef.current(updates);
         }
+        // Follow every on-screen coin still on its SOL curve live from the chain
+        followCurves(
+          owner,
+          allOnScreen.filter((m) => isCurve(m)).map((m) => [m, pdas.get(m) || null])
+        );
       } catch {} finally {
         inFlightRef.current = false;
       }
@@ -338,6 +439,10 @@ export function useEverySecondPrices(visibleCoins = [], onPriceUpdates) {
     // Phones poll every 2 s: each answer repaints the visible rows, and small screens lagged at 1 s
     const phone = typeof window !== "undefined" && window.matchMedia && window.matchMedia("(max-width: 767px)").matches;
     const timer = setInterval(pollEverySecond, phone ? 2000 : 1000);
-    return () => clearInterval(timer);
+    return () => {
+      clearInterval(timer);
+      offTicks();
+      followCurves(owner, []);
+    };
   }, []);
 }

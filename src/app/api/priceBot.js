@@ -178,10 +178,11 @@ async function refreshJupiter(mints, every = JUP_EVERY) {
   if (S.jup.size > 4000) for (const [m, v] of S.jup) if (Date.now() - v.at > 300000) S.jup.delete(m);
 }
 
-// DexScreener: every pool of the coin, the one trading most right now (pickPool.js rule)
+// DexScreener: every pool of the coin, the one trading most right now (pickPool.js rule; a curve read
+// finished on-chain is never the pick, even while its pair still shows the last hour's trades)
 function dexFigures(list, mint) {
   const at = Date.now();
-  const p = pickTradingPool(list, mint);
+  const p = pickTradingPool(list, mint, "solana", { done: Boolean(peekCurve(mint)?.complete) });
   if (!p || !(num(p.priceUsd) > 0)) return { at, none: true };
   const mine = list.filter((x) => x?.baseToken?.address === mint && x.pairCreatedAt);
   const first = mine.length ? Math.min(...mine.map((x) => Number(x.pairCreatedAt))) : null;
@@ -354,6 +355,25 @@ function issue(mint, kind, text, total) {
   return true;
 }
 
+// Exact curve prices the robot reads (every ~2.5 s for coins on screen) are also points of the coins'
+// small charts (api/sparklines reads them): a young coin's line shows its real moves for every visitor,
+// at no extra read. One price per second, the last 30 minutes.
+const FINE = (globalThis.__prFine ||= new Map());
+function noteFine(mint, atMs, price) {
+  if (!(price > 0) || !(atMs > 0)) return;
+  const t = Math.floor(atMs / 1000);
+  let a = FINE.get(mint);
+  if (!a) FINE.set(mint, (a = []));
+  const last = a[a.length - 1];
+  if (last && t < last[0]) return;
+  if (last && t === last[0]) last[1] = price;
+  else if (last && last[1] === price && t - last[0] < 30) return; // unchanged: one point per 30 s is enough
+  else a.push([t, price]);
+  const cut = t - 1800;
+  while (a.length && (a[0][0] < cut || a.length > 1200)) a.shift();
+  if (FINE.size > 3000) for (const [m, v] of FINE) if (!v.length || v[v.length - 1][0] < cut) FINE.delete(m);
+}
+
 function computeQuote(mint) {
   const now = Date.now();
   const sol = S.sol.usd;
@@ -406,6 +426,7 @@ function computeQuote(mint) {
       pool: cv.pda || q.pool,
     });
     q.sources.curve = price;
+    noteFine(mint, cv.at, price);
   } else {
     const tr = tradePrice(mint, dex?.pool);
     const trOk = tr && tr.n >= 2 && tr.ageMs < 120000 ? tr : null;
@@ -795,7 +816,8 @@ export async function curveQuotes(mints) {
     const cv = peekCurve(m);
     if (!cv || cv.complete || !cv.solQuote || !(cv.priceSol > 0) || Date.now() - cv.at > 15000) continue;
     const price = cv.priceSol * sol;
-    out[m] = { priceUsd: price, mcap: Math.round(price * (cv.supply || 1e9)), liq: cv.realSol > 0 ? Math.round(cv.realSol * sol * 2) : 0, at: cv.at };
+    // pda + slot + sol: the browser follows the curve live (curveStream.js) with the same SOL/USD
+    out[m] = { priceUsd: price, mcap: Math.round(price * (cv.supply || 1e9)), liq: cv.realSol > 0 ? Math.round(cv.realSol * sol * 2) : 0, at: cv.at, pda: cv.pda || null, slot: cv.slot || 0, sol };
   }
   return out;
 }
@@ -804,6 +826,13 @@ export const verifiedQuote = (mint) => {
   const q = S.quotes.get(mint);
   return q && Date.now() - q.at < 15000 ? q : null;
 };
+
+// The pool the robot prices a coin from (pickPool.js rule over all of the coin's pools, read in the
+// last 2 minutes): the pool the table's row shows. The table's small chart follows it.
+export function robotPool(mint) {
+  const d = S.dex.get(mint);
+  return d && !d.none && d.pool && Date.now() - d.at < 120000 ? { pool: d.pool, dexId: d.dexId || "", price: d.price } : null;
+}
 
 // The robot's own recent price for a coin that has no pool on DexScreener (often another launchpad's
 // brand-new coin, before DexScreener lists it): its sources were read under 20 s ago and don't disagree.

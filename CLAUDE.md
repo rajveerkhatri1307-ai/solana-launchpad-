@@ -38,10 +38,20 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   re-reads stretch with the gate's load (`ageFor`, `pumpPressure`).
 - Table sparklines (`/api/sparklines`): the server records each coin's real price every
   minute (DexScreener, plus prices the coin-list routes serve via `api/priceObs.js`), adds pump.fun coins' real trades
-  from pump.fun's feed (server only, needs `Origin: https://pump.fun`; matched by venue: `pump` = curve, `pump_amm` = PumpSwap), and
-  fills earlier hours and recording holes (restarts, nobody viewing) from GeckoTerminal 5m candles of the same pool (`fillHoles` in `sparkMath.js`, refreshed every 40 min). Each line uses ONE pool (`POOLS` in the route, chosen by
+  from pump.fun's feed (server only, needs `Origin: https://pump.fun`; matched by venue: `pump` = curve, `pump_amm` = PumpSwap; one price
+  per second for the last 15 min, per 10 s for the rest of the hour, per minute before: a trade's `priceQuote` is the curve's exact price
+  after it, so trades, the robot's curve reads and live chain states are one measure; a coin under an hour old on a visitor's screen (`vis`)
+  has its newest trades re-read every 30 s and its line refreshed in the browser every 15 s), the price robot's exact curve reads (one
+  point per change, last 30 min, `globalThis.__prFine`), and
+  fills earlier hours and recording holes (restarts, nobody viewing) from GeckoTerminal 5m candles of the same pool (`fillHoles` in `sparkMath.js`, refreshed every 40 min). On a curve, where pump.fun's trades reach, a quiet stretch is truly flat:
+  recorded (DexScreener/list) prices, which can lag a curve, are used only before its oldest trade read. Each line uses ONE pool (`POOLS` in the route, chosen by
   `pickTradingPool`, sticky): recorded prices, backfill and the browser fill all come from it, and the browser joins its
-  part only when the pool matches. Long no-trade gaps are drawn as a faint dotted break, never a solid slope. Visitors' browsers fill the full day
+  part only when the pool matches. The pool is dropped at once when it stops qualifying (`eligiblePool`: a finished curve, `done` =
+  the curve's on-chain complete flag via `peekCurve`, or a pool under $500) and follows the price robot's pool (`robotPool` in
+  `priceBot.js`) when that one has differed for 5 min (`ROBOT_DIFF`; `flagPoolChecks` re-checks such coins early). A move (`setPool`)
+  clears the old pool's history and re-reads the new one, and a line that ends ≥1.8x away from the robot's price is withheld
+  (`servable`); both are sent to browsers as `drop: {addr: time}`, and the browser forgets every copy it holds of those lines
+  (`applyDrops` in `CoinTable.js`, `forgetSparks` in `sparkStore.js`). Long no-trade gaps are drawn as a faint dotted break, never a solid slope. Visitors' browsers fill the full day
   for rows on screen (`browserSparklines.js`). Shared math is in `sparkMath.js`.
 - pump.fun's old candle endpoints (`frontend-api-v3.pump.fun/candlesticks`,
   `swap-api.pump.fun/v2/coins/{mint}/candles`) no longer work (404/410).
@@ -170,9 +180,35 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   (site illumination, night and day palettes: drifting aurora ribbons, still edge flames, a sweeping light beam, runners tracing the screen
   edges, rising embers, glowing rim) follows this rule; its CSS lives in `globals.css`. The Community page turns it purple (`setGlow("community")` from `page.js` sets `<html data-glow>`, AmbientGlow swaps to its `comm`/`commLight` palette and fades in), and the Community header has its own rotating purple rim, drifting glows, sweep and sparks (`.comm-*` in `globals.css`; feed/tabs/marquee/side panel have still neon glows, a light runs along the feed's top, new callouts flash purple; phones and reduce-motion keep the still picture). Phones and reduce-motion get the still picture
   (`.amb-desk` layers hidden). Full-screen fading layers were tried and cost too much on weak computers: keep the flames still.
-- Mini charts on screen are live: rows subscribe to the shared clock only while on screen (`isOnScreen`), their line
-  runs to the current time (moved every 5 s) at the live price, and `.spark-live` (an HTML dot, transform/opacity only) pulses at the
-  end. `useEverySecondPrices` fetches on-screen rows two polls out of three, the rest in rotation (every 1 s; 2 s on phones).
+- Mini charts on screen are live (pump.fun style): every real price redraws a row's chart at once, and in between `LiveSparkline`
+  (CoinTable.js, the only part that subscribes to the shared clock, and only while on screen, `isOnScreen`) runs the line on to now as
+  often as that is visible: every second for a coin a couple of minutes old (2 s on phones), every few minutes for a 24h line (step =
+  the line's seconds per ~0.6 px), carrying the last real price only while it is the row's live price. The end is an HTML head
+  (`.spark-head`, moved by transform with a short glide) with the `.spark-live` pulse, and each new real price flashes it green/red
+  (`.spark-tick`). The live price continues a line by one market: a curve coin's line takes any real move, a 90% crash in one trade
+  too (its row price is the curve's own, on-chain); a pool coin whose row is priced from the very pool its line comes from (the server's
+  line or this browser's own fill: `SERVER_POOL`/`BROWSER_POOL` vs `rowPoolFor` = the pool of the row's last DexScreener tick, else its
+  verified or main pool) takes moves up to 10x either way; any other row only within 10%.
+  Coins still on a SOL pump.fun curve move with each trade: `curveStream.js` follows the curve accounts of on-screen curve coins (up to
+  40) over ONE browser WebSocket (`wss://solana-rpc.publicnode.com`, else `NEXT_PUBLIC_SOLANA_WS_URL` / mainnet-beta; accountSubscribe,
+  "confirmed"), prices each new state like the robot (virtual SOL / virtual coins x the SOL/USD the server used, mcap = price x supply,
+  liquidity = real SOL x 2) and hands the latest state per coin to the feed every 500 ms (1 s on phones). Each state carries its slot:
+  `/api/pumpfun-onchain` curve answers carry the slot the robot read them at (plus the curve account and `solUsd`), and an answer older
+  than the newest state shown never replaces it (`streamSlot`/`noteSlot`), so prices and lines only move forward. PumpSwap pools are not
+  streamed: their vault balances differ 1-3% from real trade prices. The old per-page socket (`useSolanaLiveTape`, first 15 rows,
+  "processed", never delivered) is gone; that file only keeps `curveSeenAt`/`markCurveSeen`. The ATH bar slides by transform
+  (`.ath-fill`, full-width bar translated left) with each live market cap, and flashes once when a live market cap sets a new high.
+  The stream leaves a server that confirms no subscription within 10 s (or refuses 3) for 3 minutes and tries the next (publicnode can keep
+  the socket open and simply stop answering account subscriptions); a request left unanswered 20 s is tried again a minute later.
+  On-screen curve coins the stream doesn't follow (`streaming`) are read through `/api/pumpfun-onchain` every second, whatever batch they are in.
+  `useEverySecondPrices` fetches on-screen rows two polls out of three (30 per call; more than 30 rows on screen take turns), the rest in
+  rotation (every 1 s; 2 s on phones). DexScreener's servers hand out copies of a pool a few seconds apart (both endpoints, even one URL
+  asked twice), so answers can alternate between a pool's newer and older price: `dexNews` moves a row only on a price that pool never
+  served in the last 90 s; going back to an earlier price needs it served 3 times in a row (a real return). An answer at the row's current
+  price still refreshes volume, liquidity, market cap and % changes, with `keepPrice`.
+  `keepPrice` (also on the checker's corrections that aren't price fixes): the update's price is the row's price a moment ago, so the
+  table keeps its newest price and scales a market cap sent with it (`keptPrice` in `liveQuotes.js`, used by `MarketTerminal.js` and
+  `TradeSpot.js`); a correction of % or volume never pulls a row (or its live chart) back a tick.
   DexScreener's `tokens/v1` prices every coin of the batch but answers with ONE pool per coin (often a minor one), so `latest/dex/tokens`
   (every pool, but 30 pools at most per answer) is asked for the 10 coins of the batch it saw longest ago; each coin's main pool (the
   robot's pick from the checker, `verifiedPoolFor`, else the best pool of its whole list, `MAIN_POOL`, 10 min) is the only pool a row's

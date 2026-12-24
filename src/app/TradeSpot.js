@@ -8,7 +8,7 @@ import { coinChain } from "./chains";
 import CoinTable from "./CoinTable";
 import { isGenuine } from "./coinQuality";
 import { useCoinSearch } from "./HubChartLab";
-import { withLiveQuote, useLiveQuotesVersion, putQuotes } from "./liveQuotes";
+import { withLiveQuote, useLiveQuotesVersion, putQuotes, keptPrice, liveQuote } from "./liveQuotes";
 import { useEverySecondPrices, computeLiveGrowthRates } from "./useEverySecondPrices";
 import { usePriceVerifier } from "./priceVerifier";
 import { useLiveExchangeStream } from "./useLiveExchangeStream";
@@ -242,7 +242,8 @@ export default function TradeSpot({ coins = [], onChart, watchlist = [], onToggl
   useLiveExchangeStream(onCexTicks);
   const onSecond = React.useCallback((updates) => {
     const out = {};
-    for (const [mint, d] of Object.entries(updates)) {
+    for (const [mint, d0] of Object.entries(updates)) {
+      const { keepPrice, ...d } = keptPrice(d0, liveQuote(mint)?.priceUsd);
       const g = computeLiveGrowthRates(mint, d.priceUsd, d.h24 ?? null, d.h1 ?? null);
       out[mint] = { ...d, h24: g.h24, h1: g.h1 };
     }
