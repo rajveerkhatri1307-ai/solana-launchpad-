@@ -49,8 +49,9 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   part only when the pool matches. The pool is dropped at once when it stops qualifying (`eligiblePool`: a finished curve, `done` =
   the curve's on-chain complete flag via `peekCurve`, or a pool under $500) and follows the price robot's pool (`robotPool` in
   `priceBot.js`) when that one has differed for 5 min (`ROBOT_DIFF`; `flagPoolChecks` re-checks such coins early). A move (`setPool`)
-  clears the old pool's history and re-reads the new one, and a line that ends ≥1.8x away from the robot's price is withheld
-  (`servable`); both are sent to browsers as `drop: {addr: time}`, and the browser forgets every copy it holds of those lines
+  clears the old pool's history and re-reads the new one, a pump.fun coin's line ending >8% away from the robot's fresh price has its newest
+  trades read at once (`catchUpTrades`, ≤ every 20 s per coin; passes reading back through the day only read older pages), and a line that
+  ends ≥1.8x away from the robot's price is withheld (`servable`); both are sent to browsers as `drop: {addr: time}`, and the browser forgets every copy it holds of those lines
   (`applyDrops` in `CoinTable.js`, `forgetSparks` in `sparkStore.js`). Long no-trade gaps are drawn as a faint dotted break, never a solid slope. Visitors' browsers fill the full day
   for rows on screen (`browserSparklines.js`). Shared math is in `sparkMath.js`.
 - pump.fun's old candle endpoints (`frontend-api-v3.pump.fun/candlesticks`,

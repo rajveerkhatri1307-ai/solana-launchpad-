@@ -65,7 +65,7 @@ let workerRunning = false;
 let lastRecord = 0;
 let recording = false;
 let lastSave = 0;
-const stats = { recorderRuns: 0, recorderPrices: 0, backfillDone: 0, backfillEmpty: 0, listPrices: 0, tradeFills: 0, poolMoves: 0, withheld: 0 };
+const stats = { recorderRuns: 0, recorderPrices: 0, backfillDone: 0, backfillEmpty: 0, listPrices: 0, tradeFills: 0, poolMoves: 0, withheld: 0, catchUps: 0 };
 
 const GT = "https://api.geckoterminal.com/api/v2/networks/solana";
 const DEX = "https://api.dexscreener.com/latest/dex/tokens";
@@ -238,11 +238,37 @@ function flagPoolChecks(mints) {
 // A line that ends far (1.8x either way) from the price robot's checked price for the coin isn't the
 // coin's market right now (a finished curve, a drained or odd pool): it is withheld, browsers drop their
 // copy, and the coin's pool is checked again
+// A pump.fun coin whose line ends more than 8% away from the robot's fresh price has moved since its trades
+// were read: its newest page is read now (at most every 20 s per coin), whatever its read back through the day
+// is doing (those passes read older pages only), so the line catches up within seconds of a big move
+const CATCHUP = new Map(); // addr -> last catch-up read
+async function catchUpTrades(addr) {
+  const now = Date.now();
+  if (!addr.endsWith("pump") || !POOLS.has(addr) || now - (CATCHUP.get(addr) || 0) < 20000) return;
+  CATCHUP.set(addr, now);
+  if (CATCHUP.size > 3000) CATCHUP.delete(CATCHUP.keys().next().value);
+  const rows = await pumpTrades(addr, 1).catch(() => []);
+  if (!rows.length) return;
+  const entry = TRADES.get(addr);
+  const nowS = nowSec();
+  const byBucket = new Map();
+  for (const r of last24h([...(entry?.pts || []).map(([t, c]) => ({ t, c })), ...rows])) byBucket.set(bucketOf(r.t, nowS), r);
+  TRADES.set(addr, {
+    back: rows.cursor || "",
+    backDone: Boolean(rows.reachedStart),
+    ...(entry || {}),
+    pts: [...byBucket.values()].sort((a, b) => a.t - b.t).slice(-2000).map((r) => [r.t, r.c]),
+    ts: entry?.ts || now,
+  });
+  stats.catchUps++;
+}
+
 function servable(addr, line) {
   const q = robotPrice(addr);
   const end = line?.[line.length - 1]?.[1];
   if (!q || !(end > 0)) return true;
   const r = end / q.price;
+  if (r > 1.08 || r < 1 / 1.08) catchUpTrades(addr).catch(() => {});
   if (r < 1.8 && r > 1 / 1.8) return true;
   const now = Date.now();
   if (!(now - (DROP.get(addr) || 0) < 10 * 60000)) DROP.set(addr, now);
