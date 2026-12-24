@@ -128,7 +128,9 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   re-based, and `gateByAge`: a window longer than the pool's life is null). `npm run verify:prices` flags >5% off a verified
   price and >20% off a single source.
 - Bonding-curve coins (DexScreener `dexId: "pumpfun"`, GeckoTerminal dex `pump-fun`) are reported with $0
-  liquidity; tag them `onCurve` so `isGenuine` doesn't hide them (most 1000%+ runners are on the curve).
+  liquidity; tag them `onCurve` so `isGenuine` doesn't hide them (most 1000%+ runners are on the curve). Other launchpads' curves
+  (`curveDex.js` `isOtherCurve`: meteora-dbc, bags-fm, raydium-launchlab, letsbonk-fun, boop-fun, moonshot/moonit; DexScreener meteoradbc,
+  launchlab) are curve rows too, with no liquidity figure: GeckoTerminal's "reserve" for them is $0 or counts the unsold coins (≈ market cap).
   `browserDiscovery.js` adds GeckoTerminal trending/new pools fetched by each visitor's browser, then sweeps
   ~175 more GeckoTerminal pool pages (top volume/tx, trending, new, each Solana DEX) in the background.
 - `/api/search` finds any coin on any chain by name, ticker or contract address (DexScreener search and
@@ -222,7 +224,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   (`LighterFutures.js`, loaded when opened; Hyperliquid was removed at the owner's request).
 - Spot (`TradeSpot.js`): market list in categories (`FILTERS`, saved as `pr_spot_cat_v1`): Top gainers (the default), New, Movers 1h, Top losers
   (Solana coins passing `isGenuine` + `tradeable`), Big market cap (exchange coins without stablecoins, plus Solana coins over $1M); other-chain
-  coins only by search (`useCoinSearch` from `HubChartLab.js`). Live like the Market page: `useEverySecondPrices` for the Solana rows on screen
+  coins only by search (`useCoinSearch` from `HubChartLab.js`). Live like the Market page: `useEverySecondPrices` and the price checker (`usePriceVerifier`) for the Solana rows on screen
   (`putQuotes`, so cells flash on each real move) and `useLiveExchangeStream` (Binance) for exchange coins (`withCexTick`).
   No blank cells: `figures()` takes the list's figure (with `withLiveQuote`), else Jupiter's own (`spotStats.js`, `tokens/v2/search`, 100
   coins a call, 60 s); a coin younger than 24h (or 1h) shows its real change over the longest window it has lived (6h/1h/5m, tagged), and a

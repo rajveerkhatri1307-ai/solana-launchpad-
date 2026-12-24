@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import { isOnScreen } from "./browserSparklines";
 import { verifiedPoolFor, isStaleDexPrice } from "./priceVerifier";
 import { markCurveSeen } from "./useSolanaLiveTape";
+import { isOtherCurve } from "./curveDex";
 
 const BASELINE_24H_CACHE = new Map();
 const BASELINE_1H_CACHE = new Map();
@@ -212,10 +213,10 @@ export function useEverySecondPrices(visibleCoins = [], onPriceUpdates) {
               priceUsd: p,
               h1: growth.h1,
               h24: growth.h24,
-              liq: Number(pair.liquidity?.usd ?? 0),
+              liq: isOtherCurve(pair.dexId) ? 0 : Number(pair.liquidity?.usd ?? 0),
               mcap: Number(pair.marketCap || pair.fdv || 0),
               vol: pair.volume?.h24 ?? null,
-              onCurve: pair.dexId === "pumpfun",
+              onCurve: pair.dexId === "pumpfun" || isOtherCurve(pair.dexId),
               liqExact: false,
               createdAt: pair.pairCreatedAt || null,
               imageUrl: pair.info?.imageUrl || "",

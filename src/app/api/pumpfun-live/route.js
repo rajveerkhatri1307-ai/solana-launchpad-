@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { isGenuine } from "../../coinQuality";
 import { betterPool } from "../../pickPool";
 import { finishedCurves, applyCurveTruth, poolsOf } from "../curveState";
+import { isOtherCurve } from "../../curveDex";
 
 export const dynamic = "force-dynamic";
 
@@ -109,7 +110,7 @@ async function freshList() {
       const mint = baseId.replace("solana_", "");
       const gtDex = pool.relationships?.dex?.data?.id || "";
       const price = Number(attr.base_token_price_usd || 0);
-      const liq = Number(attr.reserve_in_usd || 0);
+      const liq = isOtherCurve(gtDex) ? null : Number(attr.reserve_in_usd || 0);
       const vol = Number(attr.volume_usd?.h24 || 0);
       const h24 = num(attr.price_change_percentage?.h24);
       const mcap = Number(attr.market_cap_usd || attr.fdv_usd || 0);
@@ -121,7 +122,7 @@ async function freshList() {
       {
         addCand(mint, {
           dexId: gtDex === "pump-fun" ? "pumpfun" : gtDex,
-          onCurve: gtDex === "pump-fun",
+          onCurve: gtDex === "pump-fun" || isOtherCurve(gtDex),
           pairAddress: attr.address || mint,
           createdAt: attr.pool_created_at || null,
           isPumpMarket: mint.endsWith("pump"),
@@ -162,7 +163,7 @@ async function freshList() {
     {
       addCand(mint, {
         dexId: p.dexId || null,
-        onCurve: p.dexId === "pumpfun",
+        onCurve: p.dexId === "pumpfun" || isOtherCurve(p.dexId),
         pairAddress: p.pairAddress || mint,
         createdAt: p.pairCreatedAt || null,
         isPumpMarket: mint.endsWith("pump"),

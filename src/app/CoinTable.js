@@ -737,7 +737,7 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, show24 = true, cexCols =
         {hasLiveStats && Number(c.liquidity?.usd) > 0 ? (
           formatMoney(c.liquidity.usd)
         ) : c.onCurve || c.dexId === "pumpfun" ? (
-          <span title="Still on pump.fun's bonding curve: the curve itself is the market" className="whitespace-nowrap text-[11px] sm:text-xs font-bold px-1.5 py-0.5 rounded bg-lime-500/15 text-lime-300 border border-lime-400/30">On curve</span>
+          <span title="Still on its launchpad's bonding curve: the curve itself is the market" className="whitespace-nowrap text-[11px] sm:text-xs font-bold px-1.5 py-0.5 rounded bg-lime-500/15 text-lime-300 border border-lime-400/30">On curve</span>
         ) : (
           "—"
         )}

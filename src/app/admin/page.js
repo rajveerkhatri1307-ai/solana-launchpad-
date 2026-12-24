@@ -473,8 +473,13 @@ function PriceBotBox() {
         Last minute: {src.curveReads?.live ?? 0} on-screen + {src.curveReads?.list ?? 0} list on-chain reads (max {src.curveReads?.maxPerMinute ?? "–"}), {src.jupiterCallsLastMinute ?? 0}/{src.budgetPerMinute?.jup ?? "–"} Jupiter, {src.dexscreenerCallsLastMinute ?? 0}/{src.budgetPerMinute?.dex ?? "–"} DexScreener · SOL ${src.solUsd ? Number(src.solUsd).toFixed(2) : "–"}
       </p>
       <p className="text-white/50 text-xs">
-        Caught so far: DexScreener behind the chain {st.totals?.dexBehindCurve || 0} times, Jupiter off {st.totals?.jupOff || 0}, sources disagreeing {st.totals?.conflicts || 0}
+        Caught so far: DexScreener behind the chain {st.totals?.dexBehindCurve || 0} times, Jupiter off {st.totals?.jupOff || 0}, sources disagreeing {st.totals?.conflicts || 0}, 24h changes corrected from real history {st.totals?.gainsFixed || 0}
       </p>
+      {st.changes24h && (
+        <p className="text-white/50 text-xs">
+          24h changes now: {st.changes24h.verified} verified, {st.changes24h.fromRealHistory} from real price history, {st.changes24h.singleSource} one source, {st.changes24h.sourcesDisagree} being checked, {st.changes24h.hiddenNoMatch} hidden (no source matches the real history) · history lookups {src.historyCallsLastMinute ?? 0}/{src.budgetPerMinute?.history ?? "–"} a minute
+        </p>
+      )}
       {st.issues?.length > 0 && <p className="text-amber-300/90 text-xs">Latest: {st.issues[0].text}</p>}
     </section>
   );

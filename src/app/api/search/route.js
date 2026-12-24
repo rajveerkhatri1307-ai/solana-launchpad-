@@ -6,6 +6,7 @@ import { curveFigures, fakeReason } from "../../coinQuality";
 import { num, cleanLogo, fromDexPair, rankSearch } from "../../searchMappers";
 import { splitGtId, chainFromGt } from "../../chains";
 import { GET as coinListGET } from "../coins/route";
+import { isOtherCurve } from "../../curveDex";
 
 // The ~2,000 exchange-listed coins the site already tracks (CoinGecko + CoinPaprika), kept 5 min:
 // big coins are always found, even while CoinGecko's search is rate-limited
@@ -105,7 +106,7 @@ function fromGtPool(pool, meta) {
     pairAddress: a.address || mint,
     chainId: chainFromGt(net),
     dexId: dex === "pump-fun" ? "pumpfun" : dex,
-    onCurve: dex === "pump-fun",
+    onCurve: dex === "pump-fun" || isOtherCurve(dex),
     createdAt: a.pool_created_at || null,
     isPumpMarket: mint.endsWith("pump"),
     baseToken: { address: mint, name: String(m.name || (a.name || "").split("/")[0].trim()).slice(0, 28), symbol: String(m.symbol || (a.name || "").split("/")[0].trim()).slice(0, 12) },
@@ -113,7 +114,7 @@ function fromGtPool(pool, meta) {
     priceUsd: num(a.base_token_price_usd),
     priceChange: { m5: num(pc.m5), h1: num(pc.h1), h6: num(pc.h6), h24: num(pc.h24) },
     volume: { h24: num(a.volume_usd?.h24) },
-    liquidity: { usd: num(a.reserve_in_usd) },
+    liquidity: { usd: isOtherCurve(dex) ? null : num(a.reserve_in_usd) },
     txns: a.transactions || undefined,
     marketCap: num(a.market_cap_usd) ?? num(a.fdv_usd),
     fdv: num(a.fdv_usd),

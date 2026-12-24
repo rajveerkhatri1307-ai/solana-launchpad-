@@ -1,3 +1,4 @@
+import { isOtherCurve } from "./curveDex";
 // Shared by /api/search and the browser search: turn source rows into table coins.
 // Every figure is the source's own; a missing figure stays null.
 
@@ -16,7 +17,7 @@ export function fromDexPair(p) {
     pairAddress: p.pairAddress || mint,
     chainId: p.chainId || "solana",
     dexId: p.dexId || "",
-    onCurve: p.dexId === "pumpfun",
+    onCurve: p.dexId === "pumpfun" || isOtherCurve(p.dexId),
     createdAt: p.pairCreatedAt || null,
     isPumpMarket: mint.endsWith("pump"),
     baseToken: { address: mint, name: String(p.baseToken?.name || "").slice(0, 28), symbol: String(p.baseToken?.symbol || "").slice(0, 12) },

@@ -581,7 +581,7 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
         <div className="grid grid-flow-col auto-cols-fr sm:grid-flow-row sm:grid-cols-[repeat(auto-fit,minmax(130px,1fr))] gap-1 sm:gap-2">
           {[
             mcap && { label: "Market cap", short: "MCap", value: money(mcap) },
-            liq ? { label: "Liquidity", short: "Liq", value: money(liq), sub: pools.length > 1 && totalLiq ? `${money(totalLiq)} all pools` : null } : onCurve ? { label: "Market", short: "Market", value: "Bonding curve", shortValue: "Curve", sub: "pump.fun curve, not yet graduated", cls: "text-lime-300" } : null,
+            liq ? { label: "Liquidity", short: "Liq", value: money(liq), sub: pools.length > 1 && totalLiq ? `${money(totalLiq)} all pools` : null } : onCurve ? { label: "Market", short: "Market", value: "Bonding curve", shortValue: "Curve", sub: "launchpad curve, not yet graduated", cls: "text-lime-300" } : null,
             vol24 && { label: "Volume 24h", short: "Vol 24h", value: money(vol24), sub: pools.length > 1 && totalVol && totalVol > vol24 ? `${money(totalVol)} all pools` : null },
             (day.buys || 0) + (day.sells || 0) > 0 && { label: "Txns 24h", short: "Txns", value: (day.buys + day.sells).toLocaleString(), sub: `${day.buys.toLocaleString()} buys` },
             safety?.top10Pct != null && { label: "Top-10 holders", phoneHide: true, value: safety.top10Pct.toFixed(1) + "%", cls: safety.top10Pct > 30 ? "text-amber-300" : "text-white" },

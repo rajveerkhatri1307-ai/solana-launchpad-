@@ -59,6 +59,18 @@ const S = (globalThis.__prPriceBot ||= {
   totals: { cycles: 0, served: 0, jupCalls: 0, dexCalls: 0, failed: 0, dexBehindCurve: 0, jupOff: 0, conflicts: 0, unsellable: 0 },
 });
 S.hist ||= new Map(); // mint -> the coin's real price history used to check % changes
+S.failedBy ||= { jup: 0, dex: 0, history: 0, busy: 0 };
+S.pause ||= { jup: 0, dex: 0 }; // a source that answered "too many requests" rests 20 s
+// counts a failed call; a 429 (too many requests) pauses that source for 20 s
+function failed(src, e) {
+  S.totals.failed += 1;
+  S.failedBy[src] = (S.failedBy[src] || 0) + 1;
+  if (String(e?.message) === "429" && src in S.pause) {
+    S.pause[src] = Date.now() + 20000;
+    S.failedBy.busy += 1;
+  }
+}
+const paused = (src) => S.pause[src] > Date.now();
 // A coin's first real trade never changes: kept in a temp file, so a restart doesn't look them up again
 const LAUNCH_FILE = path.join(os.tmpdir(), "createcrypto-launch-prices-v1.json");
 function loadLaunches() {
@@ -140,7 +152,7 @@ async function refreshJupiter(mints, every = JUP_EVERY) {
   for (let i = 0; i < due.length; i += 50) parts.push(due.slice(i, i + 50));
   await Promise.all(
     parts.map(async (part) => {
-      if (used("jup") >= BUDGET.jup) return;
+      if (used("jup") >= BUDGET.jup || paused("jup")) return;
       S.calls.jup.push(Date.now());
       S.totals.jupCalls += 1;
       for (const m of part) S.jupPending.add(m);
@@ -151,8 +163,8 @@ async function refreshJupiter(mints, every = JUP_EVERY) {
           const v = d?.[m];
           S.jup.set(m, { at, price: num(v?.usdPrice) > 0 ? num(v.usdPrice) : null, liq: num(v?.liquidity), h24: num(v?.priceChange24h), born: Date.parse(v?.createdAt || "") || null, pad: v?.launchpad || null });
         }
-      } catch {
-        S.totals.failed += 1;
+      } catch (e) {
+        failed("jup", e);
       } finally {
         for (const m of part) S.jupPending.delete(m);
       }
@@ -192,7 +204,7 @@ export function dexMain(mint, maxAgeMs = DEX_EVERY) {
   if (hit && Date.now() - hit.at < maxAgeMs) return Promise.resolve(hit.none ? null : hit);
   if (S.dexWait.has(mint)) return S.dexWait.get(mint);
   const old = hit && !hit.none ? hit : null;
-  if (used("dex") >= BUDGET.dex) return Promise.resolve(old);
+  if (used("dex") >= BUDGET.dex || paused("dex")) return Promise.resolve(old);
   S.calls.dex.push(Date.now());
   S.totals.dexCalls += 1;
   const p = getJson(`${DEX}/${mint}`, 6000)
@@ -201,8 +213,8 @@ export function dexMain(mint, maxAgeMs = DEX_EVERY) {
       S.dex.set(mint, f);
       return f.none ? null : f;
     })
-    .catch(() => {
-      S.totals.failed += 1;
+    .catch((e) => {
+      failed("dex", e);
       return old;
     })
     .finally(() => S.dexWait.delete(mint));
@@ -548,9 +560,9 @@ async function lookupHistory(mint, born) {
       k > 0.85 && k < 1.15 && list[0][0] <= t24
         ? { pool: olds[0].addr, k: r2(k * 1000) / 1000, candles: list.map((x) => [x[0], x[2] / k]), at: now, until: now + 3 * HOUR }
         : { none: true, at: now, why: !list.length ? "no candles" : !k ? "no recent trade" : list[0][0] > t24 ? "too few candles" : "its price differs from the coin's" };
-  } catch {
+  } catch (e) {
     H.failAt = Date.now();
-    S.totals.failed += 1;
+    failed("history", e);
   } finally {
     H.busy = false;
     if (S.hist.size > 3000) for (const [m, h] of S.hist) if (!h.busy && Date.now() - (h.at || h.launch?.at || h.hist?.at || 0) > 6 * HOUR) S.hist.delete(m);
@@ -747,6 +759,8 @@ export function priceBotStatus(mint = "") {
       jupiterCallsLastMinute: used("jup"),
       dexscreenerCallsLastMinute: used("dex"),
       historyCallsLastMinute: used("gt"),
+      failedBySource: S.failedBy,
+      restingAfter429: Object.fromEntries(Object.entries(S.pause).map(([k, v]) => [k, v > Date.now() ? Math.ceil((v - Date.now()) / 1000) + " s" : false])),
       budgetPerMinute: { ...BUDGET, history: HIST_BUDGET },
       historyKnown: S.hist.size,
     },

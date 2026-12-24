@@ -10,6 +10,7 @@ import { isGenuine } from "./coinQuality";
 import { useCoinSearch } from "./HubChartLab";
 import { withLiveQuote, useLiveQuotesVersion, putQuotes } from "./liveQuotes";
 import { useEverySecondPrices, computeLiveGrowthRates } from "./useEverySecondPrices";
+import { usePriceVerifier } from "./priceVerifier";
 import { useLiveExchangeStream } from "./useLiveExchangeStream";
 import { jupStats, jupChange, jupVolume24, jupBorn, useSpotStats } from "./spotStats";
 
@@ -298,6 +299,9 @@ export default function TradeSpot({ coins = [], onChart, watchlist = [], onToggl
   }, [coins, statsV, quotesV, agesV]);
   const [showInfo, setShowInfo] = useState(false);
   useEverySecondPrices(liveCoins, onSecond);
+  // the Market page's checker: the price robot's verified price, market cap, liquidity and the 24h/1h
+  // changes checked against the coins' real price history
+  usePriceVerifier(liveCoins, onSecond);
 
   return (
     <div className="space-y-3">

@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { applyCurveTruth } from "../curveState";
 import { getSolUsd } from "../solUsd";
 import { curveFigures, isGenuine } from "../../coinQuality";
+import { isOtherCurve } from "../../curveDex";
 
 export const dynamic = "force-dynamic";
 
@@ -220,7 +221,7 @@ async function freshList() {
             const mcap = Number(p.marketCap || p.fdv || 0);
             const existing = map.get(mint);
             if (!existing || !price) return;
-            const onCurve = p.dexId === "pumpfun";
+            const onCurve = p.dexId === "pumpfun" || isOtherCurve(p.dexId);
 
             map.set(mint, {
               ...existing,

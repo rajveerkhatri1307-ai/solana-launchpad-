@@ -27,6 +27,7 @@ import HubAnalyst from "./HubAnalyst";
 import { InteractiveMiniSparkline } from "./CoinTable";
 import { storedSparks, rememberSparks } from "./sparkStore";
 import { isGenuine } from "./coinQuality";
+import { isOtherCurve } from "./curveDex";
 
 // Real 24h lines for the hub's cards, from the server's shared sparkline cache
 function useHubSparks(coins) {
@@ -130,7 +131,7 @@ export default function HomeHubPage({ allCoins = [], onChart, onGoToTable }) {
           const baseId = pool.relationships?.base_token?.data?.id || "";
           const mint = baseId.replace("solana_", "");
           const price = Number(attr.base_token_price_usd || 0);
-          const liq = Number(attr.reserve_in_usd || 0);
+          const liq = isOtherCurve(pool.relationships?.dex?.data?.id) ? null : Number(attr.reserve_in_usd || 0);
           if (!mint || mint.length < 32 || !price || liq < 500 || map.has(mint)) return;
           const meta = metaMap.get(baseId);
           const sym = (attr.name || "SOL").split("/").at(0)?.trim() || "SOL";
@@ -152,7 +153,7 @@ export default function HomeHubPage({ allCoins = [], onChart, onGoToTable }) {
             liquidity: { usd: liq },
             txns: attr.transactions || undefined,
             marketCap: Number(attr.market_cap_usd || attr.fdv_usd || 0) || null,
-            onCurve: pool.relationships?.dex?.data?.id === "pump-fun",
+            onCurve: pool.relationships?.dex?.data?.id === "pump-fun" || isOtherCurve(pool.relationships?.dex?.data?.id),
           });
         });
       });

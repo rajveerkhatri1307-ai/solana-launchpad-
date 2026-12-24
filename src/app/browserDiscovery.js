@@ -3,6 +3,7 @@ import { gtRequest, GT_PRIORITY } from "./gtBrowser";
 
 import { isGenuine } from "./coinQuality";
 import { waitWhileChartOpen } from "./gtPriority";
+import { isOtherCurve } from "./curveDex";
 
 // More real coins, found by each visitor's own browser. GeckoTerminal rate-limits Hostinger's
 // shared server address, so the server's lists miss many of the day's runners. A browser has
@@ -57,7 +58,7 @@ function toCoins(json) {
     const img = typeof m.image_url === "string" && /^https?:\/\//.test(m.image_url) && !m.image_url.includes("missing") ? m.image_url : "";
     out.push({
       dexId: dex === "pump-fun" ? "pumpfun" : dex,
-      onCurve: dex === "pump-fun",
+      onCurve: dex === "pump-fun" || isOtherCurve(dex),
       pairAddress: a.address || mint,
       createdAt: a.pool_created_at || null,
       isPumpMarket: mint.endsWith("pump"),
@@ -66,7 +67,7 @@ function toCoins(json) {
       priceUsd: price,
       priceChange: { m5: num(pc.m5), h1: num(pc.h1), h6: num(pc.h6), h24: num(pc.h24) },
       volume: { h24: num(a.volume_usd?.h24), h1: num(a.volume_usd?.h1) },
-      liquidity: { usd: num(a.reserve_in_usd) },
+      liquidity: { usd: isOtherCurve(dex) ? null : num(a.reserve_in_usd) },
       marketCap: num(a.market_cap_usd) ?? num(a.fdv_usd),
       fdv: num(a.fdv_usd),
       txns: a.transactions || undefined,
