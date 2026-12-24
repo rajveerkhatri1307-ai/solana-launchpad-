@@ -618,6 +618,18 @@ export default function LighterFutures() {
     setPick(false);
     if (!openTabs.includes(s)) saveTabs([s, ...openTabs].slice(0, 8));
   };
+  // opened from a coin's page ("Open ETH futures"): start on that market
+  useEffect(() => {
+    const want = () => {
+      const w = window.__prOpenTrade;
+      if (!w?.market || Date.now() - w.at > 60000 || !markets.some((x) => x.sym === w.market)) return;
+      window.__prOpenTrade = null;
+      openMarket(w.market);
+    };
+    want();
+    window.addEventListener("pr:trade", want);
+    return () => window.removeEventListener("pr:trade", want);
+  }, [markets.length > 0]); // eslint-disable-line react-hooks/exhaustive-deps
   const closeTab = (s) => {
     const next = openTabs.filter((x) => x !== s);
     if (!next.length) next.push("BTC");

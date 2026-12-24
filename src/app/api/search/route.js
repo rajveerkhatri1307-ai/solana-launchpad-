@@ -6,23 +6,9 @@ import { withRpc } from "../solanaRpc";
 import { curveFigures, fakeReason } from "../../coinQuality";
 import { num, cleanLogo, fromDexPair, rankSearch } from "../../searchMappers";
 import { splitGtId, chainFromGt } from "../../chains";
-import { GET as coinListGET } from "../coins/route";
 import { isOtherCurve } from "../../curveDex";
 import { cexSearch } from "../cexCoins";
-
-// The ~2,000 exchange-listed coins the site already tracks (CoinGecko + CoinPaprika), kept 5 min:
-// big coins are always found, even while CoinGecko's search is rate-limited
-let LISTED = { at: 0, coins: [] };
-async function listedCoins() {
-  if (Date.now() - LISTED.at < 300000 && LISTED.coins.length) return LISTED.coins;
-  try {
-    const res = await coinListGET(new Request("http://localhost/api/coins?page=1"));
-    const j = await res.json();
-    const coins = (Array.isArray(j?.coins) ? j.coins : []).filter((c) => (c?.baseToken?.address || "").length < 32 && Number(c.priceUsd) > 0);
-    if (coins.length) LISTED = { at: Date.now(), coins };
-  } catch {}
-  return LISTED.coins;
-}
+import { ageOf } from "../coinAges";
 
 export const dynamic = "force-dynamic";
 
@@ -38,21 +24,21 @@ const GT = "https://api.geckoterminal.com/api/v2";
 const PF = "https://frontend-api-v3.pump.fun";
 const CG = "https://api.coingecko.com/api/v3";
 
-// Exchange-listed coins (Bitcoin, XRP, Cardano…: not DEX tokens) from CoinGecko's ~17,000-coin
-// index, with live prices for the best matches
+// Coins the exchange robot doesn't follow, from CoinGecko's index, with live prices for the best matches. Only ones
+// that really trade ($10K+ a day): its index is full of dead namesakes ("Bonk on Base", $49 traded a day)
 async function cexCoins(q) {
   const s = await getJson(`${CG}/search?query=${encodeURIComponent(q)}`);
   const ids = (Array.isArray(s?.coins) ? s.coins : []).slice(0, 25).map((c) => c.id).filter(Boolean);
   if (ids.length === 0) return [];
   const rows = await getJson(`${CG}/coins/markets?vs_currency=usd&ids=${ids.map(encodeURIComponent).join(",")}&price_change_percentage=1h,24h`);
   return (Array.isArray(rows) ? rows : [])
-    .filter((c) => c?.id && Number(c.current_price) > 0)
+    .filter((c) => c?.id && c.id.length < 32 && Number(c.current_price) > 0 && Number(c.total_volume) >= 10000)
     .map((c) => {
       const sym = String(c.symbol || "").toUpperCase();
       return {
         cgId: c.id,
         pairAddress: sym + "USDT",
-        createdAt: c.atl_date || null,
+        createdAt: ageOf(c.id)?.t || null,
         baseToken: { address: c.id, name: String(c.name || sym).slice(0, 28), symbol: sym.slice(0, 12) },
         info: { imageUrl: c.image || "" },
         priceUsd: Number(c.current_price),
@@ -170,8 +156,7 @@ export async function GET(request) {
   const gtHeaders = { Accept: "application/json;version=20230302" };
 
   const none = Promise.resolve(null);
-  // the exchange coins this server follows (live prices, no waiting); CoinGecko's own search only when they
-  // hardly know the word
+  // the exchange coins this server follows (live prices, no waiting); CoinGecko's own search only when none matches
   const known = isAddr ? [] : cexSearch(q, 40);
   const [dex, dexAll, pf1, pf2, gt, cex] = await Promise.all([
     getJson(isMint ? `${DEX}/token-pairs/v1/solana/${enc}` : isAddr ? none : `${DEX}/latest/dex/search?q=${enc}`),
@@ -180,17 +165,8 @@ export async function GET(request) {
     isAddr && !isMint ? none : getJson(`${PF}/coins/search-v2?searchTerm=${enc}&offset=0&limit=50`, pfHeaders),
     isAddr ? none : getJson(`${PF}/coins/search-v2?searchTerm=${enc}&offset=50&limit=50`, pfHeaders),
     getJson(`${GT}/search/pools?query=${enc}&include=base_token&page=1`, gtHeaders),
-    isAddr || known.length >= 3 ? Promise.resolve([]) : cexCoins(q).catch(() => []),
+    isAddr || known.length ? Promise.resolve([]) : cexCoins(q).catch(() => []),
   ]);
-  const lq0 = key.replace(/^\$/, "");
-  const listed = isAddr
-    ? []
-    : (await listedCoins()).filter((c) => {
-        const s = String(c.baseToken.symbol || "").toLowerCase();
-        const n = String(c.baseToken.name || "").toLowerCase();
-        return s === lq0 || n === lq0 || (lq0.length >= 3 && (s.startsWith(lq0) || n.startsWith(lq0))) || (lq0.length >= 4 && n.includes(lq0));
-      });
-
   // Deepest pool per coin, the coin as the pool's base token (so price and market cap are its own)
   const map = new Map();
   // one row per coin per chain (an EVM address can exist on several chains)
@@ -223,14 +199,6 @@ export async function GET(request) {
     for (const pool of gt.data) put(fromGtPool(pool, meta));
   }
   for (const c of [...known, ...cex]) if (!map.has(`cex:${c.cgId}`)) map.set(`cex:${c.cgId}`, c);
-  // one row per exchange coin: CoinGecko's own id wins, CoinPaprika copies (e.g. "ada-cardano") are skipped
-  const cexSyms = new Set(Array.from(map.values()).filter((c) => c.cgId).map((c) => `${c.baseToken.symbol}|${c.baseToken.name}`.toLowerCase()));
-  for (const c of listed) {
-    const id = `${c.baseToken.symbol}|${c.baseToken.name}`.toLowerCase();
-    if (cexSyms.has(id) || map.has(`cex:${c.baseToken.address}`)) continue;
-    cexSyms.add(id);
-    map.set(`cex:${c.baseToken.address}`, { ...c, cgId: c.cgId || c.baseToken.address });
-  }
   if (isMint && !map.has(`solana:${q.toLowerCase()}`)) {
     const c = await curveCoin(q);
     if (c) map.set(`solana:${q.toLowerCase()}`, { chainId: "solana", ...c });

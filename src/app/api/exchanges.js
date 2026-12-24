@@ -34,7 +34,7 @@ const joined = (list, sym, f) =>
     .filter(Boolean);
 // [time (s), open, high, low, close, volume in the quote coin], oldest first
 const candle = (t, o, h, l, c, v) => ({ time: Math.floor(n(t)), open: n(o), high: n(h), low: n(l), close: n(c), volume: n(v) });
-const levels = (a, max = 50) => (Array.isArray(a) ? a : []).slice(0, max).map((x) => [n(x[0] ?? x.price), n(x[1] ?? x.quantity ?? x.size)]).filter((x) => x[0] > 0 && x[1] > 0);
+const levels = (a, max = 200) => (Array.isArray(a) ? a : []).slice(0, max).map((x) => [n(x[0] ?? x.price), n(x[1] ?? x.quantity ?? x.size)]).filter((x) => x[0] > 0 && x[1] > 0);
 
 const binanceLike = (name, base, tfs) => ({
   name,
@@ -42,7 +42,7 @@ const binanceLike = (name, base, tfs) => ({
   candles: async (pair, tf, end) =>
     (await get(`${base}/klines?symbol=${pair}&interval=${tfs[tf]}&limit=500${end ? `&endTime=${end * 1000}` : ""}`)).map((r) => candle(r[0] / 1000, r[1], r[2], r[3], r[4], r[7])),
   book: async (pair) => {
-    const d = await get(`${base}/depth?symbol=${pair}&limit=50`);
+    const d = await get(`${base}/depth?symbol=${pair}&limit=200`);
     return { bids: levels(d.bids), asks: levels(d.asks) };
   },
   trades: async (pair) => (await get(`${base}/trades?symbol=${pair}&limit=60`)).map((t) => ({ t: n(t.time), price: n(t.price), size: n(t.qty), side: t.isBuyerMaker ? "sell" : "buy" })).sort((a, b) => b.t - a.t),
@@ -68,7 +68,7 @@ export const EXCHANGES = {
       return (Array.isArray(list) ? list : []).map((r) => candle(r[0] / 1000, r[1], r[2], r[3], r[4], r[7]));
     },
     book: async (pair) => {
-      const d = await binanceJson(`/api/v3/depth?symbol=${pair}&limit=50`);
+      const d = await binanceJson(`/api/v3/depth?symbol=${pair}&limit=100`);
       return { bids: levels(d?.bids), asks: levels(d?.asks) };
     },
     trades: async (pair) => ((await binanceJson(`/api/v3/trades?symbol=${pair}&limit=60`)) || []).map((t) => ({ t: n(t.time), price: n(t.price), size: n(t.qty), side: t.isBuyerMaker ? "sell" : "buy" })).sort((a, b) => b.t - a.t),
@@ -86,7 +86,7 @@ export const EXCHANGES = {
       return d.data.map((r) => candle(r[0] / 1000, r[1], r[2], r[3], r[4], r[7])).reverse();
     },
     book: async (pair) => {
-      const d = (await get(`https://www.okx.com/api/v5/market/books?instId=${pair}&sz=50`)).data[0];
+      const d = (await get(`https://www.okx.com/api/v5/market/books?instId=${pair}&sz=200`)).data[0];
       return { bids: levels(d.bids), asks: levels(d.asks) };
     },
     trades: async (pair) => (await get(`https://www.okx.com/api/v5/market/trades?instId=${pair}&limit=60`)).data.map((t) => ({ t: n(t.ts), price: n(t.px), size: n(t.sz), side: t.side })),
@@ -100,7 +100,7 @@ export const EXCHANGES = {
       return d.result.list.map((r) => candle(r[0] / 1000, r[1], r[2], r[3], r[4], r[6])).reverse();
     },
     book: async (pair) => {
-      const d = (await get(`https://api.bybit.com/v5/market/orderbook?category=spot&symbol=${pair}&limit=50`)).result;
+      const d = (await get(`https://api.bybit.com/v5/market/orderbook?category=spot&symbol=${pair}&limit=200`)).result;
       return { bids: levels(d.b), asks: levels(d.a) };
     },
     trades: async (pair) => (await get(`https://api.bybit.com/v5/market/recent-trade?category=spot&symbol=${pair}&limit=60`)).result.list.map((t) => ({ t: n(t.time), price: n(t.price), size: n(t.size), side: String(t.side).toLowerCase() })),
@@ -140,7 +140,7 @@ export const EXCHANGES = {
       return d.map((r) => candle(r[0], r[5], r[3], r[4], r[2], r[1]));
     },
     book: async (pair) => {
-      const d = await get(`https://api.gateio.ws/api/v4/spot/order_book?currency_pair=${pair}&limit=50`);
+      const d = await get(`https://api.gateio.ws/api/v4/spot/order_book?currency_pair=${pair}&limit=100`);
       return { bids: levels(d.bids), asks: levels(d.asks) };
     },
     trades: async (pair) => (await get(`https://api.gateio.ws/api/v4/spot/trades?currency_pair=${pair}&limit=60`)).map((t) => ({ t: Math.round(n(t.create_time_ms)), price: n(t.price), size: n(t.amount), side: t.side })),
@@ -154,7 +154,7 @@ export const EXCHANGES = {
       return d.data.map((r) => candle(r[0] / 1000, r[1], r[2], r[3], r[4], r[7]));
     },
     book: async (pair) => {
-      const d = (await get(`https://api.bitget.com/api/v2/spot/market/orderbook?symbol=${pair}&type=step0&limit=50`)).data;
+      const d = (await get(`https://api.bitget.com/api/v2/spot/market/orderbook?symbol=${pair}&type=step0&limit=150`)).data;
       return { bids: levels(d.bids), asks: levels(d.asks) };
     },
     trades: async (pair) => (await get(`https://api.bitget.com/api/v2/spot/market/fills?symbol=${pair}&limit=60`)).data.map((t) => ({ t: n(t.ts), price: n(t.price), size: n(t.size), side: t.side })),

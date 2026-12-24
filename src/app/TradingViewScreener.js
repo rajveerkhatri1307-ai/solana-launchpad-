@@ -8,50 +8,32 @@ export default function TradingViewScreener({ onChart }) {
   const [rows, setRows] = useState([]);
 
   useEffect(() => {
-    const cgUrl = "https://" + ["api", "coingecko", "com"].join(".") + "/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=25&page=1&sparkline=false&price_change_percentage=24h";
     let dead = false;
-    // Fallback: the site's own server list (real CoinGecko / CoinPaprika figures, cached),
-    // used when CoinGecko refuses the visitor's browser.
-    const fromServer = () =>
-      fetch("/api/coins?page=1")
+    const load = () =>
+      document.visibilityState === "visible" &&
+      fetch("/api/big-coins")
         .then((r) => (r.ok ? r.json() : null))
         .then((d) => {
-          const list = Array.isArray(d) ? d : d?.coins || d?.pairs || [];
-          const seen = new Set();
-          const out = [];
-          for (const c of list) {
-            const id = c?.baseToken?.address;
-            const mc = Number(c?.marketCap);
-            const px = Number(c?.priceUsd);
-            if (!id || id.length >= 32 || !(mc > 0) || !(px > 0)) continue;
-            const key = (c.baseToken.symbol || "").toUpperCase();
-            if (seen.has(key)) continue;
-            seen.add(key);
-            const h24 = c?.priceChange?.h24;
-            out.push({
-              id: c.cgId || id,
-              symbol: c.baseToken.symbol || "",
-              name: c.baseToken.name || c.baseToken.symbol,
-              image: c?.info?.imageUrl || "",
-              current_price: px,
-              market_cap: mc,
-              total_volume: Number(c?.volume?.h24) || null,
-              circulating_supply: Number(c?.circulatingSupply) || null,
-              price_change_percentage_24h: h24 == null || h24 === "" ? null : Number(h24),
-            });
-          }
-          out.sort((a, b) => b.market_cap - a.market_cap);
-          if (!dead && out.length) setRows(out.slice(0, 25));
+          const out = (d?.coins || []).slice(0, 25).map((c) => ({
+            id: c.cgId,
+            symbol: c.baseToken.symbol,
+            name: c.baseToken.name,
+            image: c.info?.imageUrl || "",
+            current_price: c.priceUsd,
+            market_cap: c.marketCap,
+            total_volume: c.volume?.h24 || null,
+            circulating_supply: c.cex?.supply || null,
+            price_change_percentage_24h: c.priceChange?.h24 ?? null,
+          }));
+          if (!dead && out.length) setRows(out);
         })
         .catch(() => {});
-    fetch(cgUrl)
-      .then((r) => (r.ok ? r.json() : []))
-      .then((list) => {
-        if (Array.isArray(list) && list.length) { if (!dead) setRows(list); }
-        else fromServer();
-      })
-      .catch(fromServer);
-    return () => { dead = true; };
+    load();
+    const id = setInterval(load, 30000);
+    return () => {
+      dead = true;
+      clearInterval(id);
+    };
   }, []);
 
   const fmtUsd = (n) =>

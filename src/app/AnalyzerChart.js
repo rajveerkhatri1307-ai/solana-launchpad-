@@ -221,6 +221,7 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
   const olderRef = useRef(onNeedOlder);
   olderRef.current = onNeedOlder;
   const firstTimeRef = useRef(null);
+  const spacingRef = useRef(0); // average seconds between candles, to notice a change of candle size
   const candlesRef = useRef(candles);
   candlesRef.current = candles;
   // Price-scale labels far below every real price (the space kept for volume bars) stay blank
@@ -405,6 +406,7 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
       Object.values(x).forEach((ser) => ser.setData([]));
       fitted.current = 0;
       firstTimeRef.current = null;
+      spacingRef.current = 0;
       return;
     }
     const times = candles.map((c) => c.time);
@@ -412,6 +414,14 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
     const fmt = priceFormatFor(closes.at(-1), mult !== 1);
     [x.candle, x.bars, x.line, x.area, x.baseline, x.bbU, x.bbM, x.bbL, x.vwap, ...OVERLAYS.filter((o) => /^(ema|sma)/.test(o.id)).map((o) => x[o.id])].forEach((ser) => ser.applyOptions({ priceFormat: fmt }));
 
+    // Another candle size (4h -> 1d) is a new series: the view is fitted again. Without this, a series that starts
+    // earlier looked like "older candles added in front", and the chart was left scrolled past its last candle.
+    const spacing = times.length > 2 ? (times.at(-1) - times[0]) / (times.length - 1) : 0;
+    if (spacing > 0 && spacingRef.current > 0 && (spacing / spacingRef.current > 1.8 || spacing / spacingRef.current < 0.55)) {
+      fitted.current = 0;
+      firstTimeRef.current = null;
+    }
+    if (spacing > 0) spacingRef.current = spacing;
     // older candles added in front: keep the same candles on screen (logical indexes shift by the number added)
     let shift = 0, keepRange = null;
     const oldFirst = firstTimeRef.current;

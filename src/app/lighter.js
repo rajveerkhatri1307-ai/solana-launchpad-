@@ -165,21 +165,7 @@ export function bookApply(book, msg, reset) {
   }
   return next;
 }
-export function bookLevels(book, n = 14, step = 0) {
-  if (!book) return { asks: [], bids: [] };
-  const group = (entries, isAsk) => {
-    const out = new Map();
-    for (const [p, s] of entries) {
-      const px = Number(p);
-      const k = step > 0 ? (isAsk ? Math.ceil(px / step - 1e-9) * step : Math.floor(px / step + 1e-9) * step) : px;
-      out.set(k, (out.get(k) || 0) + s);
-    }
-    return [...out.entries()].map(([px, sz]) => ({ px, sz }));
-  };
-  const asks = group(book.asks, true).sort((a, b) => a.px - b.px).slice(0, n);
-  const bids = group(book.bids, false).sort((a, b) => b.px - a.px).slice(0, n);
-  return { asks, bids };
-}
+export { bookLevels } from "./bookMath";
 
 // ---- one shared WebSocket for every public channel ----
 let sock = null;

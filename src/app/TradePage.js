@@ -27,6 +27,16 @@ export default function TradePage({ allCoins = [], onChart, watchlist = [], onTo
       if (TABS.some((t) => t.id === saved)) setTabState(saved);
     } catch {}
   }, []);
+  // "Open BTC futures" on a coin's page
+  useEffect(() => {
+    const want = () => {
+      const w = window.__prOpenTrade;
+      if (w && Date.now() - w.at < 15000 && TABS.some((t) => t.id === w.tab)) setTabState(w.tab);
+    };
+    want();
+    window.addEventListener("pr:trade", want);
+    return () => window.removeEventListener("pr:trade", want);
+  }, []);
   const setTab = (id) => {
     setTabState(id);
     try {

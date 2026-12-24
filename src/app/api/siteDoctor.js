@@ -71,6 +71,7 @@ const OWN = [
   ["cex", "Every exchange coin", { url: "/api/cex-coins?from=250&n=100" }, coinList(20), 1500],
   ["cexlive", "Live prices of exchange coins", { url: "/api/cex-live?ids=bitcoin,okb,hyperliquid&bn=1" }, (j) => (Number(j?.prices?.bitcoin?.p) > 0 ? null : "no Bitcoin price"), 4000],
   ["cexbook", "Order book of big coins", { url: "/api/cex-market?id=ethereum" }, (j) => (j?.book?.bids?.length && j?.book?.asks?.length ? null : "no order book"), 4000],
+  ["venues", "Big coins: price on every exchange", { url: "/api/cex-market?id=bitcoin&venues=1" }, (j) => (j?.venues?.length >= 4 ? null : `only ${j?.venues?.length || 0} exchanges`), 4000],
   ["spark", "Small charts", () => ({ url: "/api/sparklines", method: "POST", body: { items: [{ addr: S.sample?.addr || BONK }] } }), (j) => (j?.sparks ? null : "no answer"), 6000],
   ["btc", "Chart: Bitcoin", { url: "/api/chart-candles?cg=bitcoin&tf=1d" }, chart(100, 2 * 86400), 3000],
   ["solchart", "Chart: Solana", { url: `/api/chart-candles?mint=${SOL}&symbol=SOL&tf=15m` }, chart(50, 3600), 4000],

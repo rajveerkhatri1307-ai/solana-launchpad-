@@ -63,7 +63,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   DexScreener's price/market cap/% change describe the pool's base token.
 - DexScreener `tokens/v1/solana/{mint}` returns ONE pool (often a minor one); use `token-pairs/v1` for every pool.
   Charts and live prices use the coin's most-traded pool right now (`pickPool.js`: most trades in the last hour, then 24h volume; pools under $500 liquidity are skipped; once a coin has a PumpSwap pool its curve pair counts only with trades in the last hour). When GeckoTerminal has no candles, the chart is built only from pump.fun's real trades; nothing is estimated. Binance charts only for the genuine mints in `BINANCE_SOLANA_MINTS`
-  (`useChartHistory.js`), with `data-api.binance.vision` / `data-stream.binance.vision` as fallback everywhere (`binance.js`: `binanceJson`, `BINANCE_WS_HOSTS`), then the coin's DEX pools.
+  (`genuineMints.js`, browser and `api/chartData.js`), with `data-api.binance.vision` / `data-stream.binance.vision` as fallback everywhere (`binance.js`: `binanceJson`, `BINANCE_WS_HOSTS`), then the coin's DEX pools.
 - One live price per coin: the table's per-second quotes are shared through `liveQuotes.js` (`putQuotes`, `withLiveQuote`), so the ticker, King banner and Pro Hub show the same price and % as the table; the Coin Analyzer re-applies the latest live tick to loaded history, so the chart's last close equals the page price.
 - Price robot (`api/priceBot.js`, started in `instrumentation.js`, every 2 s; state on `globalThis.__prPriceBot`): one verified quote (price,
   market cap, liquidity, volume, % changes) for every coin on visitors' screens (rows the table's checker and the per-second feed report, seen
@@ -219,7 +219,8 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   other-chain rows get live prices from their main pool every 3 s (5 s on phones; `pollOtherChains` in `useEverySecondPrices.js`: DexScreener
   `latest/dex/pairs`, 30 pools of one chain per call, chains in turn, `dexNews` so copies never zigzag; a late pool's longer windows keep the
   row's own figure).
-- `/api/search` finds any coin on any chain by name, ticker or contract address (DexScreener search and
+- `/api/search` finds any coin on any chain by name, ticker or contract address (exchange coins from the robot; CoinGecko's index only when it knows none, and
+  only coins with $10K+ traded a day: the index is full of dead namesakes; DexScreener search and
   `latest/dex/tokens/{addr}`, pump.fun `coins/search-v2`, GeckoTerminal `search/pools` without a network filter, and
   the Solana bonding curve on-chain); the browser also asks DexScreener directly. Coins carry `chainId` (DexScreener
   id; `chains.js` maps it to GeckoTerminal networks, labels and explorers). Non-Solana coins chart, sparkline and
@@ -237,10 +238,10 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   full name); "1000X" pairs are scaled. Listed: the 250 biggest and coins with $10K+ daily volume ($50K+ when only Gate/MEXC list them); ids of 32+
   characters (funds, share certificates) are left out: the site tells an exchange coin from a contract address by its id being under 32 characters.
   1h change from the robot's own minute record once it is an hour long, else CoinGecko's. CoinSwitch has no public coin list.
-  Rows carry `cex: { supply, athPct, on: [exchanges], live }` (`live` "binance" = the browser follows Binance's stream; "bn" or another exchange =
+  Rows carry `cex: { supply, athPct, ath, on: [exchanges], live }` (`ath` = the all-time high's own price, so "from ATH" moves with the live price) (`live` "binance" = the browser follows Binance's stream; "bn" or another exchange =
   `/api/cex-live`), `cexMore` outside the top 250, and `createdAt` (+ `firstTrade`) from `coinAges.js`. Routes: `/api/cex-coins` (`from`, `n`, `ex`, `sort`,
   `top=1`, `id`, `q`, `india=1`, `status=1`), `/api/cex-live?ids=` (`bn=1` also prices Binance's coins, for browsers that can't hear its stream;
-  `useCexLive.js` asks for on-screen rows every 3 s), `/api/cex-market?id=` (order book + trades; `&tf=&end=` candles). `/api/big-coins` serves the robot's
+  `useCexLive.js` asks for on-screen rows every 3 s), `/api/cex-market?id=` (order book + trades; `&tf=&end=` candles; `&venues=1` its price on every exchange, facts, and its futures market on Lighter). `/api/big-coins` serves the robot's
   top 250; the browser reads CoinGecko/Binance itself only when the server has none (`browserBigCoins`). Exchange rows are keyed by CoinGecko id
   (`GLOBAL_<id>`; several coins share a ticker). In the table a small exchange coin that also trades in a DEX pool here ($20K+) is shown as its DEX row
   with the exchange figures (`withCex`). Big Market Cap has an exchange picker (`pr_exchange_v1`) and loads 250 more coins at a time while scrolling.
@@ -498,6 +499,14 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 ## Coin Analyzer
 
 - Clicking any coin opens `CoinAnalyzer.js`, a full page with its own link (`/?coin=<mint>`; Back closes it).
+- Exchange coins (an id under 32 characters: Bitcoin, Kaspa…) get the exchange screen (`CexTrade.js`), laid out like Futures: a strip of live figures, chart
+  (candle sizes and periods in one row; `useOlderCandles` loads older real candles while scrolling back) | order book / trades / depth | trade boxes, a futures
+  card (`FuturesCard` → `window.__prOpenTrade` + `pr:goto`/`pr:trade` opens Trade → Futures on that market; `api/lighterMarkets.js`: same ticker and a price
+  within 3%) and alerts; under them the coin on every exchange (gap to the busiest one, both read in the same minute; rupee prices at the bank rate), buyers
+  and sellers (Binance klines' taker volume, else the live trades), past performance from real daily candles, and facts. `useCexMarket`: a Binance coin's whole
+  book is kept in the browser from Binance's stream (REST snapshot + every `depthUpdate` in order; a missed one = a new snapshot), drawn every 350 ms (900 ms on
+  phones); others, or a browser that can't hear the stream for 6 s, read `/api/cex-market` every 2-3 s. Prices are grouped (`groupSteps`, `bookMath.js`, shared with
+  Futures) unless the visitor picks "No grouping". A 24h high/low always holds the price now.
   Chart: `AnalyzerChart.js` (lightweight-charts v4: candles or line and volume by default; EMA 9/21/50, Bollinger, VWAP,
   swing-point S/R levels and synced RSI/MACD panes sit in one Indicators menu, off by default). The page is kept simple: key stats, chart, live trades, buy/sell pressure, safety, holders, alerts and links (no technical-read, levels, volume-profile, pools or market-health cards). Indicators are in
   `analyzerMath.js`, computed only from the real candles shown. Chart types (candles, hollow, Heikin Ashi, bars, line, area, baseline), Auto/Log/% scale, SMA 20/50/200, volume MA, a

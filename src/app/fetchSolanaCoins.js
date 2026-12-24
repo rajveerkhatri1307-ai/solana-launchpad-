@@ -61,7 +61,7 @@ async function browserBigCoins() {
         volume: { h24: Number(c.total_volume || 0) },
         liquidity: { usd: null }, // an exchange coin has no single pool
         marketCap: mcap > 0 ? mcap * (price / ref) : 0,
-        cex: { supply: n(c.circulating_supply), athPct: n(c.ath_change_percentage) },
+        cex: { supply: n(c.circulating_supply), athPct: n(c.ath_change_percentage), ...(n(c.ath) > 0 ? { ath: n(c.ath) } : {}) },
       };
     });
 }

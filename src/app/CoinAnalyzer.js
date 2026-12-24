@@ -28,6 +28,8 @@ import { useCoinSafety } from "./coinSafety";
 import { setChartFocus } from "./gtPriority";
 import { coinChain, gtNetworkOf, chainLabel, explorerUrl } from "./chains";
 import { fmtPct } from "./pctFormat";
+import { useUsdInr } from "./fx";
+import { useCexMarket, useOlderCandles, CexStrip, CexBook, CexInfo, FuturesCard, CEX_RANGES } from "./CexTrade";
 
 // Full-screen Coin Analyzer: opens when any coin is clicked. Every figure is real:
 // candles from Binance / GeckoTerminal / pump.fun / on-chain swaps, pool stats from
@@ -286,13 +288,28 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showBar, addr, coin?.tradeSide]);
   const [wide, setWide] = useState(false); // the side column sits next to the chart
+  const [phone, setPhone] = useState(false);
   useEffect(() => {
     const mq = window.matchMedia("(min-width: 1280px)");
-    const on = () => setWide(mq.matches);
+    const mp = window.matchMedia("(max-width: 767px)");
+    const on = () => {
+      setWide(mq.matches);
+      setPhone(mp.matches);
+    };
     on();
     mq.addEventListener?.("change", on);
-    return () => mq.removeEventListener?.("change", on);
+    mp.addEventListener?.("change", on);
+    return () => {
+      mq.removeEventListener?.("change", on);
+      mp.removeEventListener?.("change", on);
+    };
   }, []);
+  // An exchange coin (Bitcoin, Ethereum, Kaspa…) gets the exchange screen: live order book, trades, depth, its price
+  // on every exchange (CexTrade.js), laid out like Futures
+  const cexId = !chain && addr && addr.length < 32 ? coin?.cgId || addr : "";
+  const market = useCexMarket(cexId, sym, coin?.cex?.live || "", phone);
+  const rate = useUsdInr();
+  const [range, setRange] = useState(""); // a chosen period ("7d") or "" when a candle size was picked
   const otherChain = Boolean(chain) && !isSolana;
   const gtNet = gtNetworkOf(chain);
   const isWatched = watchlist.includes(addr);
@@ -316,6 +333,7 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
     setTf("1d");
     setEffectiveTf("1d");
     setTfOpen(false);
+    setRange("");
     setIntel(null);
     setPoolStats(null);
     setQuote(null);
@@ -424,6 +442,8 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
   }, [activePool, binanceLive]);
 
   const clean = useMemo(() => cleanCandles(candles), [candles]);
+  // exchange coins: scrolling back loads older real candles, as far as the exchange has them
+  const [allCandles, needOlder] = useOlderCandles({ id: cexId, sym, tf: effectiveTf, source: chartSource, candles });
 
   if (!coin) return null;
 
@@ -519,6 +539,94 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
     else copy(`${text} ${url}`, "share");
   };
 
+  // Exchange coins: candle sizes and periods in one row, like the Futures screen
+  const sizeRow = (
+    <div className="order-last w-full flex items-center gap-1 overflow-x-auto no-scrollbar">
+      {["1m", "5m", "15m", "1h", "4h", "1d"].map((id) => (
+        <button key={id} type="button" onClick={() => { setRange(""); setTf(id); }} className={`px-2 py-0.5 rounded-md text-[11.5px] font-black border ${tf === id ? (range ? "border-emerald-400/60 text-white" : "bg-emerald-500 text-black border-emerald-500") : "border-transparent text-emerald-200/60 hover:text-white"}`}>{id}</button>
+      ))}
+      <span className="mx-1 h-4 w-px bg-emerald-900 shrink-0" />
+      {Object.entries(CEX_RANGES).map(([id, r]) => (
+        <button key={id} type="button" title={`Last ${r.label} in ${r.tf} candles`} onClick={() => { setRange(id); setTf(r.tf); }} className={`px-2 py-0.5 rounded-md text-[11.5px] font-black whitespace-nowrap border ${range === id ? "bg-white text-black border-white" : "border-transparent text-emerald-200/60 hover:text-white"}`}>{r.label}</button>
+      ))}
+    </div>
+  );
+
+  const chartCard = (
+            <section className="bg-[#06100b] border border-emerald-900/60 rounded-2xl p-2 sm:p-3 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                {cexId ? sizeRow : (
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setTfOpen((o) => !o)}
+                    aria-expanded={tfOpen}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/50 text-emerald-200 text-xs font-black hover:bg-emerald-500/25"
+                  >
+                    {tfLabel(tf)}
+                    <ChevronDown className={`w-3.5 h-3.5 transition-transform ${tfOpen ? "rotate-180" : ""}`} />
+                  </button>
+                  {tfOpen && (
+                    <>
+                      <div className="fixed inset-0 z-20" onClick={() => setTfOpen(false)} />
+                      <div className="absolute left-0 mt-1.5 w-44 z-30 bg-[#06100b] border border-emerald-500/50 rounded-xl shadow-2xl py-1 max-h-80 overflow-y-auto">
+                        {[...TIMEFRAMES].reverse().map((t) => (
+                          <button
+                            key={t.id}
+                            type="button"
+                            onClick={() => {
+                              setTf(t.id);
+                              setTfOpen(false);
+                            }}
+                            className={`w-full flex items-center justify-between px-3 py-2 text-xs font-mono font-bold transition ${tf === t.id ? "bg-emerald-500/20 text-emerald-300" : "text-emerald-100/80 hover:bg-emerald-950/70 hover:text-white"}`}
+                          >
+                            <span>{{ "15s": "15 seconds", "30s": "30 seconds", "1m": "1 minute", "5m": "5 minutes", "15m": "15 minutes", "1h": "1 hour", "4h": "4 hours", "1d": "1 day" }[t.id] || t.label}</span>
+                            {tf === t.id && <Check className="w-3.5 h-3.5" />}
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                </div>
+                )}
+                {chartSource === "binance" && (
+                <div className="flex items-center gap-1 text-[11px] font-bold mr-auto">
+                  {[["pro", "Chart"], ["binance", "TradingView"]].map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => setChartView(id)}
+                      className={`px-2 py-1 rounded-md border transition ${chartView === id ? "bg-amber-400/15 border-amber-400/60 text-amber-200" : "border-emerald-900/50 text-emerald-200/70 hover:text-white"}`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
+                {chartSource !== "binance" && <CheckedChip check={chartCheck} />}
+                <span className="text-[10px] font-mono text-emerald-400/80 flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" /> Live
+                </span>
+              </div>
+              {effectiveTf !== tf && candles.length > 0 && (
+                <div className="text-[10px] font-mono text-amber-300/80">
+                  {chartSource === "coingecko"
+                    ? `CoinGecko gives ${tfLabel(effectiveTf)} candles for this range. Showing its real ${tfLabel(effectiveTf)} candles.`
+                    : `Not enough ${tfLabel(tf)} history yet. Showing real ${tfLabel(effectiveTf)} candles.`}
+                </div>
+              )}
+              {chartSource === "binance" && chartView === "binance" ? (
+                <BinanceTVChart pair={`${BINANCE_SOLANA_MINTS[addr] || sym}USDT`} tf={tf} />
+              ) : (
+              <AnalyzerChart title={`$${sym}`} onAlertAt={onAddAlert ? (target) => {
+                  if (!(target > 0)) return;
+                  if (typeof Notification !== "undefined" && Notification.permission === "default") Notification.requestPermission().catch(() => {});
+                  onAddAlert({ id: `${addr}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, addr, symbol: sym, target, direction: target >= price ? "above" : "below", triggered: false });
+                } : undefined} storageKey={`${chain || "solana"}:${addr}`} key={`${addr}:${range}`} candles={allCandles} onNeedOlder={needOlder} visibleBars={range ? CEX_RANGES[range].bars : 0} height={cexId ? (phone ? 340 : 540) : 420} loading={loadingChart} previewLine={previewLine} supplyMultiplier={supplyMultiplier} intervalSec={TF_SECONDS[effectiveTf] || 60} emptyText={isSolana ? "" : otherChain ? (gtNet ? "No real candles for this pool yet. They load on the next refresh (20s)." : "Charts for this chain are not available yet.") : "Waiting for real candles from Binance or CoinGecko. They load on the next refresh (20s)."} />
+              )}
+            </section>
+  );
+
 
   return (
     <div className={`fixed inset-0 z-50 bg-[#020604] overflow-y-auto ${showBar ? "pb-20" : ""}`} role="dialog" aria-label={`${name} analyzer`}>
@@ -552,7 +660,7 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
             {changes[3].v != null && <span className={`text-sm font-black ${pctColor(changes[3].v)}`}>{pct(changes[3].v)}</span>}
             {isSolana && <PriceChip quote={quote} exactAt={exactFresh ? exact.at : 0} price={price} />}
           </div>
-          <div className="flex gap-1.5">
+          <div className={cexId ? "hidden" : "flex gap-1.5"}>
             {shownChanges.map((c) => (
               <div key={c.k} className="px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-lg bg-[#06100b] border border-emerald-900/50 text-center">
                 <div className="text-[9px] text-emerald-200/45 font-bold">{c.k}</div>
@@ -590,6 +698,24 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
           </div>
         )}
 
+        {cexId ? (
+          <>
+            <CexStrip coin={coin} market={market} price={price} h1={changes[1].v} h24={changes[3].v} rate={rate} />
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_300px_360px] gap-2 items-start">
+              <div className="min-w-0 md:col-span-2 xl:col-span-1">{chartCard}</div>
+              <CexBook market={market} sym={sym} price={price} phone={phone} rows={phone ? 9 : wide ? 15 : 12} />
+              <div className="space-y-2 min-w-0 xl:row-span-2">
+                {tradeBoxes()}
+                <FuturesCard futures={market.info?.futures} sym={sym} />
+                <ChartAlertsCard addr={addr} sym={sym} price={price} alerts={alerts} onAddAlert={onAddAlert} onDeleteAlert={onDeleteAlert} />
+              </div>
+              <div className="min-w-0 md:col-span-2">
+                <CexInfo coin={coin} id={cexId} market={market} price={price} rate={rate} />
+              </div>
+            </div>
+          </>
+        ) : (
+          <>
         <div className="grid grid-flow-col auto-cols-fr sm:grid-flow-row sm:grid-cols-[repeat(auto-fit,minmax(130px,1fr))] gap-1 sm:gap-2">
           {[
             mcap && { label: "Market cap", short: "MCap", value: money(mcap) },
@@ -608,76 +734,7 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
         <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_380px] gap-4">
           {/* Left: chart + trades */}
           <div className="space-y-4 min-w-0">
-            <section className="bg-[#06100b] border border-emerald-900/60 rounded-2xl p-2 sm:p-3 space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="relative">
-                  <button
-                    type="button"
-                    onClick={() => setTfOpen((o) => !o)}
-                    aria-expanded={tfOpen}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/50 text-emerald-200 text-xs font-black hover:bg-emerald-500/25"
-                  >
-                    {tfLabel(tf)}
-                    <ChevronDown className={`w-3.5 h-3.5 transition-transform ${tfOpen ? "rotate-180" : ""}`} />
-                  </button>
-                  {tfOpen && (
-                    <>
-                      <div className="fixed inset-0 z-20" onClick={() => setTfOpen(false)} />
-                      <div className="absolute left-0 mt-1.5 w-44 z-30 bg-[#06100b] border border-emerald-500/50 rounded-xl shadow-2xl py-1 max-h-80 overflow-y-auto">
-                        {[...TIMEFRAMES].reverse().map((t) => (
-                          <button
-                            key={t.id}
-                            type="button"
-                            onClick={() => {
-                              setTf(t.id);
-                              setTfOpen(false);
-                            }}
-                            className={`w-full flex items-center justify-between px-3 py-2 text-xs font-mono font-bold transition ${tf === t.id ? "bg-emerald-500/20 text-emerald-300" : "text-emerald-100/80 hover:bg-emerald-950/70 hover:text-white"}`}
-                          >
-                            <span>{{ "15s": "15 seconds", "30s": "30 seconds", "1m": "1 minute", "5m": "5 minutes", "15m": "15 minutes", "1h": "1 hour", "4h": "4 hours", "1d": "1 day" }[t.id] || t.label}</span>
-                            {tf === t.id && <Check className="w-3.5 h-3.5" />}
-                          </button>
-                        ))}
-                      </div>
-                    </>
-                  )}
-                </div>
-                {chartSource === "binance" && (
-                <div className="flex items-center gap-1 text-[11px] font-bold mr-auto">
-                  {[["pro", "Chart"], ["binance", "TradingView"]].map(([id, label]) => (
-                    <button
-                      key={id}
-                      type="button"
-                      onClick={() => setChartView(id)}
-                      className={`px-2 py-1 rounded-md border transition ${chartView === id ? "bg-amber-400/15 border-amber-400/60 text-amber-200" : "border-emerald-900/50 text-emerald-200/70 hover:text-white"}`}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              )}
-                {chartSource !== "binance" && <CheckedChip check={chartCheck} />}
-                <span className="text-[10px] font-mono text-emerald-400/80 flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" /> Live
-                </span>
-              </div>
-              {effectiveTf !== tf && candles.length > 0 && (
-                <div className="text-[10px] font-mono text-amber-300/80">
-                  {chartSource === "coingecko"
-                    ? `CoinGecko gives ${tfLabel(effectiveTf)} candles for this range. Showing its real ${tfLabel(effectiveTf)} candles.`
-                    : `Not enough ${tfLabel(tf)} history yet. Showing real ${tfLabel(effectiveTf)} candles.`}
-                </div>
-              )}
-              {chartSource === "binance" && chartView === "binance" ? (
-                <BinanceTVChart pair={`${BINANCE_SOLANA_MINTS[addr] || sym}USDT`} tf={tf} />
-              ) : (
-              <AnalyzerChart title={`$${sym}`} onAlertAt={onAddAlert ? (target) => {
-                  if (!(target > 0)) return;
-                  if (typeof Notification !== "undefined" && Notification.permission === "default") Notification.requestPermission().catch(() => {});
-                  onAddAlert({ id: `${addr}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, addr, symbol: sym, target, direction: target >= price ? "above" : "below", triggered: false });
-                } : undefined} storageKey={`${chain || "solana"}:${addr}`} candles={candles} loading={loadingChart} previewLine={previewLine} supplyMultiplier={supplyMultiplier} intervalSec={TF_SECONDS[effectiveTf] || 60} emptyText={isSolana ? "" : otherChain ? (gtNet ? "No real candles for this pool yet. They load on the next refresh (20s)." : "Charts for this chain are not available yet.") : "Waiting for real candles from Binance or CoinGecko. They load on the next refresh (20s)."} />
-              )}
-            </section>
+            {chartCard}
 
             {!wide && tradeBoxes()}
             <LiveTradesList mint={addr} pair={activePool} symbol={sym} isSolana={isSolana} network={otherChain ? gtNet : ""} chain={chain} />
@@ -781,13 +838,15 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
             ) : null}
           </div>
         </div>
+          </>
+        )}
       </main>
 
       {showBar && (
         // Fixed to the bottom, but only as wide as the trade column (the right column on wide
         // screens, the page column on narrower ones)
         <div className="fixed bottom-0 inset-x-0 z-[60] pointer-events-none">
-          <div className="max-w-[1600px] mx-auto sm:px-5 xl:grid xl:grid-cols-[minmax(0,1fr)_380px] xl:gap-4">
+          <div className={`max-w-[1600px] mx-auto sm:px-5 xl:grid ${cexId ? "xl:grid-cols-[minmax(0,1fr)_360px] xl:gap-2" : "xl:grid-cols-[minmax(0,1fr)_380px] xl:gap-4"}`}>
             <div className="xl:col-start-2 pointer-events-auto flex items-center gap-2 bg-[#020604] border-t sm:border sm:border-b-0 border-emerald-900/70 sm:rounded-t-xl px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
             {!unsafe && <button
               type="button"

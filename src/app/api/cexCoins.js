@@ -92,7 +92,11 @@ async function readPage(page, prio = "back") {
       mcap: num(c.market_cap),
       rank: num(c.market_cap_rank),
       supply: num(c.circulating_supply),
+      max: num(c.max_supply) ?? num(c.total_supply),
+      fdv: num(c.fully_diluted_valuation),
       ath: num(c.ath_change_percentage),
+      athUsd: num(c.ath),
+      athAt: Date.parse(c.ath_date || "") || null,
       high: num(c.high_24h),
       low: num(c.low_24h),
       line: Array.isArray(line) && line.length > 24 ? line.slice(-25).map((v) => Number(Number(v).toPrecision(6))) : S.cg.get(c.id)?.line || null,
@@ -144,6 +148,12 @@ function whichCoin(ex, r, usd, now) {
   return null;
 }
 
+const reading = new Map();
+/** One reading of an exchange's list at a time, shared by everyone who asks for it. */
+function readOnce(ex) {
+  if (!reading.has(ex)) reading.set(ex, readExchange(ex).finally(() => reading.delete(ex)));
+  return reading.get(ex);
+}
 async function readExchange(ex) {
   const st = (S.ex[ex] ||= { at: 0, ok: 0, err: null, pairs: 0, coins: 0, ids: new Map() });
   st.at = Date.now();
@@ -254,7 +264,7 @@ function rowOf(c, now) {
     liquidity: { usd: null },
     // market cap = price x the coins in circulation; CoinGecko's own figure when it doesn't count them
     marketCap: c.supply > 0 && c.mcap > 0 ? price * c.supply : c.mcap || 0,
-    cex: { supply: c.supply, athPct: c.ath, on, live: fresh ? (streamed(c.sym, p) ? "binance" : p.ex === "binance" ? "bn" : p.ex) : "" },
+    cex: { supply: c.supply, athPct: c.athUsd > 0 ? r2(Math.min(0, (price / c.athUsd - 1) * 100)) : c.ath, ...(c.athUsd > 0 ? { ath: Math.max(c.athUsd, price) } : {}), on, live: fresh ? (streamed(c.sym, p) ? "binance" : p.ex === "binance" ? "bn" : p.ex) : "" },
     ...(born ? { createdAt: born.t, ...(born.first ? { firstTrade: true } : {}) } : {}),
     ...(c.page > 1 ? { cexMore: true } : {}),
   };
@@ -429,6 +439,29 @@ export async function cexMarket(id) {
   return job;
 }
 
+/** The coin on every exchange that lists it (its price, 24h change and volume there, the rupee price on Indian ones),
+ *  busiest first, with CoinGecko's figures about the coin itself. */
+export async function cexVenues(id) {
+  const c = S.cg.get(id);
+  if (!c) return null;
+  const now = Date.now();
+  // someone is looking at this coin: lists over a minute old are read again first
+  const old = Object.keys(S.pairs.get(id) || {}).filter((ex) => now - (S.ex[ex]?.ok || 0) > 60000 && !S.ex[ex]?.fails);
+  if (old.length) await Promise.race([Promise.all(old.map(readOnce)), new Promise((r) => setTimeout(r, 2000))]);
+  const p = S.pairs.get(id) || {};
+  const venues = EX_IDS.filter((ex) => p[ex] && (p[ex].price > 0 || p[ex].inr > 0))
+    .map((ex) => ({ ex, name: EXCHANGES[ex].name, pair: p[ex].pair, price: p[ex].price || null, pct: r2(p[ex].pct), vol: p[ex].vol || null, inr: p[ex].inr || null, usdtInr: S.ex[ex]?.inr || null, at: p[ex].at }))
+    .sort((a, b) => (b.vol || 0) - (a.vol || 0));
+  const main = pairOf(id);
+  return {
+    venues,
+    main: main?.ex || "",
+    // the browser follows Binance's own pair live
+    stream: main && streamed(c.sym, main) ? main.pair : "",
+    about: { rank: c.rank, supply: c.supply, max: c.max ?? null, fdv: c.fdv ?? null, mcap: c.mcap, vol: c.vol, high: c.high, low: c.low, athPct: c.ath, ath: c.athUsd || null, athAt: c.athAt || null },
+  };
+}
+
 /** What each Indian exchange asks for the coin in rupees, and its dollar price elsewhere: the "India premium". */
 export function indiaPrices() {
   const out = [];
@@ -475,7 +508,7 @@ function due() {
       // an exchange that doesn't answer from here is asked less and less often (up to half an hour)
       const wait = st?.fails ? Math.min(1800000, 60000 * 2 ** Math.min(5, st.fails)) : every;
       if (now - (st?.at || 0) > wait) {
-        jobs.push(readExchange(ex));
+        jobs.push(readOnce(ex));
         if (jobs.length >= 4) break;
       }
     }

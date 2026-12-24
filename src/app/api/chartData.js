@@ -6,6 +6,7 @@
 // candles of the coin's pool on its own chain (through the server's GeckoTerminal gate) and pump.fun's
 // own trades of that pool (the shared trade store, through the pump.fun gate). Nothing is estimated,
 // filled in or smoothed.
+import { BINANCE_SOLANA_MINTS } from "../genuineMints";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -129,13 +130,13 @@ async function gtCandles(pool, mint, cfg, prio = "chart", net = "") {
 
 // Binance's candles of an exchange coin. A ticker alone proves nothing (Binance's LIT or 4 may be another
 // coin): the newest close must be within 10% of the coin's known price, and the pair must still trade.
-async function binanceCandles(symbol, cfg, price) {
-  if (!/^[A-Z0-9]{1,15}$/.test(symbol) || !(price > 0)) return [];
+async function binanceCandles(symbol, cfg, price, sure = false) {
+  if (!/^[A-Z0-9]{1,15}$/.test(symbol) || !(price > 0 || sure)) return [];
   try {
     const rows = await binanceJson(`/api/v3/klines?symbol=${encodeURIComponent(`${symbol}USDT`)}&interval=${cfg.bnInt}&limit=500`);
     if (!Array.isArray(rows) || !rows.length) return [];
     const last = rows[rows.length - 1];
-    if (Math.abs(Number(last[4]) / price - 1) > 0.1) return [];
+    if (!sure && Math.abs(Number(last[4]) / price - 1) > 0.1) return [];
     const step = TF_CONFIG[cfg.bnInt]?.sec * 1000 || 60000;
     if (Date.now() - Number(last[0]) > step * 3 + 120000) return [];
     return sanitizeCandles(rows.map((r) => ({ time: Math.floor(Number(r[0]) / 1000), open: Number(r[1]), high: Number(r[2]), low: Number(r[3]), close: Number(r[4]), volume: Number(r[7] || 0) })));
@@ -171,6 +172,11 @@ async function compute({ mint, pair, symbol, tf, born = 0, prio = "chart", net =
   }
   if (net) return otherChain({ mint, pair, tf, prio, net });
   if (!SOL.test(mint)) return { candles: [], source: "none", alt: null, pool: "" };
+  // the genuine SOL, BONK, WIF… by their real mint: Binance's candles, as the coin page draws them
+  if (BINANCE_SOLANA_MINTS[mint]) {
+    const candles = await binanceCandles(BINANCE_SOLANA_MINTS[mint], cfg, 0, true);
+    if (candles.length) return { candles, source: "spot_ohlcv", alt: null, pool: "" };
+  }
 
   const pool = pair && pair !== mint ? pair : await bestPool(mint);
   const pumpish = inPumpFeed(mint);

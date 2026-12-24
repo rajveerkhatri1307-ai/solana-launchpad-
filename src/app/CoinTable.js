@@ -638,7 +638,10 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, show24 = true, cexCols =
   // high only when the line goes back to a young coin's first minutes. With neither, nobody knows its
   // high: "—", never today's market cap or the few seconds this page has been open.
   const lineHighMcap = mcap > 0 && price > 0 ? mcap * (observedMaxPrice / price) : 0;
-  const cexAth = c.cex?.athPct != null && c.cex.athPct > -100 && mcap > 0 ? mcap / (1 + c.cex.athPct / 100) : 0;
+  // the all-time high's own price moves the figure with the live price; CoinGecko's percentage only when it is missing
+  const cexPrice = Number(c.priceUsd);
+  const cexPct = c.cex ? (c.cex.ath > 0 && cexPrice > 0 ? Math.min(0, (cexPrice / c.cex.ath - 1) * 100) : c.cex.athPct ?? null) : null;
+  const cexAth = cexPct != null && cexPct > -100 && mcap > 0 ? mcap / (1 + cexPct / 100) : 0;
   const sourceAth = Number(c.athMcap) > 0 ? Number(c.athMcap) : cexAth;
   const createdMs = typeof createdAt === "number" ? createdAt : createdAt ? Date.parse(createdAt) : 0;
   const lineFrom = sparkBase && seriesTimes ? Number(seriesTimes[0]) * 1000 : 0;
@@ -835,8 +838,8 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, show24 = true, cexCols =
           <td className="py-2.5 px-3 text-left font-medium text-white hidden xl:table-cell whitespace-nowrap overflow-hidden text-ellipsis">
             {c.cex?.supply > 0 ? <>{compactNum(c.cex.supply)}{sym.length <= 5 && <span className="hidden min-[1800px]:inline text-emerald-200/60"> {sym}</span>}</> : <span className="text-emerald-200/30">—</span>}
           </td>
-          <td className={`py-2.5 px-3 text-left font-medium hidden lg:table-cell whitespace-nowrap ${c.cex?.athPct != null && c.cex.athPct > -0.5 ? "text-emerald-400" : "text-red-300"}`}>
-            {/USD|DAI|EUR/.test(sym) && Math.abs(Number(c.priceUsd) - 1) < 0.05 ? <span className="text-emerald-200/50" title="Stablecoin: its all-time high was a brief price spike">Stable</span> : c.cex?.athPct == null ? <span className="text-emerald-200/30">—</span> : c.cex.athPct > -0.5 ? "At ATH" : `${c.cex.athPct.toFixed(1)}%`}
+          <td className={`py-2.5 px-3 text-left font-medium hidden lg:table-cell whitespace-nowrap ${cexPct != null && cexPct > -0.5 ? "text-emerald-400" : "text-red-300"}`}>
+            {/USD|DAI|EUR/.test(sym) && Math.abs(Number(c.priceUsd) - 1) < 0.05 ? <span className="text-emerald-200/50" title="Stablecoin: its all-time high was a brief price spike">Stable</span> : cexPct == null ? <span className="text-emerald-200/30">—</span> : cexPct > -0.5 ? "At ATH" : `${cexPct.toFixed(1)}%`}
           </td>
         </>
       ) : (
