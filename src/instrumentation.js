@@ -1,6 +1,10 @@
 // Runs once when the Next.js server starts.
 export async function register() {
   if (process.env.NEXT_RUNTIME === "nodejs") {
+    // Speed guard: times every answer, sees when the server is busy and puts visitors before background work
+    const { startSpeedGuard } = await import("./app/api/speedGuard");
+    startSpeedGuard();
+    const { registerRobot } = await import("./app/api/robots");
     const { installGtGate } = await import("./gtGate");
     installGtGate();
     // pump.fun's trade feed: one budget for the whole server, open charts first
@@ -19,14 +23,24 @@ export async function register() {
     const { startChainCoins } = await import("./app/api/chainCoins");
     startChainCoins();
     // Fee robot: collects the treasury's earnings every 2 hours (only when FEE_BOT_SECRET is set)
+    const feeJob = { id: "fees", name: "Fee robot", job: "Collects the treasury's launch and trading fees every 2 hours", everyMs: 2 * 3600000 };
     if (process.env.FEE_BOT_SECRET) {
       const { startFeeBot } = await import("./app/api/feeBot");
       startFeeBot();
-    }
+      registerRobot({ ...feeJob, alive: () => true });
+    } else registerRobot({ ...feeJob, off: "waiting for FEE_BOT_SECRET on Hostinger" });
     // Launch alerts: every new coin and graduation to a Telegram channel (only when it's set up)
+    const alertJob = { id: "alerts", name: "Launch alert robot", job: "Posts every new coin and graduation to your Telegram channel", everyMs: 60000 };
     if (process.env.TELEGRAM_BOT_TOKEN && process.env.TELEGRAM_CHANNEL) {
       const { startLaunchAlerts } = await import("./app/api/launchAlerts");
       startLaunchAlerts();
-    }
+      registerRobot({ ...alertJob, alive: () => true });
+    } else registerRobot({ ...alertJob, off: "waiting for the Telegram bot token and channel on Hostinger" });
+    // First screen robot: the coin table's first rows ready in one answer for every new visitor
+    const { startFirstScreen } = await import("./app/api/firstScreen");
+    startFirstScreen();
+    // Site doctor: checks every page, chart, price feed and data source, restarts stopped robots
+    const { startSiteDoctor } = await import("./app/api/siteDoctor");
+    startSiteDoctor();
   }
 }

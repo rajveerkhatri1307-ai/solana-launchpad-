@@ -1,5 +1,6 @@
 import { observePrices } from "../priceObs";
 import { withCheckedChanges } from "../priceBot";
+import { keepList } from "../firstScreen";
 import { NextResponse } from "next/server";
 import { applyCurveTruth } from "../curveState";
 import { getSolUsd } from "../solUsd";
@@ -261,6 +262,7 @@ async function freshList() {
   if (list.length > 0) {
     EXACT_PUMP_CACHE = list;
     observePrices(list);
+    keepList("exact", list);
     EXACT_PUMP_TS = Date.now();
   }
 

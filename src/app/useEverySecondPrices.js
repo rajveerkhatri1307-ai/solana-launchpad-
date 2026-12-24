@@ -1,5 +1,6 @@
 "use client";
 
+import { browserEase } from "./speedWatch";
 import { useEffect, useRef } from "react";
 import { isOnScreen } from "./browserSparklines";
 import { verifiedPoolFor, isStaleDexPrice } from "./priceVerifier";
@@ -98,6 +99,20 @@ const checkedOf = (map, mint) => {
   const v = map.get(mint);
   return v && Date.now() - v.t < CHECKED_MS ? v.b : 0;
 };
+/** A coin-list row with its % changes measured from the reference prices the price robot checked in the last
+ *  3 minutes, at the row's own price: a list that carries another pool's % never replaces a checked figure. */
+export function withCheckedRefs(c) {
+  const a = c?.baseToken?.address;
+  const p = Number(c?.priceUsd);
+  const k24 = checkedOf(CHECKED_24H, a);
+  const k1 = checkedOf(CHECKED_1H, a);
+  if (!(p > 0) || (!k24 && !k1)) return c;
+  const pc = { ...(c.priceChange || {}) };
+  if (k24) pc.h24 = k24 > 0 ? Number(((p / k24 - 1) * 100).toFixed(2)) : null;
+  if (k1) pc.h1 = k1 > 0 ? Number(((p / k1 - 1) * 100).toFixed(2)) : null;
+  return { ...c, priceChange: pc };
+}
+
 export function computeLiveGrowthRates(mint, livePrice, h24 = null, h1 = null, fresh = false, refPrice = 0) {
   const p = Number(livePrice || 0);
   if (!mint || !(p > 0)) return { h24: okPct(h24) ? Number(h24) : null, h1: okPct(h1) ? Number(h1) : null };
@@ -156,8 +171,11 @@ export function useEverySecondPrices(visibleCoins = [], onPriceUpdates) {
       if (Object.keys(updates).length && typeof callbackRef.current === "function") callbackRef.current(updates);
     });
 
+    let turn = 0;
     const pollEverySecond = async () => {
       if (inFlightRef.current) return;
+      // a device that can't keep up gets its prices every 2-3 seconds instead of every second (speedWatch.js)
+      if (browserEase() && turn++ % (browserEase() + 1)) return;
       if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
 
       // Every row on the page, not just the first 30: DexScreener takes 30 tokens per
@@ -269,6 +287,7 @@ export function useEverySecondPrices(visibleCoins = [], onPriceUpdates) {
           });
           const ms = (v) => (typeof v === "number" ? v : Date.parse(v || "") || 0);
           const coinBorn = new Map((coinsRef.current || []).map((c) => [c?.baseToken?.address, ms(c?.createdAt)]));
+          const listRow = new Map((coinsRef.current || []).map((c) => [c?.baseToken?.address, c]));
           // A coin on its bonding curve: its price comes from the curve on-chain (step 2); DexScreener's
           // curve pair gives only its % changes (measured from DexScreener's own price) and 24h volume
           for (const x of pairs) {
@@ -325,8 +344,20 @@ export function useEverySecondPrices(visibleCoins = [], onPriceUpdates) {
             const opened = Number(pair.pairCreatedAt || 0);
             const born = coinBorn.get(mint) || 0;
             const notCoin24h = pair.dexId !== "pumpfun" && opened > 0 && Date.now() - opened < 86400000 && born > 0 && opened - born > 600000;
+            // ... from the coin's own figure in its list; with none there, it has no 24h figure (never the pool's,
+            // which an earlier tick may have used before the coin's real age was known)
+            let own24 = null;
+            if (notCoin24h) {
+              const L = listRow.get(mint);
+              const lp = Number(L?.priceUsd);
+              if (okPct(L?.priceChange?.h24) && Number(L.priceChange.h24) > -100 && lp > 0) {
+                BASELINE_24H_CACHE.set(mint, lp / (1 + Number(L.priceChange.h24) / 100));
+                own24 = true;
+              } else BASELINE_24H_CACHE.delete(mint);
+            }
             const growth = computeLiveGrowthRates(mint, p, notCoin24h ? null : pair.priceChange?.h24 ?? null, pair.priceChange?.h1 ?? null, true);
             updates[mint] = {
+              ...(notCoin24h && !own24 && growth.h24 == null ? { no24h: true } : {}),
               priceUsd: p,
               ...(news == null ? { keepPrice: true } : {}),
               h1: growth.h1,

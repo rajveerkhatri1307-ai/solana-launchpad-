@@ -255,6 +255,14 @@ html.light .hero-glint { mix-blend-mode: normal; background: linear-gradient(90d
   .lc-glow, .lc-shine, .lcb-glow, .lcb-shine { animation: none !important; }
 }
 
+/* A device that can't keep up (speedWatch.js sets <html data-ease>): decoration stops, live data keeps moving */
+html[data-ease] .amb-root, html[data-ease] .amb-root * { animation: none !important; }
+html[data-ease] .amb-desk, html[data-ease] .comm-sweep, html[data-ease] .comm-spark, html[data-ease] .comm-scan { display: none; }
+html[data-ease] .hero-rim, html[data-ease] .hero-aurora-a, html[data-ease] .hero-aurora-b, html[data-ease] .hero-aurora-c, html[data-ease] .hero-sweep,
+html[data-ease] .hero-spark, html[data-ease] .hero-glint, html[data-ease] .hero-cta-shine, html[data-ease] .king-aura::before, html[data-ease] .king-shine,
+html[data-ease] .king-crown, html[data-ease] .lc-glow, html[data-ease] .lc-shine, html[data-ease] .lcb-glow, html[data-ease] .lcb-shine,
+html[data-ease] .comm-aura::before, html[data-ease] .comm-orb, html[data-ease] .ai-orb { animation: none !important; }
+
 /* Trade success screen (TradeSuccess.js): transform/opacity only, plays once */
 @keyframes trade-success-in { from { opacity: 0; transform: translateY(12px) scale(0.96); } to { opacity: 1; transform: none; } }
 @keyframes trade-success-pop { 0% { opacity: 0; transform: scale(0.4); } 60% { opacity: 1; transform: scale(1.12); } 100% { transform: scale(1); } }

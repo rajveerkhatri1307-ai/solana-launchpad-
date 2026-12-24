@@ -1,5 +1,6 @@
 "use client";
 
+import { browserEase } from "./speedWatch";
 import { savedCoinAges, lookupCoinAgesInBrowser } from "./browserCoinAges";
 import React, { memo, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Star, BarChart2, BadgeCheck, Copy, Check } from "lucide-react";
@@ -26,6 +27,18 @@ function hydrateSparks() {
 // As the page starts (before the coin list arrives), fetch the lines of the coins visitors are
 // looking at right now, so rows draw their chart the moment they appear
 let PRELOADED = false;
+/** Small charts that came with the table's first screen (thinned; the full lines are still asked for). */
+export function seedSparks(sparks, pools) {
+  hydrateSparks();
+  const map = {};
+  for (const [k, pts] of Object.entries(sparks || {})) {
+    if (SPARKLINE_CACHE.get(k)?.ts || !(pts?.length >= 2)) continue;
+    SPARKLINE_CACHE.set(k, { pts, ts: 0 });
+    map[k] = pts;
+  }
+  Object.entries(pools || {}).forEach(([k, v]) => SERVER_POOL.has(k) || SERVER_POOL.set(k, v));
+  if (Object.keys(map).length) notifySparks(map);
+}
 // A coin's real 24h price line as this browser holds it ([[unixSec, price], …]), for the coin page: its
 // chart shows this line at once while the candles load. Null for an exchange coin's untimed closes.
 export function lineOf(addr) {
@@ -484,7 +497,7 @@ const LIVE_STEP = typeof window !== "undefined" && window.matchMedia?.("(max-wid
 const LiveSparkline = memo(function LiveSparkline({ addr, price, points, times, w = 160, ...rest }) {
   const spanSec = times?.length > 1 ? times.at(-1) - times[0] : 0;
   // seconds of time per ~0.6 px of width
-  const step = Math.min(300, Math.max(LIVE_STEP, Math.round((spanSec / Math.max(40, w)) * 0.6)));
+  const step = Math.min(300, Math.max(LIVE_STEP, browserEase() * 3, Math.round((spanSec / Math.max(40, w)) * 0.6)));
   const liveSec = useSyncExternalStore(subscribeClock, () => (isOnScreen(addr) ? Math.floor(getNow() / (step * 1000)) * step : 0), getServerNow);
   const [pts, ts] = useMemo(() => {
     if (!liveSec || !times || !points || points.length < 2 || !(price > 0) || points.at(-1) !== price || liveSec <= times.at(-1)) return [points, times];

@@ -17,6 +17,7 @@ import os from "node:os";
 import path from "node:path";
 import { getLogo } from "./logoCache";
 import { chainLogos } from "./logoLookup";
+import { registerRobot, beat, easeLevel, onMemoryShort } from "./robots";
 
 const FILE = path.join(os.tmpdir(), "createcrypto-logos-v1.json");
 const MAX_URLS = 30000;
@@ -108,7 +109,7 @@ function fail(key, url = "") {
 }
 
 function pump() {
-  while (S.busy < PARALLEL && S.queue.size) {
+  while (S.busy < (easeLevel() ? 2 : PARALLEL) && S.queue.size) {
     let key = null;
     for (const [k, p] of S.queue) {
       if (p === 2) {
@@ -139,6 +140,7 @@ function pump() {
       .catch(() => fail(key, url))
       .finally(() => {
         S.busy--;
+        beat("logos");
         pump();
       });
   }
@@ -179,6 +181,21 @@ export function logosFor(keys) {
   return { logos, soon };
 }
 
+/** The small copy of one coin's logo if the robot holds it (and it is fetched when it doesn't). */
+export function logoNow(addr) {
+  const key = logoKey(addr);
+  const hit = S.img.get(key);
+  if (hit) return hit.d;
+  if (validKey(key) && !resting(key)) {
+    if (S.urls.has(key)) enqueue(key, 2);
+    else if (SOL.test(key)) {
+      S.unknown.add(key);
+      lookupSoon();
+    }
+  }
+  return null;
+}
+
 function load() {
   if (S.loaded) return;
   S.loaded = true;
@@ -207,8 +224,13 @@ export function startLogoBot() {
   const t = setInterval(() => {
     save();
     pump();
+    beat("logos");
   }, 4 * 60000);
   if (t.unref) t.unref();
+  registerRobot({ id: "logos", name: "Logo robot", job: "Keeps a small copy of every coin's logo ready", everyMs: 4 * 60000 });
+  onMemoryShort("logos", () => {
+    while (S.img.size > 1500) S.img.delete(S.img.keys().next().value);
+  });
 }
 
 export function logoBotStatus() {

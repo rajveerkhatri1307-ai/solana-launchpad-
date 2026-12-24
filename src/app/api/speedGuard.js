@@ -1,0 +1,295 @@
+// Speed guard robot (started in instrumentation.js): makes sure the site never hangs or loads late.
+//   - Times every request the server answers, per route (median, slowest 5%, errors), and how long the
+//     server's single thread was blocked (a blocked thread makes every visitor wait).
+//   - When the server is busy it raises the "ease" level (robots.js): robots leave their background work
+//     for later, so visitors' requests come first; memory running short makes the big caches give some back.
+//   - Hears from visitors' browsers how fast the site really was for them (/api/vitals: numbers only, no
+//     names, addresses or ids are kept).
+//   - Remembers when the server was restarted and why it last crashed (temp file).
+// Status: /api/speed-guard, card on /admin.
+import http from "node:http";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import v8 from "node:v8";
+import { monitorEventLoopDelay } from "node:perf_hooks";
+import { registerRobot, beat } from "./robots";
+
+const FILE = path.join(os.tmpdir(), "createcrypto-starts-v1.json");
+const TICK_MS = 5000;
+const HOUR = 3600000;
+
+const S = (globalThis.__prSpeed ||= {
+  on: false,
+  startedAt: 0,
+  address: null, // where this server listens (the site doctor asks itself through it)
+  routes: new Map(), // route -> { ring: [[t, ms, status]], i }
+  open: 0, // requests being answered now
+  samples: [], // [t, p99 ms, max ms] every 5 s, last 3 hours in minutes
+  recent: [], // last few 5 s samples (ease decisions)
+  calmSince: 0,
+  cpu: null,
+  cpuShare: null,
+  easeLog: [],
+  visits: [], // { t, phone, ttfb, fcp, rows, blocked, chart }
+  visitsMinute: [0, 0],
+  starts: [],
+  lastCrash: null,
+  trimmedAt: 0,
+});
+globalThis.__prEase ||= { level: 0, since: 0, reason: "" };
+
+const routeName = (url = "/", method = "GET") => {
+  const p = url.split("?")[0];
+  if (p.startsWith("/_next/static/")) return "code and style files";
+  if (p.startsWith("/api/")) return "/" + p.split("/").slice(1, 3).join("/");
+  if (/\.(png|jpg|svg|ico|webp|gz|js|txt|xml|webmanifest)$/i.test(p)) return "pictures and other files";
+  if (p.startsWith("/c/")) return "/c/<coin>";
+  return p.length > 1 ? p.slice(0, 30) : `home page${method === "HEAD" ? " (check)" : ""}`;
+};
+// answers that stream for a long time by design
+const STREAMS = new Set(["/api/ai-chat"]);
+
+function track(server, req, res) {
+  const t0 = performance.now();
+  const doctor = Boolean(req.headers["x-pr-doctor"]);
+  if (!S.address) S.address = server.address();
+  const name = routeName(req.url, req.method);
+  S.open++;
+  let ended = false;
+  const end = () => {
+    if (ended) return;
+    ended = true;
+    S.open--;
+    if (doctor) return;
+    let r = S.routes.get(name);
+    if (!r) {
+      if (S.routes.size > 150) return;
+      S.routes.set(name, (r = { ring: [], n: 0 }));
+    }
+    const row = [Date.now(), Math.round(performance.now() - t0), res.writableFinished ? res.statusCode : 499];
+    if (r.ring.length < 400) r.ring.push(row);
+    else r.ring[r.n % 400] = row;
+    r.n++;
+  };
+  res.once("finish", end);
+  res.once("close", end);
+}
+
+function watchRequests() {
+  if (globalThis.__prHttpWatched) return;
+  globalThis.__prHttpWatched = true;
+  const emit = http.Server.prototype.emit;
+  http.Server.prototype.emit = function (ev, req, res) {
+    if (ev === "request" && res) {
+      try {
+        track(this, req, res);
+      } catch {}
+    }
+    return emit.apply(this, arguments);
+  };
+}
+
+function setEase(level, reason) {
+  const e = globalThis.__prEase;
+  if (e.level === level) return;
+  S.easeLog.push({ t: Date.now(), from: e.level, to: level, reason });
+  if (S.easeLog.length > 60) S.easeLog.shift();
+  Object.assign(e, { level, since: Date.now(), reason });
+}
+
+let hist = null;
+function tick() {
+  const now = Date.now();
+  const p99 = Math.max(0, Math.round(hist.percentile(99) / 1e6) - 20);
+  const max = Math.max(0, Math.round(hist.max / 1e6) - 20);
+  hist.reset();
+  S.recent.push([now, p99, max]);
+  if (S.recent.length > 6) S.recent.shift();
+  const last = S.samples.at(-1);
+  if (last && now - last[0] < 60000) {
+    last[1] = Math.max(last[1], p99);
+    last[2] = Math.max(last[2], max);
+  } else S.samples.push([now, p99, max]);
+  if (S.samples.length > 180) S.samples.shift();
+
+  const cpu = process.cpuUsage();
+  if (S.cpu) S.cpuShare = Math.round(((cpu.user + cpu.system - S.cpu.sum) / 1000 / (now - S.cpu.t)) * 100);
+  S.cpu = { sum: cpu.user + cpu.system, t: now };
+
+  const heap = v8.getHeapStatistics();
+  const mem = heap.used_heap_size / heap.heap_size_limit;
+  if (mem > 0.85 && now - S.trimmedAt > 60000) {
+    S.trimmedAt = now;
+    for (const fn of globalThis.__prTrim?.values() || []) {
+      try {
+        fn();
+      } catch {}
+    }
+  }
+
+  const busy = S.recent.slice(-3).filter((x) => x[1] > 200 || x[2] > 900).length;
+  const level = globalThis.__prEase.level;
+  if (p99 > 700 || mem > 0.93) setEase(2, mem > 0.93 ? "memory nearly full" : `thread blocked ${p99} ms`);
+  else if (busy >= 2 || mem > 0.85) {
+    if (level < 1) setEase(1, mem > 0.85 ? "memory getting full" : `thread blocked ${Math.max(p99, max)} ms`);
+  }
+  if (p99 > 200 || max > 900 || mem > 0.85) S.calmSince = 0;
+  else S.calmSince ||= now;
+  if (level > 0 && S.calmSince && now - S.calmSince > 30000) {
+    setEase(level - 1, "calm again");
+    S.calmSince = now;
+  }
+  beat("speed");
+}
+
+function noteStart() {
+  try {
+    const j = JSON.parse(fs.readFileSync(FILE, "utf8"));
+    S.starts = (j.starts || []).filter((t) => Date.now() - t < 7 * 24 * HOUR).slice(-200);
+    S.lastCrash = j.crash || null;
+  } catch {}
+  S.starts.push(Date.now());
+  const save = () => fs.writeFileSync(FILE, JSON.stringify({ starts: S.starts, crash: S.lastCrash }));
+  try {
+    save();
+  } catch {}
+  process.on("uncaughtExceptionMonitor", (e, origin) => {
+    S.lastCrash = { t: Date.now(), origin, text: String(e?.stack || e).slice(0, 700) };
+    try {
+      save();
+    } catch {}
+  });
+}
+
+export function startSpeedGuard() {
+  if (S.on) return;
+  S.on = true;
+  S.startedAt = Date.now();
+  noteStart();
+  watchRequests();
+  hist = monitorEventLoopDelay({ resolution: 20 });
+  hist.enable();
+  registerRobot({ id: "speed", name: "Speed guard", job: "Times every answer, keeps the site from hanging and puts visitors before background work", everyMs: TICK_MS });
+  const t = setInterval(tick, TICK_MS);
+  t.unref?.();
+}
+
+// ---- what visitors' browsers saw (/api/vitals) ----
+const int = (v, max) => (Number.isFinite(Number(v)) && Number(v) >= 0 && Number(v) <= max ? Math.round(Number(v)) : null);
+export function noteVisit(b) {
+  const minute = Math.floor(Date.now() / 60000);
+  if (S.visitsMinute[0] !== minute) S.visitsMinute = [minute, 0];
+  if (++S.visitsMinute[1] > 400) return;
+  const charts = (Array.isArray(b?.charts) ? b.charts : []).slice(0, 10).map((x) => int(x, 60000)).filter((x) => x != null);
+  S.visits.push({
+    t: Date.now(),
+    phone: b?.phone ? 1 : 0,
+    ttfb: int(b?.ttfb, 60000),
+    fcp: int(b?.fcp, 60000),
+    rows: int(b?.rows, 60000),
+    blocked: int(b?.blocked, 600000),
+    worst: int(b?.worst, 60000),
+    eased: b?.eased ? 1 : 0,
+    charts,
+  });
+  if (S.visits.length > 3000) S.visits.shift();
+}
+
+const q = (list, p) => {
+  const a = list.filter((x) => x != null).sort((x, y) => x - y);
+  return a.length ? a[Math.min(a.length - 1, Math.floor(a.length * p))] : null;
+};
+const seen = (list) => ({
+  visits: list.length,
+  firstAnswerMs: { median: q(list.map((v) => v.ttfb), 0.5), slowest10: q(list.map((v) => v.ttfb), 0.9) },
+  firstPaintMs: { median: q(list.map((v) => v.fcp), 0.5), slowest10: q(list.map((v) => v.fcp), 0.9) },
+  tableShownMs: { median: q(list.map((v) => v.rows), 0.5), slowest10: q(list.map((v) => v.rows), 0.9) },
+  tapToChartMs: { count: list.flatMap((v) => v.charts).length, median: q(list.flatMap((v) => v.charts), 0.5), slowest10: q(list.flatMap((v) => v.charts), 0.9) },
+  worstFreezeMs: { median: q(list.map((v) => v.worst), 0.5), slowest10: q(list.map((v) => v.worst), 0.9) },
+  easedForSlowDevice: list.filter((v) => v.eased).length,
+});
+
+export function speedGuardStatus() {
+  const now = Date.now();
+  const heap = v8.getHeapStatistics();
+  const routes = [...S.routes.entries()].map(([route, r]) => {
+    const rows = r.ring.filter((x) => now - x[0] < HOUR);
+    const ms = rows.map((x) => x[1]);
+    return {
+      route,
+      answers: rows.length,
+      medianMs: q(ms, 0.5),
+      slowest5: q(ms, 0.95),
+      errors: rows.filter((x) => x[2] >= 500).length,
+      gaveUp: rows.filter((x) => x[2] === 499).length,
+      streams: STREAMS.has(route) || undefined,
+    };
+  });
+  const day = S.visits.filter((v) => now - v.t < 24 * HOUR);
+  const lag = S.samples.filter((x) => now - x[0] < HOUR);
+  return {
+    running: S.on,
+    upSince: S.startedAt ? new Date(S.startedAt).toISOString() : null,
+    restarts24h: Math.max(0, S.starts.filter((t) => now - t < 24 * HOUR).length - 1),
+    lastCrash: S.lastCrash ? { at: new Date(S.lastCrash.t).toISOString(), text: S.lastCrash.text } : null,
+    ease: { level: globalThis.__prEase.level, reason: globalThis.__prEase.reason, changes: S.easeLog.slice(-10).map((x) => ({ ...x, t: new Date(x.t).toISOString() })) },
+    server: {
+      answeringNow: S.open,
+      cpuPercentOfOneCore: S.cpuShare,
+      memoryMB: Math.round(process.memoryUsage().rss / 1048576),
+      heapUsedMB: Math.round(heap.used_heap_size / 1048576),
+      heapLimitMB: Math.round(heap.heap_size_limit / 1048576),
+      blockedMsWorstLastHour: lag.length ? Math.max(...lag.map((x) => x[2])) : null,
+      blockedMsTypical: q(lag.map((x) => x[1]), 0.5),
+      minutesWithAHangLastHour: lag.filter((x) => x[2] > 500).length,
+      cores: os.cpus()?.length || null,
+    },
+    slowestRoutes: routes.filter((r) => r.answers >= 3 && !r.streams).sort((a, b) => (b.slowest5 || 0) - (a.slowest5 || 0)).slice(0, 12),
+    busiestRoutes: [...routes].sort((a, b) => b.answers - a.answers).slice(0, 8),
+    routesWithErrors: routes.filter((r) => r.errors > 0),
+    visitors24h: { phones: seen(day.filter((v) => v.phone)), computers: seen(day.filter((v) => !v.phone)) },
+  };
+}
+
+/** Asks this same server for one of its own pages, the way a visitor would (site doctor, tools robot). */
+export function askSelf(url, { method = "GET", body = null, timeoutMs = 20000, headers = {} } = {}) {
+  const a = S.address;
+  const target = typeof a === "string" ? { socketPath: a } : { host: "127.0.0.1", port: a?.port || Number(process.env.PORT) || 3000 };
+  const text = body == null ? null : typeof body === "string" ? body : JSON.stringify(body);
+  return new Promise((resolve) => {
+    const t0 = Date.now();
+    const done = (x) => resolve({ ms: Date.now() - t0, ...x });
+    const req = http.request(
+      { ...target, path: url, method, headers: { host: "localhost", accept: "application/json", "x-pr-doctor": "1", ...(text ? { "content-type": "application/json", "content-length": Buffer.byteLength(text) } : {}), ...headers }, timeout: timeoutMs },
+      (res) => {
+        const parts = [];
+        let n = 0;
+        res.on("data", (d) => {
+          n += d.length;
+          if (n < 6e6) parts.push(d);
+        });
+        res.on("end", async () => {
+          let buf = Buffer.concat(parts);
+          if (/gzip/.test(res.headers["content-encoding"] || "")) {
+            const { gunzipSync } = await import("node:zlib");
+            try {
+              buf = gunzipSync(buf);
+            } catch {}
+          }
+          const t = buf.toString("utf8");
+          let json = null;
+          try {
+            json = JSON.parse(t);
+          } catch {}
+          done({ status: res.statusCode, json, text: json ? "" : t.slice(0, 2000), bytes: n });
+        });
+        res.on("error", (e) => done({ status: 0, error: e.message }));
+      }
+    );
+    req.on("timeout", () => req.destroy(new Error(`no answer in ${Math.round(timeoutMs / 1000)} s`)));
+    req.on("error", (e) => done({ status: 0, error: e.message }));
+    if (text) req.write(text);
+    req.end();
+  });
+}

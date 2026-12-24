@@ -236,6 +236,19 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 
 ## Speed
 
+- Speed guard (`api/speedGuard.js`, started first in `instrumentation.js`): times every answer per route, watches the event loop, CPU and memory, and sets the
+  ease level (`easeLevel()` in `api/robots.js`: 1 = busy, robots skip background work; 2 = only what visitors look at), frees stores under memory pressure
+  (`onMemoryShort`). `askSelf(url)` asks this same server. Browsers send one timing beacon per visit (`speedWatch.js` → POST `/api/vitals`; no personal data)
+  and ease themselves on a slow device (`browserEase()`, `<html data-ease>` stops decoration only). Status `/api/speed-guard`.
+- Robots register and report in `api/robots.js` (`registerRobot`, `beat`; `off` = why it isn't running). The site doctor (`api/siteDoctor.js`) checks every page,
+  feed and data source (its own pages every 5 min, sources every 10, a miss again within a minute; two misses = a problem), restarts stopped robots and keeps the
+  incident log. Status `/api/site-health`, panel `admin/RobotsPanel.js`; owner alerts need `TELEGRAM_ADMIN_CHAT`. New pages or sources get a line in `OWN` / `OUT`.
+- First screen robot (`api/firstScreen.js`): the coin table's first 40 rows in one ~20 KB answer (`/api/first-screen`: safe rows by true 24h gain, the price robot's
+  figures and reference prices, scam-check verdicts, thinned small charts, logos on a first visit), kept ready even with nobody on the site; `earlyScript.js` asks for it
+  in the page's first script, `takeHome()` hands it to `page.js` (rows drawn ~0.4 s after opening on a fast line, before ~2-3 s). List rows arriving later keep the checked
+  references (`withCheckedRefs`), so a gain never flips to another list's figure.
+- A finished launch curve is never a coin's market: `pickTradingPool` skips a curve pair that went quiet while a real pool opened after it trades (`leftCurve`), the
+  all-chains robot also reads the curve's on-chain finished flag; a pool that opened well after the coin never gives its 24h change (`no24h`).
 - Logos (`TokenLogo.js`): the logo robot (`api/logoBot.js`, started in `instrumentation.js`) hears every coin list the server serves (`noteLogos`, called by
   `observePrices`, jup-coins, big coins, search and the all-chains robot), downloads each logo from the address the list gave (else the coin's on-chain metadata,
   `logoLookup.js`) and keeps it as a 96px WebP (7,000 in memory, 4,000 saved in `createcrypto-logos-v1.json`). `/api/logo-batch` sends a whole screen of them in one

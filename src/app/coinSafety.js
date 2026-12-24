@@ -135,6 +135,19 @@ export function requestSafety(coins) {
   if (added && !S.timer && !S.busy) S.timer = setTimeout(flush, 120);
 }
 
+/** Verdicts that came with the table's first screen (api/firstScreen.js), checked on the server a moment ago. */
+export function seedSafety(verdicts) {
+  load();
+  const now = Date.now();
+  let n = 0;
+  for (const [m, x] of Object.entries(verdicts || {})) {
+    if (!MINT.test(m) || !x?.ok || S.v.get(m)?.ok === false) continue;
+    S.v.set(m, { ok: true, sell: x.sell, at: now, asked: now });
+    n++;
+  }
+  if (n) bump();
+}
+
 let bumpT = null;
 function bumpSoon() {
   if (bumpT) return;

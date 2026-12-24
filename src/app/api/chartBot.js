@@ -16,6 +16,7 @@
 // a click, so a tapped row's chart is drawn at once.
 // It never makes data up: it only decides which real data is fetched first and drops copies that
 // fell behind. Status: /api/chart-bot.
+import { registerRobot, beat, easeLevel } from "./robots";
 import { TF_CONFIG, cacheKey, cacheEntry, dropCached, refreshCandles, cleanNet, loadCharts, saveCharts } from "./chartData";
 import { bigCoins } from "./bigCoins";
 import { gtNetworkOf } from "../chains";
@@ -233,7 +234,8 @@ async function cycle() {
       .sort((a, b) => b[1].seen - a[1].seen || a[1].pos - b[1].pos)
       .slice(0, 20)
       .map(([mint, v]) => ({ mint, pair: v.pair, tf: "1d", born: v.born, open: false }));
-    const jobs = [...open, ...top];
+    // a busy server only looks after the charts visitors have open (speedGuard.js)
+    const jobs = easeLevel() ? open : [...open, ...top];
     // four at a time; the gates decide how fast pump.fun and GeckoTerminal are actually asked
     let i = 0;
     await Promise.all(
@@ -242,13 +244,14 @@ async function cycle() {
       })
     );
     if (S.stats.cycles % 3 === 0) smallCharts();
-    await Promise.all([careBig().catch(() => {}), careOther().catch(() => {})]);
+    if (!easeLevel()) await Promise.all([careBig().catch(() => {}), careOther().catch(() => {})]);
     saveCharts();
   } finally {
     S.busy = false;
     S.stats.cycles++;
     S.stats.lastCycleAt = Date.now();
     S.stats.lastCycleMs = Date.now() - t0;
+    beat("charts");
   }
 }
 
@@ -257,8 +260,14 @@ export function startChartBot() {
   S.started = true;
   S.stats.startedAt = Date.now();
   loadCharts();
-  S.timer = setInterval(() => cycle().catch(() => {}), CYCLE_MS);
-  if (S.timer.unref) S.timer.unref();
+  const go = () => {
+    clearInterval(S.timer);
+    S.busy = false;
+    S.timer = setInterval(() => cycle().catch((e) => beat("charts", e)), CYCLE_MS);
+    S.timer.unref?.();
+  };
+  go();
+  registerRobot({ id: "charts", name: "Chart robot", job: "Keeps charts ready before the click and checks them against the live price", everyMs: 2 * CYCLE_MS, restart: go });
 }
 
 function pct(list, p) {

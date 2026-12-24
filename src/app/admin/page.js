@@ -15,6 +15,7 @@ import { useWalletModal } from "@solana/wallet-adapter-react-ui";
 import { DynamicBondingCurveClient } from "@meteora-ag/dynamic-bonding-curve-sdk";
 import { TREASURY_ADDRESS } from "../treasury";
 import { buildClaimPoolFeeTxs } from "../poolFees";
+import RobotsPanel from "./RobotsPanel";
 import {
   buildCurveParams,
   START_MCAP_USD,
@@ -270,6 +271,7 @@ export default function AdminPage() {
         </section>
 
         <ChartBotBox />
+        <RobotsPanel />
         <PriceBotBox />
         <LaunchAlertsBox />
 

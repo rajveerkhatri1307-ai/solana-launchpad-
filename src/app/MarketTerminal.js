@@ -6,6 +6,7 @@ import { isGenuine, fakeReason } from "./coinQuality";
 import { fromDexPair, rankSearch } from "./searchMappers";
 import { useLiveExchangeStream } from "./useLiveExchangeStream";
 import { useEverySecondPrices, computeLiveGrowthRates } from "./useEverySecondPrices";
+import { markRows } from "./speedWatch";
 import { putQuotes, withLiveQuote, useLiveQuotesVersion, keptPrice } from "./liveQuotes";
 import MarketPulseBar from "./MarketPulseBar";
 import KingSpotlight from "./KingSpotlight";
@@ -122,7 +123,7 @@ export default function MarketTerminal({
         const growth = computeLiveGrowthRates(
           mint,
           data.priceUsd,
-          data.h24 ?? existing.h24 ?? null,
+          data.no24h ? null : data.h24 ?? existing.h24 ?? null,
           data.h1 ?? existing.h1 ?? null
         );
         next[mint] = {
@@ -391,6 +392,10 @@ export default function MarketTerminal({
     io.observe(el);
     return () => io.disconnect();
   }, [hasMoreRows, shownRows]);
+
+  useEffect(() => {
+    if (pageSlice.length) markRows(); // for the speed guard: how soon the first real rows were there
+  }, [pageSlice.length]);
 
   // Every-second prices; coins on their bonding curve also move live with each trade on-chain (curveStream.js)
   useEverySecondPrices(pageSlice, handleSecondTicks);

@@ -11,13 +11,15 @@
 //   Dropped: under $1K liquidity, no trading for a day, not seen in any source for 2 days.
 // Nothing is estimated: every figure is the main pool's own (a window longer than the coin's life is
 // its change since its first trade only when the main pool is its first pool; else "—").
+import { registerRobot, beat, easeLevel } from "./robots";
 import fs from "fs";
 import os from "os";
 import path from "path";
 import { chainFromGt, splitGtId, SWEEP_NETS } from "../chains";
 import { pickTradingPool } from "../pickPool";
 import { isOtherCurve } from "../curveDex";
-import { gateByAge } from "./curveState";
+import { gateByAge, finishedCurves, peekCurve } from "./curveState";
+import { withCheckedChanges, recentQuote } from "./priceBot";
 import { queueChainCoins, chainVerdict, chainChecked } from "./chainSafety";
 import { noteLogos } from "./logoBot";
 
@@ -337,8 +339,17 @@ async function resolve(k) {
     if (!mine.length) return;
     const born = Math.min(...mine.map((p) => ms(p.pairCreatedAt)).filter((t) => t > 0));
     c.born = Number.isFinite(born) ? born : 0;
-    const best = pickTradingPool(mine.map((p) => ({ ...p, baseToken: { ...p.baseToken, address: c.addr } })), c.addr, c.chain);
-    if (!best) return;
+    // a Solana coin's finished pump.fun curve (read on-chain) is never its market, even minutes after it filled
+    const done = c.chain === "solana" && mine.some((p) => p.dexId === "pumpfun") ? (await finishedCurves([c.addr]).catch(() => new Set())).has(c.addr) : false;
+    const best = pickTradingPool(mine.map((p) => ({ ...p, baseToken: { ...p.baseToken, address: c.addr } })), c.addr, c.chain, { done });
+    if (!best) {
+      // only its finished curve is left: no market to show
+      if (done) {
+        c.row = null;
+        c.pool = "";
+      }
+      return;
+    }
     c.pool = best.pairAddress;
     c.row = rowFromPair(best, c.born);
     c.at = Date.now();
@@ -413,7 +424,17 @@ async function refreshBatch(chain, batch) {
     const j = await getJson(`${DS}/latest/dex/pairs/${encodeURIComponent(chain)}/${batch.map((c) => encodeURIComponent(c.pool)).join(",")}`);
     S.stats.dsCalls++;
     const byPool = new Map((j?.pairs || []).map((p) => [norm(p.pairAddress), p]));
+    const onCurve = chain === "solana" ? batch.filter((c) => c.row?.dexId === "pumpfun").map((c) => c.addr) : [];
+    const finished = onCurve.length ? await finishedCurves(onCurve).catch(() => new Set()) : new Set();
     for (const c of batch) {
+      if (finished.has(c.addr)) {
+        // it left its curve since the last read: its new pool is looked up now, the curve's price goes at once
+        c.tried = Date.now();
+        c.row = null;
+        c.pool = "";
+        S.resolveQ.set(keyOf(c.chain, c.addr), Date.now());
+        continue;
+      }
       const p = byPool.get(norm(c.pool));
       c.tried = Date.now();
       if (!p || norm(p.baseToken?.address) !== c.addr || !(Number(p.priceUsd) > 0)) {
@@ -430,6 +451,22 @@ async function refreshBatch(chain, batch) {
     S.stats.dsFailed++;
     for (const c of batch) c.tried = Date.now() - 2 * 60000; // try again in ~2 min
   }
+}
+
+/** Reads these coins' main pools now if their price is over `maxAge` old (the table's first screen: a handful of
+ *  rows a minute; one call per chain). */
+export async function refreshNow(items, maxAge = 25000) {
+  const now = Date.now();
+  if (now < S.pausedDs) return;
+  const by = new Map();
+  for (const it of items) {
+    const c = S.coins.get(keyOf(it.chain, norm(it.addr)));
+    if (!c?.pool || now - Math.max(c.at || 0, c.tried || 0) < maxAge) continue;
+    if (!by.has(c.chain)) by.set(c.chain, []);
+    by.get(c.chain).push(c);
+  }
+  await Promise.all([...by].slice(0, 5).map(([chain, list]) => refreshBatch(chain, list.slice(0, 30))));
+  if (by.size) build();
 }
 
 function prune() {
@@ -474,7 +511,15 @@ function build() {
         if (!(Number(r.liquidity?.usd || 0) >= 50000) || !(born > 0 && now - born >= 3 * DAY)) continue;
       }
     }
-    rows.push({ ...r, chainSafe: c.chain !== "solana" ? true : undefined, fillOnly: c.chain === "solana" ? true : undefined });
+    if (c.chain === "solana") {
+      if (r.dexId === "pumpfun" && peekCurve(c.addr)?.complete) continue;
+      // a coin launched on a site DexScreener doesn't list is older than its first pool there (Jupiter knows)
+      const born = recentQuote(c.addr, 6 * 3600e3)?.born;
+      const older = born > 0 && born < (ms(r.createdAt) || Infinity);
+      rows.push(withCheckedChanges([{ ...r, ...(older ? { createdAt: born } : {}), fillOnly: true }])[0]);
+      continue;
+    }
+    rows.push({ ...r, chainSafe: true });
   }
   if (check.length) queueChainCoins(check);
   rows.sort((a, b) => Number(b.volume?.h24 || 0) - Number(a.volume?.h24 || 0));
@@ -508,9 +553,11 @@ async function tick() {
   if (ticking) return;
   ticking = true;
   try {
-    await Promise.all([sweepGt(), readFeeds()]);
+    // a busy server leaves looking for new coins for later and only keeps the listed ones fresh
+    const ease = easeLevel();
+    if (!ease) await Promise.all([sweepGt(), readFeeds()]);
     // new coins first (their pools are read 5 at a time: ~60 a minute, DexScreener allows 300), then pools re-read
-    const todo = [...S.resolveQ.entries()].sort((a, b) => a[1] - b[1]).slice(0, 5).map(([k]) => k);
+    const todo = ease ? [] : [...S.resolveQ.entries()].sort((a, b) => a[1] - b[1]).slice(0, 5).map(([k]) => k);
     todo.forEach((k) => S.resolveQ.delete(k));
     if (Date.now() >= S.pausedDs) await Promise.all(todo.map(resolve));
     else todo.forEach((k) => S.resolveQ.set(k, Date.now()));
@@ -521,12 +568,13 @@ async function tick() {
     }
     // two batches of up to 30 pools (~24 calls a minute, DexScreener allows 300)
     await refresh();
-    await refresh();
+    if (ease < 2) await refresh();
     prune();
     build();
     saveSoon();
   } finally {
     ticking = false;
+    beat("coins");
   }
 }
 
@@ -535,7 +583,14 @@ export function startChainCoins() {
   S.started = true;
   loadSaved();
   setTimeout(() => tick().catch(() => {}), 15000);
-  setInterval(() => tick().catch(() => {}), 5000);
+  let timer = null;
+  const go = () => {
+    clearInterval(timer);
+    ticking = false;
+    timer = setInterval(() => tick().catch((e) => beat("coins", e)), 5000);
+  };
+  go();
+  registerRobot({ id: "coins", name: "All-chains coin robot", job: "Finds every coin being traded on any chain and keeps its figures fresh", everyMs: 30000, restart: go });
 }
 
 /** The served list: all chains (busiest first) or one chain's coins */

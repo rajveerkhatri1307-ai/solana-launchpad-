@@ -144,6 +144,19 @@ export function wantLogo(key) {
   askSoon();
 }
 
+/** Logos that came with the table's first screen. */
+export function seedLogos(map) {
+  for (const [k0, d] of Object.entries(map || {})) {
+    const k = logoKey(k0);
+    if (LOGOS.has(k) || typeof d !== "string" || !d.startsWith("data:image/")) continue;
+    LOGOS.set(k, d);
+    STATE.delete(k);
+    pending.delete(k);
+    saveSoon(k, d);
+    tell(k);
+  }
+}
+
 export const savedLogo = (key) => LOGOS.get(key) || "";
 
 /** { src, state }: the stored logo ("" while there is none) and what is known about it. */

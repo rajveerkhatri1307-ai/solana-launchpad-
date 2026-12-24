@@ -770,6 +770,18 @@ globalThis.__sparkHooks = {
     return out;
   },
   fill: (addrs) => quickTrades(addrs),
+  // the first screen robot (firstScreen.js): these coins' lines, thinned to their own key points
+  lines(addrs) {
+    const sparks = {};
+    const pools = {};
+    for (const a of addrs) {
+      const l = servedLine(a);
+      if (!l) continue;
+      sparks[a] = thinLine(l, 70);
+      if (POOLS.get(a) && POOLS.get(a) !== "*") pools[a] = POOLS.get(a);
+    }
+    return { sparks, pools };
+  },
   status() {
     const now = Date.now();
     const viewed = [...ASKED].filter(([a, v]) => isSolana(a) && now - v.at < 5 * 60000).map(([a]) => a);

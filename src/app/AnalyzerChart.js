@@ -1,5 +1,6 @@
 "use client";
 
+import { markChart } from "./speedWatch";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createChart, ColorType, CrosshairMode, LineStyle } from "lightweight-charts";
 import { RotateCcw, PencilRuler, ChevronDown, Camera, Maximize2, Minimize2, ChevronsRight, Check } from "lucide-react";
@@ -257,6 +258,11 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
     markHighLow();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mainH]);
+
+  const hasBars = candles.length > 2;
+  useEffect(() => {
+    if (hasBars) markChart(); // for the speed guard: how long the visitor waited for real candles
+  }, [hasBars]);
 
   // Create charts once
   useEffect(() => {

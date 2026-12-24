@@ -1,5 +1,6 @@
 import { observePrices } from "../priceObs";
 import { withCheckedChanges } from "../priceBot";
+import { keepList } from "../firstScreen";
 import { NextResponse } from "next/server";
 import { isGenuine } from "../../coinQuality";
 import { betterPool } from "../../pickPool";
@@ -241,6 +242,7 @@ async function freshList() {
   if (list.length > 0) {
     GAINERS_CACHE = list;
     observePrices(list);
+    keepList("live", list);
     GAINERS_CACHE_TS = Date.now();
   }
 

@@ -11,6 +11,7 @@
 // Each state carries its slot: the per-second feed never lets an older state (a server answer read a
 // moment earlier) replace a newer one, so the price and the small chart only ever move forward in time.
 // Ticks reach the tables in batches (every 500 ms, 1 s on phones), the latest state of each coin.
+import { browserEase } from "./speedWatch";
 import { PublicKey } from "@solana/web3.js";
 
 const PUMP = "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P";
@@ -317,7 +318,7 @@ function onState(mint, slot, b64) {
 function queue(mint, u) {
   S.pending.set(mint, u);
   if (S.flushT) return;
-  S.flushT = setTimeout(flush, phone() ? 1000 : 500);
+  S.flushT = setTimeout(flush, Math.max(phone() ? 1000 : 500, browserEase() * 1000));
 }
 
 function flush() {

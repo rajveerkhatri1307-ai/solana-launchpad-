@@ -15,6 +15,7 @@
 // /api/verify-prices (the table's checker), /api/pumpfun-onchain (the per-second feed's curve prices)
 // and /api/quote (coin pages) answer from these quotes; disagreements between sources are logged.
 // Status: /api/price-bot (?mint= for one coin), card on /admin.
+import { registerRobot, beat } from "./robots";
 import fs from "fs";
 import os from "os";
 import path from "path";
@@ -853,6 +854,7 @@ async function cycle() {
   } finally {
     S.busy = false;
     S.lastCycleMs = Date.now() - t0;
+    beat("price");
   }
 }
 
@@ -908,6 +910,12 @@ export const verifiedQuote = (mint) => {
   return q && Date.now() - q.at < 15000 ? q : null;
 };
 
+// The robot's last quote for a coin, at most `maxAge` ms old (its birth never changes; its price is only as new)
+export const recentQuote = (mint, maxAge) => {
+  const q = S.quotes.get(mint);
+  return q && Date.now() - q.at < maxAge ? q : null;
+};
+
 // The pool the robot prices a coin from (pickPool.js rule over all of the coin's pools, read in the
 // last 2 minutes): the pool the table's row shows. The table's small chart follows it.
 export function robotPool(mint) {
@@ -929,6 +937,21 @@ export function robotPrice(mint, { knownNone = false } = {}) {
     if (!dx?.none || now - dx.at > 60000) return null;
   }
   return q;
+}
+
+/** [price 24h ago, price 1h ago] the robot checked for this coin, for pinning a row's % to them (null = none held;
+ *  -1 = the coin's real history matches no source). Same rule as the browser's checkedRefs (priceVerifier.js). */
+export function checkedRefsOf(mint) {
+  const q = S.quotes.get(mint);
+  if (!q) return null;
+  const now = Date.now();
+  const young = q.born > 0 && now - q.born < 864e5;
+  if (now - q.at > (young ? 20 : 2) * 60000) return null;
+  const s24 = q.pcStatus?.h24;
+  const s1 = q.pcStatus?.h1;
+  const b24 = s24 === "wrong" ? -1 : ["verified", "history", "single"].includes(s24) && q.pcBase?.h24 > 0 ? q.pcBase.h24 : null;
+  const b1 = now - q.at > 2 * 60000 ? null : s1 === "wrong" ? -1 : ["verified", "history"].includes(s1) && q.pcBase?.h1 > 0 ? q.pcBase.h1 : null;
+  return b24 == null && b1 == null ? null : [b24, b1];
 }
 
 /** Coin-list rows with the % changes the robot has already checked, at each row's own price: a row is right in
@@ -958,10 +981,17 @@ export function startPriceBot() {
   if (S.timer) return;
   S.startedAt = Date.now();
   loadLaunches();
-  S.timer = setInterval(() => {
-    cycle().catch(() => {});
-  }, CYCLE_MS);
-  S.timer.unref?.();
+  const go = () => {
+    clearInterval(S.timer);
+    S.busy = false;
+    S.dexBusy = false;
+    S.timer = setInterval(() => {
+      cycle().catch((e) => beat("price", e));
+    }, CYCLE_MS);
+    S.timer.unref?.();
+  };
+  go();
+  registerRobot({ id: "price", name: "Price robot", job: "One verified price, market cap, liquidity and gain for every coin on screen", everyMs: CYCLE_MS, restart: go });
 }
 
 export function priceBotStatus(mint = "") {

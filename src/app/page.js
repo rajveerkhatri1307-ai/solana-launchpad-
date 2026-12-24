@@ -1,14 +1,17 @@
 "use client";
-import { preloadSparks } from "./CoinTable";
+import { preloadSparks, seedSparks } from "./CoinTable";
 import { isGenuine } from "./coinQuality";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fetchSolanaCoins } from "./fetchSolanaCoins";
-import { useSafeCoins } from "./coinSafety";
+import { useSafeCoins, seedSafety } from "./coinSafety";
+import { seedLogos } from "./logoStore";
+import { setCheckedBaselines, withCheckedRefs } from "./useEverySecondPrices";
 import Navbar from "./Navbar";
 import LiveTicker from "./LiveTicker";
 import { withLiveQuote, useLiveQuotesVersion } from "./liveQuotes";
 import { useCoinCheck } from "./priceVerifier";
+import { startSpeedWatch, markTap } from "./speedWatch";
 import HeroBanner from "./HeroBanner";
 import MarketTerminal from "./MarketTerminal";
 import ComplianceFooter from "./ComplianceFooter";
@@ -17,7 +20,7 @@ import { startBrowserDiscovery } from "./browserDiscovery";
 import { startChainScout } from "./chainScout";
 import { lazyPart, preloadIdle } from "./lazyPart";
 import { SectionLoading, CoinPageLoading, WindowLoading } from "./SectionLoading";
-import { takeEarly } from "./earlyLink";
+import { takeEarly, takeHome } from "./earlyLink";
 import { setGlow } from "./AmbientGlow";
 import { captureRef } from "./referral";
 
@@ -108,10 +111,18 @@ export default function HomePage() {
 
   useEffect(() => preloadIdle([CoinAnalyzer, LaunchCopilot, HomeHubPage, TradePage, CommunityPage, CreateModal, CreatedCoinsPage, ToolsTab]), []);
 
+  // Speed guard: eases the page on a device that can't keep up (speedWatch.js)
+  useEffect(() => startSpeedWatch(), []);
+
   // Referral links (?ref=<wallet>): remembered 30 days, pays that wallet part of the site fee
   useEffect(() => {
     captureRef();
   }, []);
+
+  const openedAddr = chartCoin?.baseToken?.address || "";
+  useEffect(() => {
+    if (openedAddr) markTap(performance.now() < 15000 && new URLSearchParams(window.location.search).get("coin") === openedAddr);
+  }, [openedAddr]);
 
   useEffect(() => {
     const addr = chartCoin?.baseToken?.address;
@@ -250,7 +261,8 @@ export default function HomePage() {
     for (const c0 of batch) {
       // an EVM address is one coin whatever its letter case (sources differ): kept lowercase
       const a0 = c0?.baseToken?.address || "";
-      const c = /^0x[0-9a-fA-F]{40}$/.test(a0) && a0 !== a0.toLowerCase() ? { ...c0, baseToken: { ...c0.baseToken, address: a0.toLowerCase() } } : c0;
+      const c1 = /^0x[0-9a-fA-F]{40}$/.test(a0) && a0 !== a0.toLowerCase() ? { ...c0, baseToken: { ...c0.baseToken, address: a0.toLowerCase() } } : c0;
+      const c = withCheckedRefs(c1); // a gain the price robot has checked stays, whatever this list says
       const addr = c?.baseToken?.address || "";
       const sym = (c?.baseToken?.symbol || "").toUpperCase();
       if (!addr) continue;
@@ -282,7 +294,7 @@ export default function HomePage() {
           txns: fill(prev.txns, c.txns),
           liquidity: Number(prev.liquidity?.usd || 0) > 0 ? prev.liquidity : c.liquidity,
           marketCap: Number(prev.marketCap || 0) > 0 ? prev.marketCap : c.marketCap,
-          createdAt: prev.createdAt || c.createdAt || null,
+          createdAt: earliestTime(prev.createdAt, c.createdAt), // the coin's birth, not a later pool's opening
           holders: c.holders ?? prev.holders ?? null,
           info: { imageUrl: prev.info?.imageUrl || c.info?.imageUrl || "" },
         });
@@ -317,14 +329,36 @@ export default function HomePage() {
     );
   }, []);
 
+  // The table's first screen (api/firstScreen.js), asked for in the page's very first script: safe rows with
+  // checked gains, small charts and logos in one answer, usually here before this code is
+  const homeRef = useRef({ asked: false, listsIn: false });
+  useEffect(() => {
+    const early = takeHome();
+    if (!early) return;
+    homeRef.current.asked = true;
+    early.then((d) => {
+      if (!Array.isArray(d?.coins) || !d.coins.length || homeRef.current.listsIn) return;
+      seedSafety(d.verdicts);
+      for (const [m, [b24, b1]] of Object.entries(d.refs || {})) setCheckedBaselines(m, b24, b1);
+      seedSparks(d.sparks, d.pools);
+      seedLogos(d.logos);
+      applyCoinBatch(d.coins);
+      setLoading(false);
+    });
+  }, [applyCoinBatch]);
+
   const loadCoins = useCallback(async (manual = false) => {
     if (isFetchingRef.current) return;
     isFetchingRef.current = true;
     if (manual) setRefreshing(true);
 
-    preloadSparks(); // mini chart lines load alongside the coin list (once per visit)
+    // mini chart lines load alongside the coin list (once per visit); the first screen brings its own, so the
+    // big set waits until those rows are drawn
+    if (homeRef.current.asked) setTimeout(preloadSparks, 1500);
+    else preloadSparks();
     try {
       const list = await fetchSolanaCoins(applyCoinBatch, (early) => {
+        homeRef.current.listsIn = true;
         applyCoinBatch(early);
         setLoading(false);
       });
