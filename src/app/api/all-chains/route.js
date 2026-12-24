@@ -1,13 +1,16 @@
 import { gzipSync } from "zlib";
 import { NextResponse } from "next/server";
-import { chainCoinsList, chainCoinsStatus, startChainCoins } from "../chainCoins";
+import { chainCoinsList, chainCoinsStatus, scoutCoins, startChainCoins } from "../chainCoins";
 import { chainSafetyStatus } from "../chainSafety";
 
 export const dynamic = "force-dynamic";
 
-// GET -> { coins, chains, ts }: every actively traded coin the all-chains robot (api/chainCoins.js)
-// tracks that passed the safety checks, busiest first (4,000 at most; ?chain=<DexScreener id> for one
-// chain's list). Sent compressed, rebuilt every 15 s. ?status=1 -> the robot's and the checker's state.
+// GET -> { coins, chains, ts }: the coins the all-chains robot (api/chainCoins.js) tracks that passed the
+// safety checks: the top of each table tab (busiest, biggest gainers, newest, biggest 1h movers);
+// ?chain=<DexScreener id> for one chain's list (2,000 at most). Sent compressed, rebuilt every 15 s.
+// ?status=1 -> the robot's and the checker's state.
+// POST { coins: [{ chain, addr, sym }] } -> { took, known }: addresses a visitor's browser saw in
+// GeckoTerminal's lists of other chains (chainScout.js); the robot reads and checks each one itself.
 const CACHE = new Map(); // chain -> { ts, gz }
 
 export async function GET(req) {
@@ -26,4 +29,17 @@ export async function GET(req) {
   return new Response(c.gz, {
     headers: { "Content-Type": "application/json", "Content-Encoding": "gzip", "Cache-Control": "no-store" },
   });
+}
+
+export async function POST(req) {
+  startChainCoins();
+  let body = null;
+  try {
+    const text = await req.text();
+    if (text.length > 60000) return NextResponse.json({ error: "too big" }, { status: 413 });
+    body = JSON.parse(text);
+  } catch {
+    return NextResponse.json({ error: "bad request" }, { status: 400 });
+  }
+  return NextResponse.json(scoutCoins(body?.coins), { headers: { "Cache-Control": "no-store" } });
 }

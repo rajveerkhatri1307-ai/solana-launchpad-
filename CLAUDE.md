@@ -167,7 +167,10 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 - All-chains coin robot (`api/chainCoins.js`, started in `instrumentation.js`, every 5 s; state on `globalThis.__prChainCoins`): finds every
   coin being traded on any chain: GeckoTerminal's global trending (5m/1h/6h/24h, 3 pages) and newest pools (5 pages), and each of ~35
   networks' trending (24h/1h) and most-traded pools (gtGate priority `back`, one call per 10 s), plus DexScreener's latest profiles, boosts,
-  top boosts, community takeovers and ads (every minute). Each new coin's pools are read once (`token-pairs/v1/{chain}/{addr}`, 5 every 5 s,
+  top boosts, community takeovers and ads (every minute); a GeckoTerminal page refused for want of budget is asked again next turn (3 tries).
+  Visitors' desktop browsers scout too (`chainScout.js`: one GeckoTerminal list of another chain every 25 s at background priority,
+  random start, never while a chart is open; addresses reported once a minute by POST `/api/all-chains` → `scoutCoins`: known chains
+  and address formats only, ≤150 per report, ≤400 new a minute, ≤1,500 waiting; each coin is read and checked by the robot itself). Each new coin's pools are read once (`token-pairs/v1/{chain}/{addr}`, 5 every 5 s,
   again every 30 min, and at once when its main pool vanishes): main pool = `pickTradingPool`, age = its first pool's opening; main pools
   re-read 30 at a time per chain (`latest/dex/pairs`, busiest first, two batches every 5 s, each coin at most every 4 min); a row is served only
   while its pool was read in the last 30 min. The list survives restarts (deploys) in a temp file (`createcrypto-chain-coins-v1.json`, saved

@@ -19,6 +19,7 @@ import MobileBottomNav from "./MobileBottomNav";
 import CreateModal from "./CreateModal";
 import CoinAnalyzer from "./CoinAnalyzer";
 import { startBrowserDiscovery } from "./browserDiscovery";
+import { startChainScout } from "./chainScout";
 import LaunchCopilot from "./LaunchCopilot";
 import CommunityPage from "./CommunityPage";
 import { setGlow } from "./AmbientGlow";
@@ -330,6 +331,8 @@ export default function HomePage() {
   // Each visitor's browser also finds the day's trending and new coins on GeckoTerminal
   const [discovery, setDiscovery] = useState(null); // { done, total } of the deep sweep
   useEffect(() => startBrowserDiscovery(applyCoinBatch, 180000, setDiscovery), [applyCoinBatch]);
+  // desktop browsers also help the all-chains robot find coins on other chains (chainScout.js)
+  useEffect(() => startChainScout(), []);
 
   // Every coin Jupiter can trade (its verified list and top traded/trending/new lists, ~2,500+
   // priced coins), added after the first lists so it never slows the first paint; every 60s

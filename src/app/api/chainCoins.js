@@ -14,7 +14,7 @@
 import fs from "fs";
 import os from "os";
 import path from "path";
-import { chainFromGt, splitGtId } from "../chains";
+import { chainFromGt, splitGtId, SWEEP_NETS } from "../chains";
 import { pickTradingPool } from "../pickPool";
 import { isOtherCurve } from "../curveDex";
 import { gateByAge } from "./curveState";
@@ -30,11 +30,7 @@ const MIN_LIQ = 1000;
 const DAY = 864e5;
 
 // GeckoTerminal networks swept one by one (their own trending and most-traded pools)
-const NETS = [
-  "bsc", "base", "eth", "solana", "arbitrum", "sui-network", "ton", "tron", "polygon_pos", "avax", "sonic", "hyperevm",
-  "abstract", "berachain", "unichain", "ink", "optimism", "linea", "zksync", "mantle", "cro", "pulsechain", "aptos",
-  "near", "monad", "xrpl", "celo", "world-chain", "apechain", "sei-evm", "katana", "plasma", "blast", "story", "soneium",
-];
+const NETS = SWEEP_NETS;
 const GLOBAL_URLS = [
   ...[1, 2, 3].flatMap((p) => ["5m", "1h", "6h", "24h"].map((d) => `networks/trending_pools?include=base_token&page=${p}&duration=${d}`)),
   ...[1, 2, 3, 4, 5].map((p) => `networks/new_pools?include=base_token&page=${p}`),
@@ -67,6 +63,7 @@ const S = (g.__prChainCoins = g.__prChainCoins || {
   coins: new Map(), // "chain:addr" -> { chain, addr, pool, born, poolBorn, row, at, resolvedAt, seenAt, src }
   resolveQ: new Map(), // "chain:addr" -> priority time
   gtIdx: 0,
+  gtTries: 0,
   lastGt: 0,
   lastFeeds: 0,
   started: false,
@@ -74,7 +71,7 @@ const S = (g.__prChainCoins = g.__prChainCoins || {
   served: null, // { all, byChain, chains, ts }
   loaded: false,
   savedAt: 0,
-  stats: { gtCalls: 0, gtFailed: 0, dsCalls: 0, dsFailed: 0, found: 0, resolved: 0, refreshed: 0, dropped: 0 },
+  stats: { gtCalls: 0, gtFailed: 0, dsCalls: 0, dsFailed: 0, found: 0, scouted: 0, resolved: 0, refreshed: 0, dropped: 0 },
 });
 
 const isEvm = (a) => /^0x[0-9a-fA-F]{40}$/.test(String(a || ""));
@@ -188,20 +185,67 @@ async function sweepGt() {
   if (now - S.lastGt < 10000) return;
   S.lastGt = now;
   // global lists every other turn, one network's lists in between
-  const turn = S.gtIdx++;
+  const turn = S.gtIdx;
   const url = turn % 2 === 0 ? GLOBAL_URLS[(turn / 2) % GLOBAL_URLS.length] : NET_URLS[Math.floor(turn / 2) % NET_URLS.length];
   const knownNet = url.startsWith("networks/") && !url.startsWith("networks/trending_pools") && !url.startsWith("networks/new_pools") ? url.split("/")[1] : "";
   try {
     const j = await getJson(`${GT}/${url}`, { headers: GT_HEADERS });
     S.stats.gtCalls++;
+    S.gtIdx++;
+    S.gtTries = 0;
     const toks = new Map((j?.included || []).filter((x) => x.type === "token").map((x) => [x.id, x.attributes || {}]));
     for (const pool of j?.data || []) {
       const hit = rowFromGt(pool, toks.get(pool?.relationships?.base_token?.data?.id), knownNet);
       if (hit) found(hit.chain, hit.addr, "gt", { row: hit.row });
     }
-  } catch {
+  } catch (e) {
     S.stats.gtFailed++;
+    // refused for want of budget (the gate answers 429) or a busy/slow GeckoTerminal: the same page is
+    // asked again next turn (3 tries), so a busy minute delays a list instead of skipping it
+    const busy = e?.name === "TimeoutError" || /^(429|5\d\d)$/.test(String(e?.message || ""));
+    if (!busy || ++S.gtTries >= 3) {
+      S.gtIdx++;
+      S.gtTries = 0;
+    }
   }
+}
+
+// Coins visitors' browsers saw in GeckoTerminal's lists of other chains (chainScout.js): only their
+// addresses are taken, and each one is read and checked here like any other find (its pools on
+// DexScreener, the safety check), so a browser can't add a coin that isn't really traded or safe.
+// At most 150 per report, 400 new coins a minute and 1,500 waiting, so the robot's own finds keep moving.
+const SCOUT_CHAINS = new Set(SWEEP_NETS.filter((n) => n !== "solana").map(chainFromGt));
+const NON_EVM = new Set(["sui", "ton", "tron", "aptos", "near", "xrpl"]);
+const scoutWin = [];
+export function scoutCoins(items) {
+  if (!Array.isArray(items)) return { took: 0, known: 0 };
+  const now = Date.now();
+  while (scoutWin.length && now - scoutWin[0] > 60000) scoutWin.shift();
+  let waiting = 0;
+  for (const k of S.resolveQ.keys()) if (S.coins.get(k)?.src === "scout") waiting++;
+  let took = 0;
+  let known = 0;
+  for (const it of items.slice(0, 150)) {
+    const chain = String(it?.chain || "");
+    const addr = String(it?.addr || "").trim();
+    const sym = String(it?.sym || "").toUpperCase();
+    if (!SCOUT_CHAINS.has(chain)) continue;
+    if (NON_EVM.has(chain) ? !/^[A-Za-z0-9:._-]{3,140}$/.test(addr) : !isEvm(addr)) continue;
+    if (sym && (NOT_A_LISTING.has(sym) || STABLE_SYM.test(sym))) continue;
+    const c = S.coins.get(keyOf(chain, addr));
+    if (c) {
+      c.seenAt = now; // still in a list somewhere: kept
+      known++;
+      continue;
+    }
+    if (scoutWin.length >= 400 || waiting >= 1500 || S.coins.size >= MAX_COINS) continue;
+    found(chain, addr, "scout");
+    scoutWin.push(now);
+    waiting++;
+    took++;
+  }
+  S.stats.scouted += took;
+  return { took, known };
 }
 
 async function readFeeds() {

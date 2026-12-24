@@ -17,6 +17,15 @@ const DS_TO_GT = {
 };
 const GT_TO_DS = Object.fromEntries(Object.entries(DS_TO_GT).map(([d, g]) => [g, d]));
 
+// GeckoTerminal networks the all-chains robot (api/chainCoins.js) and visitors' scouts (chainScout.js)
+// sweep one by one for coins being traded
+export const SWEEP_NETS = [
+  "bsc", "base", "eth", "solana", "arbitrum", "sui-network", "ton", "tron", "polygon_pos", "avax", "sonic", "hyperevm",
+  "abstract", "berachain", "unichain", "ink", "optimism", "linea", "zksync", "mantle", "cro", "pulsechain", "aptos",
+  "near", "monad", "xrpl", "celo", "world-chain", "apechain", "sei-evm", "katana", "plasma", "blast", "story", "soneium",
+  "robinhood",
+];
+
 const LABEL = {
   solana: "SOL", ethereum: "ETH", bsc: "BSC", base: "BASE", arbitrum: "ARB", polygon: "POL", avalanche: "AVAX",
   optimism: "OP", sui: "SUI", ton: "TON", tron: "TRON", sonic: "SONIC", hyperevm: "HYPE", pulsechain: "PLS",
