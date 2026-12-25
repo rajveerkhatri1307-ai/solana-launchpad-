@@ -12,7 +12,7 @@ import { getSolUsd } from "./solUsd";
 import { dexMain } from "./priceBot";
 import { gtTradePrice } from "../sparkMath";
 import { readMetadata } from "../tools/solanaTools";
-import { newPoolRows } from "../tools/moreEngine";
+import { newPoolRows, newCoinRows, NEW_COINS } from "../tools/moreEngine";
 
 const MINT_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const PF = "https://frontend-api-v3.pump.fun/trades/solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/";
@@ -52,9 +52,29 @@ const json = async (url, opts = {}, ms = 8000) => {
 
 /* ---------- the newest pools on Solana ---------- */
 
+const bornMs = (c) => Number(c.createdAt) || Date.parse(c.createdAt || "") || 0;
+const keptNewest = () =>
+  (globalThis.__prFirst?.lists?.get("jup")?.coins || [])
+    .filter((c) => Date.now() - bornMs(c) < 3600000)
+    .sort((x, y) => bornMs(y) - bornMs(x))
+    .slice(0, 25)
+    .map((c) => ({
+      pool: c.pairAddress || c.baseToken.address,
+      name: c.baseToken.symbol,
+      dex: c.dexId || "",
+      createdAt: new Date(bornMs(c)).toISOString(),
+      price: Number(c.priceUsd) || 0,
+      curve: Boolean(c.onCurve),
+      liquidity: c.liquidity?.usd ?? null,
+      volume24: c.volume?.h24 || 0,
+      tx24: (c.txns?.h24?.buys || 0) + (c.txns?.h24?.sells || 0),
+    }));
 export const newestPools = () =>
   memo("new", 45000, async () => {
-    const rows = newPoolRows(await json("https://api.geckoterminal.com/api/v2/networks/solana/new_pools?page=1", { headers: { Accept: "application/json", "x-pr-prio": "normal" } }, 9000));
+    let rows = await json("https://api.geckoterminal.com/api/v2/networks/solana/new_pools?page=1", { headers: { Accept: "application/json", "x-pr-prio": "normal" } }, 7000).then(newPoolRows, () => []);
+    // GeckoTerminal is busy: Jupiter's newest coins, read now or a minute ago for the coin lists
+    if (!rows.length) rows = await json(NEW_COINS, {}, 6000).then(newCoinRows, () => []);
+    if (!rows.length) rows = keptNewest();
     if (!rows.length) throw new Error("empty");
     return { rows };
   });

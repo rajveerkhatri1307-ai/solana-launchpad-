@@ -41,10 +41,10 @@ function story({ world, themes, stables, odds, deriv, btc, sol }) {
     const trend = btc.a200 == null ? "" : btc.a200 < 0 ? `, ${Math.abs(btc.a200).toFixed(0)}% under its 200-day average, so its long trend still points down` : `, ${btc.a200.toFixed(0)}% above its 200-day average, so its long trend points up`;
     out.push(["big", <>Bitcoin is at <B>{price(btc.p)}</B> ({fmtPct(btc.h24)}){trend}. It moves about {btc.move}% on a usual day now{btc.cal >= 80 ? ", wilder than most of the last two years" : btc.cal != null && btc.cal <= 20 ? ", calmer than most of the last two years" : ""}.</>]);
   }
-  const big = (themes?.rows || []).filter((t) => !t.chain && t.mcap >= 5e8);
+  const big = (themes?.rows || []).filter((t) => !t.chain && t.mcap >= 3e8 && t.pct != null);
   if (big.length > 8) {
     const s = [...big].sort((a, b) => b.pct - a.pct);
-    const names = (t) => t.top.slice(0, 2).map((x) => x.sym).join(" and ");
+    const names = (t) => (t.lead || []).join(" and ");
     out.push(["themes", <>Strongest theme: <B>{s[0].name}</B> ({p1(s[0].pct)}{names(s[0]) ? `, led by ${names(s[0])}` : ""}). Weakest: <B>{s.at(-1).name}</B> ({p1(s.at(-1).pct)}).</>]);
   }
   const f = deriv?.avgFunding;
@@ -74,6 +74,16 @@ function Tile({ r, span, onChart, ink, full }) {
     </button>
   );
 }
+// a mover shows the same live figure as its tile
+function Mover({ r, span, onChart }) {
+  const live = useLive(r.id);
+  return (
+    <li data-addr={r.id} className="flex items-center justify-between gap-1.5 min-w-0">
+      <Coin c={boardCoin(r)} onOpen={onChart} sub={null} size="w-5 h-5" />
+      <Move v={span === "h24" ? live?.h24 ?? r.h24 : r[span]} className="text-[12.5px]" />
+    </li>
+  );
+}
 const SPAN = [["h1", "1 hour"], ["h24", "24 hours"], ["m7", "7 days"], ["m30", "30 days"], ["y1", "1 year"]];
 const FULL = { h1: 2, h24: 8, m7: 20, m30: 40, y1: 100 };
 
@@ -91,11 +101,11 @@ export default function Overview({ coins, onChart, go }) {
   const sol = useMemo(() => solanaMood(coins), [coins]);
   const lines = story({ world, themes, stables, odds, deriv, btc, sol });
   const tiles = rows?.slice(0, 72);
-  useHubFeed(useMemo(() => (rows || []).slice(0, 72).map(boardCoin), [rows]));
   const moves = useMemo(() => {
     const l = (rows || []).filter((r) => has(r[span]) && (r.vol || 0) >= 2e6).sort((a, b) => b[span] - a[span]);
     return [l.slice(0, 6), l.slice(-6).reverse()];
   }, [rows, span]);
+  useHubFeed(useMemo(() => [...new Set([...(rows || []).slice(0, 72), ...moves.flat()])].map(boardCoin), [rows, moves]));
   const fg = deriv?.fearGreed;
   const hist = (world?.hist || []).filter((p) => p[1] > 0);
   return (
@@ -141,10 +151,7 @@ export default function Overview({ coins, onChart, go }) {
                   <ul key={k} className="space-y-2 min-w-0">
                     <li className="text-[11.5px] font-bold text-emerald-200/60">{k ? "Weakest" : "Strongest"}</li>
                     {l.map((r) => (
-                      <li key={r.id} className="flex items-center justify-between gap-1.5 min-w-0">
-                        <Coin c={boardCoin(r)} onOpen={onChart} sub={null} size="w-5 h-5" />
-                        <Move v={r[span]} className="text-[12.5px]" />
-                      </li>
+                      <Mover key={r.id} r={r} span={span} onChart={onChart} />
                     ))}
                   </ul>
                 ))}

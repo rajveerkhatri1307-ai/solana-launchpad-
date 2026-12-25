@@ -518,7 +518,10 @@ const TRY = {
   71: [90, async (c, e) => {
     const { main } = await more.tokenPools(e.coin.mint);
     need(main.liquidity?.usd > 0 && (main.marketCap || main.fdv) > 0, "no figures");
-    return `${e.coin.sym}: pool is ${((main.liquidity.usd / (main.marketCap || main.fdv)) * 100).toFixed(2)}% of its market cap`;
+    const share = main.liquidity.usd / (main.marketCap || main.fdv);
+    // both sides of a pool can't be worth over twice the coin's whole supply: that market cap was counted wrongly
+    if (share > 2) return `${e.coin.sym}: ${usd(main.liquidity.usd)} pool; its listed market cap doesn't fit, so no share is shown`;
+    return `${e.coin.sym}: pool is ${(share * 100).toFixed(2)}% of its market cap`;
   }],
   72: [120, async (c, e) => {
     const [a, b] = await more.compareTokens(e.coin.mint, has(e.curve || e.young, "second coin").mint);

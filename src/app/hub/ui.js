@@ -12,7 +12,11 @@ export const usd = (v) => (has(v) ? `${v < 0 ? "-" : ""}$${compact(Math.abs(v))}
 export const signedUsd = (v) => (has(v) ? `${v > 0 ? "+" : v < 0 ? "-" : ""}$${compact(Math.abs(v))}` : "—");
 // $61.2000 → $61.20: zeros nobody quoted are left out, real digits never
 export const price = (v) => (Number(v) > 0 ? formatExactPrice(v).replace(/(\.\d\d\d*?)0+$/, (m, a) => (Number(v) >= 1 ? a : m)) : "—");
-export const inr = (v) => (has(v) ? `₹${v >= 1e7 ? `${(v / 1e7).toFixed(2)} Cr` : v >= 1e5 ? `${(v / 1e5).toFixed(2)} L` : v.toLocaleString("en-IN", { maximumFractionDigits: v < 1 ? 6 : v < 100 ? 2 : 0 })}` : "—");
+export const inr = (v) => {
+  if (!has(v)) return "—";
+  const a = Math.abs(v);
+  return `${v < 0 ? "-" : ""}₹${a >= 1e7 ? `${(a / 1e7).toFixed(2)} Cr` : a >= 1e5 ? `${(a / 1e5).toFixed(2)} L` : a.toLocaleString("en-IN", { maximumFractionDigits: a < 1 ? 6 : a < 100 ? 2 : 0 })}`;
+};
 export const tone = (v) => (!has(v) || Math.abs(v) < 0.005 ? "text-emerald-100/70" : v > 0 ? "text-emerald-400" : "text-red-400");
 
 /** A % move, coloured, always written the same way. */

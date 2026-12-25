@@ -3,7 +3,8 @@
 //   world   CoinGecko's totals (CoinPaprika's when it is busy): value of all coins, 24h volume, Bitcoin's and
 //           Ethereum's share; the 24h change
 //           weighted by the coins this site follows (cexCoins.js), and this robot's own record of them over time
-//   themes  CoinGecko's categories (AI, privacy, memes, gaming…): value, 24h change, volume, biggest coins
+//   themes  kinds of coins (AI, privacy, memes, gaming…) and whole chains: CoinPaprika's tags, value and moves added up
+//           from its coins' own figures (dollar coins and copies of other coins left out)
 //   chains  DefiLlama: what decentralised exchanges traded on each chain in 24h, against the average day of the last 30
 //   apps    DefiLlama: fees people really paid to each app or network in 24h / 7 days / 30 days
 //   stables DefiLlama: stablecoins in circulation, by coin and by chain, against a day, a week and a month ago
@@ -92,18 +93,86 @@ async function world() {
 }
 
 /* ---------- themes ---------- */
-// lists of what a fund or an exchange holds aren't themes, and neither are "everything" groups
-const NOT_THEME = /portfolio|holdings|index\b|\bventures?\b|capital|launchpool|megadrop|alumni|\bFTX\b|alameda|listing|ecosystem fund|world liberty|made in|coinbase 50|CMC|GMCI|binance (alpha|hodler)|SEC securit|token standards|BRC-20 other|hidden|exchange-based tokens/i;
-const IS_CHAIN = /ecosystem$|\bL2\b|layer 2|layer 1|layer 0|layer 3/i;
+// CoinPaprika's tags worth a row: tag -> the name shown
+const THEMES = {
+  "meme-coin": "Memes", "dog-meme-coin": "Dog memes", "cat-meme-coin": "Cat memes", "frog-meme-coin": "Frog memes", "president-meme-coin": "President memes", "pumpfun-ecosystem": "pump.fun coins",
+  "artificial-intelligence": "AI", "ai-agents": "AI agents", "x402-ecosystem": "AI payments (x402)", privacy: "Privacy", "zero-knowledge-zk": "Zero knowledge", "play-to-earn-p2e": "Gaming", metaverse: "Metaverse",
+  "nft-tokens": "NFTs", "decentralized-exchange-dex": "Decentralised exchanges", perpetuals: "Futures apps", lending: "Lending", "centralized-exchange-cex": "Exchange coins", "real-world-assets-rwa": "Real-world assets",
+  "gold-backed": "Digital gold", "xstocks-ecosystem": "Tokenised shares", oracles: "Oracles", depin: "DePIN (real networks)", "computing-cloud-infrastructure": "Cloud computing", "big-data-data-storage": "Data and storage",
+  "cross-chain": "Cross-chain", "prediction-market": "Prediction markets", "casino-gambling": "Betting", sports: "Sports", "supply-logistics": "Supply chains", "identity-verification": "Digital identity",
+  "energy-utilities": "Energy", "internet-of-things": "Internet of things", "social-network": "Social", "layer-1-l1": "Layer 1 chains", "layer-2-l2": "Layer 2 chains", "layer-0-l0": "Layer 0 networks",
+};
+const CHAINS = {
+  erc20: "Ethereum", "sol-token": "Solana", "base-token": "Base", "bnb-token": "BNB Chain", "arbitrum-ecosystem": "Arbitrum", "op-token": "Optimism", "sui-ecosystem": "Sui", "ton-token": "TON", "tron-token": "TRON",
+  "avax-token": "Avalanche", "matic-token": "Polygon", "ada-token": "Cardano", "aptos-ecosystem": "Aptos", "hyperliquid-token": "Hyperliquid", "near-protocol-token": "NEAR", "algo-token": "Algorand", "sei-token": "Sei",
+  "berachain-ecosystem": "Berachain", "sonic-token": "Sonic", "mantle-ecosystem": "Mantle", "cronos-token": "Cronos", "pulsechain-token-prc-20": "PulseChain", "xrp-token": "XRP Ledger", "stellar-token": "Stellar",
+  brc20bitcointoken: "Bitcoin (BRC-20)", "monad-ecosystem": "Monad", "ftm-token": "Fantom", "zksync-token": "zkSync",
+};
+// dollar coins and copies of other coins would count money twice (gold and shares are copies by nature)
+const NOT_OWN = ["stablecoin", "wrapped-token", "liquid-staking-tokens-lst", "liquid-staking-derivatives-lsd", "liquid-restaking-tokens", "liquid-credit-tokens-lct"];
+const COPIES_OK = new Set(["gold-backed", "xstocks-ecosystem"]);
+const PAPRIKA = "https://api.coinpaprika.com/v1/";
 async function themes() {
-  const list = await json("https://api.coingecko.com/api/v3/coins/categories?order=market_cap_desc", { "x-pr-prio": "back" });
-  if (!Array.isArray(list) || list.length < 50) throw new Error("an empty list");
-  const rows = list
-    .filter((c) => num(c.market_cap) >= 60e6 && num(c.volume_24h) >= 1e6 && num(c.market_cap_change_24h) != null && Math.abs(c.market_cap_change_24h) < 200 && !NOT_THEME.test(c.name))
-    .map((c) => ({ id: c.id, name: String(c.name).replace(/\s*\(.*?\)\s*$/, "").replace(/ Ecosystem$/, ""), chain: IS_CHAIN.test(c.name), mcap: whole(c.market_cap), pct: r2(c.market_cap_change_24h), vol: whole(c.volume_24h), top: (c.top_3_coins_id || []).slice(0, 3) }));
-  // the same group can be listed twice under two names (same value to the dollar)
-  const seen = new Set();
-  return { rows: rows.filter((r) => (seen.has(r.mcap) ? false : seen.add(r.mcap))) };
+  // which coin carries which tag changes slowly: once a day
+  if (!S.tags || Date.now() - S.tags.at > 24 * 3600000) {
+    const list = await json(`${PAPRIKA}tags?additional_fields=coins`, {}, 40000);
+    if (!Array.isArray(list) || list.length < 100) throw new Error("no tags");
+    S.tags = { at: Date.now(), of: Object.fromEntries(list.filter((t) => THEMES[t.id] || CHAINS[t.id] || NOT_OWN.includes(t.id)).map((t) => [t.id, t.coins || []])) };
+  }
+  const list = await json(`${PAPRIKA}tickers`, {}, 40000);
+  if (!Array.isArray(list) || list.length < 500) throw new Error("no prices");
+  const coins = new Map();
+  for (const c of list) {
+    const u = c.quotes?.USD || {};
+    const p = [num(u.percent_change_24h), num(u.percent_change_7d), num(u.percent_change_30d)];
+    // a coin hardly anybody trades has a value nobody tested
+    if (!(u.market_cap >= 1e6) || !(u.volume_24h >= 5e4) || p[0] == null || Math.abs(p[0]) > 300) continue;
+    const days = (Date.now() - Date.parse(c.first_data_at || "")) / 86400000;
+    coins.set(c.id, { id: c.id, sym: c.symbol, price: num(u.price), m: u.market_cap, v: u.volume_24h, p: [p[0], days > 7 ? p[1] : null, days > 30 ? p[2] : null] });
+  }
+  const copies = new Set(NOT_OWN.flatMap((t) => S.tags.of[t] || []));
+  const homes = new Map(); // coin -> how many chains it lives on
+  for (const t of Object.keys(CHAINS)) for (const id of S.tags.of[t] || []) homes.set(id, (homes.get(id) || 0) + 1);
+  // CoinPaprika's coin -> the coin page here: same ticker and a price within 5%
+  const ours = new Map();
+  for (const c of cexAll()) {
+    const k = String(c.baseToken.symbol).toUpperCase();
+    if (!ours.has(k)) ours.set(k, []);
+    ours.get(k).push(c);
+  }
+  const idOf = (c) => ours.get(String(c.sym).toUpperCase())?.find((x) => c.price > 0 && Math.abs(Number(x.priceUsd) / c.price - 1) < 0.05)?.cgId;
+  // how the value of a group moved: each coin's value now against the value its own move says it had
+  const move = (l, i) => {
+    let now = 0;
+    let old = 0;
+    for (const c of l) {
+      if (c.p[i] == null || c.p[i] <= -99.9) continue;
+      now += c.m;
+      old += c.m / (1 + c.p[i] / 100);
+    }
+    return old > 0 && now > 0 ? r2((now / old - 1) * 100) : null;
+  };
+  const rows = [];
+  for (const [table, chain] of [[THEMES, false], [CHAINS, true]]) {
+    for (const [id, name] of Object.entries(table)) {
+      const l = (S.tags.of[id] || []).map((x) => coins.get(x)).filter((c) => c && (COPIES_OK.has(id) || !copies.has(c.id)) && (!chain || homes.get(c.id) === 1));
+      const mcap = l.reduce((s, c) => s + c.m, 0);
+      if (l.length < 3 || mcap < 3e7) continue;
+      const pct = move(l, 0);
+      const pull = (c) => (c.m - c.m / (1 + c.p[0] / 100)) * (pct < 0 ? -1 : 1);
+      rows.push({
+        id, name, chain,
+        mcap: whole(mcap),
+        vol: whole(l.reduce((s, c) => s + c.v, 0)),
+        pct, d7: move(l, 1), d30: move(l, 2),
+        up: Math.round((l.filter((c) => c.p[0] > 0).length / l.length) * 100),
+        top: [...l].sort((x, y) => y.m - x.m).map(idOf).filter(Boolean).slice(0, 3),
+        lead: [...l].sort((x, y) => pull(y) - pull(x)).filter((c) => pull(c) > 0).slice(0, 2).map((c) => c.sym), // the coins that moved it most
+      });
+    }
+  }
+  if (rows.length < 15) throw new Error("too few groups");
+  return { rows };
 }
 // the theme's biggest coins with this site's own live figures, added when the answer is sent
 const face = (id) => {

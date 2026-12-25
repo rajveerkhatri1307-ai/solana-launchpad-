@@ -78,7 +78,7 @@ export default function MarketIntelTools() {
         {np.data && (
           <Box>
             {np.data.map((p) => (
-              <Row key={p.pool} k={<Acct a={p.pool} label={p.name} />} v={<span className="font-normal text-emerald-200/80">{ago(p.createdAt)} old · {p.dex} · {p.curve ? "on its launch curve" : p.liquidity != null ? capText(p.liquidity) || "$0" : "no figure"} · {p.tx24} trades</span>} />
+              <Row key={p.pool} k={<Acct a={p.pool} label={p.name} />} v={<span className="font-normal text-emerald-200/80">{ago(p.createdAt)} old{p.dex ? ` · ${p.dex}` : ""} · {p.curve ? "on its launch curve" : p.liquidity != null ? capText(p.liquidity) || "$0" : "no figure"} · {p.tx24} trades</span>} />
             ))}
           </Box>
         )}
@@ -155,10 +155,13 @@ export default function MarketIntelTools() {
               items={[
                 ["Liquidity", main.liquidity?.usd != null ? capText(main.liquidity.usd) || "$0" : "On its curve"],
                 ["Market cap", capText(cap(main)) || "—"],
-                main.liquidity?.usd > 0 && cap(main) > 0 && ["Liquidity / cap", `${((main.liquidity.usd / cap(main)) * 100).toFixed(2)}%`, main.liquidity.usd / cap(main) < 0.05 ? "text-red-400" : "text-emerald-400"],
+                main.liquidity?.usd > 0 && cap(main) > 0 && main.liquidity.usd <= cap(main) * 2 && ["Liquidity / cap", `${((main.liquidity.usd / cap(main)) * 100).toFixed(2)}%`, main.liquidity.usd / cap(main) < 0.05 ? "text-red-400" : "text-emerald-400"],
                 main.liquidity?.usd > 0 && ["Volume / liquidity", `${(Number(main.volume?.h24 || 0) / main.liquidity.usd).toFixed(2)}x`],
               ]}
             />
+            {main.liquidity?.usd > cap(main) * 2 && cap(main) > 0 && (
+              <Note>This market cap can't be right: the pool alone holds more than the whole supply would be worth. DexScreener counts only part of this coin's supply, so no share is shown.</Note>
+            )}
             <Note>
               Under about 5% of market cap, one big sale moves the price a lot. A volume of many times the liquidity can be trading bots. See what a buy would do with <ToolLink n={18}>Price Impact</ToolLink>.
             </Note>

@@ -66,7 +66,27 @@ export async function newPools() {
   // the site's server reads the list once for everyone; the visitor's own connection is the backup
   const mine = await siteJson("/api/tool-data?kind=new", { ms: 12000 }).catch(() => null);
   if (mine?.rows?.length) return mine.rows;
-  return newPoolRows(await getJson(NEW_POOLS, { headers: { Accept: "application/json" } }));
+  const gt = await getJson(NEW_POOLS, { headers: { Accept: "application/json" } }).then(newPoolRows, () => []);
+  return gt.length ? gt : newCoinRows(await getJson(NEW_COINS));
+}
+// Jupiter's newest coins, in the same shape: used when GeckoTerminal has no room for one more read
+export const NEW_COINS = "https://lite-api.jup.ag/tokens/v2/recent";
+export function newCoinRows(list) {
+  return (Array.isArray(list) ? list : [])
+    .filter((t) => t.firstPool?.id && t.firstPool?.createdAt)
+    .sort((a, b) => Date.parse(b.firstPool.createdAt) - Date.parse(a.firstPool.createdAt))
+    .slice(0, 25)
+    .map((t) => ({
+      pool: t.firstPool.id,
+      name: String(t.symbol || t.name || "").slice(0, 24),
+      dex: String(t.launchpad || "").replace(/\./g, "-"),
+      createdAt: t.firstPool.createdAt,
+      price: num(t.usdPrice || 0),
+      curve: Boolean(t.launchpad) && !t.graduatedPool, // still on its launchpad's curve
+      liquidity: t.liquidity == null ? null : num(t.liquidity),
+      volume24: num(t.stats24h?.buyVolume || 0) + num(t.stats24h?.sellVolume || 0),
+      tx24: num(t.stats24h?.numBuys || 0) + num(t.stats24h?.numSells || 0),
+    }));
 }
 export function newPoolRows(j) {
   return (j?.data || []).slice(0, 25).map((p) => {

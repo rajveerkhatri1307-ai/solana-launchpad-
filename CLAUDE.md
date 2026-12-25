@@ -344,7 +344,8 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   viewers, `useHubFeed` = one live-price feed for the rows/charts on screen, `useLive`), candles `hub/candles.js` (the coin page's loader). No treemap (the owner had it removed).
 - Charts in panels: `vizKit.js` (`BarList` rows share fixed columns so bar lengths compare; `HeatGrid figures` writes the figure in the square when it fits).
 - Market desk robot (`api/hubData.js`, `/api/hub-data?k=world,themes,chains,apps,stables,odds`, state `globalThis.__prHub`, file `createcrypto-hub-v1.json`): totals (CoinGecko, else
-  CoinPaprika; the market's 24h move is weighted from the 200 biggest coins, CoinGecko's own doesn't fit Bitcoin's), CoinGecko categories, DefiLlama volumes/fees/stablecoins,
+  CoinPaprika; the market's 24h move is weighted from the 200 biggest coins, CoinGecko's own doesn't fit Bitcoin's), themes and chain groups added up from CoinPaprika's
+  tickers and tags (dollar coins and wrapped/staked copies left out; a chain group counts coins living on that chain only), DefiLlama volumes/fees/stablecoins,
   Polymarket price ladders and rate bets. One read per 20 s turn, slower when nobody looks.
 - Market brain robot (`api/marketBrain.js`, `/api/market-brain`, state `globalThis.__prBrain`, file `createcrypto-brain-v1.bin`): years of daily candles of the ~280 biggest coins
   (Binance, else the coin's main exchange; coins tied to a dollar are left out), `?board=1` (trend checks, RSI, rarest highs/lows, volume, calm/wild, vs Bitcoin), `?id=` one coin's

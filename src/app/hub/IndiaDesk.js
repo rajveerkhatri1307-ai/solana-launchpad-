@@ -40,7 +40,8 @@ export default function IndiaDesk({ onChart }) {
         <Wait h={300} text={err || (data && !data.rows?.length ? "The Indian exchanges' prices aren't here right now." : "Loading rupee prices…")} />
       </Panel>
     );
-  const usdt = data.usdtInr;
+  // the cheaper of the two exchanges' USDT, the first step of most purchases in India
+  const [usdtAt, usdt] = Object.entries(data.usdtInr || {}).filter(([, v]) => v > 0).sort((a, b) => a[1] - b[1])[0] || [];
   const usdtGap = usdt > 0 ? (usdt / rate - 1) * 100 : null;
   const busy = rows.filter((r) => r.vol > 0).sort((a, b) => b.vol - a.vol).slice(0, 60);
   const gaps = busy.map((r) => r.gap).sort((a, b) => a - b);
@@ -55,7 +56,7 @@ export default function IndiaDesk({ onChart }) {
     <div className="space-y-3">
       <Panel className="!p-1.5 sm:!p-2">
         <div className="grid grid-cols-2 lg:grid-cols-4 divide-emerald-900/50 lg:divide-x">
-          <Stat label="A digital dollar (USDT) in India" value={usdt > 0 ? `₹${usdt.toFixed(2)}` : "—"} sub={usdtGap != null ? <><Move v={usdtGap} /> on the bank rate</> : ""} />
+          <Stat label="A digital dollar (USDT) in India" value={usdt > 0 ? `₹${usdt.toFixed(2)}` : "—"} sub={usdtGap != null ? `${fmtPct(usdtGap)} on the bank rate, ${EX[usdtAt] || usdtAt}` : ""} />
           <Stat label="Bank dollar" value={`₹${rate.toFixed(2)}`} sub="the rate without crypto" />
           <Stat label="Usual extra on a coin" value={mid == null ? "—" : fmtPct(mid)} sub="middle of the busiest coins" />
           <Stat label="On ₹10,000 of coins" value={mid == null ? "—" : inr(Math.abs(10000 - 10000 / (1 + mid / 100)))} sub={mid >= 0 ? "goes to the gap, before fees and tax" : "saved against the world price"} />
@@ -80,7 +81,7 @@ export default function IndiaDesk({ onChart }) {
                 <Td className="text-emerald-100/80">{EX[r.ex] || r.ex}</Td>
                 <Td r className="text-emerald-100/80">{inr(r.usd * rate)}</Td>
                 <Td r className="text-white font-bold">{fmtPct(r.gap)}</Td>
-                <Td r className="text-emerald-100/80">{inr(10000 - 10000 / (1 + r.gap / 100))}</Td>
+                <Td r className="text-emerald-100/80">{inr(Math.round(10000 - 10000 / (1 + r.gap / 100)))}</Td>
                 <Td r className="text-emerald-100/80">{r.vol > 0 ? inr(r.vol * rate) : "—"}</Td>
                 <Td r className="text-emerald-100/80">{usd(r.mcap)}</Td>
               </Tr>
