@@ -5,9 +5,9 @@
 // Compare, My portfolio and SIP tester use the same real daily histories. Nothing shown is a promise: past cases come
 // with their number, and the outlook with how often it held in tests.
 import { useEffect, useRef, useState } from "react";
-import { Check, Loader2, ShieldAlert } from "lucide-react";
+import { Check, Loader2, ShieldAlert, HelpCircle } from "lucide-react";
 import { Panel } from "./hub/ui";
-import { boardCoin, useBoard } from "./hub/useHub";
+import { boardCoin, useBoard, save } from "./hub/useHub";
 import { analyse, brief, collect } from "./aiAnalyst";
 import { formatExactPrice } from "./chartHelpers";
 import { binanceJson } from "./binance";
@@ -69,6 +69,7 @@ export default function HubAnalyst({ alerts, onAddAlert, onDeleteAlert, onChart 
   const [steps, setSteps] = useState({});
   const [err, setErr] = useState("");
   const [briefing, setBriefing] = useState(false);
+  const [sipStart, setSipStart] = useState(null);
   // coming back to the tab: anything that was still being written when the visitor left can't resume
   const [rep, setRep] = useState(() => {
     if (!lastReport) return null;
@@ -244,6 +245,16 @@ export default function HubAnalyst({ alerts, onAddAlert, onDeleteAlert, onChart 
   };
 
   const quick = [...(rows || [])].filter((r) => r.o).sort((a, b) => (b.mcap || 0) - (a.mcap || 0)).slice(0, 14);
+  // ready-made questions: each opens the page that answers it
+  const byId = (id) => rows?.find((r) => r.id === id);
+  const asks = [
+    byId("bitcoin") && ["Where could Bitcoin be in a month?", () => run(byId("bitcoin"))],
+    byId("solana") && ["Is Solana near a buy zone?", () => run(byId("solana"))],
+    ["Today's market in one minute", () => (setMode("coins"), setBriefing(true))],
+    ["Bitcoin, Ethereum or Solana: which is stronger?", () => (save("pr_ai_vs_v1", ["bitcoin", "ethereum", "solana"]), setMode("vs"))],
+    byId("ethereum") && ["₹2,000 a month in Ethereum for 3 years?", () => (setSipStart(byId("ethereum")), setMode("sip"))],
+    ["How risky is what I hold?", () => setMode("port")],
+  ].filter(Boolean);
   const row = rep?.id ? rows?.find((r) => r.id === rep.id) : null;
   const working = busy || (mode === "report" && rep && (rep.aiState === "loading" || rep.aiState === "streaming"));
   return (
@@ -267,6 +278,16 @@ export default function HubAnalyst({ alerts, onAddAlert, onDeleteAlert, onChart 
             ))}
           </div>
         )}
+        <div className="mt-2.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+          <span className="shrink-0 inline-flex items-center gap-1 text-[11px] font-black uppercase tracking-wide text-emerald-200/45 pr-1">
+            <HelpCircle className="w-3.5 h-3.5" /> Ask
+          </span>
+          {asks.map(([q, go]) => (
+            <button key={q} type="button" disabled={busy} onClick={go} className="shrink-0 rounded-lg border border-emerald-800/60 bg-emerald-500/[0.06] px-2.5 py-1 text-[12px] font-bold text-emerald-100/85 hover:border-emerald-400/70 hover:text-white disabled:opacity-50 whitespace-nowrap">
+              {q}
+            </button>
+          ))}
+        </div>
         <div role="tablist" className="mt-3 -mx-3 sm:-mx-4 -mb-3 sm:-mb-4 px-3 sm:px-4 flex gap-5 overflow-x-auto no-scrollbar border-t border-emerald-900/50">
           {MODES.map(([id, label]) => (
             <button key={id} type="button" role="tab" aria-selected={mode === id} onClick={() => setMode(id)} className={`py-2.5 text-[13.5px] font-bold whitespace-nowrap border-b-2 transition-colors ${mode === id ? "text-white border-emerald-400" : "text-emerald-200/60 border-transparent hover:text-white"}`}>
@@ -286,7 +307,7 @@ export default function HubAnalyst({ alerts, onAddAlert, onDeleteAlert, onChart 
       )}
       {mode === "vs" && <Versus onPick={run} busy={busy} lang={lang} />}
       {mode === "port" && <Portfolio onPick={run} busy={busy} lang={lang} />}
-      {mode === "sip" && <Sip start={row} />}
+      {mode === "sip" && <Sip key={sipStart?.id || "sip"} start={sipStart || row} />}
 
       {mode === "report" && (
         <>

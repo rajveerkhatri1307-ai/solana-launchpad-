@@ -150,9 +150,51 @@ function FollowUps({ rep, asking, ask, value, setValue, lang }) {
   );
 }
 
-function Summary({ rep, lang, setLang, followUps }) {
+// The report in plain words: six figures a beginner can act on, each from the same real figures as the rest of the page
+function Plain({ rep, onTab }) {
+  const a = rep.a;
+  const m = useMoney();
+  const { data: o } = useOutlook(rep.id);
+  const month = o?.horizons?.find((h) => h.h === 30);
+  const held = o?.record?.h?.find((x) => x.h === 30)?.in8;
+  const up = a.tfs.filter((t) => /bull/i.test(t.verdict)).length;
+  const down = a.tfs.filter((t) => /bear/i.test(t.verdict)).length;
+  const buy = a.buyZones[0];
+  const sell = a.sellZones[0];
+  const away = (v) => (a.price > 0 && v > 0 ? Math.abs((v / a.price - 1) * 100) : null);
+  const f1 = (v) => (v == null ? "" : `${v.toFixed(v < 10 ? 1 : 0)}%`);
+  const tiles = [
+    { k: "read", label: "Today's read", value: a.bias, cls: lean(a.bias), sub: `${up} of ${a.tfs.length} timeframes up, ${down} down · ${a.confidence}% sure` },
+    month && o?.close > 0 && {
+      k: "month",
+      label: "In a month, 8 in 10 cases",
+      value: `${m.about(o.close * (1 + month.q[0] / 100))} to ${m.about(o.close * (1 + month.q[4] / 100))}`,
+      sub: held ? `This range held ${held}% of the time in tests` : "From past cases like today",
+    },
+    buy && { k: "buy", label: "Nearest buy zone", value: m.about(buy.mid), cls: "text-emerald-400", sub: `${f1(away(buy.mid))} below${buy.tests?.tests ? ` · held ${buy.tests.held} of ${buy.tests.tests} times` : ""}`, tab: "plan" },
+    sell && { k: "sell", label: "Nearest sell zone", value: m.about(sell.mid), cls: "text-red-400", sub: `${f1(away(sell.mid))} above${sell.tests?.tests ? ` · turned price ${sell.tests.held} of ${sell.tests.tests} times` : ""}`, tab: "plan" },
+    a.stop > 0 && { k: "stop", label: "The read is wrong below", value: m.about(a.stop), cls: "text-amber-300", sub: `${f1(away(a.stop))} under today's price`, tab: "plan" },
+    a.atrPct > 0 && { k: "swing", label: "A normal day's swing", value: `about ${a.atrPct.toFixed(1)}%`, sub: a.fromAth != null ? `${Math.abs(a.fromAth).toFixed(0)}% under its all-time high` : "Average daily high-low range", tab: "past" },
+  ].filter(Boolean);
+  return (
+    <Panel title={`${rep.name} in plain words`} note="The six figures that matter most, from the real data below. Tap one for the details.">
+      <div className="grid gap-2 grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6">
+        {tiles.map((t) => (
+          <button key={t.k} type="button" onClick={t.tab ? () => onTab(t.tab) : undefined} className={`text-left rounded-xl border border-emerald-900/60 bg-[#040a07] px-3 py-2.5 min-w-0 ${t.tab ? "hover:border-emerald-500/50" : "cursor-default"}`}>
+            <span className="block text-[10.5px] font-black uppercase tracking-wide text-emerald-200/50 truncate">{t.label}</span>
+            <span className={`block mt-1 text-[16px] sm:text-[17px] font-black leading-tight tabular-nums ${t.cls || "text-white"}`}>{t.value}</span>
+            <span className="block mt-1 text-[11.5px] text-emerald-100/55 leading-snug">{t.sub}</span>
+          </button>
+        ))}
+      </div>
+    </Panel>
+  );
+}
+
+function Summary({ rep, lang, setLang, followUps, onTab }) {
   return (
     <>
+      <Plain rep={rep} onTab={onTab} />
       <Outlook id={rep.id} name={rep.name} sym={rep.sym} />
       <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_340px] gap-3">
         <Panel
@@ -521,7 +563,7 @@ export default function Report({ rep, coin, asking, ask, followQ, setFollowQ, la
         </div>
       </Panel>
 
-      {tab === "sum" && <Summary rep={rep} lang={lang} setLang={setLang} followUps={<FollowUps rep={rep} asking={asking} ask={ask} value={followQ} setValue={setFollowQ} lang={lang} />} />}
+      {tab === "sum" && <Summary rep={rep} lang={lang} setLang={setLang} onTab={setTab} followUps={<FollowUps rep={rep} asking={asking} ask={ask} value={followQ} setValue={setFollowQ} lang={lang} />} />}
       {tab === "plan" && <Plan rep={rep} coin={{ id: rep.id || rep.sym, sym: rep.sym, name: rep.name, img: rep.img }} onAddAlert={rep.id ? onAddAlert : null} />}
       {tab === "big" && <BigTraders rep={rep} />}
       {tab === "past" && <Past rep={rep} />}

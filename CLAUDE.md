@@ -412,6 +412,8 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 - `HubChartLab.js` (Chart Lab tab) + `lab/`: any coin's real chart (`useLabChart.js`: `useChartHistory` + `useLiveCandleStream` + `useOlderCandles`, candles bound to coin and
   size) that does what the visitor types or says. Drawings last for the visit only (key `lab:<chain>:<addr>`): a refresh starts clean. "/" focuses the coin search. On phones the order is
   coin, chart, "say it" box, tools.
+  - The "say it" box (`LabAI.js`): examples in four groups (Draw, Indicators, Find & test, Ask), all understood by `readOrder` at once; the visitor's own orders of the visit
+    (`pr_lab_recent_v1`, 6) as chips, and arrow up / down in the box walks through them.
   - Orders: `actions.js` is the whole list of what an order can do (`cleanActions` lets nothing else through) and the local reader `readOrder` (English, Hinglish, Hindi; `sure` = every word
     understood, so no AI is asked). Anything else goes to `/api/lab-ai` (`api/labAi.js`, `askJson` in `api/jsonAi.js`: Gemini's small models, then Groq; never paid Claude; 40 an hour per
     visitor, `LAB_AI_DAILY_LIMIT` 900) with `brief()` (`apply.js`: the chart in ~3,000 characters). The AI may only place things at real places of the chart (swings H1/L1…, levels, averages);
@@ -429,7 +431,10 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
     big coin. One job at a time, kept for the UTC day, refused while the server is very busy.
   - `AnalyzerChart` props for it: `control` (a ref: look, setLook, view, between, last, zoom, drawings, setDrawings, picture…), `autoShapes`, `room`, `onCandle`, `overlayLines`, `overlayMarkers`.
 
-- `HubAnalyst.js` (AI Analyst tab; link `?hub=ai&ai=coins|report|vs|port|sip`, kept for the visit in `pr_ai_mode`): search box + five pages from `analyst/`. "All coins" =
+- `HubAnalyst.js` (AI Analyst tab; link `?hub=ai&ai=coins|report|vs|port|sip`, kept for the visit in `pr_ai_mode`): search box, a row of ready-made questions (`asks`: each opens the page
+  that answers it: a coin report, the one-minute briefing, Compare with BTC/ETH/SOL, the SIP tester on Ethereum, My portfolio) + five pages from `analyst/`. Every coin report opens with
+  "<coin> in plain words" (`Plain` in `Report.js`: today's read with timeframes up/down, the tested 1-month 8-in-10 range, nearest buy and sell zone with their past tests, the
+  price where the read is wrong (`a.stop`), a normal day's swing; tiles open the Plan or History tab). "All coins" =
   `Board.js` (every coin of the market brain: tested 8-in-10 range for a week/month/3 months, strength rank, trend; a list on phones) with `Briefing.js` ("Today's market in one minute", AI)
   and the visitor's alerts and past analyses; "Coin report" = `Report.js` (tabs Summary, Buy & sell plan, Big traders & mood, History); "Compare" = `Versus.js` (2-4 coins, `pr_ai_vs_v1`);
   "My portfolio" = `Portfolio.js` (typed holdings, this browser only, `pr_ai_port_v1`: the same mix over every past stretch, which coin carries the risk); "SIP tester" = `Sip.js` (a rupee
