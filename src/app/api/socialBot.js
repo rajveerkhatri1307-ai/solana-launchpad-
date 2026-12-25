@@ -31,6 +31,7 @@ import { withCheckedChanges, checkedRefsOf } from "./priceBot";
 import { isGenuine } from "../coinQuality";
 import { noteLogos } from "./logoBot";
 import SEED from "./socialSeed.json";
+import SHAPES from "./instaShapes.json";
 
 const FILE = path.join(os.tmpdir(), "createcrypto-social-v1.json");
 const JUP = "https://lite-api.jup.ag/tokens/v2";
@@ -39,6 +40,13 @@ const DAY = 864e5;
 const WIDER = new Set("elonmusk sama openai xai grok gork x jack ye kanyewest snoopdogg mrbeast garyvee realdonaldtrump potus whitehouse nayibbukele unusual_whales polymarket kalshi davidsacks47 cynthialummis gensler secgov".split(" "));
 const MAX = { x: 9000, i: 3000, press: 5000 };
 const SOL = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+
+// Instagram posts looked at by hand: how tall each one's picture is for its width, which ones play inside this site, which
+// speak about crypto, and which stay out ("Watch on Instagram" only, politics, violence, children). A post not in here
+// needs a coin that passes, a second coin, the press or a visitor behind it to be shown.
+const LEAVE = new Set(SHAPES.leave);
+const TALKS = new Set(SHAPES.crypto);
+const seenBy = (id) => (SHAPES.plays[id] ? { r: SHAPES.plays[id], pl: 1 } : SHAPES.pictures[id] ? { r: SHAPES.pictures[id], pl: 0 } : null);
 
 const S = (globalThis.__prSocial ||= {
   posts: new Map(), // "x:123" -> { key, k, id, by, nm, tx, lg, reel, med, at, f, n, c: [coin keys], st, ck, bad, q, v }
@@ -339,7 +347,7 @@ function build() {
     const mine = p.c.filter((k) => ok.has(k)).sort((a, b) => ok.get(b).m - ok.get(a).m);
     if (mine.length) p.q = now;
     if (p.ad && !mine.length) continue; // an advert for a coin that doesn't pass
-    if (p.k === "i" && !mine.length && !p.q && p.n < 2 && !p.v && !p.w) continue; // Instagram gives no text to check
+    if (p.k === "i" && (LEAVE.has(p.id) || (!mine.length && !p.q && p.n < 2 && !p.v && !p.w && !seenBy(p.id)))) continue; // Instagram gives no text to check
     const vol = Math.max(0, ...mine.map((k) => ok.get(k).v1 ?? (ok.get(k).v24 || 0) / 24));
     let one = p.f, last = p.last || p.f, top = 0; // its first and newest coin, and the most any of them was ever worth
     for (const k of p.c) {
@@ -352,7 +360,7 @@ function build() {
     const name = BIG_NAMES.has((p.by || "").toLowerCase());
     const old = (now - last) / DAY;
     // trading behind it now, being turned into coins now, then how far its coins ever got (fading with age)
-    const heat = vol + (old < 0.25 ? Math.min(p.n, 25) * 400 : 0) + (Math.min(400, Math.sqrt(top) / 4) + (name ? 150 : 0) + Math.min(p.n, 20) * 10) / (1 + Math.max(0, old) / 10);
+    const heat = vol + (p.k === "i" && TALKS.has(p.id) ? 2500 : 0) + (old < 0.25 ? Math.min(p.n, 25) * 400 : 0) + (Math.min(400, Math.sqrt(top) / 4) + (name ? 150 : 0) + Math.min(p.n, 20) * 10) / (1 + Math.max(0, old) / 10);
     const e = { p, ok: mine, one, last, heat, top, name, big: mine.length ? ok.get(mine[0]).m : 0, peak: Math.max(0, ...mine.map((k) => ok.get(k).pk || 0)) };
     L[p.k].push(e);
     if (p.k === "x" && p.by) {
@@ -411,16 +419,17 @@ function coinView(ck) {
   const g = c.b && Date.now() - c.b < DAY && ck.startsWith("solana:") && checkedRefsOf(ck.slice(7))?.[0] == null ? null : r.priceChange?.h24;
   return { c: ck.slice(0, i), a: ck.slice(i + 1), y: c.y, n: c.n, i: c.i || "", p: c.p, m: Math.round(c.m), l: c.l ? Math.round(c.l) : null, v: c.v24 != null ? Math.round(c.v24) : null, g: g ?? null, b: c.b || null, k: c.pk > c.m * 1.05 ? Math.round(c.pk) : undefined };
 }
-const view = (e) => ({ key: e.p.key, k: e.p.k, id: e.p.id, by: e.p.by || undefined, nm: e.p.nm, tx: e.p.tx, lg: e.p.lg, med: e.p.med, reel: e.p.reel, at: e.p.at || undefined, f: e.one ?? e.p.f, l: e.last ?? e.p.f, n: e.p.n, v: e.p.v, w: e.p.w?.map((s) => PRESS[s]).filter(Boolean).slice(-2).join(", ") || undefined, ln: e.p.ln, cs: e.ok.slice(0, 3).map(coinView), more: Math.max(0, e.ok.length - 3) || undefined });
+const view = (e) => ({ key: e.p.key, k: e.p.k, id: e.p.id, by: e.p.by || undefined, nm: e.p.nm, tx: e.p.tx, lg: e.p.lg, med: e.p.med, reel: e.p.reel, at: e.p.at || undefined, f: e.one ?? e.p.f, l: e.last ?? e.p.f, n: e.p.n, r: e.p.r, ...(e.p.k === "i" ? seenBy(e.p.id) : null), v: e.p.v, w: e.p.w?.map((s) => PRESS[s]).filter(Boolean).slice(-2).join(", ") || undefined, ln: e.p.ln, cs: e.ok.slice(0, 3).map(coinView), more: Math.max(0, e.ok.length - 3) || undefined });
 
 export function socialFeed({ k = "x", sort = "hot", cat = "", q = "", from = 0, n = 24 } = {}) {
   load();
   if (!S.lists || Date.now() - S.builtAt > 60000) build();
   let list = S.lists[k === "i" ? "i" : "x"][["hot", "new", "copied", "big", "legends", "names", "crypto"].includes(sort) ? sort : "hot"];
-  if (cat === "crypto") list = list.filter((e) => e.p.cr);
+  if (cat === "crypto") list = list.filter((e) => (e.p.k === "i" ? TALKS.has(e.p.id) : e.p.cr));
   else if (cat === "memes") list = list.filter((e) => !e.p.cr);
   else if (cat === "media") list = list.filter((e) => e.p.med);
-  else if (cat === "reels") list = list.filter((e) => e.p.reel);
+  else if (cat === "reels") list = list.filter((e) => seenBy(e.p.id)?.pl ?? e.p.reel);
+  else if (cat === "pics") list = list.filter((e) => !(seenBy(e.p.id)?.pl ?? e.p.reel));
   else if (/^t:[a-z]$/.test(cat)) list = list.filter((e) => e.p.tp?.includes(cat[2]));
   else if (cat === "coins") list = list.filter((e) => e.ok.length);
   const s = q.trim().toLowerCase().replace(/^[$@]/, "");
@@ -457,7 +466,7 @@ export async function postsOfCoin(chain, addr) {
     p.try = Date.now();
     return (p.k === "x" ? checkX(p) : checkI(p)).catch(() => {});
   }));
-  return mine.filter((p) => S.posts.has(p.key) && p.st === 1 && !p.bad && !p.hid).map((p) => ({ ...view({ p, ok: [] }), cs: undefined }));
+  return mine.filter((p) => S.posts.has(p.key) && p.st === 1 && !p.bad && !p.hid && !(p.k === "i" && LEAVE.has(p.id))).map((p) => ({ ...view({ p, ok: [] }), cs: undefined }));
 }
 
 /* ---------- visitors ---------- */
@@ -538,6 +547,14 @@ export function noteFrames({ ok, no, safari }) {
   f.ok += Math.min(60, Math.max(0, Math.round(Number(ok) || 0)));
   f.no += Math.min(60, Math.max(0, Math.round(Number(no) || 0)));
   f.visits++;
+}
+/** A frame told a visitor's browser how tall a post is: the next visitors' cards have the right height at once (looks only) */
+export function noteShape(key, r, ip) {
+  const p = S.posts.get(String(key || ""));
+  const v = Math.round(Number(r) * 1000) / 1000;
+  if (p?.k !== "i" || p.r || !(v > 0.4 && v < 1.45) || often(ip, "shape", 80)) return;
+  p.r = v;
+  S.dirty = true;
 }
 /** A browser saw that a post no longer shows: the robot asks X or Instagram itself */
 export function recheckPost(key) {

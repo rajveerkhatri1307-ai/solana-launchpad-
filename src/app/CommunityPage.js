@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Instagram, Megaphone, Trophy, Users, Bell, BellOff, UserPlus, UserCheck, Send, Flame, Radio, X, Activity, Target, Star, Globe2, Rocket, TrendingUp } from "lucide-react";
+import { Megaphone, Trophy, Users, Bell, BellOff, UserPlus, UserCheck, Send, Flame, Radio, X, Activity, Target, Star, Globe2, Rocket, TrendingUp } from "lucide-react";
 import { PublicKey, SystemProgram, Transaction, TransactionInstruction } from "@solana/web3.js";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { useWalletModal } from "@solana/wallet-adapter-react-ui";
@@ -18,6 +18,7 @@ import { loadBoot, lastSums } from "./social/store";
 import { browserEase } from "./speedWatch";
 import { lazyPart } from "./lazyPart";
 import { XMark } from "./social/xmark";
+import { InstaMark } from "./social/InstaMark";
 
 // Community, in three categories: Callouts, X and Instagram (social/SocialPage.js: real posts and reels coins were made
 // from). Callouts: the world feed: coins called all over the world (trending lists of every chain, new exchange listings,
@@ -631,10 +632,11 @@ const SocialPage = lazyPart(
 );
 const early = () => (SocialPage.preload(), loadBoot());
 const CAT_KEY = "pr_comm_cat_v1";
+const InstaIcon = ({ className }) => <InstaMark plain className={className} />;
 const CATS = [
   ["callouts", "Callouts", "Coins called all over the world", Megaphone, "linear-gradient(135deg, #d946ef, #7c3aed)"],
   ["x", "X", "What crypto talks about", XMark, "linear-gradient(135deg, #3f3f46, #000)"],
-  ["insta", "Instagram", "Reels and memes", Instagram, "linear-gradient(135deg, #fbbf24, #db2777 50%, #7c3aed)"],
+  ["insta", "Instagram", "Reels and memes", InstaIcon, ""],
 ];
 
 export default function CommunityPage({ allCoins = [], onChart }) {
@@ -649,6 +651,16 @@ export default function CommunityPage({ allCoins = [], onChart }) {
       id = qs.get("call") || qs.get("ctab") ? "callouts" : qs.get("ccat") || localStorage.getItem(CAT_KEY) || id;
     } catch {}
     setCatState(CATS.some((c) => c[0] === id) ? id : "callouts");
+  }, []);
+  // the way to their pictures is opened before a page needs it
+  useEffect(() => {
+    for (const href of ["https://www.instagram.com", "https://static.cdninstagram.com", "https://platform.twitter.com"]) {
+      if (document.querySelector(`link[rel=preconnect][href="${href}"]`)) continue;
+      const l = document.createElement("link");
+      l.rel = "preconnect";
+      l.href = href;
+      document.head.appendChild(l);
+    }
   }, []);
   useEffect(() => {
     let on = true;
@@ -678,8 +690,8 @@ export default function CommunityPage({ allCoins = [], onChart }) {
     SocialPage.preload();
     if (window.innerWidth < 900 || browserEase() || navigator.connection?.saveData) return undefined;
     const idle = (fn) => (typeof requestIdleCallback === "function" ? requestIdleCallback(fn, { timeout: 3000 }) : setTimeout(fn, 300));
-    const a = setTimeout(() => idle(() => keep("insta")), cat === "callouts" ? 2500 : 4000);
-    const b = setTimeout(() => idle(() => keep("x")), cat === "callouts" ? 5000 : 6500);
+    const a = setTimeout(() => idle(() => keep("insta")), cat === "callouts" ? 1500 : 2500);
+    const b = setTimeout(() => idle(() => keep("x")), cat === "callouts" ? 3000 : 4000);
     return () => (clearTimeout(a), clearTimeout(b));
   }, [cat]);
   return (
@@ -698,8 +710,8 @@ export default function CommunityPage({ allCoins = [], onChart }) {
               onClick={() => setCat(id)}
               className={`soc-cat relative overflow-hidden rounded-xl px-2 sm:px-4 py-2.5 sm:py-3 flex items-center justify-center sm:justify-start gap-2 sm:gap-3 text-left ${on ? "soc-cat-on" : "hover:bg-fuchsia-500/10"}`}
             >
-              <span className="shrink-0 grid place-items-center w-7 h-7 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl soc-ico" style={{ background: tone }}>
-                <Icon className="w-4 h-4 sm:w-5 sm:h-5" />
+              <span className={`shrink-0 grid place-items-center w-7 h-7 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl soc-ico ${tone ? "" : "insta-mark"}`} style={tone ? { background: tone } : undefined}>
+                <Icon className={tone ? "w-4 h-4 sm:w-5 sm:h-5" : "w-7 h-7 sm:w-10 sm:h-10"} />
               </span>
               <span className="min-w-0">
                 <span className={`flex items-center gap-1.5 font-black text-[13px] sm:text-base leading-tight ${on ? "text-white" : "text-purple-100/75"}`}>

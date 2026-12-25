@@ -3,16 +3,14 @@
 // One card of the Community page's X and Instagram categories: the coins made from the post (only those that pass the
 // site's scam check, with the same live price as everywhere else), the real post, and what a visitor can do with it.
 import React, { memo, useState } from "react";
-import { Check, Flag, Link2, Sparkles } from "lucide-react";
+import { Flag, Sparkles } from "lucide-react";
 import TokenLogo from "../TokenLogo";
 import { fmtPct, pctTitle } from "../pctFormat";
 import { withLiveQuote } from "../liveQuotes";
 import { CallLine, coinRow, usd, ago } from "../WorldFeed";
 import { ageText } from "../worldSources";
 import { chainName } from "../chains";
-import { postLink } from "../socialLinks";
 import { XPost, InstaEmbed } from "./embeds";
-import { KIND_NAME } from "./Poster";
 
 /** The coin with the site's live price, market cap and 24h change */
 export function liveCoin(c) {
@@ -60,22 +58,15 @@ export function CoinStrip({ c, at, onOpen, line = true }) {
   );
 }
 
-const Tool = ({ on, onClick, label, children }) => (
-  <button type="button" onClick={onClick} title={label} aria-label={label} className={`inline-flex items-center gap-1 p-1.5 rounded-lg text-[11px] font-bold ${on ? "text-emerald-400" : "text-purple-100/45 hover:text-white hover:bg-white/5"}`}>
+const Tool = ({ onClick, label, children }) => (
+  <button type="button" onClick={onClick} title={label} aria-label={label} className="inline-flex items-center gap-1 p-1.5 rounded-lg text-[11px] font-bold text-purple-100/45 hover:text-white hover:bg-white/5">
     {children}
   </button>
 );
 
 export const PostCard = memo(function PostCard({ post, onOpen, onHide, onGone, active, plain, warm, onView }) {
   const [all, setAll] = useState(false);
-  const [copied, setCopied] = useState(false);
   const [flag, setFlag] = useState(0);
-  const link = postLink(post);
-  const copy = () => {
-    navigator.clipboard?.writeText(link);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
-  };
   const report = () => {
     if (!flag) {
       setFlag(1);
@@ -117,30 +108,12 @@ export const PostCard = memo(function PostCard({ post, onOpen, onHide, onGone, a
           <span className="text-purple-100/35">{post.n > 1 ? ` · the last one ${ago(post.l)} ago` : ` · ${ago(post.w && post.at ? post.at : post.f)} ago`}</span>
         </span>
         <span className="ml-auto flex items-center">
-          <Tool onClick={copy} on={copied} label="Copy the post's link">
-            {copied ? <Check className="w-4 h-4" /> : <Link2 className="w-4 h-4" />}
-          </Tool>
           <Tool onClick={report} label={flag ? "Tap again to report this post" : "Report this post"}>
             <Flag className="w-3.5 h-3.5" />
             {flag === 1 && <span className="text-red-300">Report?</span>}
           </Tool>
         </span>
       </div>
-    </article>
-  );
-});
-
-/** An Instagram account with its newest posts and reels, as Instagram itself shows it */
-export const AccountCard = memo(function AccountCard({ acc, active, plain, warm, onView }) {
-  return (
-    <article className={`soc-card relative min-w-0 rounded-2xl overflow-hidden border border-pink-500/25 bg-[#0b0614] ${plain ? "" : "soc-in"}`}>
-      <InstaEmbed acc={acc} active={active} warm={warm} onOpen={onView ? () => onView(`a:${acc.u}`) : undefined} />
-      <p className="flex items-center gap-1.5 px-3 py-1.5 border-t border-purple-500/15 text-[11.5px] text-purple-100/55">
-        <Sparkles className="w-3.5 h-3.5 text-fuchsia-300 shrink-0" />
-        <span className="truncate">
-          <b className="text-white/85">{acc.n}</b> · {KIND_NAME[acc.k]}
-        </span>
-      </p>
     </article>
   );
 });

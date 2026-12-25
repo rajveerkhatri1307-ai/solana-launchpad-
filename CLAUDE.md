@@ -638,15 +638,19 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 - pump.fun coin finder (`api/pumpFinder.js`, every 5 s; state `globalThis.__prPumpFinder`): one page of pump.fun's coin search every 20 s (`socialTerms.js`, 562 words x 150 coins, ~9 h a round)
   and Jupiter's newest coins every 25 s, each looked at again after 4, 20 and 90 min; living ones ($1K+ liquidity or on the curve, $400+ traded a day, $5K+ market cap by Jupiter, 100 a call)
   go to the all-chains robot (`foundCoin`), which reads their pools; the usual scam check follows. 9 in 10 of pump.fun's "living" coins that the lists miss have no trading.
-- X and Instagram pages open at once and are never blank (the owner's rule): the data comes from `social/store.js` (memory 30 min, `loadBoot()`, asked for by `earlyScript.js`), a card is whole before X or
-  Instagram answers, and `CommunityPage.js` keeps both pages ready behind the open one (`.soc-behind`, `PaneOn` = false: nothing new starts; not on phones, slow devices or saved data). No "N new" badges.
-  - `social/embeds.js`: an X post shows our own card (text, writer, time, @names and #tags linked, reply / repost / like icons, as X's display rules ask); only one with a picture, video or link is drawn over by
-    X's `widgets.js`, cut 50 px above its end ("Read … replies" bar). Instagram: `Poster.js` (our own drawing) first, then Instagram's own frame straight from `/p|reel/<code>/embed/` or `/<user>/embed/`
-    (never `embed.js`: 15-20 s in Safari), as tall as the frame says (`MEASURE` messages) minus `TAIL` (154 px post, 48 px account: "View more on Instagram"), `.ig-corner` over the "View profile" button.
-    The writer's name and picture always stay visible (Instagram's attribution). `frames.js`: after 3 refusals and no success the grid stops asking (`useInstaShut`), the posters stay and a slim line offers "Try again".
-    No "View on X / Instagram" wording anywhere; the "Watch on X" pill on videos is inside X's frame and can't be removed.
-  - `social/accounts.json`: ~230 Instagram accounts, each opened and checked (real, named right, not a copy or a "send me money" page); `t` 1 = nothing but crypto (shown first), 3 = money in general (own tab only).
-    X's timelines can't be embedded (rate limited). `SwipeView.js` = one at a time over the whole screen (a portal on `body`). `CoinPosts.js` = the post behind a coin on its page.
+- X and Instagram pages open at once, are never blank, never lead out of the site and never show accounts (the owner's rules): the data comes from `social/store.js` (memory 30 min, `loadBoot()`,
+  asked for by `earlyScript.js`), and `CommunityPage.js` keeps both pages ready behind the open one (`.soc-behind`, `PaneOn` = false: nothing plays; not on phones, slow devices or saved data) and
+  preconnects to their hosts. No external links, no "copy link", no "N new" badges, no "View on X / Instagram" wording (the "Watch on X" pill on videos is inside X's frame).
+  - `social/frames.js` + `social/embeds.js`: both services' own frames are placed directly (no `widgets.js`, no `embed.js`) and locked with `sandbox`: never add allow-popups or allow-top-navigation.
+    Instagram: first `/p|reel/<code>/embed/` with an EMPTY sandbox (no scripts: writer and picture in ~0.5-1.5 s, a third of the requests), 10 at a time, 1,100 px ahead; a reel at least half on screen for
+    0.35 s then gets the same page with scripts laid over it (2 at a time), so one tap plays it here; it is taken down when it leaves the screen. `.ig-corner` + `InstaMark` cover "View profile", `TAIL`
+    (154 px, "View more on Instagram") is cut off, the writer's name stays (Instagram's attribution). A picture opens in `SwipeView.js`. On slow devices and with data saving the tap itself loads the playing frame.
+    X: a text post is our own card; one with a picture, video or link is `platform.twitter.com/embed/Tweet.html`, its height from X's `twttr.private.resize` messages minus `X_TAIL`.
+  - `api/instaShapes.json`: Instagram posts opened and looked at by hand: `plays` / `pictures` (picture height ÷ width, so a card has its final height at once), `crypto` (about crypto: shown first,
+    filter "About crypto"), `leave` (never shown: "Watch on Instagram" only, politics, violence, children). Listed posts show even without a passing coin. A post not in it gets its shape from the first
+    visitor's frame (`noteShape`, looks only). 3 refusals and no success, or `embed.js` refused = `useInstaShut`: our own pictures (`Poster.js`) and a line with "Try again".
+  - Thousands of crypto reels would need Meta's Business Discovery API (the owner's own professional account and token); web pages and coin profiles hold very few.
+  - `SwipeView.js` = one at a time over the whole screen (a portal on `body`). `CoinPosts.js` = the post behind a coin on its page. `InstaMark.js` = Instagram's current app icon.
 - Callouts (`CommunityPage.js`, section "community", top menu "Community", phone bar "Social"; `?community=1`, old `?hub=callouts` links and
   `?call=<mint>` land there, `?ctab=` picks a tab, saved as `pr_comm_tab_v1`). A call is the caller's own transaction, a Memo
   `createcrypto-call:v1:<mint>|<note>` plus a 0-lamport self-transfer carrying the read-only key `CALLS_REF` (no payment). `/api/calls` + `api/callsStore.js`

@@ -1,50 +1,22 @@
 "use client";
 
-// Real posts, shown at once. A post on X: its text, writer and time come with the page (X's own embed service gives them),
-// so it can be read immediately; a post with pictures, a video or a link is then drawn by X's own code. A post, reel or
-// account on Instagram: our own picture of it first (Poster.js), Instagram's frame over it when that is ready (frames.js).
-// Only what is near the screen is loaded, a few at a time (the last one scrolled to first), and taken down far away from it
-// (its height is kept). Nothing ever waits for X or Instagram, and a refusal leaves the card as it is.
+// Real posts, shown at once, and never a way out of the site. A post on X: its text, writer and time come with the page
+// (X's own embed service gives them), so it can be read immediately; a post with pictures, a video or a link is then drawn
+// by X's own frame. A post or reel on Instagram: its picture comes from Instagram's own page of it without any scripts
+// (about half a second); a reel in front of the visitor gets the frame that can play, and plays right here.
+// Both frames are locked (frames.js): nothing in them can open X, Instagram or anything else. Only what is near the screen
+// is loaded and it is taken down far away from it; a reel that leaves the screen stops.
 import React, { createContext, useContext, useEffect, useRef, useState } from "react";
-import { ImageIcon, Instagram, Heart, MessageCircle, Repeat2 } from "lucide-react";
+import { ImageIcon, Loader2, Play } from "lucide-react";
 import { browserEase } from "../speedWatch";
 import { ago } from "../WorldFeed";
-import { postLink } from "../socialLinks";
 import { XMark } from "./xmark";
+import { InstaMark } from "./InstaMark";
 import Poster from "./Poster";
-import { TAIL, frameUrl, watchFrame, noteFrame, useInstaShut } from "./frames";
+import { HEAD, TAIL, PICTURE_ONLY, LOCKED, instaUrl, xUrl, watchFrame, shapeOf, learnShape, noteFrame, askInsta, useInstaShut } from "./frames";
 
 /** false while the page these cards belong to is kept ready behind another one: nothing new is started or taken down */
 export const PaneOn = createContext(true);
-
-/* ---------- their code, loaded once ---------- */
-const jobs = {};
-function script(name, src, ready) {
-  return (jobs[name] ||= new Promise((ok, no) => {
-    const fail = () => {
-      jobs[name] = null;
-      no(new Error("blocked"));
-    };
-    if (ready()) return ok(ready());
-    const s = document.createElement("script");
-    s.src = src;
-    s.async = true;
-    s.onerror = fail;
-    document.head.appendChild(s);
-    const t0 = Date.now();
-    const t = setInterval(() => {
-      const r = ready();
-      if (r) {
-        clearInterval(t);
-        ok(r);
-      } else if (Date.now() - t0 > 15000) {
-        clearInterval(t);
-        fail();
-      }
-    }, 60);
-  }));
-}
-export const loadX = () => script("x", "https://platform.twitter.com/widgets.js", () => (window.twttr?.widgets?.createTweet ? window.twttr : null));
 
 // a few at once, always the one nearest to the middle of the screen first
 function lane(max) {
@@ -75,9 +47,9 @@ function lane(max) {
     return () => (j.dead = true);
   };
 }
-const laneX = lane(4);
-const laneI = lane(5);
-const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+const laneX = lane(6);
+const laneI = lane(10); // pictures only: light
+const laneP = lane(2); // the ones that can play
 
 /** true while the element is near the screen; false again only when it is far away */
 function useNear(ref, force, warm) {
@@ -87,8 +59,8 @@ function useNear(ref, force, warm) {
     if (force != null || !on) return undefined;
     const el = ref.current;
     if (!el || typeof IntersectionObserver === "undefined") return setNear(true);
-    const a = new IntersectionObserver((e) => e.some((x) => x.isIntersecting) && setNear(true), { rootMargin: "700px 0px" });
-    const b = new IntersectionObserver((e) => !e[e.length - 1].isIntersecting && setNear(false), { rootMargin: "2600px 0px" });
+    const a = new IntersectionObserver((e) => e.some((x) => x.isIntersecting) && setNear(true), { rootMargin: "1100px 0px" });
+    const b = new IntersectionObserver((e) => !e[e.length - 1].isIntersecting && setNear(false), { rootMargin: "3000px 0px" });
     a.observe(el);
     b.observe(el);
     return () => {
@@ -100,27 +72,21 @@ function useNear(ref, force, warm) {
 }
 
 /* ---------- a post on X ---------- */
-const away = { target: "_blank", rel: "noopener noreferrer nofollow" };
 const hue = (s) => [...String(s || "")].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 360, 7);
-/** The text as written, with its @names and #tags leading where they lead on X */
+/** The text as written, with its @names, #tags and $tickers in colour */
 function Words({ text }) {
   return String(text)
-    .split(/([@#][\p{L}\p{N}_]{1,40})/u)
+    .split(/([@#$][\p{L}\p{N}_]{1,40})/u)
     .map((w, i, all) =>
-      i % 2 && !/[\p{L}\p{N}_/.]$/u.test(all[i - 1]) ? (
-        <a key={i} {...away} href={w[0] === "@" ? `https://x.com/${encodeURIComponent(w.slice(1))}` : `https://x.com/hashtag/${encodeURIComponent(w.slice(1))}`} className="soc-tag">
+      i % 2 && !/[\p{L}\p{N}_/.]$/u.test(all[i - 1]) && !/^\$\d/.test(w) ? (
+        <span key={i} className="soc-tag">
           {w}
-        </a>
+        </span>
       ) : (
         w
       )
     );
 }
-const Act = ({ href, label, children }) => (
-  <a {...away} href={href} aria-label={label} title={label} className="p-1.5 -m-1.5 rounded-full text-purple-100/45 hover:text-fuchsia-300">
-    {children}
-  </a>
-);
 function PostText({ post, whole, children }) {
   const h = hue(post.by);
   return (
@@ -129,10 +95,10 @@ function PostText({ post, whole, children }) {
         <span className="shrink-0 w-10 h-10 rounded-full grid place-items-center font-black text-sm" style={{ background: `linear-gradient(135deg, hsl(${h} 72% 46%), hsl(${(h + 48) % 360} 74% 38%))`, color: "#fff" }}>
           {(post.nm || post.by || "?").slice(0, 1).toUpperCase()}
         </span>
-        <a {...away} href={`https://x.com/${post.by}`} className="min-w-0 flex-1 block">
+        <span className="min-w-0 flex-1 block">
           <span className="block font-black text-white text-[14px] leading-tight truncate">{post.nm || post.by}</span>
           <span className="block text-[12.5px] text-purple-100/55 truncate">@{post.by}</span>
-        </a>
+        </span>
         <XMark className="w-4 h-4 text-white/70 shrink-0" />
       </div>
       {post.tx && (
@@ -141,86 +107,93 @@ function PostText({ post, whole, children }) {
         </p>
       )}
       {children}
-      {whole && (
-        <div className="mt-2.5 flex items-center gap-5 text-[12.5px] text-purple-100/50">
-          <a {...away} href={postLink(post)} className="hover:underline mr-auto">
-            {post.at ? new Date(post.at).toLocaleString(undefined, { hour: "numeric", minute: "2-digit", day: "numeric", month: "short", year: "numeric" }) : ago(post.f)}
-          </a>
-          <Act label="Reply" href={`https://x.com/intent/post?in_reply_to=${post.id}`}>
-            <MessageCircle className="w-4 h-4" />
-          </Act>
-          <Act label="Repost" href={`https://x.com/intent/retweet?tweet_id=${post.id}`}>
-            <Repeat2 className="w-4 h-4" />
-          </Act>
-          <Act label="Like" href={`https://x.com/intent/like?tweet_id=${post.id}`}>
-            <Heart className="w-4 h-4" />
-          </Act>
-        </div>
-      )}
+      {whole && <p className="mt-2 text-[12.5px] text-purple-100/50">{post.at ? new Date(post.at).toLocaleString(undefined, { hour: "numeric", minute: "2-digit", day: "numeric", month: "short", year: "numeric" }) : ago(post.f)}</p>}
     </div>
   );
 }
-const X_TAIL = 50; // X's frame ends with a "Read … replies" bar this tall
+const X_TAIL = 84; // under the time, X's frame ends with a line of buttons and a "Read … replies" bar: cut off
 export function XPost({ post, active, onGone, warm }) {
   const box = useRef(null);
-  const host = useRef(null);
+  const frame = useRef(null);
   const high = useRef(0);
   const near = useNear(box, active, warm);
   const rich = Boolean(post.med || post.ln || !post.tx);
-  const [st, setSt] = useState("text"); // text -> ready | blocked | gone
-  const [cut, setCut] = useState(0);
   const [ask, setAsk] = useState(() => browserEase() < 2); // a very slow device shows the text and loads the rest on a tap
+  const [src, setSrc] = useState(null); // { name, url, wide }
+  const [h, setH] = useState(0);
+  const [st, setSt] = useState("text"); // text -> ready | blocked | gone
   useEffect(() => {
     if (!near || !ask || !rich) return undefined;
     let dead = false;
-    let slot = null;
-    let eye = null;
-    const stop = laneX(box.current, async () => {
-      try {
-        const t = await loadX();
-        if (dead || !host.current) return;
-        slot = document.createElement("div");
-        host.current.appendChild(slot);
-        const wide = Math.min(550, Math.max(250, host.current.clientWidth));
-        const mine = slot;
-        const job = t.widgets.createTweet(post.id, slot, { theme: document.documentElement.classList.contains("light") ? "light" : "dark", dnt: true, conversation: "none", align: "center", width: wide });
-        const done = Promise.race([job, pause(40000).then(() => "slow")]).then(
-          (made) => {
-            if (dead) return;
-            const frame = mine.querySelector("iframe");
-            if (made === undefined || !frame || (made === "slow" && frame.offsetHeight < 60)) {
-              mine.remove();
-              setSt(made === undefined ? "gone" : "blocked");
-              onGone?.(post, made === undefined);
-              return;
+    let free = null;
+    let quiet = null;
+    let unhear = null;
+    const stop = laneX(box.current, () => {
+      if (dead || !box.current) return Promise.resolve();
+      const wide = Math.min(550, Math.max(250, box.current.clientWidth));
+      setSrc({ ...xUrl(post.id, wide, document.documentElement.classList.contains("light")), wide });
+      return new Promise((ok) => {
+        free = ok;
+        setTimeout(ok, 5000); // a slow one keeps loading while the next one starts
+        const t0 = Date.now();
+        const wait = setInterval(() => {
+          if (dead || !frame.current) return dead && clearInterval(wait);
+          clearInterval(wait);
+          let tall = 0;
+          unhear = watchFrame(frame.current, (say) => {
+            if (say.h > 120) setH((tall = say.h));
+            if (say.ready || (say.h > 120 && Date.now() - t0 > 3000)) {
+              if (tall) setSt("ready");
+              clearTimeout(quiet);
+              ok();
             }
-            const fit = () => frame.offsetHeight > 120 && setCut(frame.offsetHeight - X_TAIL);
-            fit();
-            if (typeof ResizeObserver !== "undefined") (eye = new ResizeObserver(fit)).observe(frame);
-            setSt("ready");
-          },
-          () => !dead && setSt("blocked")
-        );
-        await Promise.race([done, pause(8000)]); // a slow one keeps loading while the next one starts
-      } catch {
-        if (!dead) setSt("blocked");
-      }
+            if (say.gone) {
+              clearTimeout(quiet);
+              setSt("gone");
+              setSrc(null);
+              onGone?.(post, true);
+              ok();
+            }
+          });
+          quiet = setTimeout(() => {
+            if (dead || tall) return;
+            setSt("blocked");
+            setSrc(null);
+            onGone?.(post, false);
+          }, 30000);
+        }, 16);
+      });
     });
     return () => {
       dead = true;
       stop();
-      eye?.disconnect();
+      free?.();
+      unhear?.();
+      clearTimeout(quiet);
       if (box.current) high.current = box.current.offsetHeight;
-      slot?.remove();
+      setSrc(null);
       setSt("text");
-      setCut(0);
+      setH(0);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [near, ask, rich, post.id]);
-  const ready = st === "ready";
+  const ready = st === "ready" && h > 0;
   return (
-    <div ref={box} className="relative min-w-0 soc-embed overflow-hidden" style={ready && cut ? { height: cut } : rich && !near && high.current ? { minHeight: high.current } : undefined}>
-      {rich && <div ref={host} className={ready ? "" : "absolute inset-x-0 top-0 opacity-0 pointer-events-none overflow-hidden h-full"} aria-hidden={!ready} />}
+    <div ref={box} className="relative min-w-0 overflow-hidden" style={ready ? { height: h - X_TAIL } : rich && !near && high.current ? { minHeight: high.current } : undefined}>
+      {src && (
+        <iframe
+          key={src.name}
+          ref={frame}
+          src={src.url}
+          sandbox={LOCKED}
+          title={`A post by ${post.nm || post.by || "someone"} on X`}
+          scrolling="no"
+          allowFullScreen
+          allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+          className="absolute top-0 border-0"
+          style={{ width: src.wide, left: "50%", marginLeft: -src.wide / 2, height: h || 600, opacity: ready ? 1 : 0, pointerEvents: ready ? "auto" : "none" }}
+        />
+      )}
       {!ready && (
         <PostText post={post} whole={!rich || st !== "text" || !ask}>
           {rich && !ask ? (
@@ -238,112 +211,158 @@ export function XPost({ post, active, onGone, warm }) {
   );
 }
 
-/* ---------- a post, a reel or an account on Instagram ---------- */
-export function InstaEmbed({ post, acc, active, warm, onOpen, onGone, note }) {
+/* ---------- a post or a reel on Instagram ---------- */
+/** true once at least half of it has been on screen for a moment; false as soon as it is gone */
+function useSeen(ref, on) {
+  const [seen, setSeen] = useState(false);
+  useEffect(() => {
+    if (!on || !ref.current || typeof IntersectionObserver === "undefined") return setSeen(false);
+    let t = null;
+    const io = new IntersectionObserver(
+      (e) => {
+        const r = e[e.length - 1];
+        clearTimeout(t);
+        if (r.intersectionRatio >= 0.5) t = setTimeout(() => setSeen(true), 350);
+        else if (r.intersectionRatio < 0.1) setSeen(false);
+      },
+      { threshold: [0, 0.1, 0.5] }
+    );
+    io.observe(ref.current);
+    return () => {
+      clearTimeout(t);
+      io.disconnect();
+      setSeen(false);
+    };
+  }, [ref, on]);
+  return seen;
+}
+export function InstaEmbed({ post, active, warm, onOpen }) {
   const box = useRef(null);
-  const frame = useRef(null);
+  const play = useRef(null);
+  const pane = useContext(PaneOn);
   const shut = useInstaShut();
   const near = useNear(box, active, warm);
-  const [on, setOn] = useState(false); // the frame is in the page
-  const [h, setH] = useState(0); // as tall as the frame says
+  const [shape, setShape] = useState(() => shapeOf(post));
+  const [pic, setPic] = useState(false); // the picture's frame is in the page
+  const [there, setThere] = useState(false); // … and has answered
+  const [asked, setAsked] = useState(false); // tapped before it could play
+  const [live, setLive] = useState(0); // the frame that plays: 0 none, 1 coming, 2 here
   const [no, setNo] = useState(false);
   const [again, setAgain] = useState(0);
-  const loaded = useRef(0);
-  const go = near && (active || !shut);
+  const film = post.pl === 1 || (post.pl == null && Boolean(post.reel));
+  const go = near && !shut;
+  const seen = useSeen(box, go && pane && (film || active));
+  const eager = active || (seen && browserEase() < 1 && !navigator.connection?.saveData);
+  const wants = go && seen && (eager || asked);
+
+  // the picture
   useEffect(() => {
     if (!go) return undefined;
+    askInsta();
     let dead = false;
-    let settle = null;
     const stop = laneI(box.current, () => {
+      if (!dead) setPic(true);
+      return new Promise((ok) => setTimeout(ok, 900));
+    });
+    return () => {
+      dead = true;
+      stop();
+      setPic(false);
+      setThere(false);
+    };
+  }, [go, again]);
+
+  // the frame that plays
+  useEffect(() => {
+    if (!wants) return undefined;
+    let dead = false;
+    let unhear = null;
+    let settle = null;
+    const stop = laneP(box.current, () => {
       if (dead) return Promise.resolve();
-      loaded.current = 0;
       setNo(false);
-      setOn(true);
-      return new Promise((free) => {
+      setLive(1);
+      return new Promise((ok) => {
+        settle = ok;
         const t0 = Date.now();
-        settle = free;
+        let up = false;
         const t = setInterval(() => {
           if (dead) return clearInterval(t);
-          const sinceLoad = loaded.current ? Date.now() - loaded.current : 0;
-          if (frame.current?.dataset.h) {
-            clearInterval(t);
-            noteFrame(true);
-            return free();
+          if (!unhear && play.current) {
+            unhear = watchFrame(play.current, ({ h }) => {
+              if (dead || h < 230) return;
+              const wide = play.current?.clientWidth || 0;
+              if (wide && learnShape(post, (h - TAIL - HEAD) / wide)) setShape(shapeOf(post));
+              if (up) return;
+              up = true;
+              noteFrame(true);
+              // the picture inside it is drawn a moment after it says its height
+              setTimeout(() => (!dead && setLive(2), ok()), 250);
+            });
           }
-          if (Date.now() - t0 > 6000) free(); // the next one may start; this one keeps loading
-          if (sinceLoad > 7000 || Date.now() - t0 > 25000) {
+          if (Date.now() - t0 > 6000) ok(); // the next one may start; this one keeps loading
+          if (up || Date.now() - t0 > 25000) {
             clearInterval(t);
-            setOn(false);
-            setNo(true);
+            if (up) return undefined;
             noteFrame(false);
-            free();
-            onGone?.();
+            setLive(0);
+            setNo(true);
+            ok();
           }
           return undefined;
-        }, 200);
+        }, 60);
       });
     });
     return () => {
       dead = true;
       stop();
+      unhear?.();
       settle?.();
-      setOn(false);
-      setH(0);
+      setLive(0);
+      setAsked(false);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [go, again]);
-  useEffect(() => {
-    const el = frame.current;
-    if (!on || !el) return undefined;
-    let t = null;
-    const stop = watchFrame(el, (tall) => {
-      if (tall < 230) return;
-      clearTimeout(t);
-      // an account's frame first gives the height of its grey boxes, a moment later its own
-      t = setTimeout(() => {
-        el.dataset.h = String(tall);
-        setH(tall);
-      }, acc && !el.dataset.h ? 260 : 0);
-    });
-    return () => {
-      clearTimeout(t);
-      stop();
-    };
-  }, [on, acc]);
-  const it = acc ? { account: acc.u } : { id: post.id, reel: post.reel };
-  const tail = acc ? TAIL.account : TAIL.post;
+  }, [wants, again, post.id]);
+
+  const size = { height: `calc(100% + ${TAIL}px)`, background: there ? "#fff" : "transparent" };
+  const title = `A ${film ? "reel" : "post"} from Instagram`;
   return (
-    <div className="ig-box min-w-0">
-      <div ref={box} className={`relative overflow-hidden ${acc ? "ig-acc" : "ig-post"}`} style={h ? { height: h - tail } : undefined}>
-        {(!h || no) && <Poster post={post} acc={acc} loading={on && !h} onOpen={active ? undefined : onOpen} />}
-        {on && (
-          <iframe
-            key={again}
-            ref={frame}
-            src={frameUrl(it)}
-            title={acc ? `${acc.n} on Instagram` : `A ${post.reel ? "reel" : "post"} from Instagram`}
-            onLoad={() => (loaded.current = Date.now())}
-            scrolling="no"
-            allowFullScreen
-            allow="encrypted-media; picture-in-picture; fullscreen"
-            className="absolute left-0 top-0 w-full border-0"
-            style={{ height: h || 620, background: "#fff", opacity: h ? 1 : 0, pointerEvents: h ? "auto" : "none" }}
-          />
-        )}
-        {h > 0 && !acc && (
-          <span aria-hidden="true" className="ig-corner absolute top-0 right-0 h-[53px] w-[144px] flex items-center justify-end pr-3">
-            <Instagram className="w-5 h-5" style={{ color: "#db2777" }} />
-          </span>
-        )}
-        {no && active && (
-          <div className="absolute inset-x-0 bottom-0 p-3 text-center" style={{ background: "rgba(7,4,13,0.86)", color: "#fff" }}>
-            <p className="text-[12.5px]">{note || "Instagram isn't answering this browser right now."}</p>
-            <button type="button" onClick={() => setAgain((n) => n + 1)} className="mt-2 px-4 py-1.5 rounded-lg text-[12px] font-black" style={{ background: "#fff", color: "#111" }}>
-              Try again
-            </button>
-          </div>
-        )}
-      </div>
+    <div ref={box} className="relative overflow-hidden min-w-0">
+      <div aria-hidden="true" style={{ paddingTop: `calc(${(shape * 100).toFixed(2)}% + ${HEAD}px)` }} />
+      {(!there || shut) && <Poster post={post} />}
+      {pic && live < 2 && <iframe src={instaUrl(post)} sandbox={PICTURE_ONLY} title={title} tabIndex={-1} scrolling="no" onLoad={() => setThere(true)} className="absolute left-0 top-0 w-full border-0 pointer-events-none" style={size} />}
+      {live > 0 && (
+        <iframe
+          ref={play}
+          src={instaUrl(post)}
+          sandbox={LOCKED}
+          title={title}
+          scrolling="no"
+          allowFullScreen
+          allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+          className="absolute left-0 top-0 w-full border-0"
+          style={{ ...size, background: "transparent", opacity: live === 2 ? 1 : 0, pointerEvents: live === 2 ? "auto" : "none" }}
+        />
+      )}
+      {(pic || live === 2) && !shut && (
+        <span aria-hidden="true" className="ig-corner absolute top-0 right-0 h-[53px] w-[144px] flex items-center justify-end pr-3" style={there || live === 2 ? undefined : { opacity: 0 }}>
+          <InstaMark className="w-6 h-6" />
+        </span>
+      )}
+      {live < 2 && !(active && !film) && (
+        <button type="button" onClick={() => (film && !shut ? (setAsked(true), no && setAgain((n) => n + 1)) : onOpen?.())} aria-label={film ? "Play this reel" : "See this post bigger"} className="absolute inset-0 grid place-items-center" style={{ cursor: film || onOpen ? "pointer" : "default" }}>
+          {film && !shut && (
+            <span className="soc-play grid place-items-center w-16 h-16 rounded-full" style={{ marginTop: HEAD }}>
+              {asked ? <Loader2 className="w-7 h-7 animate-spin" /> : <Play className="w-7 h-7 ml-1" style={{ fill: "currentColor" }} />}
+            </span>
+          )}
+        </button>
+      )}
+      {no && (active || asked) && (
+        <p className="absolute inset-x-0 bottom-0 p-3 text-center text-[12.5px]" style={{ background: "rgba(7,4,13,0.86)", color: "#fff" }}>
+          Instagram isn&apos;t sending this reel right now. Tap to try again.
+        </p>
+      )}
     </div>
   );
 }
