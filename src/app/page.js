@@ -250,10 +250,10 @@ export default function HomePage() {
     }
   }, [section]);
 
-  // The Community page lights the whole site purple (not while a coin's page covers it)
+  // The Community page lights the whole site purple, Home's first page adds a fire blast (not while a coin's page covers them)
   useEffect(() => {
-    setGlow(section === "community" && !chartCoin ? "community" : "");
-  }, [section, chartCoin]);
+    setGlow(chartCoin ? "" : section === "community" ? "community" : section === "market" && homePage === "home" ? "home" : "");
+  }, [section, chartCoin, homePage]);
 
   // A link to a coin's own page (?mycoin=<mint>) opens My Coins
   useEffect(() => {

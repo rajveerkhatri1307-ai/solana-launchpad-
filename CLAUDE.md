@@ -300,8 +300,9 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   `backdrop-blur` on the sticky header/phone bar (animated children made the blur re-render every frame).
 - Continuous animations must move only `transform`/`opacity` (no animated SVG attributes, box-shadow, filters or
   background-position on many elements): the old per-row sparkline ping kept the page repainting. `AmbientGlow.js`
-  (site illumination, night and day palettes: drifting aurora ribbons, still edge flames, a sweeping light beam, runners tracing the screen
-  edges, rising embers, glowing rim) follows this rule; its CSS lives in `globals.css`. The Community page turns it purple (`setGlow("community")` from `page.js` sets `<html data-glow>`, AmbientGlow swaps to its `comm`/`commLight` palette and fades in), and the Community header has its own rotating purple rim, drifting glows, sweep and sparks (`.comm-*` in `globals.css`; feed/tabs/marquee/side panel have still neon glows, a light runs along the feed's top, new callouts flash purple; phones and reduce-motion keep the still picture). Phones and reduce-motion get the still picture
+  (site illumination, night and day palettes: drifting aurora ribbons, still edge flames, a slowly turning halo ring behind the top, corner
+  flares brightening in turn, fire plumes flickering along the bottom edge, comets crossing the top, rising embers that drift, glowing rim;
+  the Home page (`setGlow("home")` from `page.js`, Home's first page only) adds stronger fire, more embers and shockwaves from the top) follows this rule; its CSS lives in `globals.css`. The Community page turns it purple (`setGlow("community")` from `page.js` sets `<html data-glow>`, AmbientGlow swaps to its `comm`/`commLight` palette and fades in), and the Community header has its own rotating purple rim, drifting glows, sweep and sparks (`.comm-*` in `globals.css`; feed/tabs/marquee/side panel have still neon glows, a light runs along the feed's top, new callouts flash purple; phones and reduce-motion keep the still picture). Phones and reduce-motion get the still picture
   (`.amb-desk` layers hidden). Full-screen fading layers were tried and cost too much on weak computers: keep the flames still.
 - Mini charts on screen are live (pump.fun style): every real price redraws a row's chart at once, and in between `LiveSparkline`
   (CoinTable.js, the only part that subscribes to the shared clock, and only while on screen, `isOnScreen`) runs the line on to now as
@@ -353,7 +354,8 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
     CreateCrypto does, the market today (`/api/hub-data?k=world,mood`, BTC/ETH/SOL from `/api/cex-live` with ₹), `KingSpotlight`, four boards
     (top gainers, hot this hour, just launched, big coins; membership re-picked every 15 s, prices live through `useEverySecondPrices` +
     `useCoinCheck` for Solana coins and `/api/cex-live` every 4 s for exchange coins; "See all" opens Markets on that tab via `filterReq`), coins
-    up 500%+ (`/api/world-calls?sums=1` club), top news (`/api/social?k=n`), every section as tiles and how a launch works. Data shared per URL
+    up 500%+ (`/api/world-calls?sums=1` club), "Why people use CreateCrypto" (five feature cards with a real figure each; the big one lists the three
+    biggest real 24h gains right now), top news (`/api/social?k=n`), every section as tiles and how a launch works. Data shared per URL
     by `useFeed` (`home/kit.js`, which also holds the links into Trade / Pro Hub / Community tabs). It calls `markRows()` for the speed guard.
   - Markets = `MarketTerminal` as before (the old `HeroBanner` is no longer drawn).
   - Launchpad (`home/Launchpad.js`, `lazyPart`): launch status (`/api/curve`), cost and creator-earnings arithmetic on typed figures, who owns

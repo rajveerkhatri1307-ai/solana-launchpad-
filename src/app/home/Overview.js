@@ -221,6 +221,35 @@ function callCoin(c, byAddr) {
   };
 }
 
+// One feature of the showcase: a glowing icon, the name, one line, a real figure and the way in
+function Feature({ icon: Icon, title, text, proof, cta, onClick, big, hue, children }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`feat group relative flex flex-col justify-start text-left overflow-hidden rounded-2xl border border-emerald-900/60 bg-[#06100b] p-4 min-w-0 transition-colors hover:border-emerald-400/60 ${big ? "sm:col-span-2 md:row-span-2 md:p-6" : ""}`}
+    >
+      <span aria-hidden="true" className="feat-glow pointer-events-none absolute -top-16 -right-16 w-48 h-48 rounded-full opacity-50 group-hover:opacity-90 transition-opacity" style={{ background: `radial-gradient(closest-side, ${hue}, transparent)` }} />
+      <span className="relative flex items-center gap-2.5">
+        <span className="inline-flex items-center justify-center w-10 h-10 rounded-xl border border-white/10 shrink-0" style={{ background: `linear-gradient(135deg, ${hue}, rgba(0,0,0,0.25))` }}>
+          <Icon className="w-5 h-5 text-white" />
+        </span>
+        <span className={`font-black text-white leading-tight ${big ? "text-[18px] md:text-[22px]" : "text-[15px]"}`}>{title}</span>
+      </span>
+      <span className={`relative block mt-2 leading-snug text-emerald-100/65 ${big ? "text-[13px] md:text-[14px]" : "text-[12px]"}`}>{text}</span>
+      {proof && (
+        <span className="relative mt-2.5 self-start inline-flex items-center gap-1.5 rounded-lg bg-black/30 border border-white/10 px-2 py-1 text-[11.5px] font-black text-white">
+          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" /> {proof}
+        </span>
+      )}
+      {children}
+      <span className="relative mt-3 flex items-center gap-1 text-[12.5px] font-black text-emerald-300 group-hover:text-white">
+        {cta} <ChevronRight className="w-4 h-4 transition-transform group-hover:translate-x-0.5" />
+      </span>
+    </button>
+  );
+}
+
 /* ---------- the page ---------- */
 export default function HomeOverview({ allCoins = [], onChart, onOpenCreate, onOpenLogo, onPage }) {
   const light = useTheme() === "light";
@@ -353,6 +382,15 @@ export default function HomeOverview({ allCoins = [], onChart, onOpenCreate, onO
   const gainers = rowsOf(picks.gainers, (c, ch) => ({ figure: pct(c, "h24"), tag: lifeAge(c), sub: chainSub(c, ch) }), byFigure);
   const hot = rowsOf(picks.hot, (c, ch) => ({ figure: pct(c, "h1"), tag: lifeAge(c, HOUR) || "1h", sub: chainSub(c, ch) }), byFigure);
   const fresh = rowsOf(picks.fresh, (c, ch) => ({ figure: pct(c, "h24"), tag: lifeAge(c) || "", sub: `${ageText(Date.now() - born(c))} old · ${chainName(ch)}` }), (r) => born(r.c));
+  // the three biggest real 24h gains right now, for the showcase
+  const topNow = picks.gainers
+    .map((k) => byAddr.get(k))
+    .filter(Boolean)
+    .map((raw) => withLiveQuote(raw))
+    .map((c) => ({ c, g: pct(c, "h24") }))
+    .filter((r) => r.g != null && r.g > 0)
+    .sort((a, b) => b.g - a.g)
+    .slice(0, 3);
   const big = rowsOf(picks.big, (c) => ({ figure: pct(c, "h24"), tag: "", sub: `${c.baseToken?.name || ""} · ${money(num(c.marketCap))}` }), (r) => num(r.c.marketCap));
 
   // the market today
@@ -451,6 +489,78 @@ export default function HomeOverview({ allCoins = [], onChart, onOpenCreate, onO
       </section>
 
       <KingSpotlight allCoins={kingCoins} onChart={onChart} />
+
+      {/* ---------- why CreateCrypto: the main features, each with a real figure ---------- */}
+      <section aria-label="What you can do here">
+        <h2 className="flex items-center gap-2 px-1 mb-2 text-[13px] font-black uppercase tracking-wide text-emerald-200/60">
+          <Sparkles className="w-4 h-4 text-emerald-300" /> Why people use CreateCrypto
+        </h2>
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 md:grid-rows-2 gap-2">
+          <Feature
+            big
+            icon={ArrowLeftRight}
+            hue={paint("rgba(16,185,129,0.55)")}
+            title="Trade any coin with 0% brokerage"
+            text="Every Solana coin worth trading, checked for scams before it is shown, with live prices every second and a review of the exact price before you sign. Big coins on other chains trade from your own wallet too."
+            proof="We add no fee on Solana coins"
+            cta="Start trading"
+            onClick={() => openTrade("spot")}
+          >
+            {topNow.length > 0 && (
+              <span className="relative mt-4 block rounded-xl border border-emerald-900/60 bg-black/25 p-2">
+                <span className="block px-1 pb-1 text-[10px] font-black uppercase tracking-wide text-emerald-200/45">Biggest real gains right now</span>
+                {topNow.map(({ c, g }) => (
+                  <span key={keyOf(c)} className="flex items-center gap-2 px-1 py-1">
+                    <TokenLogo src={c.info?.imageUrl} mint={c.baseToken?.address} symbol={c.baseToken?.symbol} sizeClass="w-6 h-6 rounded-full text-[9px] shrink-0" />
+                    <span className="font-black text-white text-[13px] truncate">{c.baseToken?.symbol}</span>
+                    <span className="text-[11px] text-emerald-100/45 truncate">{chainName(coinChain(c) || "solana")}</span>
+                    <span className="ml-auto font-black text-emerald-400 text-[13px] tabular-nums" title={pctTitle(g)}>
+                      {fmtPct(g)}
+                      {lifeAge(c) ? <span className="ml-1 text-[10px] font-bold text-emerald-200/45">{lifeAge(c)}</span> : null}
+                    </span>
+                  </span>
+                ))}
+              </span>
+            )}
+          </Feature>
+          <Feature
+            icon={CandlestickChart}
+            hue={paint("rgba(250,204,21,0.45)")}
+            title="Futures at 0% fees"
+            text="Bitcoin, gold, oil, forex and US stocks, long or short, on Lighter."
+            proof="Up to 50× · no ETH needed"
+            cta="Open futures"
+            onClick={() => openTrade("futures")}
+          />
+          <Feature
+            icon={Rocket}
+            hue={paint("rgba(45,212,191,0.5)")}
+            title="Launch your coin"
+            text="Name, logo and a first buy. It trades at once on a Meteora curve."
+            proof={launchSol ? `About ${launchSol.toFixed(3)} SOL in all` : `Fee ${LAUNCH_FEE_SOL} SOL`}
+            cta="Launch a coin"
+            onClick={onOpenCreate}
+          />
+          <Feature
+            icon={Brain}
+            hue={paint("rgba(167,139,250,0.5)")}
+            title="AI Analyst"
+            text="Price ranges for a week to a year, buy and sell zones, coin vs coin."
+            proof="Ranges tested on 6 years of real prices"
+            cta="Ask the analyst"
+            onClick={() => openHub("ai")}
+          />
+          <Feature
+            icon={Users}
+            hue={paint("rgba(217,70,239,0.45)")}
+            title="Callouts from the world"
+            text="Coins called anywhere, followed to their real result, with Buy on every one."
+            proof={sums?.day?.calls ? `${sums.day.calls.toLocaleString("en-US")} callouts in 24 h` : "Followed to the real result"}
+            cta="See callouts"
+            onClick={() => openCommunity("callouts")}
+          />
+        </div>
+      </section>
 
       {/* ---------- four live boards (phones: one at a time) ---------- */}
       <div className="md:hidden flex gap-1 rounded-xl border border-emerald-900/60 bg-[#06100b] p-1" role="tablist" aria-label="Coin boards">

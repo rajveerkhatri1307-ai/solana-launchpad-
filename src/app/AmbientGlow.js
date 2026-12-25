@@ -8,10 +8,11 @@ import { useTheme } from "./theme";
 // opacity (the compositor moves pre-painted layers; nothing is repainted per frame):
 //  - aurora ribbons drifting and bending across the top and bottom
 //  - edge flames painted once (still)
-//  - a light beam sweeping across the screen
-//  - light runners tracing the four screen edges
-//  - embers rising from the bottom
-// Phones and "reduce motion" get the still picture (globals.css), and the runners, beam and embers are hidden there.
+//  - a halo: a ring of light behind the top of the page, turning slowly
+//  - corner flares that brighten in turn, fire plumes flickering along the bottom edge, comets crossing the top
+//  - embers rising from the bottom, drifting as they go
+//  - on the Home page ("home"): stronger fire, more embers and shockwaves bursting from the top
+// Phones and "reduce motion" get the still picture (globals.css); the halo, plumes, comets, waves and embers are hidden there.
 // The Community page turns the whole site purple (violet, fuchsia, magenta and indigo; page.js sets
 // <html data-glow="community"> and fires "pr-glow"); the new palette fades in (opacity only).
 
@@ -95,10 +96,23 @@ function flames(p, k) {
   };
 }
 
-// fixed positions/timings so the server and browser draw the same embers
+// fixed positions/timings so the server and browser draw the same embers: [left %, size px, seconds, delay, drift px]
 const EMBERS = [
-  [6, 3, 9.5, 0], [14, 2, 12, 3.1], [22, 4, 10.5, 6.2], [31, 2, 13, 1.4], [39, 3, 11, 8.3], [47, 2, 14, 4.6],
-  [55, 4, 10, 2.2], [63, 2, 12.5, 7.4], [71, 3, 11.5, 0.8], [79, 2, 13.5, 5.3], [87, 4, 10.8, 9.1], [94, 2, 12.2, 3.7],
+  [6, 3, 9.5, 0, 30], [14, 2, 12, 3.1, -20], [22, 4, 10.5, 6.2, 40], [31, 2, 13, 1.4, -35], [39, 3, 11, 8.3, 25], [47, 2, 14, 4.6, -15],
+  [55, 4, 10, 2.2, 35], [63, 2, 12.5, 7.4, -30], [71, 3, 11.5, 0.8, 20], [79, 2, 13.5, 5.3, -40], [87, 4, 10.8, 9.1, 30], [94, 2, 12.2, 3.7, -25],
+];
+// Home's blast adds more sparks
+const EMBERS_MORE = [
+  [3, 3, 7.5, 1.1, 45], [10, 4, 8.2, 4.4, -30], [18, 2, 7.9, 2.6, 25], [27, 3, 8.8, 5.8, -45], [35, 4, 7.2, 0.4, 35], [43, 2, 9.1, 3.3, -25],
+  [51, 3, 7.7, 6.6, 40], [59, 4, 8.4, 1.9, -35], [67, 2, 7.4, 4.9, 30], [75, 3, 8.9, 2.4, -40], [83, 4, 7.6, 5.5, 25], [91, 3, 8.1, 0.9, -30],
+];
+// fire plumes along the bottom edge: [left %, width vw, height vh, seconds, delay]
+const PLUMES = [
+  [-4, 18, 30, 3.4, 0], [11, 14, 24, 2.8, 0.9], [24, 16, 34, 3.9, 0.3], [40, 15, 27, 3.1, 1.6], [55, 17, 33, 3.6, 0.6], [71, 14, 25, 2.9, 1.2], [86, 18, 31, 3.3, 0.2],
+];
+// comets crossing the top of the screen: [top %, seconds, delay, length vw]
+const COMETS = [
+  [7, 11, 1.5, 22], [19, 14, 7, 16], [31, 17, 12, 26],
 ];
 
 const GLOW_EVENT = "pr-glow";
@@ -108,7 +122,7 @@ const subscribeGlow = (cb) => {
 };
 const getGlow = () => (typeof document === "undefined" ? "" : document.documentElement.dataset.glow || "");
 
-// Pages pick the site's lighting: "community" (purple) or "" (the standard palette)
+// Pages pick the site's lighting: "community" (purple), "home" (the standard palette with a fire blast) or "" (standard)
 export function setGlow(name) {
   const el = document.documentElement;
   if ((el.dataset.glow || "") === (name || "")) return;
@@ -121,15 +135,15 @@ export default function AmbientGlow() {
   const light = useTheme() === "light";
   const glow = useSyncExternalStore(subscribeGlow, getGlow, () => "");
   const comm = glow === "community";
+  const home = glow === "home"; // the Home page: the same colours with a fire blast
   const p = comm ? (light ? PAL.commLight : PAL.comm) : light ? PAL.light : PAL.dark;
   const k = light ? 0.75 : 1;
   const fl = flames(p, k);
-  const runner = (dir) =>
-    `linear-gradient(${dir}, transparent, ${rgba(p.a, 0.9)} 30%, ${rgba(p.hot, 0.95)} 50%, ${rgba(p.g, 0.85)} 70%, transparent)`;
-  const runnerGlow = `0 0 14px 3px ${rgba(p.a, light ? 0.45 : 0.7)}, 0 0 34px 8px ${rgba(p.b, light ? 0.22 : 0.35)}`;
+  const heat = home ? 1.35 : 1;
+  const embers = home ? [...EMBERS, ...EMBERS_MORE] : EMBERS;
 
   return (
-    <div key={comm ? "comm" : "std"} aria-hidden="true" className={`amb-root amb-in pointer-events-none fixed inset-0 z-[1] overflow-hidden ${comm ? "amb-comm" : ""}`}>
+    <div key={comm ? "comm" : home ? "home" : "std"} aria-hidden="true" className={`amb-root amb-in pointer-events-none fixed inset-0 z-[1] overflow-hidden ${comm ? "amb-comm" : ""}`}>
       {/* aurora ribbons */}
       {ribbons(p, k).map(([style, anim], i) => (
         <div key={"r" + i} className="amb-move absolute rounded-full" style={{ ...style, animation: anim }} />
@@ -147,31 +161,86 @@ export default function AmbientGlow() {
         ))}
       </div>
 
-      {/* light beam sweeping across the screen */}
+      {/* halo: a ring of light behind the top of the page, turning slowly (painted once, only rotated) */}
       <div
-        className="amb-move amb-desk absolute -top-[10%] left-0 h-[120%] w-[26vw]"
+        className="amb-move amb-desk absolute left-1/2 rounded-full"
         style={{
-          background: `linear-gradient(90deg, transparent, ${rgba(p.hot, light ? 0.22 : 0.05)} 35%, ${rgba(p.b, light ? 0.16 : 0.1)} 50%, ${rgba(p.hot, light ? 0.22 : 0.05)} 65%, transparent)`,
-          animation: "ambSweep 13s ease-in-out infinite 2s",
+          top: "-62vmax",
+          width: "110vmax",
+          height: "110vmax",
+          marginLeft: "-55vmax",
+          background: `conic-gradient(from 0deg, transparent 0 6%, ${rgba(p.a, 0.34 * k)} 12%, transparent 20% 34%, ${rgba(p.g, 0.26 * k)} 42%, transparent 50% 64%, ${rgba(p.b, 0.3 * k)} 72%, transparent 80% 90%, ${rgba(p.v, 0.22 * k)} 95%, transparent)`,
+          WebkitMaskImage: "radial-gradient(circle, transparent 60%, #000 64%, #000 69%, transparent 73%)",
+          maskImage: "radial-gradient(circle, transparent 60%, #000 64%, #000 69%, transparent 73%)",
+          animation: "ambSpin 70s linear infinite",
         }}
       />
 
-      {/* light runners tracing the four screen edges */}
-      <div className="amb-desk absolute top-0 left-0 right-0 h-[2px] overflow-hidden">
-        <span className="amb-move absolute top-0 left-0 h-full w-[34vw] rounded-full" style={{ background: runner("90deg"), boxShadow: runnerGlow, animation: "ambRunX 7s linear infinite" }} />
-      </div>
-      <div className="amb-desk absolute bottom-0 left-0 right-0 h-[2px] overflow-hidden">
-        <span className="amb-move absolute top-0 left-0 h-full w-[34vw] rounded-full" style={{ background: runner("90deg"), boxShadow: runnerGlow, animation: "ambRunXr 7s linear infinite 3.5s" }} />
-      </div>
-      <div className="amb-desk absolute top-0 bottom-0 left-0 w-[2px] overflow-hidden">
-        <span className="amb-move absolute top-0 left-0 w-full h-[34vh] rounded-full" style={{ background: runner("180deg"), boxShadow: runnerGlow, animation: "ambRunYr 5.5s linear infinite 1.7s" }} />
-      </div>
-      <div className="amb-desk absolute top-0 bottom-0 right-0 w-[2px] overflow-hidden">
-        <span className="amb-move absolute top-0 left-0 w-full h-[34vh] rounded-full" style={{ background: runner("180deg"), boxShadow: runnerGlow, animation: "ambRunY 5.5s linear infinite 5.2s" }} />
-      </div>
+      {/* corner flares: four bursts that brighten in turn */}
+      {[
+        ["-top-40 -left-40", p.a, "0s"],
+        ["-top-40 -right-40", p.g, "2.2s"],
+        ["-bottom-40 -right-40", p.b, "4.4s"],
+        ["-bottom-40 -left-40", p.c, "6.6s"],
+      ].map(([pos, c, delay], i) => (
+        <div
+          key={"f" + i}
+          className={`amb-move absolute ${pos} w-[440px] h-[440px] rounded-full`}
+          style={{ background: `radial-gradient(circle, ${rgba(p.hot, 0.35 * k)} 0%, ${rgba(c, 0.55 * k * heat)} 22%, ${rgba(c, 0.16 * k)} 48%, transparent 70%)`, animation: `ambFlare 8.8s ease-in-out infinite ${delay}` }}
+        />
+      ))}
 
-      {/* embers rising from the bottom */}
-      {EMBERS.map(([left, size, dur, delay], i) => {
+      {/* fire plumes rising from the bottom edge, each flickering on its own beat */}
+      {PLUMES.map(([left, w, h, dur, delay], i) => {
+        const c1 = i % 2 ? p.g : p.a;
+        const c2 = i % 2 ? p.a : p.b;
+        return (
+          <div
+            key={"p" + i}
+            className="amb-move amb-desk absolute bottom-[-6vh] rounded-[50%]"
+            style={{
+              left: `${left}%`,
+              width: `${w}vw`,
+              height: `${h * heat}vh`,
+              transformOrigin: "50% 100%",
+              background: `radial-gradient(ellipse 50% 62% at 50% 100%, ${rgba(p.hot, (light ? 0.35 : 0.5) * k)} 0%, ${rgba(c1, 0.55 * k * heat)} 26%, ${rgba(c2, 0.22 * k)} 52%, transparent 74%)`,
+              animation: `ambFlick ${dur}s ease-in-out infinite alternate ${delay}s`,
+            }}
+          />
+        );
+      })}
+
+      {/* comets: thin streaks of light crossing the top now and then */}
+      {COMETS.map(([top, dur, delay, len], i) => (
+        <span
+          key={"c" + i}
+          className="amb-move amb-desk absolute left-0 h-[2px] rounded-full"
+          style={{
+            top: `${top}%`,
+            width: `${len}vw`,
+            background: `linear-gradient(90deg, transparent, ${rgba(p.a, 0.7)} 55%, ${rgba(p.hot, 0.95)} 92%, transparent)`,
+            boxShadow: `0 0 12px 2px ${rgba(p.b, light ? 0.3 : 0.5)}`,
+            animation: `ambComet ${dur}s linear infinite ${delay}s`,
+          }}
+        />
+      ))}
+
+      {/* Home: shockwaves bursting from the top of the page */}
+      {home &&
+        [0, 1].map((i) => (
+          <span
+            key={"w" + i}
+            className="amb-move amb-desk absolute left-1/2 top-[-160px] w-[520px] h-[520px] -ml-[260px] rounded-full"
+            style={{
+              border: `2px solid ${rgba(p.b, 0.55)}`,
+              boxShadow: `0 0 40px 8px ${rgba(p.a, 0.35)}, inset 0 0 40px 6px ${rgba(p.g, 0.25)}`,
+              animation: `ambWave 6s ease-out infinite ${i * 3}s`,
+            }}
+          />
+        ))}
+
+      {/* embers rising from the bottom, drifting as they go */}
+      {embers.map(([left, size, dur, delay, drift], i) => {
         const c = i % 3 === 0 ? p.g : i % 3 === 1 ? p.b : p.a;
         return (
           <span
@@ -183,6 +252,7 @@ export default function AmbientGlow() {
               height: size,
               background: rgba(c, 0.95),
               boxShadow: `0 0 ${size * 3}px ${size}px ${rgba(c, light ? 0.45 : 0.6)}`,
+              "--amb-drift": `${drift}px`,
               animation: `ambEmber ${dur}s linear infinite ${delay}s`,
             }}
           />
