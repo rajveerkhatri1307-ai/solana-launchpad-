@@ -203,12 +203,14 @@ function queueSell(addrs) {
   for (const a of addrs) if (!S.sellQ.has(a)) S.sellQ.set(a, Date.now());
   if (S.sellBusy) return;
   S.sellBusy = true;
+  S.sellDone = Date.now();
   (async () => {
     while (S.sellQ.size) {
       // newest requests first: coins people are looking at now
       const a = [...S.sellQ.entries()].sort((x, y) => y[1] - x[1])[0][0];
       S.sellQ.delete(a);
       await sellCheck(a);
+      S.sellDone = Date.now(); // the site doctor: a long queue is work, one that doesn't move is trouble
       await new Promise((r) => setTimeout(r, 1100));
     }
     S.sellBusy = false;

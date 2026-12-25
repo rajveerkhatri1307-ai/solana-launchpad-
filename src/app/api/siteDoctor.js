@@ -327,7 +327,7 @@ export function startSiteDoctor() {
   go();
   registerRobot({ id: "doctor", name: "Site doctor", job: "Checks every page, chart, price feed, AI key and data source all day and starts stopped robots again", everyMs: 60000, restart: go });
   // the two safety checkers work when there are coins to check: stuck = coins waiting, nothing answered
-  registerRobot({ id: "safety", name: "Safety robot (Solana)", job: "Hides coins that can't be sold, honeypots and scams", everyMs: 60000, alive: () => !(globalThis.__ccSafety?.sellQ?.size > 400) });
+  registerRobot({ id: "safety", name: "Safety robot (Solana)", job: "Hides coins that can't be sold, honeypots and scams", everyMs: 60000, alive: () => !(globalThis.__ccSafety?.sellQ?.size > 0 && Date.now() - (globalThis.__ccSafety.sellDone || Date.now()) > 120000) });
   registerRobot({
     id: "chainsafety",
     name: "Safety robot (other blockchains)",
