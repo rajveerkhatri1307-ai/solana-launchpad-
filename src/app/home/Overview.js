@@ -397,8 +397,8 @@ export default function HomeOverview({ allCoins = [], onChart, onOpenCreate, onO
                 <span className="bg-gradient-to-r from-emerald-300 via-yellow-200 to-teal-300 bg-clip-text text-transparent">every coin.</span>
               </h1>
               <p className="mt-2 text-[12px] sm:text-[14px] text-emerald-100/70 leading-relaxed max-w-2xl mx-auto lg:mx-0">
-                Real prices checked every second, scam coins hidden, no brokerage from us on spot and futures, and your money stays in your own
-                wallet the whole time.
+                Real prices checked every second, scam coins hidden, no brokerage from us on Solana coins and futures, and your money stays in
+                your own wallet the whole time.
               </p>
               <div className="mt-3 flex flex-wrap items-center justify-center lg:justify-start gap-2">
                 <button
@@ -420,7 +420,7 @@ export default function HomeOverview({ allCoins = [], onChart, onOpenCreate, onO
             <div className="grid grid-cols-2 gap-2">
               {[
                 [ShieldCheck, "Scam-checked", "Coins that can't be sold, honeypots and fake market caps are hidden"],
-                [Zap, "0% brokerage", "We add no fee on spot or futures; you pay only network fees"],
+                [Zap, "0% brokerage", "We add no fee on Solana coins or futures; you pay only network fees"],
                 [Lock, "Your wallet", "We never hold your money: every trade is signed by you"],
                 [Rocket, launchSol ? `Launch ≈${launchSol.toFixed(3)} SOL` : "Launch a coin", `Fee ${LAUNCH_FEE_SOL} SOL + accounts + your $${MIN_FIRST_BUY_USD} first buy`],
               ].map(([Icon, t, s]) => (
@@ -552,7 +552,7 @@ export default function HomeOverview({ allCoins = [], onChart, onOpenCreate, onO
           <LayoutGrid className="w-4 h-4 text-emerald-300" /> Everything on CreateCrypto
         </h2>
         <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2">
-          <Explore icon={ArrowLeftRight} title="Spot" badge="0% fee" text="Buy and sell Solana coins and the big coins from your own wallet." onClick={() => openTrade("spot")} />
+          <Explore icon={ArrowLeftRight} title="Spot" badge="0% fee" text="Buy and sell Solana coins with no fee from us, and big coins on other chains." onClick={() => openTrade("spot")} />
           <Explore icon={CandlestickChart} title="Futures" badge="0% fee" text="Crypto, gold, oil, forex and stocks with leverage on Lighter." onClick={() => openTrade("futures")} />
           <Explore icon={Layers} title="Options" text="Bitcoin, Ethereum, Solana, gold and stock options on Derive." onClick={() => openTrade("options")} />
           <Explore icon={BarChart3} title="Pro Hub" text="Market health, money flow, cycles, futures data and more." onClick={() => openHub("market")} />

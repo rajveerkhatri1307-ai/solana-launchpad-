@@ -129,7 +129,7 @@ export default function HomeStart() {
         </Step>
         <Step n="4" icon={ArrowLeftRight} title="Buy and sell" action={<Btn onClick={() => openTrade("spot")}>Open Spot <ChevronRight className="w-4 h-4" /></Btn>}>
           Type an amount, check the review screen (the exact price, checked again right before you sign) and approve it in your wallet. No
-          brokerage from us.
+          brokerage from us on Solana coins.
         </Step>
         <Step n="5" icon={PieChart} title="Track it" action={<Btn onClick={() => openSection("portfolio")}>My Coins <ChevronRight className="w-4 h-4" /></Btn>}>
           My Coins shows everything your wallet holds in ₹ and $, with your profit and loss. Set price alerts on any coin&apos;s page.
