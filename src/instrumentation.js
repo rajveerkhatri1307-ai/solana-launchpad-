@@ -48,6 +48,12 @@ export async function register() {
     // First screen robot: the coin table's first rows ready in one answer for every new visitor
     const { startFirstScreen } = await import("./app/api/firstScreen");
     startFirstScreen();
+    // Market desk robot: the whole market's totals, themes, money by chain, real earners, stablecoins, betting odds
+    const { startHubData } = await import("./app/api/hubData");
+    startHubData();
+    // Market brain robot: years of daily candles of the biggest coins, their trends and price outlook
+    const { startMarketBrain } = await import("./app/api/marketBrain");
+    startMarketBrain();
     // Tools robot: tries every tool on the Tools page all day with real coins and wallets
     const { startToolsBot } = await import("./app/api/toolsBot");
     startToolsBot();

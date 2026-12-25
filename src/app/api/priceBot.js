@@ -22,6 +22,7 @@ import path from "path";
 import { readCurves, peekCurve, noCurve, curveReads, curveUnsellable } from "./curveState";
 import { getSolUsd } from "./solUsd";
 import { pickTradingPool } from "../pickPool";
+import { sound } from "../feedTruth";
 import { tradeCoin, tradesFor, hasWholeLife } from "./tradeStore";
 
 const MINT_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
@@ -671,8 +672,8 @@ async function gtJson(path) {
   if (!r.ok) throw new Error(String(r.status));
   return r.json();
 }
-const candlesOf = (d) =>
-  (d?.data?.attributes?.ohlcv_list || [])
+const candlesOf = (d, pool, sec) =>
+  (sound(d?.data?.attributes?.ohlcv_list, pool, sec) || [])
     .map((x) => [Number(x[0]) * 1000, num(x[1]), num(x[4])])
     .filter((x) => x[0] > 0 && x[1] > 0 && x[2] > 0)
     .sort((a, b) => a[0] - b[0]);
@@ -688,7 +689,7 @@ async function lookupHistory(mint, born) {
     // first candles from the coin's birth: 1-minute candles of its first 99 minutes (at most 100, so
     // the oldest is always among them)
     const firstOf = async (pool, from) =>
-      candlesOf(await gtJson(`/pools/${pool}/ohlcv/minute?aggregate=1&before_timestamp=${Math.floor(from / 1000) + 5940}&limit=100&token=${mint}&currency=usd`));
+      candlesOf(await gtJson(`/pools/${pool}/ohlcv/minute?aggregate=1&before_timestamp=${Math.floor(from / 1000) + 5940}&limit=100&token=${mint}&currency=usd`), pool, 60);
     if (born > 0 && now - born < DAY && cv?.pda) {
       // a pump.fun coin: it launched on its bonding curve (GeckoTerminal's pool address = the curve account)
       let list = await firstOf(cv.pda, born);
@@ -741,7 +742,7 @@ async function lookupHistory(mint, born) {
       H.hist = { none: true, at: now };
       return;
     }
-    const list = candlesOf(await gtJson(`/pools/${olds[0].addr}/ohlcv/minute?aggregate=15&limit=100&token=${mint}&currency=usd`));
+    const list = candlesOf(await gtJson(`/pools/${olds[0].addr}/ohlcv/minute?aggregate=15&limit=100&token=${mint}&currency=usd`), olds[0].addr, 900);
     const last = list.at(-1);
     const px = S.quotes.get(mint)?.price;
     const k = last && px > 0 && now - last[0] < 3 * HOUR ? last[2] / px : 0;
@@ -957,6 +958,67 @@ export function checkedRefsOf(mint) {
 /** Coin-list rows with the % changes the robot has already checked, at each row's own price: a row is right in
  *  its first frame instead of after the table's first check (a coin that left its curve today showed its new
  *  pool's +4% for ten seconds before its real +1,181%). Rows the robot hasn't checked stay as they are. */
+// DexScreener's own copy of given pools, 30 a call, kept 45 s (null = it doesn't know the pool)
+async function pairsOf(list) {
+  const m = (S.oddPairs ||= new Map());
+  const due = list.filter((p) => Date.now() - (m.get(p)?.at || 0) > 45000).slice(0, 90);
+  const parts = [];
+  for (let i = 0; i < due.length; i += 30) parts.push(due.slice(i, i + 30));
+  await Promise.all(
+    parts.map(async (part) => {
+      const d = await getJson(`https://api.dexscreener.com/latest/dex/pairs/solana/${part.join(",")}`, 4000).catch(() => null);
+      if (!d) return;
+      const got = new Map((d.pairs || []).map((x) => [x.pairAddress, x]));
+      for (const p of part) m.set(p, { at: Date.now(), d: got.get(p) || null });
+    })
+  );
+  if (m.size > 600) for (const [p, x] of m) if (Date.now() - x.at > 300000) m.delete(p);
+  return m;
+}
+/** List rows GeckoTerminal priced in a pool quoted in an odd token (`odd`, see feedTruth.js): its dollar price and moves
+ *  can be a second rate's. Such a row takes DexScreener's figures of the same pool; where that has no dollar price,
+ *  Jupiter's price of the coin (and its 24h change for a coin over a day old); a coin neither can price isn't listed. */
+export async function soundPrices(rows) {
+  const odd = rows.filter((c) => c.odd);
+  if (!odd.length) return rows;
+  const wait = new Promise((r) => setTimeout(r, 4500));
+  await Promise.race([Promise.all([refreshJupiter([...new Set(odd.map((c) => c.baseToken?.address))].slice(0, 100), 60000), pairsOf(odd.map((c) => c.pairAddress))]), wait]);
+  const out = [];
+  for (const c of rows) {
+    if (!c.odd) {
+      out.push(c);
+      continue;
+    }
+    const { odd: _, ...row } = c;
+    const mint = c.baseToken?.address;
+    const d = S.oddPairs?.get(c.pairAddress)?.d;
+    if (d?.baseToken?.address === mint && num(d.priceUsd) > 0) {
+      const pc = d.priceChange || {};
+      out.push({
+        ...row,
+        priceUsd: num(d.priceUsd),
+        marketCap: num(d.marketCap) || num(d.fdv) || row.marketCap,
+        liquidity: { usd: row.onCurve ? row.liquidity?.usd ?? null : num(d.liquidity?.usd) },
+        volume: { h24: num(d.volume?.h24), h1: num(d.volume?.h1) },
+        priceChange: { m5: num(pc.m5), h1: num(pc.h1), h6: num(pc.h6), h24: num(pc.h24) },
+        txns: d.txns || row.txns,
+      });
+      continue;
+    }
+    const j = S.jup.get(mint);
+    const p = j && Date.now() - j.at < 5 * 60000 ? Number(j.price) : 0;
+    if (!(p > 0)) continue;
+    const born = Date.parse(row.createdAt || "") || 0;
+    out.push({
+      ...row,
+      priceUsd: p,
+      marketCap: Math.round((Number(row.marketCap || 0) * p) / Number(row.priceUsd)),
+      liquidity: { usd: row.onCurve ? row.liquidity?.usd ?? null : j.liq ?? null },
+      priceChange: { m5: null, h1: null, h6: null, h24: born && Date.now() - born > DAY ? j.h24 : null },
+    });
+  }
+  return out;
+}
 export function withCheckedChanges(coins) {
   const now = Date.now();
   return (coins || []).map((c) => {

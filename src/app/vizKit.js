@@ -7,7 +7,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useTheme } from "./theme";
 
-export const SERIES = { dark: ["#0ea271", "#5b8def", "#c98500", "#d55181"], light: ["#0891b2", "#b45309", "#7c3aed", "#be185d"] };
+export const SERIES = { dark: ["#0ea271", "#5b8def", "#c98500", "#d55181", "#8a7be8", "#e76624"], light: ["#0891b2", "#b45309", "#7c3aed", "#be185d", "#1d4ed8", "#15803d"] };
 export const UP = { dark: "#16c784", light: "#0f9d58" };
 export const DOWN = { dark: "#ea3943", light: "#d92d3a" };
 const INK = { dark: { text: "#a7c9b8", faint: "rgba(167,201,184,0.16)", surface: "#040a07", tip: "#0b1a13", line: "rgba(167,201,184,0.55)" }, light: { text: "#42606b", faint: "rgba(21,94,117,0.14)", surface: "#ffffff", tip: "#ffffff", line: "rgba(21,94,117,0.5)" } };
@@ -244,21 +244,24 @@ export function LineChart({ series, bands = [], refs = [], height = 220, fmt = c
 export function BarList({ items, fmt = compact, signed = false, max = null, onPick = null, color = null }) {
   const ink = useInk();
   if (!items.length) return null;
-  const top = max || Math.max(...items.map((x) => Math.abs(x.v)), 1e-9);
-  const neg = signed && items.some((x) => x.v < 0);
-  const pos = !signed || items.some((x) => x.v >= 0);
-  const zeroAt = neg && pos ? 50 : neg ? 100 : 0; // where the zero line stands, in %
-  const room = neg && pos ? 50 : 100;
+  const lo = signed ? Math.min(0, ...items.map((x) => x.v)) : 0;
+  const hi = max || Math.max(0, ...items.map((x) => (signed ? x.v : Math.abs(x.v))));
+  const span = hi - lo || 1;
+  const zeroAt = (-lo / span) * 100; // where the zero line stands, in %
+  // every row has the same three columns, or bars of the same value would have different lengths
+  const nameW = Math.min(20, Math.max(5, ...items.map((x) => x.name.length + (x.logo ? 3 : 0))));
+  const valueW = Math.ceil(Math.max(...items.map((x) => Math.max(String(fmt(x.v)).length * 8.4, (x.note?.length || 0) * 5.7)))) + 2;
+  const cols = `minmax(0, min(${nameW}ch, 40%)) minmax(0, 1fr) ${valueW}px`;
   return (
     <ul className="space-y-1.5">
       {items.map((x) => {
-        const len = Math.max(0.6, (Math.abs(x.v) / top) * room * 0.92);
+        const len = Math.max(0.6, (Math.abs(x.v) / span) * 100);
         const left = x.v < 0 ? zeroAt - len : zeroAt;
         const fill = signed ? (x.v < 0 ? ink.down : ink.up) : color || ink.series[0];
         const Tag = onPick ? "button" : "div";
         return (
           <li key={x.key || x.name}>
-            <Tag type={onPick ? "button" : undefined} onClick={onPick ? () => onPick(x) : undefined} title={`${x.name}: ${fmt(x.v)}${x.note ? ` · ${x.note}` : ""}`} className={`w-full grid grid-cols-[minmax(0,7.5rem)_1fr_auto] items-center gap-2.5 text-left ${onPick ? "rounded-lg hover:bg-white/[0.04]" : ""}`}>
+            <Tag type={onPick ? "button" : undefined} onClick={onPick ? () => onPick(x) : undefined} title={`${x.name}: ${fmt(x.v)}${x.note ? ` · ${x.note}` : ""}`} style={{ gridTemplateColumns: cols }} className={`w-full grid items-center gap-2.5 text-[13px] text-left ${onPick ? "rounded-lg hover:bg-white/[0.04]" : ""}`}>
               <span className="flex items-center gap-1.5 min-w-0 text-[13px] text-white font-bold">
                 {x.logo}
                 <span className="truncate">{x.name}</span>
@@ -282,9 +285,11 @@ export function BarList({ items, fmt = compact, signed = false, max = null, onPi
 const mix = (a, b, t) => a.map((x, i) => Math.round(x + (b[i] - x) * t));
 /** A grid of figures in one hue, stronger = more: rows × cols, value(r, c) → number or null. Tap or hover a cell for its figure.
  *  `diverge`: figures around zero, in the up and down colours with grey in the middle. */
-export function HeatGrid({ rows, cols, value, fmt = compact, say, diverge = false, cellH = 20, labelW = 34, everyCol = 1 }) {
+export function HeatGrid({ rows, cols, value, fmt = compact, say, diverge = false, cellH = 20, labelW = 34, everyCol = 1, figures = false }) {
   const ink = useInk();
   const [on, setOn] = useState(null);
+  const [box, W] = useWidth();
+  const roomy = figures && (W - labelW) / cols.length >= 36; // the figure is written in the square when it fits
   const vals = [];
   for (let r = 0; r < rows.length; r++) for (let c = 0; c < cols.length; c++) if (Number.isFinite(value(r, c))) vals.push(value(r, c));
   if (!vals.length) return null;
@@ -299,8 +304,12 @@ export function HeatGrid({ rows, cols, value, fmt = compact, say, diverge = fals
     const t = hi > lo ? (diverge ? Math.min(1, Math.abs(v) / hi) : (v - lo) / (hi - lo)) : 0;
     return `rgb(${mix(base, diverge ? (v >= 0 ? up : down) : full, Math.pow(t, 0.85)).join(",")})`;
   };
+  const textOn = (rgb) => {
+    const [r, g, b] = (rgb.match(/\d+/g) || [0, 0, 0]).map(Number);
+    return 0.299 * r + 0.587 * g + 0.114 * b > 128 ? "#04120c" : "#f2fffa";
+  };
   return (
-    <div className="space-y-2">
+    <div className="space-y-2" ref={box}>
       <div className="overflow-x-auto">
         <div className="min-w-full" style={{ display: "grid", gridTemplateColumns: `${labelW}px repeat(${cols.length}, minmax(9px, 1fr))`, gap: 2 }} onMouseLeave={() => setOn(null)}>
           <span />
@@ -313,14 +322,14 @@ export function HeatGrid({ rows, cols, value, fmt = compact, say, diverge = fals
               {cols.map((c, ci) => {
                 const v = value(ri, ci);
                 const me = on && on[0] === ri && on[1] === ci;
-                return <button key={ci} type="button" aria-label={`${r} ${c}: ${Number.isFinite(v) ? fmt(v) : "no figure"}`} onMouseEnter={() => setOn([ri, ci])} onFocus={() => setOn([ri, ci])} onClick={() => setOn([ri, ci])} className="rounded-[3px] outline-none" style={{ height: cellH, background: paint(v), boxShadow: me ? `0 0 0 1.5px ${ink.mode === "dark" ? "#fff" : "#0f2a33"}` : Number.isFinite(v) ? "none" : `inset 0 0 0 1px ${ink.faint}` }} />;
+                return <button key={ci} type="button" aria-label={`${r} ${c}: ${Number.isFinite(v) ? fmt(v) : "no figure"}`} onMouseEnter={() => setOn([ri, ci])} onFocus={() => setOn([ri, ci])} onClick={() => setOn([ri, ci])} className="rounded-[3px] outline-none text-[11px] font-bold tabular-nums" style={{ height: cellH, background: paint(v), color: Number.isFinite(v) ? textOn(paint(v)) : undefined, boxShadow: me ? `0 0 0 1.5px ${ink.mode === "dark" ? "#fff" : "#0f2a33"}` : Number.isFinite(v) ? "none" : `inset 0 0 0 1px ${ink.faint}` }}>{roomy && Number.isFinite(v) ? fmt(v) : null}</button>;
               })}
             </React.Fragment>
           ))}
         </div>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2 min-h-[20px]">
-        <p className="text-[12px] text-emerald-200/80">{on ? (say ? say(on[0], on[1]) : `${rows[on[0]]}, ${cols[on[1]]}: ${Number.isFinite(value(on[0], on[1])) ? fmt(value(on[0], on[1])) : "—"}`) : "Tap a square for its figure."}</p>
+        <p className="text-[12px] text-emerald-200/80">{on ? (say ? say(on[0], on[1]) : `${rows[on[0]]}, ${cols[on[1]]}: ${Number.isFinite(value(on[0], on[1])) ? fmt(value(on[0], on[1])) : "—"}`) : roomy ? "" : "Tap a square for its figure."}</p>
         <span className="inline-flex items-center gap-1.5 text-[11px] text-emerald-200/60">
           {diverge ? `-${fmt(hi)}` : fmt(lo)}
           <span className="w-24 h-2 rounded" style={{ background: diverge ? `linear-gradient(90deg, rgb(${down}), rgb(${base}), rgb(${up}))` : `linear-gradient(90deg, rgb(${base}), rgb(${full}))` }} />

@@ -529,7 +529,7 @@ export default function HomePage() {
           <HomeHubPage
             allCoins={safeCoins}
             onChart={setChartCoin}
-            onGoToTable={() => setSection("market")}
+            watchlist={watchlist}
           />
         )}
 

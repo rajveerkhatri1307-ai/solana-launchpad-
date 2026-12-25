@@ -11,6 +11,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { pickTradingPool } from "../pickPool";
+import { sound, doubtful, badPool } from "../feedTruth";
 import { binanceJson } from "../binance";
 import { cexCandles } from "./cexCoins";
 import { freshTrades, deepenTrades, storeCandles, tradeCoin, tradesFor, inPumpFeed, hasWholeLife, ageFor } from "./tradeStore";
@@ -110,7 +111,7 @@ function withTradeTail(gt, pfAll, pfFull) {
 }
 
 async function gtCandles(pool, mint, cfg, prio = "chart", net = "") {
-  if (!pool || pool === mint || cfg.sec < 60) return [];
+  if (!pool || pool === mint || cfg.sec < 60 || badPool(pool)) return [];
   // GeckoTerminal keys EVM pools in lowercase (DexScreener writes them mixed-case)
   if (net && String(pool).startsWith("0x")) pool = String(pool).toLowerCase();
   try {
@@ -122,6 +123,9 @@ async function gtCandles(pool, mint, cfg, prio = "chart", net = "") {
     if (!r.ok) return [];
     const j = await r.json();
     const rows = j?.data?.attributes?.ohlcv_list || [];
+    // a feed that jumps between two prices isn't this coin's chart (feedTruth.js)
+    if (doubtful(rows, pool, cfg.sec)) await gtCandles(pool, mint, TF_CONFIG["15m"], prio, net);
+    if (!sound(rows, pool, cfg.sec).length) return [];
     return sanitizeCandles(rows.map((x) => ({ time: Number(x[0]), open: Number(x[1]), high: Number(x[2]), low: Number(x[3]), close: Number(x[4]), volume: Number(x[5] || 0) })));
   } catch {
     return [];
@@ -244,7 +248,7 @@ export function refreshCandles(key, args) {
   const p = compute(args)
     .then((r) => {
       const old = G.cache.get(key);
-      const keepOld = old && old.data.length && (!r.candles.length || ((RANK[old.source] || 0) > (RANK[r.source] || 0) && Date.now() - old.ts < STALE_MS));
+      const keepOld = old && old.data.length && !(old.source === "geckoterminal" && badPool(old.pool || r.pool)) && (!r.candles.length || ((RANK[old.source] || 0) > (RANK[r.source] || 0) && Date.now() - old.ts < STALE_MS));
       if (keepOld) {
         old.ts = Date.now() - FRESH_MS / 2; // try the better source again soon
         if (r.alt) old.alt = r.alt;
@@ -271,7 +275,7 @@ export async function serveCandles(args) {
   const key = cacheKey(args.mint, args.pair, args.symbol, args.tf, args.net, args.cg);
   const hit = G.cache.get(key);
   const age = hit ? Date.now() - hit.ts : Infinity;
-  const pack = (e) => ({ candles: e.data, source: e.source, via: e.via || "", alt: e.alt || null, pool: e.pool || "" });
+  const pack = (e) => ({ candles: e.data, source: e.source, via: e.via || "", alt: e.alt || null, pool: e.pool || "", ...(badPool(e.pool) ? { bad: true } : {}) });
   if (hit && age < FRESH_MS) return { ...pack(hit), hit: "fresh" };
   if (hit && age < STALE_MS) {
     refreshCandles(key, args);

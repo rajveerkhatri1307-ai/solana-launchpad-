@@ -3,95 +3,28 @@ import { withLiveQuote, useLiveQuotesVersion } from "./liveQuotes";
 import { gtJson as gtQueue, GT_PRIORITY } from "./gtBrowser";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { Flame, BarChart2, ArrowUpRight, RefreshCw, FlaskConical, Brain } from "lucide-react";
+import { BarChart2, FlaskConical, Brain } from "lucide-react";
 import KingSpotlight from "./KingSpotlight";
-import SolanaDexEmbedChart from "./SolanaDexEmbedChart";
-import CryptoHeatmapAndCompare from "./CryptoHeatmapAndCompare";
-import MarketPulse from "./MarketPulse";
-import TradingViewScreener from "./TradingViewScreener";
-import { formatExactPrice } from "./chartHelpers";
-import HubOrderFlow from "./HubOrderFlow";
-import HubLeaders from "./HubLeaders";
-import HubWhales from "./HubWhales";
-import HubLaunchAge from "./HubLaunchAge";
 import HubTicker from "./HubTicker";
-import HubMultiChart from "./HubMultiChart";
-import MarketBreadth from "./MarketBreadth";
-import HubMomentumMatrix from "./HubMomentumMatrix";
-import HubDexShare from "./HubDexShare";
-import HubScanners from "./HubScanners";
-import HubDerivatives from "./HubDerivatives";
-import HubCorrelation from "./HubCorrelation";
-import HubChartLab from "./HubChartLab";
-import HubAnalyst from "./HubAnalyst";
-import { InteractiveMiniSparkline } from "./CoinTable";
-import { storedSparks, rememberSparks } from "./sparkStore";
-import { isGenuine } from "./coinQuality";
+import HubMarket from "./hub/HubMarket";
+import { lazyPart } from "./lazyPart";
 import { isOtherCurve } from "./curveDex";
+import { oddQuote } from "./feedTruth";
+import { useSafeCoins } from "./coinSafety";
 
-// Real 24h lines for the hub's cards, from the server's shared sparkline cache
-function useHubSparks(coins) {
-  // lines saved in this browser show at once; the server's fresh ones replace them
-  const [sparks, setSparks] = useState(() => storedSparks());
-  const key = coins.map((c) => c.baseToken.address).join(",");
-  useEffect(() => {
-    if (!key) return;
-    let dead = false;
-    const load = async () => {
-      try {
-        const items = coins.map((c) => ({ addr: c.baseToken.address, sym: c.baseToken.symbol || "", pair: c.pairAddress || "" }));
-        const r = await fetch("/api/sparklines", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items }) });
-        const j = r.ok ? await r.json() : null;
-        if (!dead && j?.sparks) {
-          setSparks((p) => ({ ...p, ...j.sparks }));
-          rememberSparks(j.sparks);
-        }
-      } catch {}
-    };
-    load();
-    const id = setInterval(load, 60000);
-    return () => {
-      dead = true;
-      clearInterval(id);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
-  return sparks;
-}
-
-// The card's real 24h line fills the card's full width.
-function CardSpark({ pts }) {
-  const box = React.useRef(null);
-  const [w, setW] = React.useState(0);
-  React.useEffect(() => {
-    const el = box.current;
-    if (!el || typeof ResizeObserver === "undefined") return undefined;
-    const ro = new ResizeObserver(([e]) => setW(Math.floor(e.contentRect.width)));
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-  const h = 66;
-  const ok = Array.isArray(pts) && pts.length >= 2;
-  return (
-    <div ref={box} className="w-full" style={{ height: h }}>
-      {!ok || w < 40 ? (
-        <div className="h-full rounded bg-emerald-950/30 spark-shimmer" />
-      ) : (
-        <InteractiveMiniSparkline w={w} h={h} points={pts.map((p) => p[1])} times={pts.map((p) => p[0])} up={pts.at(-1)[1] >= pts[0][1]} />
-      )}
-    </div>
-  );
-}
+const Opening = () => <div className="min-h-[360px] flex items-center justify-center text-[12px] font-bold text-emerald-200/45">Opening…</div>;
+const HubChartLab = lazyPart(() => import("./HubChartLab"), Opening);
+const HubAnalyst = lazyPart(() => import("./HubAnalyst"), Opening);
 
 // The Pro Hub's three parts; only the open one is drawn (keeps the page light)
 const HUB_TABS = [
-  { id: "market", label: "Market", icon: BarChart2, note: "Moonshots, scanners, flows, charts" },
+  { id: "market", label: "Market", icon: BarChart2, note: "Overview, chart wall, scanner, flows" },
   { id: "lab", label: "Chart Lab", icon: FlaskConical, note: "Search any coin, analyse its chart" },
   { id: "ai", label: "AI Analyst", icon: Brain, note: "Years of data → a buy/sell plan" },
 ];
 const HUB_TAB_KEY = "pr_hub_tab";
 
-export default function HomeHubPage({ allCoins = [], onChart, onGoToTable }) {
+export default function HomeHubPage({ allCoins = [], onChart, watchlist }) {
   const [hubTab, setHubTabState] = useState("market");
   useEffect(() => {
     try {
@@ -107,8 +40,6 @@ export default function HomeHubPage({ allCoins = [], onChart, onGoToTable }) {
     } catch {}
   };
   const [hubCoins, setHubCoins] = useState([]);
-  const [poolFilter, setPoolFilter] = useState("hot");
-
 
   const syncHubFeeds = async () => {
     try {
@@ -132,7 +63,7 @@ export default function HomeHubPage({ allCoins = [], onChart, onGoToTable }) {
           const mint = baseId.replace("solana_", "");
           const price = Number(attr.base_token_price_usd || 0);
           const liq = isOtherCurve(pool.relationships?.dex?.data?.id) ? null : Number(attr.reserve_in_usd || 0);
-          if (!mint || mint.length < 32 || !price || liq < 500 || map.has(mint)) return;
+          if (!mint || mint.length < 32 || !price || liq < 500 || map.has(mint) || oddQuote(pool)) return;
           const meta = metaMap.get(baseId);
           const sym = (attr.name || "SOL").split("/").at(0)?.trim() || "SOL";
           map.set(mint, {
@@ -169,53 +100,26 @@ export default function HomeHubPage({ allCoins = [], onChart, onGoToTable }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // coins from the extra feed pass the same scam check as every other list before they are shown
+  const safeHub = useSafeCoins(hubCoins);
   const quotesVersion = useLiveQuotesVersion();
   const mergedCoins = useMemo(() => {
     const map = new Map();
-    [...allCoins, ...hubCoins].forEach((c) => {
+    [...allCoins, ...safeHub].forEach((c) => {
       const addr = c?.baseToken?.address;
       if (addr && !map.has(addr)) map.set(addr, withLiveQuote(c));
     });
     return Array.from(map.values());
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [allCoins, hubCoins, quotesVersion]);
-
-  const moonshots = useMemo(
-    () =>
-      mergedCoins
-        .filter((c) => (c.baseToken?.address || "").length >= 32 && Number(c.priceChange?.h24 || 0) >= 20 && isGenuine(c))
-        .sort((a, b) => Number(b.priceChange?.h24 || 0) - Number(a.priceChange?.h24 || 0))
-        .slice(0, 12),
-    [mergedCoins]
-  );
-
-  const filteredSolanaPairs = useMemo(() => {
-    const sol = mergedCoins.filter((c) => (c.baseToken?.address || "").length >= 32 && Number(c.priceUsd) > 0 && isGenuine(c));
-    if (poolFilter === "new") return sol.filter((c) => c.isFresh).slice(0, 12);
-    if (poolFilter === "liq") return [...sol].sort((a, b) => Number(b.liquidity?.usd || 0) - Number(a.liquidity?.usd || 0)).slice(0, 12);
-    return [...sol].sort((a, b) => Number(b.volume?.h24 || 0) - Number(a.volume?.h24 || 0)).slice(0, 12);
-  }, [mergedCoins, poolFilter]);
-
-  // candidates for the multi-chart: most-traded genuine coins with a DEX pool
-  const filteredSolanaPairsAll = useMemo(
-    () =>
-      mergedCoins
-        .filter((c) => (c.baseToken?.address || "").length >= 32 && Number(c.priceUsd) > 0 && isGenuine(c))
-        .sort((a, b) => Number(b.volume?.h24 || 0) - Number(a.volume?.h24 || 0)),
-    [mergedCoins]
-  );
-  const sparks = useHubSparks([...moonshots.slice(0, 8), ...filteredSolanaPairs.slice(0, 8)]);
-
-  const fmtUsd = (n) =>
-    n == null || !Number.isFinite(Number(n)) || !n ? "—" : n >= 1e6 ? "$" + (n / 1e6).toFixed(2) + "M" : n >= 1e3 ? "$" + (n / 1e3).toFixed(1) + "K" : "$" + Number(n).toFixed(0);
+  }, [allCoins, safeHub, quotesVersion]);
 
   return (
     <div className="space-y-3 text-xs">
       <HubTicker coins={mergedCoins} onChart={onChart} />
       <KingSpotlight allCoins={mergedCoins} onChart={onChart} />
 
-      {/* Market · Callouts · Chart Lab · AI Analyst */}
-      <div role="tablist" className="grid grid-cols-4 gap-1 sm:gap-1.5 p-1.5 bg-[#08130e] border border-emerald-900/60 rounded-2xl shadow-xl">
+      {/* Market · Chart Lab · AI Analyst */}
+      <div role="tablist" className="grid grid-cols-3 gap-1 sm:gap-1.5 p-1.5 bg-[#08130e] border border-emerald-900/60 rounded-2xl shadow-xl">
         {HUB_TABS.map((t) => {
           const on = hubTab === t.id;
           return (
@@ -241,133 +145,7 @@ export default function HomeHubPage({ allCoins = [], onChart, onGoToTable }) {
 
       {hubTab === "ai" && <HubAnalyst />}
 
-      {hubTab === "market" && (
-        <div className="flex flex-col space-y-3 min-w-0">
-          {/* Solana Small-Cap Moonshots */}
-          <div className="bg-[#08130e] border border-emerald-900/60 rounded-2xl p-3 space-y-2.5 shadow-xl">
-            <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 font-black text-sm text-emerald-400">
-                <Flame className="w-4 h-4 text-orange-400" /> Solana Small-Cap Moonshots
-              </span>
-              <div className="flex items-center gap-1.5">
-                {onGoToTable && (
-                  <button
-                    type="button"
-                    onClick={onGoToTable}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#040a07] border border-emerald-900/70 text-emerald-300 font-bold text-[11px] sm:text-xs hover:text-white"
-                  >
-                    Full Terminal <ArrowUpRight className="w-3 h-3" />
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={syncHubFeeds}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#040a07] border border-emerald-900/70 text-emerald-300 font-bold text-[11px] sm:text-xs hover:text-white"
-                >
-                  <RefreshCw className="w-3 h-3" /> Refresh
-                </button>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
-              {moonshots.slice(0, 8).map((c) => {
-                const pct = Number(c.priceChange?.h24 || 0);
-                return (
-                  <div
-                    key={c.baseToken.address}
-                    onClick={() => onChart && onChart(c)}
-                    className="bg-[#040a07] hover:border-emerald-400/60 border border-emerald-900/70 rounded-xl p-3 cursor-pointer transition space-y-1.5"
-                  >
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="font-black text-white truncate text-[13px] 2xl:text-sm">${c.baseToken.symbol}</span>
-                      <span className="text-[11px] sm:text-xs font-black px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400 shrink-0">
-                        +{pct.toFixed(0)}%
-                      </span>
-                    </div>
-                    <div className="text-[11px] sm:text-xs text-emerald-200/60 truncate">{c.baseToken.name}</div>
-                    <CardSpark pts={sparks[c.baseToken.address]} />
-                    <div className="flex items-center justify-between text-[11px] sm:text-xs pt-0.5">
-                      <span className="text-emerald-200/75">MCap {fmtUsd(c.marketCap)}</span>
-                      <span className="text-emerald-400 font-bold inline-flex items-center gap-0.5">
-                        <BarChart2 className="w-3 h-3" /> Chart
-                      </span>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Hot / New / Deep Liquidity Solana Pairs */}
-          <div className="bg-[#08130e] border border-emerald-900/60 rounded-2xl p-3 space-y-2.5 shadow-xl">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5">
-                {[
-                  { id: "hot", label: "Hot Solana Pairs" },
-                  { id: "new", label: "Newly Launched" },
-                  { id: "liq", label: "Deep Liquidity" },
-                ].map((tab) => (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => setPoolFilter(tab.id)}
-                    className={`px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-black transition ${
-                      poolFilter === tab.id
-                        ? "bg-emerald-500 text-black"
-                        : "bg-[#040a07] border border-emerald-900/70 text-emerald-200/70 hover:text-white"
-                    }`}
-                  >
-                    {tab.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
-              {filteredSolanaPairs.slice(0, 8).map((c) => {
-                const pct = c.priceChange?.h24 == null ? null : Number(c.priceChange.h24);
-                const up = (pct ?? 0) >= 0;
-                return (
-                  <div
-                    key={c.baseToken.address}
-                    onClick={() => onChart && onChart(c)}
-                    className="bg-[#040a07] hover:border-emerald-400/60 border border-emerald-900/70 rounded-xl p-3 cursor-pointer transition space-y-1.5"
-                  >
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="font-black text-white truncate text-[13px] 2xl:text-sm">${c.baseToken.symbol}</span>
-                      <span className={`text-[11px] sm:text-xs font-black ${up ? "text-emerald-400" : "text-red-400"}`}>
-                        {pct == null ? "—" : `${up ? "+" : ""}${pct.toFixed(0)}%`}
-                      </span>
-                    </div>
-                    <div className="font-mono text-[11px] sm:text-xs text-white/90">{formatExactPrice(c.priceUsd)}</div>
-                    <CardSpark pts={sparks[c.baseToken.address]} />
-                    <div className="flex items-center justify-between text-[11px] sm:text-xs text-emerald-200/65">
-                      <span>Liq {fmtUsd(c.liquidity?.usd)}</span>
-                      <span className="text-emerald-400 font-bold">Chart</span>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          <MarketBreadth coins={mergedCoins} onChart={onChart} />
-          <HubDerivatives />
-          <HubOrderFlow coins={mergedCoins} />
-          <HubScanners coins={mergedCoins} onChart={onChart} />
-          <HubLeaders coins={mergedCoins} onChart={onChart} />
-          <HubWhales coins={mergedCoins} onChart={onChart} />
-          <HubLaunchAge coins={mergedCoins} />
-          <HubMomentumMatrix coins={mergedCoins} onChart={onChart} />
-          <HubDexShare coins={mergedCoins} />
-          <HubMultiChart coins={filteredSolanaPairsAll} onChart={onChart} />
-          <SolanaDexEmbedChart />
-          <CryptoHeatmapAndCompare onChart={onChart} />
-          <HubCorrelation />
-          <MarketPulse />
-          <TradingViewScreener onChart={onChart} />
-        </div>
-      )}
+      {hubTab === "market" && <HubMarket coins={mergedCoins} watchlist={watchlist} onChart={onChart} onAnalyst={() => setHubTab("ai")} />}
     </div>
   );
 }

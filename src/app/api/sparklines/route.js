@@ -8,6 +8,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { last24h, combine, finish, gtTradeRows, fillHoles, DAY_SEC } from "../../sparkMath";
+import { sound, badPool } from "../../feedTruth";
 import { noteTop } from "../chartBot";
 import { chainSpark, noteWanted } from "../chainCoins";
 
@@ -348,14 +349,16 @@ async function recordPrices() {
 }
 
 // ---------- 2. backfill ----------
-const gtRows = (j) => {
-  const list = j?.data?.attributes?.ohlcv_list;
+const gtRows = (j, pool) => {
+  const list = sound(j?.data?.attributes?.ohlcv_list, pool, 300); // none when the feed jumps between two prices
   return Array.isArray(list) ? list.map((r) => ({ t: Number(r[0]), c: Number(r[4]) })) : [];
 };
 
 async function backfillFromPool(pool, addr) {
   // token= makes GeckoTerminal price the coin itself even when it is the pool's quote side
-  const m5 = gtRows(await getJson(`${GT}/pools/${encodeURIComponent(pool)}/ohlcv/minute?aggregate=5&limit=288&token=${encodeURIComponent(addr)}`, GT_HEADERS));
+  if (badPool(pool)) return [];
+  const m5 = gtRows(await getJson(`${GT}/pools/${encodeURIComponent(pool)}/ohlcv/minute?aggregate=5&limit=288&token=${encodeURIComponent(addr)}`, GT_HEADERS), pool);
+  if (badPool(pool)) return []; // its trades are priced the same way
   const day = last24h(m5);
   if (day.length >= 40) return day;
   const trades = gtTradeRows(await getJson(`${GT}/pools/${encodeURIComponent(pool)}/trades`, GT_HEADERS), addr);

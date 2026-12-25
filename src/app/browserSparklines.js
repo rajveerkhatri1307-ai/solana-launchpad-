@@ -8,6 +8,7 @@ import { waitWhileChartOpen } from "./gtPriority";
 // GeckoTerminal allowance (~30 calls/min); this uses one call per coin at ~25/min.
 import { combine, finish, last24h, gtTradeRows, sameAddr } from "./sparkMath";
 import { chartKey, rememberChart } from "./chartMemory";
+import { sound, badPool } from "./feedTruth";
 
 const GT_ROOT = "https://api.geckoterminal.com/api/v2/networks";
 
@@ -44,8 +45,8 @@ async function gt(url) {
   return gtQueue(url, GT_PRIORITY.NORMAL);
 }
 
-const rowsOf = (j) => {
-  const list = j?.data?.attributes?.ohlcv_list;
+const rowsOf = (j, pool) => {
+  const list = sound(j?.data?.attributes?.ohlcv_list, pool, 300); // none when the feed jumps between two prices
   return Array.isArray(list) ? list.map((r) => ({ t: Number(r[0]), c: Number(r[4]) })) : [];
 };
 
@@ -81,8 +82,9 @@ async function linePool(pool, addr, net = "solana", row = "", born = 0) {
   if (String(pool).startsWith("0x")) pool = String(pool).toLowerCase();
   const base = `${GT}/pools/${encodeURIComponent(pool)}/ohlcv/minute`;
   const j5 = await gt(`${base}?aggregate=5&limit=288&token=${encodeURIComponent(addr)}`);
+  const m5 = rowsOf(j5, pool);
+  if (badPool(pool)) return []; // its trades are priced the same way
   keepForChart(j5, addr, pool, row, born);
-  const m5 = rowsOf(j5);
   const day = last24h(m5);
   if (day.length >= 12) return finish(day); // enough real candles; the server's recorded prices fill the rest
   // Young coin: its last 300 real trades usually cover its whole life

@@ -40,6 +40,7 @@ export async function GET(request) {
     ...(r.stale ? { stale: true } : {}),
     ...(r.alt?.candles?.length ? { alt: r.alt } : {}),
     ...(r.pool ? { pool: r.pool } : {}),
+    ...(r.bad ? { bad: true } : {}), // GeckoTerminal's candles of this pool jump between two prices (feedTruth.js)
     ...(check ? { check: { at: check.at, ok: check.ok, diffPct: check.diffPct ?? null, ref: check.refSrc || "" } } : {}),
   });
 }

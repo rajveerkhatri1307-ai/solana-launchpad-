@@ -86,6 +86,8 @@ const OWN = [
   ["signals", "Automatic signals", { url: "/api/signal-log" }, (j) => (j && !j.error ? null : "no answer"), 4000],
   ["world", "Callouts from the whole world", { url: "/api/world-calls?n=5" }, (j) => (Array.isArray(j?.calls) ? null : "no answer"), 3000],
   ["deriv", "Pro Hub: futures data", { url: "/api/derivatives" }, (j) => (j && !j.error && Object.keys(j).length > 1 ? null : j?.error || "no answer"), 6000],
+  ["hub", "Pro Hub: market desk", { url: "/api/hub-data?k=world,themes,chains,stables,odds" }, (j) => (!(j?.world?.mcap > 0) ? "no market totals" : ["themes", "chains", "stables", "odds"].filter((k) => !j?.[k]?.rows?.length && !j?.[k]?.total).length > 1 ? "two or more of its sources are missing" : null), 7000],
+  ["brain", "Pro Hub: market brain", { url: "/api/market-brain?status=1" }, (j) => (!j?.running ? "the robot isn't running" : j.coins >= 60 && !j.outlooks ? "no outlooks" : null), 1500],
   ["analyst", "AI Analyst: research data", { url: "/api/analyst-research?sym=BTC" }, (j) => (j && !j.error ? null : j?.error || "no answer"), 12000],
   ["options", "Options prices", { url: "/api/derive-chain?sym=BTC" }, (j) => (j && !j.error && JSON.stringify(j).length > 500 ? null : j?.error || "no options"), 8000],
   ["tools", "Tools page", { url: "/api/tools-bot" }, (j) => (!j?.running ? "the tools robot isn't running" : j.down?.length > 4 ? `${j.down.length} tools aren't working: ${j.down.slice(0, 3).join(", ")}…` : null), 1500],

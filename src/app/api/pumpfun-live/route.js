@@ -1,5 +1,6 @@
 import { observePrices } from "../priceObs";
-import { withCheckedChanges } from "../priceBot";
+import { withCheckedChanges, soundPrices } from "../priceBot";
+import { oddQuote } from "../../feedTruth";
 import { keepList } from "../firstScreen";
 import { NextResponse } from "next/server";
 import { isGenuine } from "../../coinQuality";
@@ -135,6 +136,7 @@ async function freshList() {
           },
           info: { imageUrl: normalizeLogoUrl(meta?.image_url) || "" },
           priceUsd: price,
+          odd: oddQuote(pool) || undefined, // its dollar price is checked against Jupiter's (soundPrices)
           priceChange: {
             m5: num(attr.price_change_percentage?.m5),
             h1: num(attr.price_change_percentage?.h1),
@@ -235,7 +237,7 @@ async function freshList() {
   await Promise.allSettled(need.map(async (m) => (await poolsOf(m)).filter((p) => p?.baseToken?.address === m).forEach(upsertPair)));
 
   buildMap();
-  const list = withCheckedChanges((await applyCurveTruth(Array.from(map.values()))).filter(isGenuine)).sort(
+  const list = withCheckedChanges((await applyCurveTruth(await soundPrices(Array.from(map.values())))).filter(isGenuine)).sort(
     (a, b) => Number(b.priceChange?.h24 || 0) - Number(a.priceChange?.h24 || 0)
   );
 

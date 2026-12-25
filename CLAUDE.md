@@ -333,13 +333,30 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 
 ## Pro Hub
 
-- `HomeHubPage.js`: ticker and King banner, then three tabs (`HUB_TABS`: Market, Chart Lab, AI Analyst; saved as `pr_hub_tab`, link `?hub=`), only the open one
-  drawn (Callouts moved to the Community page). Market: moonshot/pair cards with real 24h sparklines (`/api/sparklines`), `MarketBreadth.js` (shares and
-  money totals only, never coin counts), `HubMultiChart.js` (four `MiniCandleChart`s of real pool candles, fixed ~8px candle spacing anchored right like the coin page's chart: the busiest
-  real trading coins, no stablecoins or wrapped BTC/ETH/SOL, one per ticker; all four load at once from `/api/chart-candles` and GeckoTerminal
-  in the browser in parallel, longer series wins, last candles kept in `pr_hubmc_v1:` 10 min, merged with fresh ones), `HubDerivatives.js` (`/api/derivatives`, server, cached 60 s: Binance USDⓈ-M funding/next funding/24h for every perp, open interest + 24h change and accounts-long share for the 16 busiest, highest/lowest funding, volume-weighted average funding, alternative.me Fear & Greed with 30 days), `HubCorrelation.js` (12 majors' Binance daily closes, 30/90 days: return correlation, move, annualised volatility, beta to BTC), `MarketPulse.js` (Binance candles for
-  SOL/BTC/ETH/BONK/WIF/JUP with a buy/sell gauge from `technicalRead` per interval; replaced TradingView's widgets), `HubScanners.js` (buy pressure, volume surge, turnover, fresh runners, sell-off radar; real txns/volume/liquidity only, coins missing a figure are left out) and `HubCallouts.js` (callout cards; each lists the real figures that triggered it and the
-  move since the price recorded when first called; user calls must resolve to a real priced coin).
+- `HomeHubPage.js`: ticker and King banner, then three tabs (`HUB_TABS`: Market, Chart Lab, AI Analyst; saved as `pr_hub_tab`, link `?hub=`), only the open one drawn.
+- Market tab = `hub/HubMarket.js`: nine pages (link `?desk=`, kept for the visit in `pr_hub_desk`), each its own `lazyPart`, only the open one drawn; a rail on wide screens,
+  sticky chips on phones. `Overview` (six totals, the day in plain sentences, each written only when its figure is there, big coins as tiles, movers), `ChartsDesk` =
+  `ChartWall` (1-9 live charts; every chart has a pencil → `CoinPicker` search of any coin, its own timeframe, move/enlarge/remove, one linked crosshair (`makeBus` in
+  `GridChart.js`), presets; saved without prices in `pr_hub_grid_v1`) + `Compare.js` (up to 6 coins from 0% at the same moment, or against one of them; a coin keeps its
+  colour `slot`; basket `useBasket`, `pr_hub_cmp_v1`; and which big coins move together), `Scanner` (12 filters over every scam-checked DEX coin, any chain; a coin lacking a
+  filter's figure is left out), `BigCoins` (the market brain's board), `MoneyFlow`, `FuturesDesk` (`/api/derivatives`), `ThemesDesk`, `IndiaDesk` (CoinDCX/WazirX rupee price
+  against the world price at the bank rate), `OddsDesk` (Polymarket's prices, no links). Shared pieces `hub/ui.js`, data `hub/useHub.js` (`useShared` = one poll per URL for all
+  viewers, `useHubFeed` = one live-price feed for the rows/charts on screen, `useLive`), candles `hub/candles.js` (the coin page's loader). No treemap (the owner had it removed).
+- Charts in panels: `vizKit.js` (`BarList` rows share fixed columns so bar lengths compare; `HeatGrid figures` writes the figure in the square when it fits).
+- Market desk robot (`api/hubData.js`, `/api/hub-data?k=world,themes,chains,apps,stables,odds`, state `globalThis.__prHub`, file `createcrypto-hub-v1.json`): totals (CoinGecko, else
+  CoinPaprika; the market's 24h move is weighted from the 200 biggest coins, CoinGecko's own doesn't fit Bitcoin's), CoinGecko categories, DefiLlama volumes/fees/stablecoins,
+  Polymarket price ladders and rate bets. One read per 20 s turn, slower when nobody looks.
+- Market brain robot (`api/marketBrain.js`, `/api/market-brain`, state `globalThis.__prBrain`, file `createcrypto-brain-v1.bin`): years of daily candles of the ~280 biggest coins
+  (Binance, else the coin's main exchange; coins tied to a dollar are left out), `?board=1` (trend checks, RSI, rarest highs/lows, volume, calm/wild, vs Bitcoin), `?id=` one coin's
+  outlook, `?corr=ids&days=`, `?closes=`, `?record=1` (its live record since training), `?status=1`.
+- Outlook engine (`outlookMath.js` shared sums, `api/outlookModel.json` the trained figures, `scripts/train-outlook.mjs <folder> [--offline]` rebuilds them): trained on every
+  Binance USDT pair ever listed, delisted ones too (648 coins, 826,000 daily candles), and tested on past dates 2020-2026: ranges that promise 8 in 10 held 79.5-81.7% of the time
+  from 1 day to 1 year; up or down is hardly better than a coin toss (50.9% at 1 day), so a chance of being higher is shown only up to 30 days, and never as a promise. The
+  strongest fifth of coins beat the middle one 55-57% of the time.
+- `feedTruth.js`: a pool quoted in an odd token (a tokenised share, another memecoin) is priced by GeckoTerminal at whatever rate it holds for that token, sometimes two in turn
+  (LEAR / OPENAI: $0.00006 and $0.0003 from candle to candle). `oddQuote` rows of the Solana lists take DexScreener's figures of the same pool, else Jupiter's price
+  (`soundPrices` in `priceBot.js`; browser lists skip them); candles that turn round by 2.5x ten times or more (`sound`) are never drawn (big charts, small charts, history
+  checks) and the pool is remembered for 6 h (`badPool`), so the coin's real trades are used.
 - `HubChartLab.js` (Chart Lab tab): search any coin (`/api/search`, plus the hub's own list), its real chart via
   `useChartHistory` + `useLiveCandleStream` in `AnalyzerChart` (drawings kept for the visit only, key `lab:<chain>:<addr>`: a refresh starts clean), and tools computed only
   from the candles shown: auto read (`technicalRead`), levels (swing S/R, Fibonacci, pivots), long-only backtests (EMA cross,

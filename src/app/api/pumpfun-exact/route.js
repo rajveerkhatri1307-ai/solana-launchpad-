@@ -1,5 +1,6 @@
 import { observePrices } from "../priceObs";
-import { withCheckedChanges } from "../priceBot";
+import { withCheckedChanges, soundPrices } from "../priceBot";
+import { oddQuote } from "../../feedTruth";
 import { keepList } from "../firstScreen";
 import { NextResponse } from "next/server";
 import { applyCurveTruth } from "../curveState";
@@ -150,6 +151,7 @@ async function freshList() {
           },
           info: { imageUrl: cleanLogo(meta?.image_url) || existing?.info?.imageUrl || "" },
           priceUsd: price,
+          odd: oddQuote(pool) || undefined, // its dollar price is checked against Jupiter's (soundPrices)
           priceChange: {
             m5: Number(attr.price_change_percentage?.m5 || 0),
             h1: Number(attr.price_change_percentage?.h1 || 0),
@@ -255,7 +257,7 @@ async function freshList() {
     );
   }
 
-  const list = withCheckedChanges((await applyCurveTruth(Array.from(map.values()))).filter(isGenuine)).sort(
+  const list = withCheckedChanges((await applyCurveTruth(await soundPrices(Array.from(map.values())))).filter(isGenuine)).sort(
     (a, b) => Number(b.priceChange?.h24 || 0) - Number(a.priceChange?.h24 || 0)
   );
 

@@ -4,6 +4,12 @@ import React, { useMemo } from "react";
 import TokenLogo from "./TokenLogo";
 import { formatExactPrice } from "./chartHelpers";
 import { isGenuine } from "./coinQuality";
+import { fmtPct } from "./pctFormat";
+import { isMemeLike } from "./hubPick";
+
+// dollar coins and wrapped copies say nothing on a tape of moves
+const MAJOR = /^(BTC|ETH|SOL|XRP|BNB|ZEC)$/i;
+const onTape = (c) => (c.baseToken?.address || "").length < 32 ? MAJOR.test(c.baseToken?.symbol) || (isMemeLike(c) && !(Math.abs(Number(c.priceUsd) - 1) < 0.02 && Math.abs(Number(c.priceChange?.h24)) < 0.3)) : isMemeLike(c) && isGenuine(c);
 
 // Scrolling tape of the most-traded live coins: real price and the source's 24h change.
 // Pauses on hover; a click opens the coin.
@@ -11,7 +17,7 @@ export default function HubTicker({ coins = [], onChart }) {
   const list = useMemo(
     () =>
       coins
-        .filter((c) => Number(c.priceUsd) > 0 && c.priceChange?.h24 != null && ((c.baseToken?.address || "").length < 32 || isGenuine(c)))
+        .filter((c) => Number(c.priceUsd) > 0 && c.priceChange?.h24 != null && onTape(c))
         .sort((a, b) => Number(b.volume?.h24 || 0) - Number(a.volume?.h24 || 0))
         .slice(0, 36),
     [coins]
@@ -25,7 +31,7 @@ export default function HubTicker({ coins = [], onChart }) {
         <span className="font-black text-white text-[9px] sm:text-[10px]">{c.baseToken.symbol}</span>
         <span className="font-mono text-[9px] sm:text-[10px] text-emerald-100/80">{formatExactPrice(c.priceUsd)}</span>
         <span className={`font-mono text-[9px] sm:text-[10px] font-black ${h >= 0 ? "text-emerald-400" : "text-red-400"}`}>
-          {h >= 0 ? "▲" : "▼"} {Math.abs(h) >= 100 ? Math.abs(h).toFixed(0) : Math.abs(h).toFixed(2)}%
+          {h >= 0 ? "▲" : "▼"} {fmtPct(Math.abs(h)).replace("+", "")}
         </span>
       </button>
     );

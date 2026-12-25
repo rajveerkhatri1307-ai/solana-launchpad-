@@ -4,6 +4,7 @@ import { gtRequest, GT_PRIORITY } from "./gtBrowser";
 import { isGenuine } from "./coinQuality";
 import { waitWhileChartOpen } from "./gtPriority";
 import { isOtherCurve } from "./curveDex";
+import { oddQuote } from "./feedTruth";
 
 // More real coins, found by each visitor's own browser. GeckoTerminal rate-limits Hostinger's
 // shared server address, so the server's lists miss many of the day's runners. A browser has
@@ -51,7 +52,8 @@ function toCoins(json) {
     const mint = baseId.replace("solana_", "");
     const dex = pool.relationships?.dex?.data?.id || "";
     const price = num(a.base_token_price_usd);
-    if (!mint || mint.length < 32 || !(price > 0)) continue;
+    // a pool quoted in an odd token: its dollar price needs a check only the server's lists make
+    if (!mint || mint.length < 32 || !(price > 0) || oddQuote(pool)) continue;
     const m = meta.get(baseId) || {};
     const sym = (a.name || "").split("/")[0]?.trim() || m.symbol || "TOKEN";
     const pc = a.price_change_percentage || {};

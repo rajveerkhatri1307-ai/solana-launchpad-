@@ -7,7 +7,7 @@ import { formatExactPrice } from "./chartHelpers";
 import { coinChain } from "./chains";
 import CoinTable from "./CoinTable";
 import { isGenuine } from "./coinQuality";
-import { useCoinSearch } from "./HubChartLab";
+import { useCoinSearch } from "./useCoinSearch";
 import { withLiveQuote, useLiveQuotesVersion, putQuotes, keptPrice, liveQuote } from "./liveQuotes";
 import { useEverySecondPrices, computeLiveGrowthRates } from "./useEverySecondPrices";
 import { usePriceVerifier } from "./priceVerifier";

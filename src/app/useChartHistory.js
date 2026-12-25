@@ -5,6 +5,7 @@ import { binanceJson } from "./binance";
 
 import { useEffect, useRef } from "react";
 import { normalizeRealCandles } from "./chartNormalization";
+import { sound, doubtful, badPool, noteBadPool } from "./feedTruth";
 import { cgRangeFor, cgRowsToCandles } from "./cgOhlc";
 import { buildCandlesFromRealTrades } from "./tradeCandles";
 import { chartKey, recallChart, rememberChart } from "./chartMemory";
@@ -383,11 +384,15 @@ export function useChartHistory({
             pool = pj?.data?.[0]?.attributes?.address || "";
             gtPoolRef.current = pool;
           }
-          if (!pool) return new Array();
+          if (!pool || badPool(pool)) return new Array();
           const [type, agg] = GT_TF[wantTf];
+          const sec = { "1m": 60, "5m": 300, "15m": 900, "1h": 3600, "4h": 14400, "1d": 86400 }[wantTf];
           const oj = await gtGet(`${gtBase}/pools/${encodeURIComponent(pool)}/ohlcv/${type}?aggregate=${agg}&limit=1000&token=${encodeURIComponent(requestedAddr)}`);
           const rows = oj?.data?.attributes?.ohlcv_list;
           if (!Array.isArray(rows)) return new Array();
+          // a feed that jumps between two prices isn't this coin's chart (feedTruth.js): the coin's real trades are used
+          if (doubtful(rows, pool, sec)) sound((await gtGet(`${gtBase}/pools/${encodeURIComponent(pool)}/ohlcv/minute?aggregate=15&limit=300&token=${encodeURIComponent(requestedAddr)}`))?.data?.attributes?.ohlcv_list, pool, 900);
+          if (!sound(rows, pool, sec).length) return new Array();
           return rows.map((r) => ({ time: Number(r[0]), open: Number(r[1]), high: Number(r[2]), low: Number(r[3]), close: Number(r[4]), volume: Number(r[5] || 0) }));
         };
         // The browser answer usually arrives in about a second; the server (often rate-limited
@@ -446,6 +451,7 @@ export function useChartHistory({
         const wait = (ms) => new Promise((r) => setTimeout(r, ms));
         const offerServer = (json, sTf) => {
           if (!json || cancelled || activeAddrRef.current !== requestedAddr) return;
+          if (json.bad) noteBadPool(json.pool);
           if (json.check && typeof setCheck === "function") setCheck(json.check);
           offer(json.candles, sTf);
           if (json.alt?.candles?.length && json.alt.tf) offer(json.alt.candles, json.alt.tf);
