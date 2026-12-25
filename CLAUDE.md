@@ -368,7 +368,11 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 
 ## Pro Hub
 
-- `HomeHubPage.js`: ticker and King banner, then three tabs (`HUB_TABS`: Market, Chart Lab, AI Analyst; saved as `pr_hub_tab`, link `?hub=`), only the open one drawn.
+- `HomeHubPage.js`: ticker and King banner, then four tabs (`HUB_TABS`: Market, Chart Lab, AI Analyst, Radar; saved as `pr_hub_tab`, link `?hub=`; a `pr:hubtab` event switches tab), only the open one drawn.
+- Radar tab = `hub/HubRadar.js` (`lazyPart`, link `?hub=radar&f=<card>`): 20 cards of what is happening right now in `hub/cards/Radar.js` (catalog page `radar`, pinnable to My desk; Market's "Find a feature" opens them in the Radar tab), in five groups:
+  Solana (pump.fun trades of the last 15 min from the trade store, only coins of the site's index that passed the scam check: biggest buys/sells, net in/out, busiest, buyer share; curves closest to finishing, read on-chain), Binance BTC/ETH/SOL (last 1,000 aggTrades: whale trades, taker share; depth 500: walls within 2% in 0.1% steps, book balance within 1%; 1h klines: today's Asia/Europe/America/late parts in UTC, hourly swing vs 30 days),
+  networks (`eth_gasPrice` on 7 publicnode EVM servers × Binance prices for 21k/65k/180k gas, Solana base fee + median priority fee, Bitcoin mempool.space; mempool and next blocks), Lighter (`orderBookDetails`: open interest = `open_interest` × last price, 24h movers with $100K+ volume, Long/Short via `openFutures`), tools (CoinGecko most searched from `/api/world-calls?src=cg`, a market clock computed in the browser, a crypto↔₹ converter from `/api/cex-live` and `useUsdInr`).
+  Server: `api/radarData.js` + `/api/radar?k=sol,curves,tape,walls,day,fees,lighter,btcq` (each kind cached 8 s-2 min, an older answer served while a fresh one is read, read only while someone looks; site doctor line `radar`).
 - Market tab = `hub/HubMarket.js`: nineteen pages in groups (link `?desk=`, `&f=<card>` opens one card; kept for the visit in `pr_hub_desk`), each its own `lazyPart`, only the open one drawn; a
   grouped rail on wide screens, sticky chips on phones; "Find a feature" (`/` or Ctrl+K) searches every page and card (`findCards`).
   The 146 cards of Market health, Rare today, Strength, Levels, Bitcoin cycle, Seasons, Options, World markets, Solana and the second halves of Futures, Money flow and

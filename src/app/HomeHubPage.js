@@ -3,7 +3,7 @@ import { withLiveQuote, useLiveQuotesVersion } from "./liveQuotes";
 import { gtJson as gtQueue, GT_PRIORITY } from "./gtBrowser";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { BarChart2, FlaskConical, Brain } from "lucide-react";
+import { BarChart2, FlaskConical, Brain, Radar } from "lucide-react";
 import KingSpotlight from "./KingSpotlight";
 import HubTicker from "./HubTicker";
 import HubMarket from "./hub/HubMarket";
@@ -15,12 +15,14 @@ import { useSafeCoins } from "./coinSafety";
 const Opening = () => <div className="min-h-[360px] flex items-center justify-center text-[12px] font-bold text-emerald-200/45">Opening…</div>;
 const HubChartLab = lazyPart(() => import("./HubChartLab"), Opening);
 const HubAnalyst = lazyPart(() => import("./HubAnalyst"), Opening);
+const HubRadar = lazyPart(() => import("./hub/HubRadar"), Opening);
 
-// The Pro Hub's three parts; only the open one is drawn (keeps the page light)
+// The Pro Hub's four parts; only the open one is drawn (keeps the page light)
 const HUB_TABS = [
   { id: "market", label: "Market", icon: BarChart2, note: "Overview, chart wall, scanner, flows" },
   { id: "lab", label: "Chart Lab", icon: FlaskConical, note: "Tell the chart what to do" },
   { id: "ai", label: "AI Analyst", icon: Brain, note: "Price outlook, buy/sell plan, SIP tester" },
+  { id: "radar", label: "Radar", icon: Radar, note: "Big trades, money flow, fees, right now" },
 ];
 const HUB_TAB_KEY = "pr_hub_tab";
 
@@ -37,8 +39,10 @@ export default function HomeHubPage({ allCoins = [], onChart, watchlist, alerts,
   // "View on Chart Lab" on a coin's page
   useEffect(() => {
     const toLab = () => setHubTabState("lab");
+    const toTab = (e) => HUB_TABS.some((t) => t.id === e.detail) && setHubTabState(e.detail);
     window.addEventListener("pr:lab", toLab);
-    return () => window.removeEventListener("pr:lab", toLab);
+    window.addEventListener("pr:hubtab", toTab);
+    return () => (window.removeEventListener("pr:lab", toLab), window.removeEventListener("pr:hubtab", toTab));
   }, []);
   const setHubTab = (id) => {
     setHubTabState(id);
@@ -125,8 +129,8 @@ export default function HomeHubPage({ allCoins = [], onChart, watchlist, alerts,
       <HubTicker coins={mergedCoins} onChart={onChart} />
       <KingSpotlight allCoins={mergedCoins} onChart={onChart} />
 
-      {/* Market · Chart Lab · AI Analyst */}
-      <div role="tablist" className="grid grid-cols-3 gap-1 sm:gap-1.5 p-1.5 bg-[#08130e] border border-emerald-900/60 rounded-2xl shadow-xl">
+      {/* Market · Chart Lab · AI Analyst · Radar */}
+      <div role="tablist" className="grid grid-cols-4 gap-1 sm:gap-1.5 p-1.5 bg-[#08130e] border border-emerald-900/60 rounded-2xl shadow-xl">
         {HUB_TABS.map((t) => {
           const on = hubTab === t.id;
           return (
@@ -151,6 +155,8 @@ export default function HomeHubPage({ allCoins = [], onChart, watchlist, alerts,
       {hubTab === "lab" && <HubChartLab coins={mergedCoins} onChart={onChart} onAddAlert={onAddAlert} />}
 
       {hubTab === "ai" && <HubAnalyst onChart={onChart} alerts={alerts} onAddAlert={onAddAlert} onDeleteAlert={onDeleteAlert} />}
+
+      {hubTab === "radar" && <HubRadar onChart={onChart} />}
 
       {hubTab === "market" && <HubMarket coins={mergedCoins} watchlist={watchlist} onChart={onChart} onAnalyst={() => setHubTab("ai")} />}
     </div>

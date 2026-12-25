@@ -55,6 +55,12 @@ function Find({ go, onDone }) {
   const l = findCards(q, PAGES);
   const open = (x) => {
     if (!x) return;
+    // a Radar card lives in its own Pro Hub tab
+    if (x.page === "radar") {
+      window.__prRadarCard = x.id;
+      window.dispatchEvent(new CustomEvent("pr:hubtab", { detail: "radar" }));
+      return onDone();
+    }
     if (!x.isPage) window.__prHubCard = x.id;
     go(x.page);
     if (!x.isPage) setTimeout(() => window.dispatchEvent(new CustomEvent("pr:hubcard", { detail: x.id })), 60);

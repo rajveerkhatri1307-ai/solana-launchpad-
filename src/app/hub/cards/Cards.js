@@ -79,7 +79,7 @@ export function CardFrame({ id, C, ctx, now, order }) {
   const [sent, setSent] = useState(false);
   const pinned = list.includes(id);
   const share = async () => {
-    const url = `${window.location.origin}/?hub=market&desk=${card.page}&f=${id}`;
+    const url = card.page === "radar" ? `${window.location.origin}/?hub=radar&f=${id}` : `${window.location.origin}/?hub=market&desk=${card.page}&f=${id}`;
     try {
       if (navigator.share && window.innerWidth < 768) await navigator.share({ title: `${card.name} · CreateCrypto`, url });
       else {

@@ -159,6 +159,27 @@ const L = [
   ["dollarinr", "india", "The dollar in rupees", "The dollar's price in rupees since 2010.", "usd inr exchange rate"],
   ["rupeeeffect", "india", "The rupee's part", "How much of Bitcoin's gain in rupees came from the rupee itself.", "currency effect"],
   ["inrtraded", "india", "Most traded on Indian exchanges", "What CoinDCX and WazirX trade most.", "coindcx wazirx volume"],
+  // Radar (its own Pro Hub tab): what is happening right now
+  ["rbuys", "radar", "Biggest buys right now", "The biggest single buys of Solana coins in the last 15 minutes.", "whale buys trades live pumpfun"],
+  ["rsells", "radar", "Biggest sells right now", "The biggest single sells of Solana coins in the last 15 minutes.", "whale sells dumps trades live"],
+  ["rbusy", "radar", "Busiest coins", "Solana coins with the most trades in the last 15 minutes.", "most traded hot active"],
+  ["rin", "radar", "Money flowing in", "Coins where buyers put in more than sellers took out, 15 minutes.", "net inflow buying"],
+  ["rout", "radar", "Money flowing out", "Coins where sellers took out more than buyers put in, 15 minutes.", "net outflow selling dump"],
+  ["rpress", "radar", "Buyers in charge", "Coins where most of the money bought, 15 minutes.", "buy pressure buy sell ratio"],
+  ["rcurve", "radar", "Closest to finishing their curve", "pump.fun coins nearest to moving to PumpSwap, read on-chain.", "bonding curve graduation king progress"],
+  ["rwhale", "radar", "Whale trades on Binance", "The biggest single trades of BTC, ETH and SOL just now.", "big trades prints tape whales", "wide"],
+  ["rtaker", "radar", "Who is buying", "Buyers against sellers in Binance's latest trades.", "taker buy sell volume aggressive"],
+  ["rwalls", "radar", "Big orders waiting", "The biggest resting buy and sell orders near the price.", "order book walls depth liquidity"],
+  ["rbook", "radar", "Book balance", "Money waiting to buy against money waiting to sell, within 1%.", "order book imbalance depth bid ask"],
+  ["rsessions", "radar", "Today around the world", "How BTC, ETH and SOL moved in Asia, Europe and America today.", "sessions asia europe us hours"],
+  ["rwild", "radar", "How wild today is", "This day's hourly swings against the last 30 days.", "volatility range calm wild"],
+  ["rfees", "radar", "What sending costs now", "Fees on Ethereum, Base, Arbitrum, Solana, Bitcoin and more, in rupees.", "gas fee network cost transaction"],
+  ["rbtcq", "radar", "Bitcoin's waiting room", "Payments waiting for a block and the fee to be next.", "mempool bitcoin fees sat vbyte"],
+  ["roi", "radar", "Biggest futures bets", "Lighter's markets with the most money in open positions.", "open interest futures perps lighter"],
+  ["rfmove", "radar", "Futures movers today", "Lighter's futures that moved most in 24 hours.", "futures gainers losers perps gold oil shares"],
+  ["rsearch", "radar", "Most searched coins", "Coins that just entered CoinGecko's most searched list.", "trending searched coingecko popular"],
+  ["rclock", "radar", "Market clock", "Countdowns to candle closes, funding, options expiry and stock market hours.", "countdown close funding time nse us market hours"],
+  ["rconv", "radar", "Crypto to rupee converter", "Any amount of 10 big coins in rupees and dollars, live.", "converter calculator inr rupee usd"],
 ];
 export const CARDS = L.map(([id, page, name, note, words = "", size = ""]) => ({ id, page, name, note, words, wide: size === "wide", h: 260 }));
 const BY = new Map(CARDS.map((c) => [c.id, c]));

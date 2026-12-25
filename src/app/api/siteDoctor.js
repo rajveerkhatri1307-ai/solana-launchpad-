@@ -91,6 +91,7 @@ const OWN = [
   ["newsposts", "News & forums", { url: "/api/social?status=1" }, (j) => (!j?.news?.running ? "the robot isn't running" : j.news.shown > 0 || j.news.turns < 60 ? null : "no news"), 1500],
   ["deriv", "Pro Hub: futures data", { url: "/api/derivatives" }, (j) => (j && !j.error && Object.keys(j).length > 1 ? null : j?.error || "no answer"), 6000],
   ["hub", "Pro Hub: market desk", { url: "/api/hub-data?k=world,themes,chains,stables,odds" }, (j) => (!(j?.world?.mcap > 0) ? "no market totals" : ["themes", "chains", "stables", "odds"].filter((k) => !j?.[k]?.rows?.length && !j?.[k]?.total).length > 1 ? "two or more of its sources are missing" : null), 7000],
+  ["radar", "Pro Hub: Radar (big coins on Binance, network fees)", { url: "/api/radar?k=day,fees" }, (j) => (!j?.day?.d?.coins?.length ? j?.day?.error || "no Binance candles" : !j?.fees?.d?.rows?.length ? j?.fees?.error || "no network fees" : null), 9000],
   ["stats", "Pro Hub: market statistics", { url: "/api/hub-stats?k=health,btc" }, (j) => (!(j?.health?.coins > 50) ? j?.health?.error || "no market health" : !(j?.btc?.c?.length > 5000) ? "no Bitcoin history" : null), 6000],
   ["brain", "Pro Hub: market brain", { url: "/api/market-brain?status=1" }, (j) => (!j?.running ? "the robot isn't running" : j.coins >= 60 && !j.outlooks ? "no outlooks" : null), 1500],
   ["outlook", "AI Analyst: price outlook", { url: "/api/market-brain?id=bitcoin" }, (j) => (j?.horizons?.length >= 6 && j.close > 0 ? null : j?.error || "no ranges for Bitcoin"), 3000],

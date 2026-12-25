@@ -17,8 +17,9 @@ import { SET as I } from "./World";
 import { SET as J } from "./ChainMoney";
 import { SET as K } from "./Solana";
 import { SET as M } from "./IndiaMore";
+import { SET as N } from "./Radar";
 
-const ALL = { ...A, ...B, ...C, ...D, ...E, ...F, ...G, ...H, ...I, ...J, ...K, ...M };
+const ALL = { ...A, ...B, ...C, ...D, ...E, ...F, ...G, ...H, ...I, ...J, ...K, ...M, ...N };
 const START = ["score", "halving", "expected", "fundall", "rotation", "btcinr"];
 
 export default function MyDesk(ctx) {
