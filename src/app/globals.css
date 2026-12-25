@@ -133,6 +133,10 @@ body {
 @keyframes ambRunYr { from { transform: translate3d(0,102vh,0) } to { transform: translate3d(0,-36vh,0) } }
 @keyframes ambEmber { 0% { transform: translate3d(0,0,0) scale(.6); opacity: 0 } 10% { opacity: 1 } 75% { opacity: .85 } 100% { transform: translate3d(var(--amb-drift, 24px),-92vh,0) scale(1.1); opacity: 0 } }
 @keyframes ambSpin { to { transform: rotate(360deg) } }
+/* Copilot mark: a turning light ring (transform only) */
+.cp-ring { background: conic-gradient(from 0deg, rgba(110,231,183,0), rgba(110,231,183,0.95), rgba(253,230,138,0.9), rgba(110,231,183,0) 60%); -webkit-mask: radial-gradient(circle, transparent 62%, #000 64%); mask: radial-gradient(circle, transparent 62%, #000 64%); animation: ambSpin 3.2s linear infinite; will-change: transform; }
+@media (prefers-reduced-motion: reduce) { .cp-ring { animation: none; } }
+html[data-ease] .cp-ring { animation: none; }
 @keyframes ambFlare { 0%,100% { transform: scale(.88); opacity: .35 } 18% { transform: scale(1.08); opacity: 1 } 40% { transform: scale(.95); opacity: .55 } }
 @keyframes ambFlick { 0% { transform: scale(1,.86) skewX(-3deg); opacity: .62 } 35% { transform: scale(.93,1.08) skewX(2deg); opacity: .95 } 70% { transform: scale(1.04,.95) skewX(-1deg); opacity: .75 } 100% { transform: scale(.96,1.16) skewX(3deg); opacity: 1 } }
 @keyframes ambComet { 0% { transform: translate3d(-40vw,0,0) rotate(-8deg); opacity: 0 } 4% { opacity: 1 } 16% { transform: translate3d(115vw,-60px,0) rotate(-8deg); opacity: 0 } 100% { transform: translate3d(115vw,-60px,0) rotate(-8deg); opacity: 0 } }

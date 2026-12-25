@@ -2,14 +2,52 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
-import { Bot, X, Send, Copy, Check, RotateCcw, Square, Sparkles, ArrowRight, Loader2, Maximize2, Minimize2, Mic, MicOff, Volume2, VolumeX, LineChart, Globe, ShieldCheck, ImagePlus } from "lucide-react";
+import { Search, Newspaper, GraduationCap, Rocket, Languages, Command, X, Send, Copy, Check, RotateCcw, Square, ArrowRight, Loader2, Maximize2, Minimize2, Mic, MicOff, Volume2, VolumeX, LineChart, Globe, ShieldCheck, ImagePlus } from "lucide-react";
 import { QUICK_PROMPTS, getCopilotReply } from "./aiKnowledge";
+import CopilotMark from "./CopilotMark";
 
 const STORE_KEY = "pumproyal_copilot_chat_v2";
 const GREETING = {
   role: "assistant",
-  text: "Hey, I'm **CreateCrypto AI**, your copilot. I can walk you through launching a coin, setting up a Meteora pool, picking the right tools, or check any token live. What are you working on?",
+  text: "Hey, I'm **CreateCrypto AI**, your copilot. I can check any coin live, read its chart, explain the news, help you trade spot or futures, or walk you through launching your own coin. What are you working on?",
 };
+
+const LANG_KEY = "pr_cp_lang_v1";
+const LANGS = [
+  ["auto", "Auto"],
+  ["en", "English"],
+  ["hi", "हिंदी"],
+  ["hg", "Hinglish"],
+];
+
+// Slash commands: short ways to ask; each becomes a plain question before it is sent
+const COMMANDS = [
+  ["/price", "coin", "Live price, market cap and 24h move of a coin", (a) => `What is the live price, market cap and 24h change of ${a || "SOL"}?`],
+  ["/safe", "address or coin", "Scam check: authorities, holders, can it be sold", (a) => `Is ${a || "this coin"} safe? Check it live: mint and freeze authority, top holders, liquidity and whether it can be sold.`],
+  ["/chart", "coin", "A plain-words read of a coin's real chart", (a) => `Analyze ${a || "SOL"}'s chart: trend, support and resistance, volume, and what to watch.`],
+  ["/compare", "coin vs coin", "Two coins side by side", (a) => `Compare ${a || "SOL vs ETH"}: price, market cap, 24h move, liquidity and risk.`],
+  ["/convert", "100 usd inr", "Currency and crypto conversion at live rates", (a) => `Convert ${a || "100 USD to INR"} at today's live rate.`],
+  ["/news", "topic", "Latest crypto news, in short", (a) => `What is the latest crypto news${a ? ` about ${a}` : ""}? Give me the 5 biggest stories in short.`],
+  ["/callouts", "", "Coins being called around the world right now", () => "Which coins are being called around the world right now, and how are they doing since the call?"],
+  ["/wallet", "", "What is in my connected wallet", () => "What's in my wallet? Show my holdings and their value."],
+  ["/futures", "market", "How to trade futures here (0% fee on Lighter)", (a) => `How do I trade ${a || "BTC"} futures on CreateCrypto? Explain margin, leverage, liquidation and fees simply.`],
+  ["/launch", "", "Launch your own coin, step by step", () => "How do I launch my own coin on CreateCrypto? Walk me through each step and the real cost."],
+  ["/learn", "topic", "Explain any crypto idea simply", (a) => `Explain ${a || "what a bonding curve is"} in simple words with one example.`],
+];
+function expandCommand(text) {
+  const m = /^\/([a-z]+)\b\s*([\s\S]*)$/i.exec(text.trim());
+  if (!m) return text;
+  const c = COMMANDS.find((x) => x[0] === "/" + m[1].toLowerCase());
+  return c ? c[3](m[2].trim()) : text;
+}
+
+// Starter cards for an empty chat: what people come for
+const MODES = [
+  [Search, "Check a coin", "Price, safety and chart of any coin", ["/price ", "/safe ", "/chart "]],
+  [Newspaper, "Market today", "News, movers and callouts", ["What moved the crypto market today?", "/news", "/callouts"]],
+  [GraduationCap, "Learn", "Crypto explained simply", ["/learn what a liquidity pool is", "/learn how futures leverage works", "/learn how to spot a rug pull"]],
+  [Rocket, "Launch & trade", "Your own coin, spot and futures", ["/launch", "/futures BTC", "How does buying a coin here work, and what does it cost?"]],
+];
 
 // ---------- tiny, safe markdown renderer (bold, italics, code, links, lists) ----------
 function inline(text, keyBase) {
@@ -281,6 +319,42 @@ export default function LaunchCopilot({ onOpenCreate, onNavigate, onOpenChart, s
   const [listening, setListening] = useState(false);
   const [speakingIdx, setSpeakingIdx] = useState(-1);
   const [canVoice, setCanVoice] = useState(false);
+  const [lang, setLang] = useState("auto");
+  const [mode, setMode] = useState(-1);
+  const [cmdAt, setCmdAt] = useState(0);
+  useEffect(() => {
+    try {
+      const v = localStorage.getItem(LANG_KEY);
+      if (LANGS.some((l) => l[0] === v)) setLang(v);
+    } catch {}
+  }, []);
+  const pickLang = (v) => {
+    setLang(v);
+    try {
+      localStorage.setItem(LANG_KEY, v);
+    } catch {}
+  };
+  // Ctrl/⌘ + J opens or closes the chat; other parts of the site can open it with a question ("pr:copilot", { detail: { q } })
+  useEffect(() => {
+    const onKey = (e) => {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "j") {
+        e.preventDefault();
+        setOpen((o) => !o);
+      }
+    };
+    const onAsk = (e) => {
+      setOpen(true);
+      const q = String(e?.detail?.q || "").slice(0, 400);
+      if (q) setTimeout(() => sendRef.current?.(q), 60);
+    };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("pr:copilot", onAsk);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("pr:copilot", onAsk);
+    };
+  }, []);
+  const sendRef = useRef(null);
   const recRef = useRef(null);
   useEffect(() => {
     setCanVoice(typeof window !== "undefined" && Boolean(window.SpeechRecognition || window.webkitSpeechRecognition));
@@ -300,7 +374,7 @@ export default function LaunchCopilot({ onOpenCreate, onNavigate, onOpenChart, s
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) return;
     const rec = new SR();
-    rec.lang = navigator.language || "en-IN";
+    rec.lang = lang === "hi" ? "hi-IN" : navigator.language || "en-IN";
     rec.interimResults = true;
     rec.maxAlternatives = 1;
     let finalText = "";
@@ -420,7 +494,7 @@ export default function LaunchCopilot({ onOpenCreate, onNavigate, onOpenChart, s
     const focus = fc
       ? `${fc.baseToken.symbol} (${fc.baseToken.name || ""}) chain ${fc.chainId || "solana"}, price $${Number(fc.priceUsd || 0).toPrecision(5)}, mcap ${fmtUsd(fc.marketCap || fc.fdv)}, 24h ${fc.priceChange?.h24 ?? "n/a"}%, CA ${fc.baseToken.address || ""}`
       : "";
-    return { section, wallet: wallet.publicKey?.toBase58() || "", coins, myCoins, focus };
+    return { section, wallet: wallet.publicKey?.toBase58() || "", coins, myCoins, focus, lang };
   };
 
   const doAction = (a) => {
@@ -440,7 +514,7 @@ export default function LaunchCopilot({ onOpenCreate, onNavigate, onOpenChart, s
 
   const send = async (text) => {
     const image = pic;
-    const q = String(text ?? input).trim() || (image ? "What's in this picture? Explain what matters." : "");
+    const q = expandCommand(String(text ?? input).trim()) || (image ? "What's in this picture? Explain what matters." : "");
     if (!q || busy) return;
     setInput("");
     setPic(null);
@@ -537,8 +611,10 @@ export default function LaunchCopilot({ onOpenCreate, onNavigate, onOpenChart, s
     }
   };
 
+  sendRef.current = send;
   const reset = () => {
     abortRef.current?.abort();
+    setMode(-1);
     setMessages([GREETING]);
     try {
       localStorage.removeItem(STORE_KEY);
@@ -554,9 +630,10 @@ export default function LaunchCopilot({ onOpenCreate, onNavigate, onOpenChart, s
       <button
         type="button"
         onClick={() => setOpen(true)}
+        title="Ask CreateCrypto AI (Ctrl + J)"
         className="copilot-fab fixed bottom-16 md:bottom-4 right-4 z-40 inline-flex items-center gap-2 bg-emerald-500 hover:bg-emerald-400 text-black font-black text-xs px-4 py-2.5 rounded-full shadow-xl shadow-emerald-500/30 transition hover:scale-105"
       >
-        <Bot className="w-4 h-4" />
+        <CopilotMark size={20} ring />
         <span className="copilot-label">Ask CreateCrypto AI</span>
         <span className="copilot-label w-2 h-2 rounded-full bg-black/70 animate-pulse" />
       </button>
@@ -573,9 +650,7 @@ export default function LaunchCopilot({ onOpenCreate, onNavigate, onOpenChart, s
       <div className="bg-[#040a07] border-b border-emerald-900/70 px-3.5 py-2.5 flex items-center justify-between shrink-0">
         <div className="flex items-center gap-2.5">
           <div className="relative">
-            <div className="w-8 h-8 rounded-full bg-gradient-to-br from-emerald-400 to-emerald-700 flex items-center justify-center">
-              <Sparkles className="w-4 h-4 text-black" />
-            </div>
+            <CopilotMark size={32} />
             <span className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-[#040a07] ${live ? "bg-emerald-400" : "bg-yellow-400"}`} />
           </div>
           <div>
@@ -584,6 +659,21 @@ export default function LaunchCopilot({ onOpenCreate, onNavigate, onOpenChart, s
           </div>
         </div>
         <div className="flex items-center gap-0.5">
+          <label className="relative inline-flex items-center mr-0.5" title="Reply language">
+            <Languages className="pointer-events-none absolute left-1.5 w-3 h-3 text-emerald-300/70" />
+            <select
+              value={lang}
+              onChange={(e) => pickLang(e.target.value)}
+              aria-label="Reply language"
+              className="appearance-none bg-transparent hover:bg-emerald-950/60 border border-emerald-900/70 rounded-lg pl-5 pr-1.5 py-1 text-[10.5px] font-bold text-emerald-200 outline-none cursor-pointer"
+            >
+              {LANGS.map(([v, l]) => (
+                <option key={v} value={v} className="bg-[#040a07]">
+                  {l}
+                </option>
+              ))}
+            </select>
+          </label>
           <button type="button" onClick={reset} title="New chat" className="p-1.5 text-emerald-300/70 hover:text-white rounded-lg hover:bg-emerald-950/60">
             <RotateCcw className="w-3.5 h-3.5" />
           </button>
@@ -608,9 +698,7 @@ export default function LaunchCopilot({ onOpenCreate, onNavigate, onOpenChart, s
             </div>
           ) : (
             <div key={i} className="flex gap-2">
-              <div className="w-6 h-6 shrink-0 rounded-full bg-emerald-500/15 border border-emerald-500/40 flex items-center justify-center mt-0.5">
-                <Bot className="w-3.5 h-3.5 text-emerald-400" />
-              </div>
+              <CopilotMark size={24} className="mt-0.5" />
               <div className="min-w-0 max-w-[88%] space-y-1.5">
                 <div className="bg-[#040a07] border border-emerald-900/70 text-emerald-50/90 rounded-2xl rounded-tl-md px-3 py-2 text-[12px] leading-relaxed break-words">
                   {m.text ? <Markdown text={dropLinks(splitFollowups(m.text, m.streaming).body.replace(/【[^】]*】/g, ""), m.noLinks)} /> : null}
@@ -715,6 +803,42 @@ export default function LaunchCopilot({ onOpenCreate, onNavigate, onOpenChart, s
             </div>
           )
         )}
+        {messages.length <= 1 && !busy && (
+          <div className="pl-8 space-y-2">
+            <div className="grid grid-cols-2 gap-1.5">
+              {MODES.map(([Icon, t, sub], k) => (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => setMode(mode === k ? -1 : k)}
+                  className={`text-left rounded-xl border px-2.5 py-2 transition ${mode === k ? "border-emerald-400 bg-emerald-500/15" : "border-emerald-900/70 bg-[#040a07] hover:border-emerald-600/70"}`}
+                >
+                  <span className="flex items-center gap-1.5 font-black text-white text-[12px]">
+                    <Icon className="w-3.5 h-3.5 text-emerald-300" /> {t}
+                  </span>
+                  <span className="block mt-0.5 text-[10.5px] leading-snug text-emerald-200/55">{sub}</span>
+                </button>
+              ))}
+            </div>
+            {mode >= 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {MODES[mode][3].map((q) => (
+                  <button
+                    key={q}
+                    type="button"
+                    onClick={() => (q.endsWith(" ") ? (setInput(q), inputRef.current?.focus()) : send(q))}
+                    className="text-[11px] font-bold px-2.5 py-1.5 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/25 border border-emerald-600/50 text-emerald-200 transition text-left"
+                  >
+                    {q.startsWith("/") ? COMMANDS.find((c) => q.startsWith(c[0]))?.[2] || q : q}
+                  </button>
+                ))}
+              </div>
+            )}
+            <p className="flex items-center gap-1 text-[10px] text-emerald-200/40">
+              <Command className="w-3 h-3" /> Type <b className="text-emerald-200/70">/</b> for quick commands · Ctrl + J opens this chat anywhere
+            </p>
+          </div>
+        )}
         {suggestions.length > 0 && (
           <div className="flex flex-wrap gap-1.5 pl-8">
             {suggestions.map((s) => (
@@ -755,6 +879,29 @@ export default function LaunchCopilot({ onOpenCreate, onNavigate, onOpenChart, s
           }
         }}
       >
+        {/^\/[a-z]*$/i.test(input) && (
+          <div role="listbox" aria-label="Quick commands" className="w-full max-h-52 overflow-y-auto rounded-xl border border-emerald-800/70 bg-[#07120d] p-1 mb-1">
+            {COMMANDS.filter((c) => c[0].startsWith(input.toLowerCase())).map((c, k) => (
+              <button
+                key={c[0]}
+                type="button"
+                role="option"
+                aria-selected={k === cmdAt}
+                onMouseEnter={() => setCmdAt(k)}
+                onClick={() => {
+                  setInput(c[1] ? c[0] + " " : c[0]);
+                  if (!c[1]) setTimeout(() => send(c[0]), 0);
+                  else inputRef.current?.focus();
+                }}
+                className={`w-full flex items-baseline gap-2 text-left rounded-lg px-2 py-1.5 ${k === cmdAt ? "bg-emerald-500/15" : "hover:bg-emerald-500/10"}`}
+              >
+                <b className="text-emerald-300 text-[12px] font-mono">{c[0]}</b>
+                {c[1] && <span className="text-[10.5px] text-emerald-200/40 font-mono">{c[1]}</span>}
+                <span className="ml-auto text-[10.5px] text-emerald-100/60 truncate">{c[2]}</span>
+              </button>
+            ))}
+          </div>
+        )}
         {(pic || picErr) && (
           <div className="w-full flex items-center gap-2 pb-1">
             {pic && (
@@ -782,14 +929,31 @@ export default function LaunchCopilot({ onOpenCreate, onNavigate, onOpenChart, s
           ref={inputRef}
           value={input}
           rows={1}
-          onChange={(e) => setInput(e.target.value)}
+          onChange={(e) => {
+            setInput(e.target.value);
+            setCmdAt(0);
+          }}
           onKeyDown={(e) => {
+            const menu = /^\/[a-z]*$/i.test(input) ? COMMANDS.filter((c) => c[0].startsWith(input.toLowerCase())) : [];
+            if (menu.length && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+              e.preventDefault();
+              setCmdAt((k) => (k + (e.key === "ArrowDown" ? 1 : menu.length - 1)) % menu.length);
+              return;
+            }
+            if (menu.length && (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey))) {
+              const c = menu[Math.min(cmdAt, menu.length - 1)];
+              if (c && (e.key === "Tab" || c[1] || input.toLowerCase() !== c[0])) {
+                e.preventDefault();
+                setInput(c[1] ? c[0] + " " : c[0]);
+                return;
+              }
+            }
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
               send();
             }
           }}
-          placeholder={listening ? "Listening..." : pic ? "Ask about the picture..." : "Ask anything, search the web, or add a picture..."}
+          placeholder={listening ? "Listening..." : pic ? "Ask about the picture..." : "Ask anything, or type / for commands"}
           className="flex-1 min-w-0 resize-none max-h-28 bg-[#08130e] border border-emerald-900/70 focus:border-emerald-400 rounded-xl px-3 py-2 text-[12px] text-white outline-none"
         />
         {canVoice && !busy && (

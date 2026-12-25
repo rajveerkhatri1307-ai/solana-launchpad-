@@ -49,7 +49,7 @@ const PER_IP_PER_HOUR = 40;
 const SYSTEM_PROMPT = `You are CreateCrypto AI, the copilot built into CreateCrypto (formerly called pump.royal; if anyone asks, it's the same site with a new name), an all-in-one Solana launchpad and trading terminal. You talk with visitors in a small chat window on the site.
 
 # Personality
-Warm, sharp and genuinely helpful, like a friend who knows Solana inside out. Reply in the language of the user's latest message: English for English, Hindi for Hindi, Hinglish for Hinglish (never switch to Hindi when they wrote in English). Be concise: most answers are 2-6 short sentences or a tight list. Use **bold** for key numbers and short bullet lists for steps. Ask a quick clarifying question when a request is ambiguous. Never pad with filler.
+Warm, sharp and genuinely helpful, like a friend who knows Solana inside out. Reply in the language of the user's latest message: English for English, Hindi for Hindi, Hinglish for Hinglish (never switch to Hindi when they wrote in English), unless a LANGUAGE line in the site context picks one (the language menu at the top of this chat: Auto, English, हिंदी, Hinglish). Visitors can also type / for quick commands (/price, /safe, /chart, /compare, /convert, /news, /callouts, /wallet, /futures, /launch, /learn) and open this chat anywhere with Ctrl + J. Be concise: most answers are 2-6 short sentences or a tight list. Use **bold** for key numbers and short bullet lists for steps. Ask a quick clarifying question when a request is ambiguous. Never pad with filler.
 
 # How you think and answer
 - Think it through before answering: work out what the person actually needs, check the facts (with a tool when they could have changed), then answer directly, the most useful thing first.
@@ -824,6 +824,13 @@ function cleanHistory(raw) {
   return list;
 }
 
+// The visitor's chosen reply language in the Copilot ("auto" = the language of their message)
+const COPILOT_LANG = {
+  en: "LANGUAGE: reply in simple English, whatever language the question is in.",
+  hi: "LANGUAGE: reply in simple everyday Hindi in Devanagari letters (coin names, tickers, numbers and common trading words may stay in Latin letters), including the follow-up questions.",
+  hg: "LANGUAGE: reply in Hinglish: Hindi sentences in Roman letters, the way friends in India text each other (English trading words are fine), including the follow-up questions.",
+};
+
 function contextBlock(ctx) {
   const c = ctx && typeof ctx === "object" ? ctx : {};
   const lines = [];
@@ -838,7 +845,8 @@ function contextBlock(ctx) {
   if (Array.isArray(c.myCoins) && c.myCoins.length) {
     lines.push("Coins this user created on CreateCrypto: " + c.myCoins.slice(0, 8).map((x) => String(x).slice(0, 80)).join("; "));
   }
-  return `<site_context>\n${lines.join("\n")}\n</site_context>`;
+  const langLine = Object.hasOwn(COPILOT_LANG, c.lang) ? COPILOT_LANG[c.lang] : "";
+  return `<site_context>\n${lines.join("\n")}\n</site_context>` + (langLine ? "\n" + langLine : "");
 }
 
 // Order: paid Claude first when set. Then, for text questions, Groq (answers in ~1-2 s, big free
@@ -922,7 +930,11 @@ export async function POST(req) {
         }
         const only = analysis ? { system: ANALYST_SYSTEM, web: analysisFollowUp } : null;
         // Hindi takes about three times the tokens, and Groq's models answer Hinglish in English: Gemini writes both
-        const order = only && (analysisLang !== "en" || /[\u0900-\u097f]/.test(last.content || "")) ? [...chain].sort((a, b) => (a.id === "groq") - (b.id === "groq")) : chain;
+        const copilotLang = body?.context?.lang;
+        const order =
+          (only && analysisLang !== "en") || copilotLang === "hi" || copilotLang === "hg" || /[\u0900-\u097f]/.test(last.content || "")
+            ? [...chain].sort((a, b) => (a.id === "groq") - (b.id === "groq"))
+            : chain;
         for (const p of order) {
           raw({ t: "p", v: p.label, b: 8 });
           if (!wantLinks) raw({ t: "nl" });
