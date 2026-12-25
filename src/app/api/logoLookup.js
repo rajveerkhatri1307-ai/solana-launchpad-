@@ -172,3 +172,30 @@ export async function chainLogos(list) {
   }
   return result;
 }
+
+// Coins of other chains that the lists give no picture for: GeckoTerminal's own record of the token (30 per call,
+// through the GeckoTerminal gate at background priority; its "missing" placeholder doesn't count).
+// -> { status: "ok" | "busy", found: { address: imageUrl } }
+export async function gtLogos(net, addrs) {
+  const list = [...new Set(addrs)].filter((a) => /^[A-Za-z0-9:_.-]{20,140}$/.test(a)).slice(0, 30);
+  if (!net || !list.length) return { status: "ok", found: {} };
+  try {
+    const r = await fetch(`https://api.geckoterminal.com/api/v2/networks/${net}/tokens/multi/${list.join(",")}`, {
+      headers: { Accept: "application/json;version=20230302", "x-pr-prio": "back" },
+      signal: AbortSignal.timeout(15000),
+    });
+    if (r.status === 429) return { status: "busy", found: {} };
+    if (!r.ok) return { status: "ok", found: {} };
+    const j = await r.json();
+    const found = {};
+    for (const t of j?.data || []) {
+      const a = t?.attributes?.address;
+      const u = String(t?.attributes?.image_url || "");
+      if (a && /^https:\/\//.test(u) && !/missing/i.test(u) && u.length < 600) found[String(a).toLowerCase()] = u;
+    }
+    return { status: "ok", found };
+  } catch {
+    return { status: "busy", found: {} };
+  }
+}
+

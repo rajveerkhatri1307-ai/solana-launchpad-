@@ -65,7 +65,8 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 - DexScreener `tokens/v1/solana/{mint}` returns ONE pool (often a minor one); use `token-pairs/v1` for every pool.
   Charts and live prices use the coin's most-traded pool right now (`pickPool.js`: most trades in the last hour, then 24h volume; pools under $500 liquidity are skipped; once a coin has a PumpSwap pool its curve pair counts only with trades in the last hour). When GeckoTerminal has no candles, the chart is built only from pump.fun's real trades; nothing is estimated. Binance charts only for the genuine mints in `BINANCE_SOLANA_MINTS`
   (`genuineMints.js`, browser and `api/chartData.js`), with `data-api.binance.vision` / `data-stream.binance.vision` as fallback everywhere (`binance.js`: `binanceJson`, `BINANCE_WS_HOSTS`), then the coin's DEX pools.
-- One live price per coin: the table's per-second quotes are shared through `liveQuotes.js` (`putQuotes`, `withLiveQuote`), so the ticker, King banner and Pro Hub show the same price and % as the table; the Coin Analyzer re-applies the latest live tick to loaded history, so the chart's last close equals the page price.
+- One live price per coin: the table's per-second quotes are shared through `liveQuotes.js` (`putQuotes`, `withLiveQuote`; `genuineNow` = `isGenuine` on the
+  newest figures, so a coin drained after it was listed leaves Spot, the King banner and Signals at once; a `liqExact` 0 counts), so the ticker, King banner and Pro Hub show the same price and % as the table; the Coin Analyzer re-applies the latest live tick to loaded history, so the chart's last close equals the page price.
 - Price robot (`api/priceBot.js`, started in `instrumentation.js`, every 2 s; state on `globalThis.__prPriceBot`): one verified quote (price,
   market cap, liquidity, volume, % changes) for every coin on visitors' screens (rows the table's checker and the per-second feed report, seen
   in the last 30 s, up to 300; open coin pages 60 s). A coin still on a SOL pump.fun bonding curve is priced from the curve read on-chain
@@ -122,7 +123,13 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   `exact` (`noteExactCurve`), stays a curve when one answer had to come from DexScreener (a coin never read on-chain is asked again in 20 s,
   a pool coin or finished curve, `curveDone`, in 5 min), and the checker's exact price beats any newer non-curve tick (`exactWins`); `liqExact` rows set liquidity even when 0), `/api/quote?mint=` (coin pages:
   `useLiveCandleStream` polls it every 3 s (4 s on phones); a curve's exact price mutes DexScreener's price ticks for 10 s; "✓ On-chain price" /
-  "✓ Verified" chip next to the price). Status `/api/price-bot` (`?mint=` for one coin's quote and sources), card on `/admin`.
+  "✓ Verified" chip next to the price). Status `/api/price-bot` (`?mint=` for one coin's quote and sources; `otherChains` = the robot below), card on `/admin`.
+  Other chains: `api/chainCheck.js` (robot "chaincheck", state `globalThis.__prChainCheck`): the table's checker also sends up to 20 other-chain rows (`chains` in
+  `/api/verify-prices`, answer `chainResults`); each coin's main pool (all-chains robot, re-read when over 15 s old via `refreshNow`) against DefiLlama's price
+  (coins.llama.fi, 100 a call, every 10 s; its own price time up to 15 min old confirms, under 5 min contradicts) and GeckoTerminal's own (simple token price, 30 a call, one call
+  per 15 s, gate priority warm, when the gate has room): a second source within 3% = verified, all over 10% away = conflict (logged, `recentConflicts`), else single.
+  The browser corrects a row only from a verified answer under 20 s old (price >1.5%, market cap >3%, liquidity >10%, volume under 3/4), and a 24h % only
+  when the pool and GeckoTerminal give it alike. The 3 s other-chain feed counts a pool's 0 liquidity as 0 (`liqExact`), so a drained pool is hidden.
   `PriceVerifiedBadge.js` shows when the table was last checked. `npm run verify:prices [site]` runs a check from the command line.
 - No TradingView links: lightweight-charts' logo is off (`attributionLogo: false` in `chartTheme`, `AnalyzerChart` and `MiniCandleChart`)
   and the site footer credits TradingView Lightweight Charts™ as plain text; the coin page's TradingView tab (`BinanceTVChart.js`) has
@@ -158,7 +165,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   ~0 real SOL, so sells fail everywhere); such a verdict (`curveNo`) is re-read after 2 min, and every passing coin is re-tested this way. Jupiter-"verified" coins may keep authorities and concentration; sus, no sell route,
   non-transferable and >10% transfer tax hide any coin. A market cap on paper hides too: Jupiter's liquidity under 1.5% of the market cap in the first week, 0.1% later
   (`backed`; a copy "Kaspa" shown with $12.66M liquidity had $56K of real SOL beside 97% of its own coins); other chains: `paperCap` in `coinQuality.js` (row flag `paper`). A new rule in
-  `decide()` raises `RULES`, so kept passing verdicts are checked again at once. Verdicts cached 30 min (ok) / 6 h (bad), unsellable re-checked after 20 min,
+  `decide()` raises `RULES`, so kept passing verdicts are checked again at once. Verdicts cached 30 min (ok; 5 min for a coin under a day old, server and browser) / 6 h (bad), unsellable re-checked after 20 min; Jupiter liquidity under $300 (not a launch curve) fails,
   in a temp file and in the browser (`pr_safe_v2`). `page.js` hands every list `safeCoins` (`useSafeCoins`); search (`useCoinSearch`,
   table search), old local pools, King of the Hill (`?mint=` refuses, a failing paid king isn't shown), community calls (check refuses,
   board hides) and callouts use it too. Unchecked coins wait (hidden) unless the check can't be reached twice (then shown, so an outage
@@ -273,7 +280,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   all-chains robot also reads the curve's on-chain finished flag; a pool that opened well after the coin never gives its 24h change (`no24h`).
 - Logos (`TokenLogo.js`): the logo robot (`api/logoBot.js`, started in `instrumentation.js`) hears every coin list the server serves (`noteLogos`, called by
   `observePrices`, jup-coins, big coins, search and the all-chains robot), downloads each logo from the address the list gave (else the coin's on-chain metadata,
-  `logoLookup.js`) and keeps it as a 96px WebP (7,000 in memory, 4,000 saved in `createcrypto-logos-v1.json`). `/api/logo-batch` sends a whole screen of them in one
+  `logoLookup.js`; another chain's coin with no picture: GeckoTerminal's token record, `gtLogos`, 30 per call, gate priority back, one call per 4 s) and keeps it as a 96px WebP (7,000 in memory, 4,000 saved in `createcrypto-logos-v1.json`). `/api/logo-batch` sends a whole screen of them in one
   answer (`logoStore.js`: bundled every 60 ms, kept in IndexedDB `pr_logos_v1` 14 days); only when it has none does the browser try the picture's own hosts. Browsers send
   coin addresses only, never picture addresses. `hd` (big logos) shows the small copy, then the original. Pictures found by ticker are for exchange coins only (a DEX coin
   calling itself ETH must not get Ethereum's logo). `publicFetch.js`: anything downloaded from an address in a coin's metadata goes through it (public

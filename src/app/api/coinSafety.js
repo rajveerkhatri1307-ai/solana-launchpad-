@@ -31,8 +31,9 @@ import { getSolUsd } from "./solUsd";
 // concentration that are normal for them; a suspicious flag, a broken sell route, a non-transferable
 // coin or a big transfer tax hide any coin.
 const FILE = path.join(os.tmpdir(), "createcrypto-coin-safety-v1.json");
-const RULES = 2; // raised when decide() gets a new rule: kept passing verdicts are then checked again at once
+const RULES = 3; // raised when decide() gets a new rule: kept passing verdicts are then checked again at once
 const OK_TTL = 30 * 60e3; // static checks of a passing coin
+const OK_TTL_YOUNG = 5 * 60e3; // a coin under a day old: rugs happen in its first hours (Jupiter flags it, its pool is drained)
 const BAD_TTL = 6 * 3600e3; // a failing coin is re-checked after 6 h
 const SELL_OK_TTL = 2 * 3600e3;
 const SELL_BAD_TTL = 20 * 60e3; // a pool can come back: re-check unsellable coins sooner
@@ -135,6 +136,8 @@ async function readJup(addrs) {
           price: Number(t.usdPrice) || 0,
           // the real money side of its pools against its market cap (not for a coin still on a launch curve)
           backed: t.liquidity != null && Number(t.mcap) >= 100000 && !(t.launchpad && !t.graduatedPool) ? Number(t.liquidity) / Number(t.mcap) : null,
+          // money left in all its pools (not for a coin still on a launch curve, whose SOL is read on-chain)
+          liq: t.liquidity != null && !(t.launchpad && !t.graduatedPool) ? Number(t.liquidity) : null,
           born: Date.parse(t.firstPool?.createdAt || t.createdAt || "") || 0,
         });
       }
@@ -153,6 +156,7 @@ function decide(addr, mv, jv) {
   if (!v && mv?.mintAuth) return { ok: false, why: "its creator can still print unlimited new coins (mint authority on)" };
   if (!v && Number.isFinite(jv?.top) && jv.top > 60) return { ok: false, why: `the top holders own ${Math.round(jv.top)}% of the supply` };
   // same limits as coinQuality.js: under 1.5% in its first week, 0.1% later
+  if (!v && jv?.liq != null && jv.liq < 300) return { ok: false, why: "its pools hold almost no money: it can't really be sold" };
   if (!v && jv?.backed != null && jv.backed < (jv.born && Date.now() - jv.born > 7 * 86400000 ? 0.001 : 0.015)) return { ok: false, why: "its market cap is only on paper: there is almost no real money in its pools" };
   return { ok: true };
 }
@@ -226,7 +230,7 @@ export async function checkCoins(items) {
   const need = [];
   for (const [a] of want) {
     const v = S.map.get(a);
-    if (!v || now - (v.at || 0) > (v.ok ? OK_TTL : BAD_TTL)) need.push(a);
+    if (!v || now - (v.at || 0) > (v.ok ? (v.born && now - v.born < 86400000 ? OK_TTL_YOUNG : OK_TTL) : BAD_TTL)) need.push(a);
   }
   if (need.length) {
     const [mv, jv] = await Promise.all([readMints(need).catch(() => null), readJup(need)]);
@@ -238,6 +242,7 @@ export async function checkCoins(items) {
           ...d,
           at: now,
           decimals: mv.get(a)?.decimals,
+          born: jv.get(a)?.born || prev?.born || 0,
           price: jv.get(a)?.price || want.get(a) || prev?.price || 0,
           sell: d.ok ? (prev?.sell === "yes" && now - (prev.sellAt || 0) < SELL_OK_TTL ? "yes" : "pending") : undefined,
           sellAt: prev?.sellAt,

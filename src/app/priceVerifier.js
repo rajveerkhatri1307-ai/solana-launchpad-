@@ -95,10 +95,19 @@ export function usePriceVerifier(rows, onFix) {
   useEffect(() => {
     let busy = false;
     let cursor = 0;
+    let otherCursor = 0;
     const run = async () => {
       if (busy || (typeof document !== "undefined" && document.visibilityState !== "visible")) return;
       const all = (rowsRef.current || []).filter((c) => (!c?.chainId || c.chainId === "solana") && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(c?.baseToken?.address || ""));
-      if (!all.length) return;
+      // coins of other chains (api/chainCheck.js: main pool against GeckoTerminal's own price): on screen first, then in turn
+      const otherAll = (rowsRef.current || []).filter((c) => c?.chainId && c.chainId !== "solana" && c.baseToken?.address);
+      const otherOn = otherAll.filter((c) => isOnScreen(c.baseToken.address));
+      const otherRest = otherAll.filter((c) => !isOnScreen(c.baseToken.address));
+      const otherExtra = [];
+      for (let i = 0; i < Math.min(otherRest.length, Math.max(0, 20 - otherOn.length)); i++) otherExtra.push(otherRest[(otherCursor + i) % otherRest.length]);
+      otherCursor = otherRest.length ? (otherCursor + otherExtra.length) % otherRest.length : 0;
+      const others = [...otherOn, ...otherExtra].slice(0, 20).map((c) => ({ ...shownOf(c), chain: c.chainId, addr: c.baseToken.address }));
+      if (!all.length && !others.length) return;
       const onScreen = all.filter((c) => isOnScreen(c.baseToken.address));
       const rest = all.filter((c) => !isOnScreen(c.baseToken.address));
       const extra = [];
@@ -106,16 +115,16 @@ export function usePriceVerifier(rows, onFix) {
       cursor = rest.length ? (cursor + extra.length) % rest.length : 0;
       const batch = [...onScreen, ...extra].slice(0, 30).map(shownOf);
       const sentAt = Date.now();
-      const sent = new Map(batch.map((b) => [b.mint, b.price]));
+      const sent = new Map([...batch, ...others].map((b) => [b.mint, b.price]));
       busy = true;
       try {
         const r = await fetch("/api/verify-prices", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ coins: batch }),
+          body: JSON.stringify({ coins: batch, chains: others.map(({ chain, addr, price, h24, mcap, liq }) => ({ chain, addr, price, h24, mcap, liq })) }),
         });
         if (!r.ok) return;
-        const { results = {} } = await r.json();
+        const { results = {}, chainResults = {} } = await r.json();
         noteChecked(Object.keys(results));
         const updates = {};
         let fixed = 0;
@@ -238,10 +247,42 @@ export function usePriceVerifier(rows, onFix) {
           };
           fixed += 1;
         }
+        // Other chains: the robot's price is the main pool's own; it corrects a row only when GeckoTerminal agrees (verified)
+        // and the pool was read in the last 20 s. Market cap, liquidity and volume are the pool's, at the row's price.
+        // A % change is set only when the pool and GeckoTerminal give it alike (a window longer than the pool's life stays the row's)
+        for (const [k, v] of Object.entries(chainResults)) {
+          const addr = k.slice(k.indexOf(":") + 1);
+          if (!(v?.price > 0)) continue;
+          const sure = v.status === "verified";
+          if (sure) verified += 1;
+          const now = latest.get(addr) || {};
+          const fresh = v.ageMs != null && v.ageMs <= 20000;
+          const moved = now.price > 0 && sent.get(addr) > 0 && now.price !== sent.get(addr);
+          const priceOff = now.price > 0 ? Math.abs((now.price / v.price - 1) * 100) : Infinity;
+          const priceFix = sure && fresh && !moved && priceOff > PRICE_FIX_PCT;
+          const at = priceFix || !(now.price > 0) ? v.price : now.price;
+          const wantMcap = v.mcap > 0 ? v.mcap * (at / v.price) : null;
+          const mcapFix = sure && wantMcap > 0 && (!(now.mcap > 0) || Math.abs((now.mcap / wantMcap - 1) * 100) > MCAP_FIX_PCT);
+          const liqFix = sure && v.liq != null && (v.liq > 0 ? !(now.liq > 0) || Math.abs((now.liq / v.liq - 1) * 100) > LIQ_FIX_PCT : now.liq > 0);
+          const volFix = sure && v.vol > 0 && (!(now.vol > 0) || now.vol < v.vol * VOL_FLOOR);
+          const h24At = v.h24Status === "verified" && v.h24 != null ? Number((((1 + v.h24 / 100) * at) / v.price - 1) * 100) : null;
+          const pcFix = h24At != null && (now.h24 == null || Math.abs(now.h24 - h24At) > 1);
+          if (!priceFix && !mcapFix && !liqFix && !volFix && !pcFix) continue;
+          updates[addr] = {
+            priceUsd: at,
+            ...(priceFix ? {} : { keepPrice: true }),
+            ...(pcFix ? { h24: Number(h24At.toFixed(2)) } : {}),
+            ...(mcapFix ? { mcap: Math.round(wantMcap) } : {}),
+            ...(liqFix ? { liq: v.liq, liqExact: true } : {}),
+            ...(volFix ? { vol: v.vol } : {}),
+          };
+          fixed += 1;
+        }
+        noteChecked(Object.keys(chainResults).map((k) => k.slice(k.indexOf(":") + 1)));
         if (fixed && typeof fixRef.current === "function") fixRef.current(updates);
-        if (typeof window !== "undefined") window.__priceVerify = { results, updates, at: Date.now() };
+        if (typeof window !== "undefined") window.__priceVerify = { results, chainResults, updates, at: Date.now() };
         STATUS.checkedAt = Date.now();
-        STATUS.checked = Object.keys(results).length;
+        STATUS.checked = Object.keys(results).length + Object.keys(chainResults).length;
         STATUS.fixed = fixed;
         STATUS.verified = verified;
         STATUS.exact = exact;

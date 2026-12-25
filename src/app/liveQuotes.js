@@ -1,6 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import { isGenuine } from "./coinQuality";
 
 // One place for the live per-coin figures the coin table receives every second (DexScreener's
 // most-traded pool, or the bonding curve on-chain). The ticker, the King of the Hill banner and
@@ -59,10 +60,15 @@ export function withLiveQuote(c) {
         : Number(c.marketCap) > 0 && Number(c.priceUsd) > 0 && q.priceUsd > 0
           ? Number(c.marketCap) * (q.priceUsd / Number(c.priceUsd))
           : c.marketCap,
-    liquidity: q.liq ? { usd: q.liq } : c.liquidity,
+    // an exact figure (a curve's real SOL, or the checker's main pool) counts even at 0: a drained pool must show as drained
+    liquidity: q.liqExact ? { usd: Number(q.liq) || 0 } : q.liq ? { usd: q.liq } : c.liquidity,
     volume: q.vol != null ? { h24: Number(q.vol) } : c.volume,
   };
 }
+
+// The quality check on a coin's newest figures, not the list's older snapshot: a coin can pass with a full pool and then
+// be drained (a rug) while the list still holds the old row (Jelly Stamps, zbond: $1B "market caps" on $0.01 and $39)
+export const genuineNow = (c) => isGenuine(withLiveQuote(c));
 
 const subscribe = (l) => {
   listeners.add(l);

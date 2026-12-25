@@ -5,7 +5,7 @@ import { Crown, Flame, BarChart2, X, Sparkles, CheckCircle2, AlertCircle, Clock 
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { PublicKey, SystemProgram, Transaction, TransactionInstruction, LAMPORTS_PER_SOL, ComputeBudgetProgram } from "@solana/web3.js";
 import { TREASURY_ADDRESS } from "./treasury";
-import { isGenuine } from "./coinQuality";
+import { genuineNow } from "./liveQuotes";
 import TokenLogo from "./TokenLogo";
 import { coinChain } from "./chains";
 import { lifeAge } from "./lifeAge";
@@ -81,7 +81,7 @@ export default function KingSpotlight({ allCoins = [], onChart }) {
       if (coinChain(c) !== "solana") continue;
       const h = Number(c.priceChange?.h24);
       if (c.priceChange?.h24 == null || !Number.isFinite(h) || !(Number(c.volume?.h24) > 1000)) continue;
-      if (!isGenuine(c)) continue;
+      if (!genuineNow(c)) continue;
       out.push(c);
     }
     return out.sort((a, b) => Number(b.priceChange.h24) - Number(a.priceChange.h24)).slice(0, 5);

@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Radio, Copy, Check, Zap, TrendingUp, Flame, Sparkles, Bell, BellOff, Share2, Trophy, Clock, Fish, RotateCcw, ShieldCheck, LineChart, Target } from "lucide-react";
 import TokenLogo from "./TokenLogo";
 import { formatExactPrice } from "./chartHelpers";
-import { isGenuine } from "./coinQuality";
+import { genuineNow } from "./liveQuotes";
 import { coinChain, chainLabel } from "./chains";
 import { fmtPct } from "./pctFormat";
 
@@ -168,7 +168,7 @@ export default function HubCallouts({ coins = [], onChart }) {
 
   // Every coin's qualifying categories, from its live figures
   const scored = useMemo(() => {
-    const safe = coins.filter((c) => Number(c.priceUsd) > 0 && (c.baseToken?.address || "").length >= 32 && isGenuine(c));
+    const safe = coins.filter((c) => Number(c.priceUsd) > 0 && (c.baseToken?.address || "").length >= 32 && genuineNow(c));
     // one coin per ticker: two coins named alike would look like a duplicate call (the busier one is kept)
     const byTicker = new Map();
     for (const c of safe) {

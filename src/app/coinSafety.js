@@ -14,6 +14,7 @@ import { coinChain } from "./chains";
 // liquidity and a pool at least 3 days old. Big exchange coins (CoinGecko) are always shown.
 const KEY = "pr_safe_v2"; // v1 could hold "top holders" verdicts from a coin's first minutes for 6 h
 const OK_TTL = 30 * 60e3;
+const OK_TTL_YOUNG = 5 * 60e3; // a coin under a day old is asked again sooner: rugs happen in its first hours (the server re-reads it as often)
 const BAD_TTL = 6 * 3600e3;
 const RECHECK = 45e3; // ask again for coins whose sell check is still running
 const MINT = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
@@ -65,12 +66,12 @@ export function safetyKeyOf(c) {
   return `${ch}:${EVM.test(a) ? a.toLowerCase() : a}`;
 }
 
-function due(key) {
+function due(key, young) {
   const v = S.v.get(key);
   if (!v) return true;
   const age = Date.now() - v.at;
   if (v.wait) return Date.now() - (v.asked || 0) > RECHECK;
-  if (age > (v.ok || v.unchecked || v.soft ? OK_TTL : BAD_TTL)) return true;
+  if (age > (v.ok || v.unchecked || v.soft ? (young && v.ok ? OK_TTL_YOUNG : OK_TTL) : BAD_TTL)) return true;
   return v.ok && v.sell === "pending" && Date.now() - (v.asked || 0) > RECHECK;
 }
 
@@ -126,7 +127,8 @@ export function requestSafety(coins) {
       bumpSoon();
       continue;
     }
-    if (!due(m)) continue;
+    const born = Number(c.createdAt) || Date.parse(c.createdAt || c.pairCreatedAt || "") || Number(c.pairCreatedAt) || 0;
+    if (!due(m, ch === "solana" && born > 0 && Date.now() - born < 86400000)) continue;
     const v = S.v.get(m);
     if (v) v.asked = Date.now();
     S.pend.set(m, ch === "solana" ? { price: Number(c.priceUsd) || 0 } : { chain: ch, addr: c.baseToken.address });

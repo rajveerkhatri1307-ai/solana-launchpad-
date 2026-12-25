@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { quotesFor, shownChangeMatches } from "../priceBot";
+import { chainQuotes } from "../chainCheck";
 
 export const dynamic = "force-dynamic";
 
@@ -31,9 +32,24 @@ export async function POST(request) {
     if (shown.size >= 30) break;
   }
   const mints = [...shown.keys()];
-  if (!mints.length) return NextResponse.json({ results: {} });
+  // coins of other chains: { chain, addr, price, h24, mcap, liq } (api/chainCheck.js)
+  const others = (Array.isArray(body?.chains) ? body.chains : [])
+    .filter((c) => c && typeof c.chain === "string" && /^[a-z0-9-]{2,24}$/.test(c.chain) && c.chain !== "solana" && /^[A-Za-z0-9:_.-]{20,140}$/.test(String(c.addr || "")))
+    .slice(0, 40);
+  if (!mints.length && !others.length) return NextResponse.json({ results: {} });
 
-  const quotes = await quotesFor(mints, { waitMs: 4000 });
+  const [quotes, cq] = await Promise.all([mints.length ? quotesFor(mints, { waitMs: 4000 }) : {}, others.length ? chainQuotes(others).catch(() => ({})) : {}]);
+  const chainResults = {};
+  for (const c of others) {
+    const q = cq[`${c.chain}:${c.addr}`];
+    if (!q) continue;
+    chainResults[`${c.chain}:${c.addr}`] = {
+      ...q,
+      priceOffPct: offPct(num(c.price), q.price),
+      mcapOffPct: offPct(num(c.mcap), q.mcap),
+      liqOffPct: offPct(num(c.liq), q.liq),
+    };
+  }
   const out = {};
   for (const mint of mints) {
     const q = quotes[mint];
@@ -88,5 +104,5 @@ export async function POST(request) {
       liqOffPct: offPct(num(s?.liq), q.liq),
     };
   }
-  return NextResponse.json({ checkedAt: Date.now(), results: out }, { headers: { "Cache-Control": "no-store" } });
+  return NextResponse.json({ checkedAt: Date.now(), results: out, chainResults }, { headers: { "Cache-Control": "no-store" } });
 }

@@ -25,6 +25,8 @@ export async function register() {
     // All-chains coin robot: every actively traded coin on every chain, safety-checked (honeypots hidden)
     const { startChainCoins } = await import("./app/api/chainCoins");
     startChainCoins();
+    const { startChainCheck } = await import("./app/api/chainCheck");
+    startChainCheck();
     // Exchange coins robot: every coin on Binance, CoinDCX, WazirX, OKX… with its live price
     const { startCexCoins } = await import("./app/api/cexCoins");
     startCexCoins();

@@ -16,7 +16,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { getLogo } from "./logoCache";
-import { chainLogos } from "./logoLookup";
+import { chainLogos, gtLogos } from "./logoLookup";
+import { gtNetworkOf } from "../chains";
 import { registerRobot, beat, easeLevel, onMemoryShort } from "./robots";
 
 const FILE = path.join(os.tmpdir(), "createcrypto-logos-v1.json");
@@ -32,6 +33,8 @@ const S = (globalThis.__prLogoBot ||= {
   urls: new Map(), // key -> image address from a coin list
   img: new Map(), // key -> { d: "data:image/webp;base64,…", u: address it came from, at }
   queue: new Map(), // key -> priority (2 = on a visitor's screen now, 1 = top of a list)
+  where: new Map(), // key -> { net, addr }: another chain's coin that came with no picture (looked up on GeckoTerminal)
+  unknownX: new Map(), // GeckoTerminal network -> Set of keys to look up
   fails: new Map(), // key -> { n, until, tried: [addresses that didn't work] }
   busy: 0,
   unknown: new Set(), // Solana coins no list has a logo for: read from the chain in batches
@@ -74,9 +77,52 @@ export function noteLogos(coins, top = 80) {
       }
       if (i <= top && !S.img.has(key)) enqueue(key, 1);
     } else if (i <= top && SOL.test(key) && !S.img.has(key) && !S.urls.has(key) && !resting(key)) S.unknown.add(key);
+    else if (!SOL.test(key) && !S.urls.has(key)) {
+      const net = gtNetworkOf(c?.chainId);
+      if (net) {
+        S.where.set(key, { net, addr: String(c.baseToken.address) });
+        if (S.where.size > 20000) S.where.delete(S.where.keys().next().value);
+        if (i <= top && !S.img.has(key) && !resting(key)) wantX(key);
+      }
+    }
   }
   while (S.urls.size > MAX_URLS) S.urls.delete(S.urls.keys().next().value);
   if (S.unknown.size) lookupSoon();
+}
+
+function wantX(key) {
+  const w = S.where.get(key);
+  if (!w) return false;
+  if (!S.unknownX.has(w.net)) S.unknownX.set(w.net, new Set());
+  S.unknownX.get(w.net).add(key);
+  lookupXSoon();
+  return true;
+}
+// one GeckoTerminal call at a time, at most one every 4 s (the gate gives this background work only what charts leave)
+let xTimer = null;
+function lookupXSoon(delay = 400) {
+  if (xTimer) return;
+  xTimer = setTimeout(async () => {
+    xTimer = null;
+    const [net, keys] = [...S.unknownX.entries()].sort((a, b) => b[1].size - a[1].size)[0] || [];
+    if (!net) return;
+    const batch = [...keys].slice(0, 30);
+    const { status, found } = await gtLogos(net, batch.map((k) => S.where.get(k)?.addr).filter(Boolean));
+    if (status === "ok") {
+      batch.forEach((k) => keys.delete(k));
+      if (!keys.size) S.unknownX.delete(net);
+      for (const k of batch) {
+        const u = found[k];
+        if (u) {
+          S.urls.set(k, u);
+          S.stats.fromGt = (S.stats.fromGt || 0) + 1;
+          enqueue(k, 2);
+        } else fail(k);
+      }
+    }
+    if (S.unknownX.size) lookupXSoon(status === "busy" ? 20000 : 4000);
+  }, delay);
+  if (xTimer.unref) xTimer.unref();
 }
 
 let lookupTimer = null;
@@ -175,7 +221,7 @@ export function logosFor(keys) {
     else if (SOL.test(key)) {
       S.unknown.add(key);
       lookupSoon();
-    } else continue;
+    } else if (!wantX(key)) continue;
     soon.push(key);
   }
   return { logos, soon };
@@ -191,7 +237,7 @@ export function logoNow(addr) {
     else if (SOL.test(key)) {
       S.unknown.add(key);
       lookupSoon();
-    }
+    } else wantX(key);
   }
   return null;
 }
@@ -249,5 +295,7 @@ export function logoBotStatus() {
     made: S.stats.made,
     failed: S.stats.failed,
     fromOnChainMetadata: S.stats.fromChain,
+    otherChainsFromGeckoTerminal: S.stats.fromGt || 0,
+    otherChainsWaiting: [...S.unknownX.values()].reduce((n, x) => n + x.size, 0),
   };
 }

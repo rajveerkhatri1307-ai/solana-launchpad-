@@ -6,9 +6,9 @@ import TokenLogo from "./TokenLogo";
 import { formatExactPrice } from "./chartHelpers";
 import { coinChain } from "./chains";
 import CoinTable from "./CoinTable";
-import { isDollarCoin, isGenuine } from "./coinQuality";
+import { isDollarCoin } from "./coinQuality";
 import { useCoinSearch } from "./useCoinSearch";
-import { withLiveQuote, useLiveQuotesVersion, putQuotes, keptPrice, liveQuote } from "./liveQuotes";
+import { withLiveQuote, useLiveQuotesVersion, putQuotes, keptPrice, liveQuote, genuineNow } from "./liveQuotes";
 import { useEverySecondPrices, computeLiveGrowthRates } from "./useEverySecondPrices";
 import { usePriceVerifier } from "./priceVerifier";
 import { useLiveExchangeStream } from "./useLiveExchangeStream";
@@ -222,8 +222,8 @@ export default function TradeSpot({ coins = [], onChart, watchlist = [], onToggl
       const ch = coinChain(c);
       let ok = true;
       if (!q.trim()) {
-        if (filter === "big") ok = (!ch && !isDollarCoin(c)) || (ch === "solana" && isGenuine(c) && tradeable(c) && mcapOf(c) >= 1e6);
-        else ok = ch === "solana" && isGenuine(c) && tradeable(c);
+        if (filter === "big") ok = (!ch && !isDollarCoin(c)) || (ch === "solana" && genuineNow(c) && tradeable(withLiveQuote(c)) && mcapOf(c) >= 1e6);
+        else ok = ch === "solana" && genuineNow(c) && tradeable(withLiveQuote(c));
       }
       if (!ok) return false;
       const k = keyOf(c);
@@ -231,7 +231,7 @@ export default function TradeSpot({ coins = [], onChart, watchlist = [], onToggl
       seen.add(k);
       return true;
     });
-  }, [coins, filter, q, results]);
+  }, [coins, filter, q, results, quotesV]);
   // Solana coins near the top that miss a figure ask Jupiter for its own record
   const askMints = useMemo(() => {
     const out = [];
@@ -296,7 +296,7 @@ export default function TradeSpot({ coins = [], onChart, watchlist = [], onToggl
   const highlights = useMemo(() => {
     let gain = null, vol = null, hot = null, fresh = null;
     for (const c of coins) {
-      if (coinChain(c) !== "solana" || !isGenuine(c) || !tradeable(c)) continue;
+      if (coinChain(c) !== "solana" || !genuineNow(c) || !tradeable(withLiveQuote(c))) continue;
       const f = figures(c);
       if (!f) continue;
       if ((f.h24.w === "24h" || f.h24.life) && (!gain || f.h24.v > gain.h24.v)) gain = f;

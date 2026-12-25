@@ -521,7 +521,9 @@ export function useEverySecondPrices(visibleCoins = [], onPriceUpdates) {
             ...(news == null ? { keepPrice: true } : {}),
             ...(h24 !== undefined ? { h24: growth.h24 } : {}),
             ...(h1 !== undefined ? { h1: growth.h1 } : {}),
-            liq: curve ? null : Number(pair.liquidity?.usd || 0) || null,
+            // a pool's own liquidity counts even at 0: a drained pool (a rug) must show as drained, not keep the list's old figure
+            liq: curve || pair.liquidity?.usd == null ? null : Number(pair.liquidity.usd) || 0,
+            ...(!curve && pair.liquidity?.usd != null ? { liqExact: true } : {}),
             mcap: Number(pair.marketCap || pair.fdv || 0) || null,
             vol: pair.volume?.h24 ?? null,
             onCurve: curve || undefined,
