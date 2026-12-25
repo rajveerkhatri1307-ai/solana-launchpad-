@@ -6,7 +6,7 @@ import { getQuote, tryOut, sellRoute, jupDecimals, SOL_MINT } from "../jupiterSw
 import { buildLimitOrder } from "../jupiterLimit";
 import { readReceipt } from "../tradeGuard";
 import { quotesFor, recentQuote } from "./priceBot";
-import { checkCoins, checkCoinNow } from "./coinSafety";
+import { checkCoins, doubtSell } from "./coinSafety";
 import { getSolUsd } from "./solUsd";
 import { rpcUrls } from "./solanaRpc";
 import { registerRobot, beat, easeLevel } from "./robots";
@@ -109,13 +109,13 @@ const JOBS = {
       if (buy.err) {
         if (busyWords.test(buy.err)) throw new Error("Jupiter is busy");
         w.sell = "none";
-        checkCoinNow(mint, q?.price || 0).catch(() => {}); // no route at all: the scam check looks at it again
+        doubtSell(mint).catch(() => {}); // no route at all: the scam check looks at it again
         return `${mint.slice(0, 4)}…: no route right now, sent to the scam check`;
       }
       const back = await getQuote({ inputMint: mint, outputMint: SOL_MINT, amount: buy.outAmount }).catch(() => null);
       w.sell = back ? "yes" : await sellRoute(mint, buy.outAmount);
       if (w.sell === "no") {
-        checkCoinNow(mint, q?.price || 0).catch(() => {});
+        doubtSell(mint).catch(() => {});
         note(`A coin (${mint.slice(0, 6)}…) could be bought but not sold: sent to the scam check again`);
         return `${mint.slice(0, 4)}…: can't be sold back, sent to the scam check`;
       }

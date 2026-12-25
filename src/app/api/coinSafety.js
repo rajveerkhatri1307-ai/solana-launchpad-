@@ -191,6 +191,14 @@ async function sellCheck(addr) {
     save();
   } catch {}
 }
+/** The trade robot found no way to sell this coin: its "can be sold" is taken back and tested again right now */
+export async function doubtSell(mint) {
+  load();
+  const v = S.map.get(mint);
+  if (!v?.ok) return;
+  S.map.set(mint, { ...v, sell: "pending", sellAt: 0 });
+  await sellCheck(mint);
+}
 function queueSell(addrs) {
   for (const a of addrs) if (!S.sellQ.has(a)) S.sellQ.set(a, Date.now());
   if (S.sellBusy) return;
