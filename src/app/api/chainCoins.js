@@ -23,6 +23,7 @@ import { withCheckedChanges, recentQuote } from "./priceBot";
 import { queueChainCoins, chainVerdict, chainChecked } from "./chainSafety";
 import { noteLogos } from "./logoBot";
 import { heard } from "./worldInbox";
+import { heardLinks } from "./socialInbox";
 
 const DS = "https://api.dexscreener.com";
 const GT = "https://api.geckoterminal.com/api/v2";
@@ -204,12 +205,15 @@ export function chainSpark(chain, addr) {
 }
 
 function rowFromPair(p, born) {
+  const links = p.info ? [...(p.info.socials || []), ...(p.info.websites || [])] : null;
+  if (links?.length) heardLinks(p.chainId, p.baseToken?.address, { y: p.baseToken?.symbol, n: p.baseToken?.name, i: p.info.imageUrl, m: p.marketCap, b: born || ms(p.pairCreatedAt) || 0 }, links.map((l) => l?.url));
   const poolBorn = ms(p.pairCreatedAt);
   const first = born && poolBorn ? Math.min(born, poolBorn) : born || poolBorn || 0;
   // a main pool that opened after the coin was already trading elsewhere: its windows longer than its
   // own life measure from its opening, not the coin's change
-  const late = born > 0 && poolBorn > 0 && poolBorn - born > 10 * 60000;
-  const age = Date.now() - poolBorn;
+  // (no opening time given and a coin under a day old: its 6h and 24h can't be told apart from the pool's)
+  const late = born > 0 && (poolBorn > 0 ? poolBorn - born > 10 * 60000 : Date.now() - born < DAY);
+  const age = poolBorn > 0 ? Date.now() - poolBorn : 2 * 3600e3;
   const pc = p.priceChange || {};
   const w = (k, span) => (late && age < span ? null : num(pc[k]));
   const curve = p.dexId === "pumpfun" || isOtherCurve(p.dexId);
@@ -330,6 +334,7 @@ async function readFeeds() {
         for (const t of Array.isArray(j) ? j : []) {
           if (!t?.chainId || !t?.tokenAddress) continue;
           found(t.chainId, t.tokenAddress, "ds");
+          if (t.links) heardLinks(t.chainId, t.tokenAddress, {}, t.links.map((l) => l?.url));
           if (f.startsWith("community-takeovers")) heard("cto", t.chainId, t.tokenAddress, { t: ms(t.claimDate) || undefined });
           // boosts are paid for by a coin's team: said so on every callout
           else if (f.startsWith("token-boosts") && Number(t.totalAmount || t.amount) >= 50) heard("boost", t.chainId, t.tokenAddress, { b: Number(t.totalAmount || t.amount) });

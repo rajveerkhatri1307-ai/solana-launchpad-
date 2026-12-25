@@ -109,7 +109,7 @@ function useLine(c, on) {
 // The coin's real 24 hours. Before the call: grey. From the call on: green or red, by its real result. It is drawn in
 // a 300-wide picture stretched to the space it gets (lines keep their thickness; the dot is an element of its own).
 const W = 300;
-export const CallLine = memo(function CallLine({ coin, t, p0, price, h = 44, whole = false, className = "w-full" }) {
+export const CallLine = memo(function CallLine({ coin, t, p0, price, h = 44, whole = false, className = "w-full", dot = "it was called", fold = false }) {
   const box = useRef(null);
   const [on, setOn] = useState(false);
   useEffect(() => {
@@ -148,7 +148,7 @@ export const CallLine = memo(function CallLine({ coin, t, p0, price, h = 44, who
     return { before: path([...pts.slice(0, i), [call, at]]), after: path([[call, at], ...pts.slice(i)]), dot: [X(call), Y(at)], up: pts[pts.length - 1][1] >= at };
   }, [pts0, t, p0, price, h]);
   return (
-    <span ref={box} className={`relative block min-w-0 ${className}`} style={{ height: h }} title={g?.dot ? "The coin's real last 24 hours; the dot is the moment it was called" : g ? "The coin's real last 24 hours" : undefined}>
+    <span ref={box} className={`relative block min-w-0 ${className}`} style={{ height: fold && !g ? 0 : h }} title={g?.dot ? `The coin's real last 24 hours; the dot is the moment ${dot}` : g ? "The coin's real last 24 hours" : undefined}>
       {g && (
         <>
           <svg viewBox={`0 0 ${W} ${h}`} preserveAspectRatio="none" className="absolute inset-0 w-full h-full">

@@ -2,6 +2,7 @@ import { gzipSync } from "zlib";
 import { noteLogos } from "../logoBot";
 import { withCheckedChanges } from "../priceBot";
 import { keepList } from "../firstScreen";
+import { heardLinks } from "../socialInbox";
 
 // Every Solana coin Jupiter can trade and has real market figures for: its verified list
 // (~4,000 tokens, refreshed every 10 min) plus its top traded / trending / organic lists for
@@ -84,6 +85,8 @@ async function getJson(path) {
   const r = await fetch(`${JUP}/${path}`, { cache: "no-store", signal: AbortSignal.timeout(15000) });
   if (!r.ok) throw new Error(String(r.status));
   const d = await r.json();
+  // coins made from a post on X or Instagram: the post robot follows them
+  for (const t of Array.isArray(d) ? d : []) heardLinks("solana", t?.id, { y: t?.symbol, n: t?.name, i: t?.icon, m: t?.mcap, b: Date.parse(t?.createdAt || t?.firstPool?.createdAt || "") || 0 }, [t?.twitter, t?.website, t?.telegram]);
   return Array.isArray(d) ? d : [];
 }
 

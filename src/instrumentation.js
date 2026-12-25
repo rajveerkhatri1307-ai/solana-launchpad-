@@ -45,6 +45,9 @@ export async function register() {
     // World callout robot: coins called all over the world, each one checked and followed to its real result
     const { startWorldCalls } = await import("./app/api/worldCalls");
     startWorldCalls();
+    // Post and reel robot: the real X posts and Instagram reels coins are made from
+    const { startSocialBot } = await import("./app/api/socialBot");
+    startSocialBot();
     // First screen robot: the coin table's first rows ready in one answer for every new visitor
     const { startFirstScreen } = await import("./app/api/firstScreen");
     startFirstScreen();

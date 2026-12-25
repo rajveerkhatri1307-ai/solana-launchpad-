@@ -93,6 +93,8 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   a curve bought out at launch = the curve's last price, where its pool opened. Status `history` ("first trade (its curve)") unless a source
   is within 12% (`verified`); kept all its first day (`S.refs` `cur`); it also gives the 1h of such a coin under an hour old. A launch read
   from pump.fun's own trades (whole life held) is `sure` and wins too; a GeckoTerminal first candle (can be a minute late) only verifies.
+  DexScreener can leave out a pool's opening time (KEKIUS 1225, a curve quoted in a tokenised share: the pool said -51%, its launch says +430%): with the coin's own curve on record
+  that pool counts as opened later, and 100+ trades on the curve as a real curve life.
   Jupiter and the pool can start counting late (JESUS 1225: Jupiter +1,216%, its pool +176%, its launch says +3,830%; KEKIUS: +703% / +1,665%
   vs +3,764%); pump.fun's `price_change_24h_bps` is not a since-launch figure for quiet coins (it reads ~0% for coins up 20-40% since launch),
   so it is never the robot's reference. 1h: DexScreener's own (`single`), checked against the first
@@ -616,7 +618,21 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   treasury; only to a wallet that already holds the rent minimum). Links: My wallet "Refer & earn", coin page Share, My Coins share kit.
 - `SupplyBox.js`: who owns a site coin's supply, from its config on-chain (`split` in `/api/curve?mint=`: `swapBaseAmount`,
   `migrationBaseThreshold`, locked vesting, the rest = treasury leftover). With $5,000 graduation: 58% curve, 32% pool, 5% + 5%.
-- Community page (`CommunityPage.js`, section "community", top menu "Community", phone bar "Calls"; `?community=1`, old `?hub=callouts` links and
+- Community has three categories (switch at the top of `CommunityPage.js`; `?ccat=callouts|x|insta`, kept in `pr_comm_cat_v1`): Callouts (everything below), X and Instagram
+  (`social/SocialPage.js`, a `lazyPart`).
+- Post robot (`api/socialBot.js`, started in `instrumentation.js`, every 5 s; state `globalThis.__prSocial`, file `createcrypto-social-v1.json`): the real X posts and Instagram reels coins
+  were made from. The coin robots leave post links of coins' profiles in `api/socialInbox.js` (`heardLinks(chain, addr, {y,n,i,m,b,k}, links)`); it also reads Jupiter's newest coins every
+  30 s and one page of pump.fun's coin search every 40 s (`socialTerms.js`), and visitors add posts (8 an hour). Each post is asked for at X's oEmbed (`publish.x.com/oembed`, free, no key:
+  text, writer, language; 404/403 = dropped, asked again after a day) or Instagram's (`graph.facebook.com/v25.0/instagram_oembed`, no token, 1,000 an hour). Instagram's terms allow it for
+  embedding only: keep nothing but "it can be shown", never captions, names or likes. `socialWords.js` hides slurs, sexual and "free money" posts; an advert shows only while its coin passes.
+  A coin is named only when it passes the scam check, `isGenuine` and was read in the last 45 min. Lists: hot, new, copied, big, legends (`pk` = pump.fun's ATH or two readings), names
+  (`BIG_NAMES` in `socialLinks.js`). 8,000 X + 3,000 Instagram posts at most; `api/socialSeed.json` = links of the first day (numbers only). Reports: 3 visitors hide a post.
+  `/api/social` (`k`, `sort`, `cat`, `q`, `from`, `n`; `sums=1`; `coin=&chain=`; `status=1`; POST `add` / `report` / `gone`).
+- `social/embeds.js`: posts are drawn by X's `widgets.js` and Instagram's `embed.js` in the visitor's browser, 4 at a time, the one nearest the screen first, and taken down far from it; an X
+  post shows its text at once. `social/accounts.json`: ~190 Instagram accounts, each opened and checked (real, named right, not a copy or a "send me money" page), shown with their 6 newest posts by
+  Instagram's profile embed. X's timelines can't be embedded (rate limited). `SwipeView.js` = one post at a time over the whole screen (a portal on `body`). `CoinPosts.js` = the post
+  behind a coin on its page. These embeds carry X's and Instagram's own links, as both sites require.
+- Callouts (`CommunityPage.js`, section "community", top menu "Community", phone bar "Social"; `?community=1`, old `?hub=callouts` links and
   `?call=<mint>` land there, `?ctab=` picks a tab, saved as `pr_comm_tab_v1`). A call is the caller's own transaction, a Memo
   `createcrypto-call:v1:<mint>|<note>` plus a 0-lamport self-transfer carrying the read-only key `CALLS_REF` (no payment). `/api/calls` + `api/callsStore.js`
   read them from that key's on-chain history, count one call per wallet per 2 h, record the price at call (Jupiter live price, else the GeckoTerminal 1-minute

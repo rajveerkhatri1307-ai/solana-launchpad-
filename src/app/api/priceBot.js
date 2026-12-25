@@ -220,7 +220,7 @@ function dexFigures(list, mint) {
     first,
     // grad: when the coin's first other pool opened (its graduation)
     curve: cp
-      ? { price: num(cp.priceUsd), h24: num(cp.priceChange?.h24), opened: Number(cp.pairCreatedAt) || 0, grad: pools.length ? Math.min(...pools) : 0 }
+      ? { price: num(cp.priceUsd), h24: num(cp.priceChange?.h24), opened: Number(cp.pairCreatedAt) || 0, grad: pools.length ? Math.min(...pools) : 0, trades: Number(cp.txns?.h24?.buys || 0) + Number(cp.txns?.h24?.sells || 0) }
       : null,
   };
 }
@@ -534,7 +534,8 @@ function pctChanges(mint, price, dex, jup, now) {
   const born = bornOf(mint, dex, jup);
   const opened = dex?.opened || 0;
   // a pool that opened well after the coin (e.g. after graduation) measures from its own opening price
-  const late = (w) => opened > 0 && now - opened < w && born > 0 && opened - born > 600000;
+  // (DexScreener sometimes gives no opening time for such a pool: with the coin's own curve on record it is one)
+  const late = (w) => born > 0 && (opened > 0 ? now - opened < w && opened - born > 600000 : Boolean(dex?.curve?.opened) && now - born < w);
   const out = {
     pc: { m5: null, h1: null, h6: null, h24: null },
     pcStatus: { h24: "none", h1: "none" },
@@ -581,7 +582,8 @@ function pctChanges(mint, price, dex, jup, now) {
   const cr = young && !onCurveNow ? dex?.curve : null;
   if (cr && cr.price > 0 && cr.opened > 0 && born > 0 && Math.abs(cr.opened - born) < 120000 && now - cr.opened < DAY) {
     if (cr.grad > 0 && cr.grad - cr.opened <= 180000) bc = cr.price;
-    else if (cr.grad > 0 && cr.h24 != null && cr.h24 > -100) bc = cr.price / (1 + cr.h24 / 100);
+    // no opening time for the pool it moved to: 100+ trades on the curve are a real curve life too
+    else if ((cr.grad > 0 || cr.trades >= 100) && cr.h24 != null && cr.h24 > -100) bc = cr.price / (1 + cr.h24 / 100);
   }
   // a launch price never moves: kept through the coin's first day (a read that missed the curve pair, e.g. a
   // full batch answer, doesn't take it away)

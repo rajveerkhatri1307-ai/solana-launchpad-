@@ -25,6 +25,7 @@ import { lineOf } from "./CoinTable";
 import { cleanCandles } from "./analyzerMath";
 import { fakeReason } from "./coinQuality";
 import { useCoinSafety } from "./coinSafety";
+import { lazyPart } from "./lazyPart";
 import { setChartFocus } from "./gtPriority";
 import { coinChain, gtNetworkOf, chainLabel, explorerUrl } from "./chains";
 import { fmtPct } from "./pctFormat";
@@ -62,6 +63,8 @@ const ageText = (ms) => {
   return `${(s / (86400 * 365)).toFixed(1)}y`;
 };
 const short = (a) => (a ? `${a.slice(0, 4)}…${a.slice(-4)}` : "");
+
+const CoinPosts = lazyPart(() => import("./social/CoinPosts"));
 
 function Card({ icon: Icon, title, right, children, className = "" }) {
   return (
@@ -823,6 +826,8 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
             )}
 
             <ChartAlertsCard addr={addr} chain={chain} img={coin?.info?.imageUrl} sym={sym} livePrice={price} alerts={alerts} onAddAlert={onAddAlert} onDeleteAlert={onDeleteAlert} />
+
+            <CoinPosts addr={addr} chain={chain} sym={sym} />
 
             {main?.info?.socials?.length || main?.info?.websites?.length ? (
               <Card icon={ExternalLink} title="Links">

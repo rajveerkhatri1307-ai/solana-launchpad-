@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Megaphone, Trophy, Users, Bell, BellOff, UserPlus, UserCheck, Send, Flame, Radio, X, Activity, Target, Star, Globe2, Rocket, TrendingUp } from "lucide-react";
+import { Instagram, Megaphone, Trophy, Users, Bell, BellOff, UserPlus, UserCheck, Send, Flame, Radio, X, Activity, Target, Star, Globe2, Rocket, TrendingUp } from "lucide-react";
 import { PublicKey, SystemProgram, Transaction, TransactionInstruction } from "@solana/web3.js";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { useWalletModal } from "@solana/wallet-adapter-react-ui";
@@ -14,8 +14,11 @@ import WorldFeed, { coinRow, moveText } from "./WorldFeed";
 import { useWorldSums, Radar, WinnersClub, MostCalled, SourceBoard, WorldTicker, WorldSide } from "./WorldBoards";
 import { SOURCES, why, times } from "./worldSources";
 import { useLiveQuotesVersion, withLiveQuote } from "./liveQuotes";
+import { lazyPart } from "./lazyPart";
+import { XMark } from "./social/xmark";
 
-// Community. The world feed: coins called all over the world (trending lists of every chain, new exchange listings,
+// Community, in three categories: Callouts, X and Instagram (social/SocialPage.js: real posts and reels coins were made
+// from). Callouts: the world feed: coins called all over the world (trending lists of every chain, new exchange listings,
 // community takeovers, streams, big winners, the site's signals and people's own calls), each one checked and followed by
 // the server's callout robot (WorldFeed.js, WorldBoards.js, /api/world-calls). And people's calls: anyone calls a coin
 // with their own wallet (a tiny on-chain message, no payment, one call every 2 hours); the real price at each call and
@@ -75,7 +78,7 @@ function FollowBtn({ wallet, follows, onFollow, me, small }) {
   );
 }
 
-export default function CommunityPage({ allCoins = [], onChart }) {
+function Callouts({ allCoins = [], onChart }) {
   const { connection } = useConnection();
   const { publicKey, sendTransaction } = useWallet();
   const { setVisible } = useWalletModal();
@@ -616,6 +619,90 @@ export default function CommunityPage({ allCoins = [], onChart }) {
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+const SocialPage = lazyPart(
+  () => import("./social/SocialPage"),
+  () => <div className="py-24 text-center text-[13px] text-purple-100/50">Loading posts…</div>
+);
+const CAT_KEY = "pr_comm_cat_v1";
+const CATS = [
+  ["callouts", "Callouts", "Coins called all over the world", Megaphone, "linear-gradient(135deg, #d946ef, #7c3aed)"],
+  ["x", "X", "The posts behind the coins", XMark, "linear-gradient(135deg, #3f3f46, #000)"],
+  ["insta", "Instagram", "Reels and memes", Instagram, "linear-gradient(135deg, #fbbf24, #db2777 50%, #7c3aed)"],
+];
+
+export default function CommunityPage({ allCoins = [], onChart }) {
+  const [cat, setCatState] = useState("");
+  const [sums, setSums] = useState(null);
+  useEffect(() => {
+    let id = "callouts";
+    try {
+      const qs = new URLSearchParams(window.location.search);
+      // links to a callout or one of its tabs always open the callouts
+      id = qs.get("call") || qs.get("ctab") ? "callouts" : qs.get("ccat") || localStorage.getItem(CAT_KEY) || id;
+    } catch {}
+    setCatState(CATS.some((c) => c[0] === id) ? id : "callouts");
+  }, []);
+  useEffect(() => {
+    let on = true;
+    const read = () =>
+      document.visibilityState === "visible" &&
+      fetch("/api/social?sums=1", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((j) => on && j?.x && setSums(j))
+        .catch(() => {});
+    read();
+    const id = setInterval(read, 60_000);
+    return () => {
+      on = false;
+      clearInterval(id);
+    };
+  }, []);
+  const setCat = (id) => {
+    setCatState(id);
+    try {
+      localStorage.setItem(CAT_KEY, id);
+    } catch {}
+  };
+  const fresh = { x: sums?.x?.day, insta: sums?.i?.day };
+  return (
+    <div className="space-y-3">
+      <div role="tablist" aria-label="Community categories" className="comm-tabs grid grid-cols-3 gap-1.5 sm:gap-2 p-1.5 rounded-2xl border border-fuchsia-500/30 bg-[#07040d]">
+        {CATS.map(([id, label, about, Icon, tone]) => {
+          const on = cat === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={on}
+              onMouseEnter={id === "callouts" ? undefined : SocialPage.preload}
+              onClick={() => setCat(id)}
+              className={`soc-cat relative overflow-hidden rounded-xl px-2 sm:px-4 py-2.5 sm:py-3 flex items-center justify-center sm:justify-start gap-2 sm:gap-3 text-left ${on ? "soc-cat-on" : "hover:bg-fuchsia-500/10"}`}
+            >
+              <span className="shrink-0 grid place-items-center w-7 h-7 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl soc-ico" style={{ background: tone }}>
+                <Icon className="w-4 h-4 sm:w-5 sm:h-5" />
+              </span>
+              <span className="min-w-0">
+                <span className={`flex items-center gap-1.5 font-black text-[13px] sm:text-base leading-tight ${on ? "text-white" : "text-purple-100/75"}`}>
+                  {label}
+                  {fresh[id] > 0 && (
+                    <span title="In the last 24 hours" className="hidden sm:inline px-1.5 py-0.5 rounded-full text-[10px] font-black bg-fuchsia-500/20 text-fuchsia-200">
+                      {fresh[id].toLocaleString("en-US")} new
+                    </span>
+                  )}
+                </span>
+                <span className="hidden sm:block text-[11.5px] text-purple-100/50 truncate">{about}</span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      {cat === "callouts" && <Callouts allCoins={allCoins} onChart={onChart} />}
+      {(cat === "x" || cat === "insta") && <SocialPage key={cat} kind={cat === "x" ? "x" : "i"} sums={sums} onOpen={onChart} />}
     </div>
   );
 }

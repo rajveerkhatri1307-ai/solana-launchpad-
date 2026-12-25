@@ -85,6 +85,7 @@ const OWN = [
   ["calls", "Community callouts", { url: "/api/calls" }, (j) => (Array.isArray(j?.calls) ? null : "no answer"), 6000],
   ["signals", "Automatic signals", { url: "/api/signal-log" }, (j) => (j && !j.error ? null : "no answer"), 4000],
   ["world", "Callouts from the whole world", { url: "/api/world-calls?n=5" }, (j) => (Array.isArray(j?.calls) ? null : "no answer"), 3000],
+  ["social", "Posts and reels behind coins", { url: "/api/social?status=1" }, (j) => (!j?.running ? "the robot isn't running" : j.x?.shown > 0 || j.turns < 60 ? null : "no posts"), 1500],
   ["deriv", "Pro Hub: futures data", { url: "/api/derivatives" }, (j) => (j && !j.error && Object.keys(j).length > 1 ? null : j?.error || "no answer"), 6000],
   ["hub", "Pro Hub: market desk", { url: "/api/hub-data?k=world,themes,chains,stables,odds" }, (j) => (!(j?.world?.mcap > 0) ? "no market totals" : ["themes", "chains", "stables", "odds"].filter((k) => !j?.[k]?.rows?.length && !j?.[k]?.total).length > 1 ? "two or more of its sources are missing" : null), 7000],
   ["brain", "Pro Hub: market brain", { url: "/api/market-brain?status=1" }, (j) => (!j?.running ? "the robot isn't running" : j.coins >= 60 && !j.outlooks ? "no outlooks" : null), 1500],
@@ -157,6 +158,7 @@ const OUT = [
     const r = await fetch("https://api.pinata.cloud/data/testAuthentication", { headers: { Authorization: `Bearer ${k}` }, signal: AbortSignal.timeout(10000) });
     return r.ok || (r.status === 401 || r.status === 403 ? "the key isn't accepted" : `answered ${r.status}`);
   }],
+  ["xposts", "X (post viewer)", "Community: posts on X", async () => Boolean((await getJson("https://publish.x.com/oembed?url=https%3A%2F%2Fx.com%2Fi%2Fstatus%2F20&omit_script=1&dnt=true"))?.html) || "no answer"],
 ];
 
 // Error texts can quote the request: never let a key through
