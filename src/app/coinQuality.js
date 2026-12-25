@@ -26,6 +26,16 @@ const toMs = (t) => {
 // The price of a pool is always "real", but a market cap that no liquidity or trading
 // backs (e.g. $568M cap on $1.5M liquidity, 22 hours old) is a mirage: most of the supply
 // can never be sold at that price. Those coins produce the absurd +2,000,000% "gains".
+// A market cap on paper: the creator put half the supply or more into the pool against almost no money (a "DOGE" with
+// 99% of its coins beside $795, shown everywhere as $74M of liquidity). p = a DexScreener pair
+export function paperCap(p) {
+  const usd = Number(p?.liquidity?.usd) || 0;
+  const coins = (Number(p?.liquidity?.base) || 0) * (Number(p?.priceUsd) || 0);
+  const cap = Number(p?.marketCap || p?.fdv) || 0;
+  if (!(usd > 0) || !(coins > 0) || !(cap > 0) || !(Number(p.liquidity.quote) >= 0)) return false;
+  return coins / cap >= 0.5 && coins >= 10 * Math.max(0, usd - coins);
+}
+
 export function fakeReason(c) {
   const addr = c?.baseToken?.address || "";
   if (addr.length < 32) return null; // global CEX coins (Binance / CoinGecko)
@@ -46,6 +56,7 @@ export function fakeReason(c) {
   const ageDays = created ? (Date.now() - created) / 86400000 : null;
   const young = ageDays == null || ageDays < 7;
 
+  if (c?.paper) return "market cap on paper: its pool holds most of the coins against very little money";
   if (liq < 1000) return "liquidity under $1K";
   // Liquidity parked in a pool nobody trades: the price is never tested by the market
   if (liq >= 10000 && vol != null && vol < liq * 0.0005) return "almost no trading for its liquidity";

@@ -31,6 +31,7 @@ import { getSolUsd } from "./solUsd";
 // concentration that are normal for them; a suspicious flag, a broken sell route, a non-transferable
 // coin or a big transfer tax hide any coin.
 const FILE = path.join(os.tmpdir(), "createcrypto-coin-safety-v1.json");
+const RULES = 2; // raised when decide() gets a new rule: kept passing verdicts are then checked again at once
 const OK_TTL = 30 * 60e3; // static checks of a passing coin
 const BAD_TTL = 6 * 3600e3; // a failing coin is re-checked after 6 h
 const SELL_OK_TTL = 2 * 3600e3;
@@ -48,7 +49,7 @@ function load() {
   try {
     const j = JSON.parse(fs.readFileSync(FILE, "utf8"));
     const now = Date.now();
-    for (const [k, v] of Object.entries(j || {})) if (v && now - (v.at || 0) < BAD_TTL) S.map.set(k, v);
+    for (const [k, v] of Object.entries(j || {})) if (v && now - (v.at || 0) < BAD_TTL) S.map.set(k, v.ok && j.__rules !== RULES ? { ...v, at: 0 } : v);
   } catch {}
 }
 function save() {
@@ -56,7 +57,7 @@ function save() {
   S.saveT = setTimeout(() => {
     S.saveT = null;
     try {
-      const out = {};
+      const out = { __rules: RULES };
       let n = 0;
       for (const [k, v] of S.map) {
         out[k] = v;
@@ -132,6 +133,9 @@ async function readJup(addrs) {
           sus: !!t.audit?.isSus,
           top: Number(t.audit?.topHoldersPercentage),
           price: Number(t.usdPrice) || 0,
+          // the real money side of its pools against its market cap (not for a coin still on a launch curve)
+          backed: t.liquidity != null && Number(t.mcap) >= 100000 && !(t.launchpad && !t.graduatedPool) ? Number(t.liquidity) / Number(t.mcap) : null,
+          born: Date.parse(t.firstPool?.createdAt || t.createdAt || "") || 0,
         });
       }
     } catch {}
@@ -148,6 +152,8 @@ function decide(addr, mv, jv) {
   if (!v && mv?.freezeAuth) return { ok: false, why: "its creator can freeze holders' coins so they can't sell (freeze authority on)" };
   if (!v && mv?.mintAuth) return { ok: false, why: "its creator can still print unlimited new coins (mint authority on)" };
   if (!v && Number.isFinite(jv?.top) && jv.top > 60) return { ok: false, why: `the top holders own ${Math.round(jv.top)}% of the supply` };
+  // same limits as coinQuality.js: under 1.5% in its first week, 0.1% later
+  if (!v && jv?.backed != null && jv.backed < (jv.born && Date.now() - jv.born > 7 * 86400000 ? 0.001 : 0.015)) return { ok: false, why: "its market cap is only on paper: there is almost no real money in its pools" };
   return { ok: true };
 }
 

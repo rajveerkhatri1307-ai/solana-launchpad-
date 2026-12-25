@@ -18,6 +18,7 @@ import path from "path";
 import { chainFromGt, splitGtId, SWEEP_NETS } from "../chains";
 import { pickTradingPool } from "../pickPool";
 import { isOtherCurve } from "../curveDex";
+import { paperCap } from "../coinQuality";
 import { gateByAge, finishedCurves, peekCurve } from "./curveState";
 import { withCheckedChanges, recentQuote } from "./priceBot";
 import { queueChainCoins, chainVerdict, chainChecked } from "./chainSafety";
@@ -238,6 +239,7 @@ function rowFromPair(p, born) {
     // measures from DexScreener's own first record, e.g. +1,839% where the first real trade says +790%)
     lifeStart: (!late && born > 0 && poolBorn > 0 && p.chainId !== "solana") || undefined,
     onCurve: curve || undefined,
+    paper: (!curve && paperCap(p)) || undefined, // hidden everywhere (coinQuality.js)
   };
   return gateByAge(row);
 }

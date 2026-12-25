@@ -156,7 +156,9 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   only sell $0.20 is "too little money in its pools"). A pump.fun coin on its bonding curve fails at once, from the curve read on-chain, when coins
   were bought out of it (or it is a Mayhem-mode curve, byte 81 = 1) but its real SOL can't pay a $2 sell (`curveUnsellable`; Mayhem curves keep
   ~0 real SOL, so sells fail everywhere); such a verdict (`curveNo`) is re-read after 2 min, and every passing coin is re-tested this way. Jupiter-"verified" coins may keep authorities and concentration; sus, no sell route,
-  non-transferable and >10% transfer tax hide any coin. Verdicts cached 30 min (ok) / 6 h (bad), unsellable re-checked after 20 min,
+  non-transferable and >10% transfer tax hide any coin. A market cap on paper hides too: Jupiter's liquidity under 1.5% of the market cap in the first week, 0.1% later
+  (`backed`; a copy "Kaspa" shown with $12.66M liquidity had $56K of real SOL beside 97% of its own coins); other chains: `paperCap` in `coinQuality.js` (row flag `paper`). A new rule in
+  `decide()` raises `RULES`, so kept passing verdicts are checked again at once. Verdicts cached 30 min (ok) / 6 h (bad), unsellable re-checked after 20 min,
   in a temp file and in the browser (`pr_safe_v1`). `page.js` hands every list `safeCoins` (`useSafeCoins`); search (`useCoinSearch`,
   table search), old local pools, King of the Hill (`?mint=` refuses, a failing paid king isn't shown), community calls (check refuses,
   board hides) and callouts use it too. Unchecked coins wait (hidden) unless the check can't be reached twice (then shown, so an outage

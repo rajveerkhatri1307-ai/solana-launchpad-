@@ -1,4 +1,5 @@
 import { isOtherCurve } from "./curveDex";
+import { paperCap } from "./coinQuality";
 // Shared by /api/search and the browser search: turn source rows into table coins.
 // Every figure is the source's own; a missing figure stays null.
 
@@ -29,6 +30,7 @@ export function fromDexPair(p) {
     txns: p.txns || undefined,
     marketCap: num(p.marketCap) ?? num(p.fdv),
     fdv: num(p.fdv),
+    paper: paperCap(p) || undefined,
   };
 }
 
