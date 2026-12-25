@@ -52,6 +52,7 @@ html.light .bg-emerald-100\/60 { background-color: rgba(207, 250, 254, 0.6); }
 html.light .bg-emerald-200\/25 { background-color: rgba(165, 243, 252, 0.25); }
 html.light .bg-emerald-200\/35 { background-color: rgba(165, 243, 252, 0.35); }
 html.light .bg-emerald-400 { background-color: rgb(34, 211, 238); }
+html.light .bg-emerald-400\/25 { background-color: rgba(34, 211, 238, 0.25); }
 html.light .bg-emerald-400\/30 { background-color: rgba(34, 211, 238, 0.3); }
 html.light .bg-emerald-400\/60 { background-color: rgba(34, 211, 238, 0.6); }
 html.light .bg-emerald-500 { background-color: rgb(6, 182, 212); }

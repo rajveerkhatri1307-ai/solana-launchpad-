@@ -1,6 +1,5 @@
-"use client";
-
-import { REF_SHARE_BPS } from "./referral";
+import { REF_SHARE_BPS, SITE_FEE_BPS } from "./siteFees";
+import { testRun, judge } from "./tradeGuard";
 import { ComputeBudgetProgram, PublicKey, SystemProgram, TransactionInstruction, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
 import { getTreasuryPubkey } from "./treasury";
 import { Buffer } from "buffer";
@@ -11,6 +10,7 @@ import { Buffer } from "buffer";
 // shows in that wallet's activity and the coins arrive in that wallet.
 // Jupiter's Swap API builds each trade (plus the site's 0.25% fee) and the site sends it; when that
 // API has no route, Jupiter Ultra builds and lands it instead.
+// (No "use client" here: the server's trade robot, api/tradeBot.js, builds and test-runs trades with this very code.)
 export const SOL_MINT = "So11111111111111111111111111111111111111112";
 const JUP = "https://lite-api.jup.ag";
 
@@ -48,7 +48,7 @@ const routeOf = (o) =>
 // CreateCrypto's own fee on every trade: 0.25%, always in SOL, sent straight to the treasury wallet
 // by a plain SOL transfer inside the same transaction (one signature). Buys: 0.25% of the SOL paid.
 // Sells: 0.25% of the SOL the trade is guaranteed to return (its minimum), so never more than 0.25%.
-export const SITE_FEE_BPS = 0; // spot is free (0% brokerage) at the owner's request; the fee code stays for a later change
+export { SITE_FEE_BPS }; // siteFees.js
 export const NO_SELL_MSG =
   "Buying is blocked: no market can buy this coin back right now (Jupiter has no sell route), so you couldn't sell it. This happens with pump.fun coins whose curve holds no real SOL.";
 const siteFee = (lamports) => (BigInt(lamports) * BigInt(SITE_FEE_BPS)) / 10000n;
@@ -222,6 +222,7 @@ export async function getQuote({ inputMint, outputMint, amount, taker, connectio
       refFeeLamports: String(refFee),
       referrer: refTo,
       noSellRoute: canSell === "no",
+      sellBack: canSell, // "yes" | "no" | "unknown"
       route: routeOf(quote),
       transaction,
       requestId: null,
@@ -266,24 +267,31 @@ export function plain(e) {
   const m = String(e?.message || e || "");
   if (/reject|denied|cancel/i.test(m)) return "You cancelled the trade in your wallet.";
   if (/insufficient|0x1\b|Attempt to debit/i.test(m)) return "Not enough SOL in your wallet for this trade and its network fee.";
+  if (/trade robot|nothing was (sent|signed|spent)/i.test(m)) return m;
   if (/slippage|0x1771|6001|exceeds desired slippage/i.test(m)) return "The price moved too much while trading. Nothing was spent; try again.";
   if (/blockhash|expired/i.test(m)) return "The trade took too long and expired. Nothing was spent; try again.";
   return m.slice(0, 180) || "The trade failed.";
 }
 
-// Simulates a transaction, then has the wallet sign it. A failed simulation stops it before the
-// wallet is asked; an RPC that can't simulate doesn't. Returns the signed bytes.
-export async function checkAndSign({ tx, wallet, connection, onStep = () => {} }) {
-  onStep("Checking the transaction…");
-  try {
-    const sim = await connection.simulateTransaction(tx, { sigVerify: false, replaceRecentBlockhash: true, commitment: "processed" });
-    if (sim?.value?.err) {
-      const logs = (sim.value.logs || []).join(" ");
-      throw new Error(/insufficient|Attempt to debit/i.test(logs) ? "Attempt to debit: insufficient funds" : `Simulation failed: ${JSON.stringify(sim.value.err)} ${logs.slice(-160)}`);
-    }
-  } catch (e) {
-    if (/Simulation failed|insufficient|Attempt to debit/i.test(String(e?.message))) throw new Error(plain(e));
+// Solana's test run of a finished transaction (tradeGuard.js). Throws, in plain words, when it would fail or
+// when it wouldn't do what the visitor reviewed (expect: { side, mint, inRaw, minOut }); returns the run, or
+// null when this RPC server can't try it.
+export async function tryOut({ tx, owner, connection, expect = null }) {
+  const run = await testRun({ tx, owner, mint: expect?.mint || null, connection });
+  if (run && !run.ok) {
+    const text = plain(/insufficient|Attempt to debit/i.test(run.logs) ? "Attempt to debit: insufficient funds" : `Simulation failed: ${run.err} ${run.logs.slice(-160)}`);
+    throw Object.assign(new Error(text), { moved: /moved too much/i.test(text) }); // moved: a fresh price is worth another try
   }
+  const wrong = run && expect ? judge(run, expect) : null;
+  if (wrong) throw new Error(wrong);
+  return run;
+}
+
+// Test-runs a transaction, then has the wallet sign it. A failed or surprising test run stops it before the
+// wallet is asked; an RPC that can't try it doesn't. Returns the signed bytes.
+export async function checkAndSign({ tx, wallet, connection, onStep = () => {}, expect = null, onRun = () => {} }) {
+  onStep("Test run on Solana…");
+  onRun(await tryOut({ tx, owner: wallet.publicKey, connection, expect }));
   onStep("Approve in your wallet…");
   try {
     return Buffer.from((await wallet.signTransaction(tx)).serialize());
@@ -295,33 +303,43 @@ export const toTx = (b64) => VersionedTransaction.deserialize(Buffer.from(b64, "
 
 // Simulates, has the wallet sign, then sends: Ultra trades go to Jupiter, which lands them;
 // Swap API trades are sent by the site (resent every 2 s until confirmed, up to 60 s).
-// onStep(text) reports progress. Returns { signature, inAmount, outAmount }.
-export async function executeTrade({ quote, wallet, connection, onStep = () => {} }) {
+// onStep(text) reports progress; beforeSend() may still stop a signed trade (it throws, nothing is sent);
+// onSent(signature) is told the moment it is on its way; known(signature) may answer first with what the trade robot
+// saw ({ state, why }), when the visitor's own Solana server is slow. Returns { signature, inAmount, outAmount }.
+export async function executeTrade({ quote, wallet, connection, onStep = () => {}, expect = null, onRun, beforeSend = null, onSent = () => {}, known = null }) {
   if (!quote?.transaction) throw new Error("No trade to sign");
   const tx = typeof quote.transaction === "string" ? toTx(quote.transaction) : quote.transaction;
-  const raw = await checkAndSign({ tx, wallet, connection, onStep });
+  const raw = await checkAndSign({ tx, wallet, connection, onStep, expect, onRun });
+  if (beforeSend) await beforeSend();
 
   if (quote.via === "ultra") {
     onStep("Sending through Jupiter…");
     const r = await jpost("/ultra/v1/execute", { signedTransaction: raw.toString("base64"), requestId: quote.requestId });
     if (r?.status !== "Success") throw new Error(plain(r?.error || r?.errorMessage || `Trade failed (${r?.code ?? "unknown"})`));
+    onSent(r.signature);
     return { signature: r.signature, inAmount: r.inputAmountResult || quote.inAmount, outAmount: r.outputAmountResult || quote.outAmount };
   }
 
   onStep("Sending…");
   const signature = await connection.sendRawTransaction(raw, { skipPreflight: true, maxRetries: 0 });
+  onSent(signature);
   onStep("Confirming on Solana…");
   const until = Date.now() + 60000;
-  while (Date.now() < until) {
+  for (let i = 0; Date.now() < until; i++) {
+    const k = known?.(signature);
+    if (k?.state === "landed") return { signature, inAmount: quote.inAmount, outAmount: quote.outAmount };
+    if (k?.state === "failed") throw new Error(k.why);
     const st = (await connection.getSignatureStatuses([signature]).catch(() => null))?.value?.[0];
     if (st?.err) throw new Error(plain(JSON.stringify(st.err)));
     if (st && (st.confirmationStatus === "confirmed" || st.confirmationStatus === "finalized")) {
       return { signature, inAmount: quote.inAmount, outAmount: quote.outAmount };
     }
-    connection.sendRawTransaction(raw, { skipPreflight: true, maxRetries: 0 }).catch(() => {});
-    await new Promise((r) => setTimeout(r, 2000));
+    if (i % 2) connection.sendRawTransaction(raw, { skipPreflight: true, maxRetries: 0 }).catch(() => {});
+    await new Promise((r) => setTimeout(r, 1000));
   }
-  throw new Error("The trade wasn't confirmed within a minute. Check your wallet's activity before trying again.");
+  const late = new Error("Solana hasn't confirmed this trade yet. The trade robot keeps watching it and tells you here what happened; please don't send it again until then.");
+  late.pending = signature;
+  throw late;
 }
 
 // Trades made on this device, per wallet (newest first, at most 50)
@@ -335,7 +353,20 @@ export function savedTrades(wallet) {
 }
 export function saveTrade(wallet, t) {
   try {
-    const list = [t, ...savedTrades(wallet)].slice(0, 300);
+    const kept = savedTrades(wallet);
+    if (!t.exact && kept.some((x) => x.exact && x.signature === t.signature)) return; // the chain's own figures are already in
+    const list = [t, ...kept.filter((x) => x.signature !== t.signature)].slice(0, 300);
     localStorage.setItem(KEY(wallet), JSON.stringify(list));
   } catch {}
+}
+/** Puts the exact figures read from the chain into a saved trade */
+export function updateTrade(wallet, signature, patch) {
+  try {
+    const list = savedTrades(wallet);
+    if (!list.some((x) => x.signature === signature)) return false;
+    localStorage.setItem(KEY(wallet), JSON.stringify(list.map((x) => (x.signature === signature ? { ...x, ...patch } : x))));
+    return true;
+  } catch {
+    return false;
+  }
 }

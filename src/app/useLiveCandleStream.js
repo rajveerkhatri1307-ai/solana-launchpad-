@@ -90,6 +90,9 @@ export function useLiveCandleStream({ addr, symbol, pair, isSolana, cexId = "", 
       // When the coin's exact on-chain curve price last came in (this WebSocket or the server's price
       // robot): meanwhile DexScreener's copy of the curve, often behind, gives no price ticks
       let exactAt = 0;
+      // When the robot last gave the price of the newest real trades in the pool shown here (pump.fun's own trade
+      // feed): DexScreener's copy of a pool can trail them by several seconds, 1-3% on a fast coin
+      let tradeAt = 0;
       const showsCurve = () => !pair || !curvePair || pair === curvePair;
 
       if (addr.endsWith("pump")) {
@@ -180,7 +183,8 @@ export function useLiveCandleStream({ addr, symbol, pair, isSolana, cexId = "", 
             // The curve's exact on-chain price came in the last 10 s: DexScreener adds only its pool
             // figures (volume, trades), not its own, often older, price
             const curveExact = Date.now() - exactAt < 10000 && (best?.dexId === "pumpfun" || best?.pairAddress === curvePair) && showsCurve();
-            if (curveExact && typeof onTickRef.current === "function") {
+            const tradeNow = Date.now() - tradeAt < 8000 && (!pair || best?.pairAddress === pair);
+            if ((curveExact || tradeNow) && typeof onTickRef.current === "function") {
               onTickRef.current({ poolAddress: best?.pairAddress || "", stats });
             } else if (p > 0 && typeof onTickRef.current === "function") {
               onTickRef.current({
@@ -208,6 +212,9 @@ export function useLiveCandleStream({ addr, symbol, pair, isSolana, cexId = "", 
           if (q.src === "curve" && q.onCurve && showsCurve()) {
             exactAt = Date.now();
             onTickRef.current({ price: q.price, mcap: q.mcap, liq: q.liq, exact: true, h24: q.pc?.h24 ?? undefined, quote: q });
+          } else if (q.src === "trades" && q.priceAt > 0 && (d.checkedAt || Date.now()) - q.priceAt < 20000 && (!pair || q.pool === pair)) {
+            tradeAt = Date.now();
+            onTickRef.current({ price: q.price, mcap: q.mcap > 0 ? q.mcap : undefined, h24: q.pc?.h24 ?? undefined, quote: q });
           } else onTickRef.current({ quote: q });
         } catch {}
       };

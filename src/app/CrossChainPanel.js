@@ -5,6 +5,7 @@ import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { useWalletModal } from "@solana/wallet-adapter-react-ui";
 import { AlertTriangle, Check, Clock, Loader2, ShieldCheck, Wallet, X, ArrowRightLeft } from "lucide-react";
 import TradeSuccess from "./TradeSuccess";
+import { LivePrice, RobotChecks, fmtPrice, useTick } from "./TradeDesk";
 import {
   ZERO,
   SOL_NATIVE,
@@ -36,11 +37,14 @@ import {
 // Trade box for coins that live on another blockchain (Ethereum, Base, BNB Chain…) and for the
 // real BTC / ETH / BNB on their own networks, through LI.FI, from the visitor's own wallets.
 // Pay with SOL from a Solana wallet, or with the chain's own coin from an EVM wallet; sell back to
-// the chain's coin or to SOL. Review screen, a re-price right before signing, a test-run of every
-// transaction, then delivery is tracked until the coins arrive.
+// the chain's coin or to SOL. The review stays live up to the last tap (the coin's price as it moves, the
+// route asked again every 12 seconds) with the trade robot's checks beside it, a re-price right before
+// signing, a test-run of every transaction, then delivery is tracked until the coins arrive.
 
 const SOL_CHAIN = lifiChainId("solana");
 const MOVE_LIMIT = 1.5; // % worse than reviewed -> review again
+const LIVE_MS = 12000; // an open review asks for the route again (LI.FI allows ~100 questions an hour without a key)
+const OLD_MS = 30000; // a route price older than this can't be confirmed
 
 const fmt = (n, d = 6) => {
   const v = Number(n);
@@ -107,6 +111,7 @@ export default function CrossChainPanel({ target, priceUsd = 0, heading = "", si
   const [toEvm, setToEvm] = useState("");
   const [bal, setBal] = useState(null);
   const [routes, setRoutes] = useState(null);
+  const [routesAt, setRoutesAt] = useState(0);
   const [quoteErr, setQuoteErr] = useState("");
   const [quoting, setQuoting] = useState(false);
   const [review, setReview] = useState(null);
@@ -226,6 +231,8 @@ export default function CrossChainPanel({ target, priceUsd = 0, heading = "", si
 
   // Live routes (debounced), refreshed every 20 s
   const qid = useRef(0);
+  const reviewing = useRef(false);
+  reviewing.current = Boolean(review);
   const fetchRoutes = useCallback(async () => {
     if (!from || !to || !(inRaw > 0n) || !tInfo) return null;
     return lifiRoutes({
@@ -250,6 +257,7 @@ export default function CrossChainPanel({ target, priceUsd = 0, heading = "", si
         const r = await fetchRoutes();
         if (id === qid.current) {
           setRoutes(r);
+          setRoutesAt(Date.now());
           setQuoteErr("");
         }
       } catch (e) {
@@ -257,7 +265,12 @@ export default function CrossChainPanel({ target, priceUsd = 0, heading = "", si
       } finally {
         if (id === qid.current) setQuoting(false);
       }
-      if (id === qid.current) timer = setTimeout(run, 20000);
+      const next = () => {
+        if (id !== qid.current) return;
+        if (reviewing.current) timer = setTimeout(next, 5000); // an open review asks by itself
+        else run();
+      };
+      if (id === qid.current) timer = setTimeout(next, 20000);
     };
     timer = setTimeout(run, 600);
     return () => {
@@ -265,6 +278,38 @@ export default function CrossChainPanel({ target, priceUsd = 0, heading = "", si
       qid.current++;
     };
   }, [fetchRoutes, inRaw, tInfo]);
+
+  // An open review: the route and its figures are renewed until the tap; the page's live price runs beside them
+  const [live, setLive] = useState(null); // { route, facts, at }
+  const [conf, setConf] = useState(null); // { usd }: the live price at the moment of the tap
+  const [scam, setScam] = useState(null); // the scam check's verdict on this coin
+  useTick(Boolean(review));
+  const rn = review?.n || 0;
+  const getRef = useRef(null);
+  getRef.current = fetchRoutes;
+  useEffect(() => {
+    if (!rn || busy) return undefined;
+    let off = false;
+    const run = async () => {
+      try {
+        const r = await getRef.current();
+        if (!off && r?.[0]) setLive({ route: r[0], facts: routeFacts(r[0]), at: Date.now() });
+      } catch {}
+    };
+    const id = setInterval(run, LIVE_MS);
+    return () => {
+      off = true;
+      clearInterval(id);
+    };
+  }, [rn, busy]);
+  useEffect(() => {
+    if (!rn || !tIsEvm || target.token.toLowerCase() === ZERO) return;
+    fetch("/api/coin-safety", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items: [{ mint: target.token, chain: target.chain }] }) })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => setScam(Object.values(j?.verdicts || {})[0] || null))
+      .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rn]);
 
   const best = routes?.[0] || null;
   const facts = best ? routeFacts(best) : null;
@@ -315,19 +360,24 @@ export default function CrossChainPanel({ target, priceUsd = 0, heading = "", si
     }
     if (!best || !facts) return;
     setAgree(false);
-    setReview({ route: best, facts, moved: false });
+    setConf(null);
+    setLive({ route: best, facts, at: routesAt });
+    setReview({ moved: "", openUsd: priceUsd, n: Date.now() });
   };
 
   const confirm = async () => {
-    if (!review) return;
-    const warn = review.facts.loss != null && review.facts.loss > 5;
-    if (warn && !agree) return;
-    setBusy("Re-checking the price…");
+    if (!review || !live || busy) return;
+    const seen = live.facts; // exactly what was on the screen at the tap
+    if (seen.loss != null && seen.loss > 5 && !agree) return;
+    setConf({ usd: priceUsd });
+    setBusy("Last price check…");
     try {
       const fresh = await fetchRoutes();
       const f = routeFacts(fresh[0]);
-      if (f.toAmount * 1000n < review.facts.toAmount * BigInt(Math.round((100 - MOVE_LIMIT) * 10))) {
-        setReview({ route: fresh[0], facts: f, moved: true });
+      if (f.toAmount * 1000n < seen.toAmount * BigInt(Math.round((100 - MOVE_LIMIT) * 10))) {
+        setLive({ route: fresh[0], facts: f, at: Date.now() });
+        setReview({ moved: `The price moved ${((1 - Number(f.toAmount) / Number(seen.toAmount)) * 100).toFixed(1)}% against you at the last moment, so your wallet wasn't asked. These are the live figures now; confirm again only if they're fine.`, openUsd: priceUsd, n: Date.now() });
+        setConf(null);
         setAgree(false);
         setBusy("");
         return;
@@ -336,7 +386,7 @@ export default function CrossChainPanel({ target, priceUsd = 0, heading = "", si
       const { route, step, tx } = await lifiStepTx(fresh);
       let hash;
       if (from.w === "sol") {
-        hash = await runSolana({ tx, wallet, connection, onStep: setBusy });
+        hash = await runSolana({ tx, wallet, connection, onStep: setBusy, inRaw: inRaw.toString(), step });
       } else {
         hash = await runEvm({ provider: evm.provider, from: evm.address, chainId: from.chainId, fromToken: from.token === ZERO ? null : from.token, fromAmount: inRaw.toString(), step, tx, sym: from.sym, dec: from.dec, onStep: setBusy });
       }
@@ -585,44 +635,62 @@ export default function CrossChainPanel({ target, priceUsd = 0, heading = "", si
 
       <TradeSuccess data={success} onClose={() => setSuccess(null)} />
 
-      {review && (
-        <div className="fixed inset-0 z-[90] bg-black/70 flex items-end sm:items-center justify-center p-3" onClick={() => !busy && setReview(null)}>
-          <div className="w-full max-w-sm bg-[#07120d] border border-sky-500/50 rounded-2xl p-4" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between mb-2">
-              <p className="font-black text-white">Review your {side}</p>
-              <button type="button" onClick={() => !busy && setReview(null)} className="text-emerald-200/60"><X className="w-4 h-4" /></button>
-            </div>
-            {review.moved && <p className="mb-2 text-[11px] text-amber-200 font-bold">The price moved since you looked. These are the new figures; confirm again to continue.</p>}
-            <div className="space-y-1 text-[12px]">
-              <Row k="You pay" v={`${fmt(fromUnits(inRaw, from.dec))} ${from.sym}`} />
-              <Row k="You receive about" v={`${fmt(fromUnits(review.facts.toAmount, to.dec))} ${to.sym}`} />
-              <Row k="At least" v={`${fmt(fromUnits(review.facts.toAmountMin, to.dec))} ${to.sym}`} />
-              <Row k="Value" v={`${usd(review.facts.fromUsd)} → ${usd(review.facts.toUsd)}`} />
-              {priceUsd > 0 && side === "buy" && review.facts.toAmount > 0n && (
-                <Row k={`Price per ${to.sym}`} v={`${usd(review.facts.fromUsd / fromUnits(review.facts.toAmount, to.dec))} (page ${usd(priceUsd)})`} />
+      {review && live && (() => {
+        const f = live.facts;
+        const age = Date.now() - live.at;
+        const stale = age > OLD_MS && age < 90000;
+        const n = fromUnits(side === "buy" ? f.toAmount : inRaw, side === "buy" ? to.dec : from.dec);
+        const each = n > 0 ? (side === "buy" ? f.fromUsd : f.toUsd) / n : 0; // what one coin costs or brings, all fees in
+        const gap = priceUsd > 0 && each > 0 ? (each / priceUsd - 1) * 100 : null;
+        const needTick = f.loss != null && f.loss > 5;
+        const checks = [
+          priceUsd > 0 ? ["ok", "Live price followed up to your last tap"] : ["warn", "No live price for this coin right now; compare the figures yourself"],
+          tIsEvm && target.token.toLowerCase() !== ZERO && side === "buy" ? (scam?.ok ? ["ok", "Passed the scam check (its contract, and a trial buy and sell)"] : scam?.ok === false ? ["bad", scam.why || "It failed the scam check"] : ["wait", "No contract check covers this coin; look at it twice"]) : null,
+          [busy ? "run" : "wait", `Test run on ${from.w === "sol" ? "Solana" : chainName || "its network"} right before your wallet opens`],
+          from.w === "evm" && from.token !== ZERO ? ["ok", "Your wallet approves this exact amount, never more"] : null,
+          f.crossChain ? ["ok", "The delivery is followed until it arrives"] : null,
+        ];
+        return (
+          <div className="fixed inset-0 z-[90] bg-black/70 flex items-end sm:items-center justify-center p-3" onClick={() => !busy && setReview(null)}>
+            <div data-review="cross" className="w-full max-w-sm max-h-[calc(100dvh-24px)] overflow-y-auto bg-[#07120d] border border-sky-500/50 rounded-2xl p-4" onClick={(e) => e.stopPropagation()}>
+              <div className="flex items-center justify-between mb-2">
+                <p className="font-black text-white">Review your {side}</p>
+                <button type="button" aria-label="Close" onClick={() => !busy && setReview(null)} className="text-emerald-200/60"><X className="w-4 h-4" /></button>
+              </div>
+              <LivePrice usd={priceUsd} side={side} since={conf?.usd || review.openUsd} sinceText={conf ? "since you confirmed" : "since you opened this"} label={conf ? "Live price while you sign" : `Live price of ${tSym}`} />
+              {review.moved && <p className="mb-2 rounded-lg bg-amber-500/10 border border-amber-500/50 p-2 text-[11px] text-amber-200">{review.moved}</p>}
+              <div className="space-y-1 text-[12px]">
+                {each > 0 && <Row k={`You ${side === "buy" ? "pay" : "get"} per ${tSym}`} v={`$${fmtPrice(each)}${gap != null ? ` (${Math.abs(gap).toFixed(2)}% ${gap > 0 ? "over" : "under"} live)` : ""}`} />}
+                <Row k={side === "buy" ? "You pay" : "You sell"} v={`${fmt(fromUnits(inRaw, from.dec))} ${from.sym}`} />
+                <Row k="You receive about" v={`${fmt(fromUnits(f.toAmount, to.dec))} ${to.sym}`} />
+                <Row k="At least" v={`${fmt(fromUnits(f.toAmountMin, to.dec))} ${to.sym}`} />
+                <Row k="Value" v={`${usd(f.fromUsd)} → ${usd(f.toUsd)}`} />
+                <Row k="Fees and network costs" v={usd(f.feesUsd)} />
+                <Row k="Sent to" v={`${short(toAddress)} on ${to.chainId === SOL_CHAIN ? "Solana" : chainName || (to.chainId === 1 ? "Ethereum" : "")}`} />
+                <Row k="Arrives in about" v={mins(f.seconds)} />
+                <Row k="Route" v={f.via} />
+              </div>
+              <RobotChecks list={checks} />
+              {needTick && !busy && (
+                <label className="mt-3 flex items-start gap-2 text-[11px] text-amber-100">
+                  <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} className="mt-0.5" />
+                  You get {f.loss.toFixed(1)}% less value than you pay (fees, network costs and price impact). I understand.
+                </label>
               )}
-              <Row k="Fees and network costs" v={usd(review.facts.feesUsd)} />
-              <Row k="Sent to" v={`${short(toAddress)} on ${to.chainId === SOL_CHAIN ? "Solana" : chainName || (to.chainId === 1 ? "Ethereum" : "")}`} />
-              <Row k="Arrives in about" v={mins(review.facts.seconds)} />
-              <Row k="Route" v={review.facts.via} />
+              <button
+                type="button"
+                disabled={!!busy || stale || (needTick && !agree)}
+                onClick={confirm}
+                className={`mt-3 w-full py-2.5 rounded-xl text-sm font-black flex items-center justify-center gap-2 disabled:opacity-50 ${side === "buy" ? "bg-emerald-500 text-black" : "bg-red-500 text-white"}`}
+              >
+                {(busy || stale) && <Loader2 className="w-4 h-4 shrink-0 animate-spin" />}
+                <span className="tabular-nums">{busy || (stale ? "Getting the live price…" : `${side === "buy" ? "Buy" : "Sell"}${each > 0 ? ` at $${fmtPrice(each)}` : ""}`)}</span>
+              </button>
+              <p className="mt-2 text-[10px] text-emerald-200/50 text-center">Route price from {age < 1500 ? "just now" : `${Math.round(age / 1000)} s ago`}. If it gets more than {MOVE_LIMIT}% worse, nothing is signed.</p>
             </div>
-            {review.facts.loss != null && review.facts.loss > 5 && (
-              <label className="mt-3 flex items-start gap-2 text-[11px] text-amber-100">
-                <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} className="mt-0.5" />
-                You get {review.facts.loss.toFixed(1)}% less value than you pay (fees, network costs and price impact). I understand.
-              </label>
-            )}
-            <button
-              type="button"
-              disabled={!!busy || (review.facts.loss > 5 && !agree)}
-              onClick={confirm}
-              className={`mt-3 w-full py-2.5 rounded-xl text-sm font-black flex items-center justify-center gap-2 disabled:opacity-50 ${side === "buy" ? "bg-emerald-500 text-black" : "bg-red-500 text-white"}`}
-            >
-              {busy && <Loader2 className="w-4 h-4 animate-spin" />} {busy || `Confirm ${side}`}
-            </button>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </section>
   );
 }

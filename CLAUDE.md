@@ -725,6 +725,23 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   Protection layers: a review screen with the exact price per coin (fees included) vs the page price, risky orders need a
   tick; a market trade is re-priced for the wallet right before signing and stops for a new review if it got >1.5% worse;
   every transaction is simulated; the wallet shows its own preview.
+- **Trade robot** (`api/tradeBot.js`, started in `instrumentation.js`, every 5 s; state `globalThis.__prTrade`, file `createcrypto-trade-bot-v1.json`; route `/api/trade-bot`:
+  GET = status, `?mint=` = what a review needs now (price, sources, SOL/USD, scam check, trouble), `?sig=` / POST `{sig}` = what became of a trade). It never holds money and can't
+  trade: only the visitor's wallet signs. (1) All day it tries the way: buy and sell-back quotes of coins on people's screens against the shown price, a whole buy, sell, limit order and
+  LI.FI trade built for a stand-in wallet without a key (the tools robot's `ex.trader`) and test-run on Solana, Solana's servers; two misses in a row = trouble in the trade box and the
+  site doctor. (2) It stands beside every review (`TradeDesk.js`: `LivePrice`, `RobotChecks`, `useDesk`), see below. (3) It follows every sent trade on the chain until landed / failed /
+  never (150 s without a trace on any server) and reads back what really moved (`readReceipt`). Signatures only, held an hour in memory; counts and prices are kept, never wallets.
+  - `tradeGuard.js` (pure, browser and server): `testRun` = Solana's simulation with the wallet's SOL, wrapped SOL and coin accounts read before and after, `judge` = more out or less in
+    than the review showed (0.012 SOL room for fees and a new account) stops the trade before the wallet is asked; `readReceipt` takes raw `getTransaction` JSON asked with
+    `maxSupportedTransactionVersion: 1` (Solana now has version-1 transactions web3.js can't read). `siteFees.js` holds the fee figures so `jupiterSwap.js` runs on the server too (no "use client").
+  - The review is live up to the last tap: Jupiter is asked for exactly this trade every 2.5 s (LI.FI every 12 s) and the figures and the button's price move with it; a price over 8 s old
+    can't be confirmed; the live price is the middle between Jupiter's buying and selling price (`liveQ.mid`, the way back asked every 10 s), since DexScreener's copy trails 1-3% on fast
+    coins. On the tap: priced again (asked twice before stopping for >1.5% worse), test run, wallet; after signing one last look: a price past the least shown, or a signature after 80 s, isn't
+    sent. ~40 Jupiter calls a minute while a review is open (the free limit is ~60 per visitor).
+  - `tradeWatch.js` + `TradeCards.js` (a `lazyPart`, only while something is open: `pr_trade_open_v1`, `pr_limit_open_v1`): a trade whose box is gone or timed out, and limit orders that
+    filled or expired (Jupiter's order history, every 30 s), show a card; the exact amounts replace the estimates in `pr_trades_v1` (`exact`, `filled`), so P&L counts filled limit orders.
+  - Coin pages take the price of the newest real trades from the price robot (`q.src === "trades"`, under 20 s old, same pool) before DexScreener's tick (`tradeAt` in `useLiveCandleStream.js`):
+    typically 0.3% off the real trade price instead of 1.2%.
 - Before any buy (market or limit) `sellRoute()` in `jupiterSwap.js` checks Jupiter can sell the coins back (Swap API, then
   Ultra; cached 60 s). When Jupiter says there's no route, buying is blocked (`NO_SELL_MSG`): pump.fun "Mayhem mode" curves
   can hold ~0 real SOL, so they can be bought but not sold anywhere. The safety check now hides such coins (`curveUnsellable`); opened by link, `TradePanel` shows no trade box

@@ -330,9 +330,11 @@ export async function cancelApproval({ provider, from, approval, onStep = () => 
 }
 
 // Signs and sends LI.FI's Solana transaction (simulated first, resent until confirmed)
-export async function runSolana({ tx, wallet, connection, onStep }) {
+// Its test run may take the reviewed SOL and, beside it, the bridge's own fee and account deposits, nothing more
+export async function runSolana({ tx, wallet, connection, onStep, inRaw = null, step = null }) {
   const vt = VersionedTransaction.deserialize(Buffer.from(tx.data, "base64"));
-  const r = await executeTrade({ quote: { transaction: vt, via: "swap" }, wallet, connection, onStep });
+  const beside = [...(step?.estimate?.feeCosts || []), ...(step?.estimate?.gasCosts || [])].filter((f) => f.included !== true && Number(f.token?.chainId) === lifiChainId("solana") && f.token?.symbol === "SOL").reduce((n, f) => n + BigInt(String(f.amount || "0").split(".")[0] || 0), 0n);
+  const r = await executeTrade({ quote: { transaction: vt, via: "swap" }, wallet, connection, onStep, expect: inRaw ? { side: "buy", mint: null, inRaw, room: 20_000_000n + beside } : null });
   return r.signature;
 }
 

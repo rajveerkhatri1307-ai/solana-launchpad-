@@ -31,6 +31,7 @@ export async function GET(request) {
         sources: q.sources,
         pool: q.pool,
         poolNot24h: q.poolNot24h,
+        priceAt: q.priceAt || null, // when that price was real: for trades, the newest trade's own time
         at: q.at,
       }
     : null;

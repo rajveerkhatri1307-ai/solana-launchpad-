@@ -46,6 +46,7 @@ export default function RobotsPanel() {
   const s = useStatus("/api/speed-guard", 15000);
   const f = useStatus("/api/first-screen?status=1", 30000);
   const l = useStatus("/api/logo-bot", 30000);
+  const t = useStatus("/api/trade-bot", 30000);
   const [open, setOpen] = React.useState(false);
   if (!h) return null;
   const site = h.checks.filter((c) => c.group === "site");
@@ -101,6 +102,24 @@ export default function RobotsPanel() {
         </div>
       </div>
 
+      {t && (
+        <div>
+          <h3 className="font-semibold text-white/70 mb-1">Trade robot</h3>
+          <p className="text-white/50 text-xs mb-1">
+            {t.stats.trades} trades followed ({t.stats.buys} buys, {t.stats.sells} sells, {t.stats.orders} limit orders), {t.stats.failed} refused by Solana, {t.stats.never} never arrived.
+            {t.typicalDifference != null && ` Typical difference between the price paid and the price shown: ${t.typicalDifference}%.`}
+            {t.shownPriceDifference != null && ` Shown prices against real trade prices, ${t.coinsTried} coins tried: ${t.shownPriceDifference}% apart (typical).`}
+          </p>
+          <ul>
+            {t.paths.map((p) => (
+              <Line key={p.id} state={p.ok === false ? "down" : p.ok ? "ok" : "checking"} name={p.name} note={p.err || p.say || ""} right={p.checkedSecondsAgo != null ? `${sec(p.ms)} · ${ago(p.checkedSecondsAgo)}` : ""} />
+            ))}
+          </ul>
+          {t.notes.slice(0, open ? 10 : 2).map((n, i) => (
+            <p key={i} className="text-white/50 text-xs">{new Date(n.at).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })} · {n.text}</p>
+          ))}
+        </div>
+      )}
       {(f || l) && (
         <p className="text-white/50 text-xs">
           {f && `First screen: ${f.rows} rows, ${f.smallCharts} small charts, ${f.logos} logos ready (${f.kb?.firstVisit ?? "–"} KB, built ${ago(f.builtSecondsAgo)}). `}

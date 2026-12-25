@@ -1,5 +1,3 @@
-"use client";
-
 import { ComputeBudgetProgram, SystemProgram, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
 import { checkAndSign, plain, toTx, siteFeeFor, SOL_MINT } from "./jupiterSwap";
 import { getTreasuryPubkey } from "./treasury";
@@ -48,8 +46,8 @@ async function confirmOwn(raw, connection, onStep) {
 
 // ownSend: the site also sends the same signed transaction itself, at the same time as Jupiter
 // (one signature, so it can only ever land once); whichever confirms first wins.
-async function submit({ tx, requestId, wallet, connection, onStep, ownSend = false }) {
-  const raw = await checkAndSign({ tx, wallet, connection, onStep });
+async function submit({ tx, requestId, wallet, connection, onStep, ownSend = false, expect = null }) {
+  const raw = await checkAndSign({ tx, wallet, connection, onStep, expect });
   onStep("Sending…");
   const viaJup = call("/execute", { signedTransaction: raw.toString("base64"), requestId }).then((r) => {
     if (r?.status && r.status !== "Success") throw new Error(plain(r?.error || `Failed (${r?.code ?? "unknown"})`));
@@ -105,7 +103,7 @@ export async function buildLimitOrder({ inputMint, outputMint, makingAmount, tak
 export async function placeLimitOrder({ inputMint, outputMint, makingAmount, takingAmount, expiredAt, wallet, connection, onStep = () => {} }) {
   onStep("Building the order with Jupiter…");
   const b = await buildLimitOrder({ inputMint, outputMint, makingAmount, takingAmount, expiredAt, maker: wallet.publicKey.toBase58(), payerKey: wallet.publicKey, connection });
-  const signature = await submit({ tx: b.tx, requestId: b.requestId, wallet, connection, onStep, ownSend: b.fee > 0n });
+  const signature = await submit({ tx: b.tx, requestId: b.requestId, wallet, connection, onStep, ownSend: b.fee > 0n, expect: { side: inputMint === SOL_MINT ? "buy" : "sell", mint: inputMint === SOL_MINT ? null : inputMint, inRaw: makingAmount } });
   return { order: b.order, signature, siteFeeLamports: b.fee };
 }
 
@@ -114,6 +112,12 @@ export async function cancelLimitOrder({ order, wallet, connection, onStep = () 
   const d = await call("/cancelOrder", { maker: wallet.publicKey.toBase58(), computeUnitPrice: "auto", order });
   if (!d?.transaction) throw new Error("Jupiter couldn't cancel this order");
   return submit({ tx: toTx(d.transaction), requestId: d.requestId, wallet, connection, onStep });
+}
+
+// Orders that are over (filled, cancelled, expired), newest first, with what each one really gave
+export async function pastLimitOrders(user) {
+  const d = await call(`/getTriggerOrders?user=${user}&orderStatus=history`);
+  return Array.isArray(d?.orders) ? d.orders : [];
 }
 
 // The wallet's open orders (Jupiter returns amounts both raw and in whole coins)

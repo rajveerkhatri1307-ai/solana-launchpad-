@@ -63,6 +63,9 @@ export async function register() {
     // Tools robot: tries every tool on the Tools page all day with real coins and wallets
     const { startToolsBot } = await import("./app/api/toolsBot");
     startToolsBot();
+    // Trade robot: tries buys, sells and limit orders all day, stands beside every review, follows every trade
+    const { startTradeBot } = await import("./app/api/tradeBot");
+    startTradeBot();
     // Site doctor: checks every page, chart, price feed and data source, restarts stopped robots
     const { startSiteDoctor } = await import("./app/api/siteDoctor");
     startSiteDoctor();

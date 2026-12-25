@@ -270,6 +270,9 @@ html[data-ease] .comm-aura::before, html[data-ease] .comm-orb, html[data-ease] .
 .trade-success-card { animation: trade-success-in 0.28s ease-out both; }
 .trade-success-check { animation: trade-success-pop 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.3) 0.08s both; }
 .trade-success-ring { animation: trade-success-ring 0.9s ease-out 0.25s 2 both; }
+/* the live price in a review: each real move lights it once */
+@keyframes tradeFlash { from { opacity: 1; } to { opacity: 0; } }
+.trade-flash { animation: tradeFlash 0.9s ease-out both; pointer-events: none; }
 @media (prefers-reduced-motion: reduce) {
   .trade-success-card, .trade-success-check, .trade-success-ring { animation: none; }
 }

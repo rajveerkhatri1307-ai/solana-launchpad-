@@ -5,21 +5,33 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PublicKey, LAMPORTS_PER_SOL } from "@solana/web3.js";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { useWalletModal } from "@solana/wallet-adapter-react-ui";
-import { Check, Copy, Loader2, ShieldCheck, Wallet, AlertTriangle, X, Clock } from "lucide-react";
+import { Bot, Check, Copy, Loader2, ShieldCheck, Wallet, AlertTriangle, X, Clock } from "lucide-react";
 import { UpiButton } from "./BuyWithUpi";
-import { SOL_MINT, getQuote, executeTrade, savedTrades, saveTrade, jupDecimals, sellRoute, NO_SELL_MSG, SITE_FEE_BPS } from "./jupiterSwap";
+import { SOL_MINT, getQuote, executeTrade, tryOut, savedTrades, saveTrade, jupDecimals, sellRoute, NO_SELL_MSG, SITE_FEE_BPS } from "./jupiterSwap";
 import TradeSuccess from "./TradeSuccess";
 import { placeLimitOrder, cancelLimitOrder, openLimitOrders, MIN_ORDER_USD } from "./jupiterLimit";
+import { LivePrice, RobotChecks, fmtPrice, priceCheck, useDesk, useTick } from "./TradeDesk";
+import { followTrade, forgetLimit, letGo, noteLimits, tradeResult, watchLimit } from "./tradeWatch";
+import { askPermission } from "./PriceAlerts";
 
 // Buy and sell any Solana coin from its page, laid out like an exchange order box: Buy/Sell,
 // Market/Limit, price, amount, a % slider, total. Jupiter routes market trades (plus the site's
 // 0.25% fee) and keeps limit orders in its on-chain limit-order program. The visitor's wallet signs
 // everything, so trades appear in that wallet's activity and the coins in its balance.
 //
-// Protection, in layers: (1) every order opens a review with the exact price per coin, the price
-// on the page and the difference, and risky orders need a tick; (2) a market trade is re-priced
-// for the wallet right before signing and stops if the price got worse than what was reviewed;
-// (3) every transaction is simulated before the wallet is asked; (4) the wallet shows its own preview.
+// Protection, in layers, with the trade robot (api/tradeBot.js, tradeGuard.js) beside every step:
+// (1) every order opens a review whose price is live up to the last tap: Jupiter is asked again every
+//     2.5 seconds and the figures move with it; the robot checks the price against its own sources, the
+//     scam check and that the coin can be sold again; risky orders need a tick;
+// (2) on the tap the trade is re-priced for the wallet and stops if it got worse than what was on screen;
+// (3) Solana test-runs the finished transaction: it must take and give what the screen said;
+// (4) the wallet shows its own preview, with the live price still running behind it;
+// (5) after signing, one last look: if the price ran away while the wallet was open, nothing is sent;
+// (6) the robot follows the trade on Solana and shows the exact amounts that moved.
+const LIVE_MS = 2500; // how often an open review asks Jupiter's price again
+const BACK_MS = 10000; // how often it asks the way back too, which gives the real price between buying and selling
+const OLD_MS = 8000; // a price older than this can't be confirmed
+const SIGN_MS = 80000; // Solana forgets a transaction after about this long, so a later signature isn't sent
 const SOL_KEEP = 0.01; // left in the wallet for network fees and the coin's token account
 const MOVE_LIMIT = 1.5; // % worse than reviewed that stops a market trade for a new review
 
@@ -139,7 +151,7 @@ function TradeBox({ mint, symbol, priceUsd = 0, solanaVersion = false, wrapped =
   const [quoteErr, setQuoteErr] = useState("");
   const [quoting, setQuoting] = useState(false);
   const [review, setReview] = useState(null);
-  const [ack, setAck] = useState(false);
+  const [ack, setAck] = useState([]); // kinds of warning the visitor ticked
   const [step, setStep] = useState("");
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState(null); // { ok, text, signature }
@@ -149,6 +161,22 @@ function TradeBox({ mint, symbol, priceUsd = 0, solanaVersion = false, wrapped =
   const [tab, setTab] = useState("orders");
   const [copied, setCopied] = useState("");
   const qSeq = useRef(0);
+  const [liveQ, setLiveQ] = useState(null); // the open review's newest price: { q, f, at }
+  const liveRef = useRef(null);
+  const [test, setTest] = useState(null); // the robot's test run: [state, text]
+  const [conf, setConf] = useState(null); // { usd }: the live price at the moment of the tap
+  const base = useRef({ n: 0, usd: 0 });
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
+  const open = Boolean(review);
+  const desk = useDesk(mint, open, 2000);
+  const calm = useDesk(mint, !open, 45000); // the box's own small line
+  useTick(open);
 
   // The coin's decimals (Token and Token-2022 mints both parse), else Jupiter's token list
   useEffect(() => {
@@ -226,9 +254,11 @@ function TradeBox({ mint, symbol, priceUsd = 0, solanaVersion = false, wrapped =
     if (!owner) return setOrders([]);
     try {
       const all = await openLimitOrders(owner);
-      setOrders(all.filter((o) => o.inputMint === mint || o.outputMint === mint));
+      const mine = all.filter((o) => o.inputMint === mint || o.outputMint === mint);
+      setOrders(mine);
+      noteLimits(mine.map((o) => ({ order: o.orderKey, owner, mint, symbol, side: o.inputMint === SOL_MINT ? "buy" : "sell" })));
     } catch {}
-  }, [owner, mint]);
+  }, [owner, mint, symbol]);
   useEffect(() => {
     loadOrders();
     const id = setInterval(loadOrders, 20000);
@@ -238,12 +268,34 @@ function TradeBox({ mint, symbol, priceUsd = 0, solanaVersion = false, wrapped =
   useEffect(() => {
     setTrades(owner ? savedTrades(owner).filter((t) => t.mint === mint).slice(0, 8) : []);
   }, [owner, mint, result]);
+  // The trade robot read a trade back from Solana: its exact amounts replace the estimates
+  useEffect(() => {
+    const on = (e) => {
+      const { sig, state, why, receipt: r } = e.detail;
+      if (owner) setTrades(savedTrades(owner).filter((t) => t.mint === mint).slice(0, 8));
+      setResult((o) => {
+        if (o?.signature !== sig) return o;
+        if (state !== "landed") return { ok: false, text: why || "This trade didn't happen. Nothing was spent.", signature: sig };
+        if (r?.mint !== mint || !(r.coins > 0)) return { ...o, ok: true, wait: false, text: o.wait ? "Your trade went through." : o.text };
+        return { ok: true, signature: sig, text: r.kind === "buy" ? `Bought ${fmt(r.coins)} ${symbol} for ${fmt(r.sol)} SOL` : `Sold ${fmt(r.coins)} ${symbol} for ${fmt(r.sol)} SOL` };
+      });
+      if (state === "landed") loadBalances();
+    };
+    window.addEventListener("pr:receipt", on);
+    return () => window.removeEventListener("pr:receipt", on);
+  }, [owner, mint, symbol, loadBalances]);
 
-  // The coin's current price in SOL: the page's live price, else Jupiter's
-  const curUsd = priceUsd > 0 ? priceUsd : px.coin;
-  const curSol = px.sol > 0 && curUsd > 0 ? curUsd / px.sol : 0;
+  // The coin's current price in SOL: the page's live price, else the robot's or Jupiter's
+  const solUsd = desk?.solUsd > 0 && Date.now() - desk.got < 20000 ? desk.solUsd : px.sol;
+  // In an open review: the price the coin really trades at this second, the middle between Jupiter's prices for buying
+  // and for selling it (liveQ.mid, SOL per coin). The page's own price can be a few seconds behind on a fast coin.
+  const midSol = open && liveQ?.mid > 0 && Date.now() - liveQ.at < 15000 ? liveQ.mid : 0;
+  const curUsd = midSol > 0 && solUsd > 0 ? midSol * solUsd : priceUsd > 0 ? priceUsd : desk?.price > 0 ? desk.price : px.coin;
+  const curSol = midSol > 0 ? midSol : solUsd > 0 && curUsd > 0 ? curUsd / solUsd : 0;
 
   // ---------- Market ----------
+  const reviewing = useRef(false);
+  reviewing.current = open;
   const inRaw = useMemo(() => {
     if (!amount || !(Number(amount) > 0)) return 0n;
     if (side === "buy") return toRaw(amount, 9);
@@ -260,7 +312,7 @@ function TradeBox({ mint, symbol, priceUsd = 0, solanaVersion = false, wrapped =
       try {
         const q = await getQuote({ inputMint: side === "buy" ? SOL_MINT : mint, outputMint: side === "buy" ? mint : SOL_MINT, amount: inRaw.toString() });
         if (seq === qSeq.current) {
-          setQuote(q);
+          setQuote({ ...q, at: Date.now() });
           setQuoteErr("");
         }
       } catch (e) {
@@ -273,7 +325,7 @@ function TradeBox({ mint, symbol, priceUsd = 0, solanaVersion = false, wrapped =
       }
     };
     const t = setTimeout(run, 400);
-    const id = setInterval(run, 10000);
+    const id = setInterval(() => !reviewing.current && run(), 10000); // an open review asks by itself, more often
     return () => {
       clearTimeout(t);
       clearInterval(id);
@@ -317,7 +369,7 @@ function TradeBox({ mint, symbol, priceUsd = 0, solanaVersion = false, wrapped =
     const t = Number(v) || 0;
     setLAmt(lp > 0 && t > 0 ? String(Number((t / lp).toPrecision(10))) : "");
   };
-  const limitUsd = lt * px.sol;
+  const limitUsd = lt * solUsd;
   const limitVsNow = curSol > 0 && lp > 0 ? (lp / curSol - 1) * 100 : null;
   const limTooMuch = side === "buy" ? solBal != null && lt * (1 + SITE_FEE_BPS / 10000) > Math.max(0, solBal - SOL_KEEP) : tokBal != null && la > tokBal.ui + 1e-12;
 
@@ -348,19 +400,115 @@ function TradeBox({ mint, symbol, priceUsd = 0, solanaVersion = false, wrapped =
     return max > 0 ? Math.min(100, (v / max) * 100) : 0;
   })();
 
-  // ---------- Review (layer 1) ----------
-  const warnsFor = (r) => {
-    const w = [];
-    if (r.kind === "market") {
-      if (r.impact != null && r.impact > 5) w.push(`High price impact: this trade moves the price by ${r.impact.toFixed(1)}%.`);
-      if (r.vsNow != null && (side === "buy" ? r.vsNow > 3 : r.vsNow < -3))
-        w.push(`You ${side === "buy" ? "pay" : "get"} ${Math.abs(r.vsNow).toFixed(1)}% ${side === "buy" ? "more" : "less"} per coin than the price shown on this page.`);
-    } else if (r.vsNow != null) {
-      if (side === "buy" && r.vsNow > 0) w.push(`Your buy price is ${r.vsNow.toFixed(1)}% above the current price; a market buy would be cheaper.`);
-      if (side === "sell" && r.vsNow < 0) w.push(`Your sell price is ${Math.abs(r.vsNow).toFixed(1)}% below the current price; a market sell would pay more.`);
+  // ---------- Review (layer 1), live up to the last tap ----------
+  // The figures of a market trade out of one of Jupiter's answers
+  const marketRow = (q, f) => ({ sol: f.sol, coins: f.coins, minOut: f.minOut, priceSol: f.priceSol, impact: q.priceImpact, route: q.route, siteFee: Number(q.siteFeeLamports) / 1e9, jupFeeBps: q.feeBps, slippageBps: q.slippageBps, noSell: Boolean(q.noSellRoute), sellBack: q.sellBack });
+  const rv = review ? { ...review, ...(review.kind === "market" && liveQ ? marketRow(liveQ.q, liveQ.f) : {}) } : null;
+  if (rv) rv.vsNow = curSol > 0 && rv.priceSol > 0 ? (rv.priceSol / curSol - 1) * 100 : null;
+  const warns = [];
+  if (rv?.kind === "market") {
+    if (rv.impact != null && rv.impact > 5) warns.push(["impact", `High price impact: this trade moves the price by ${rv.impact.toFixed(1)}%.`]);
+    if (rv.vsNow != null && (side === "buy" ? rv.vsNow > 3 : rv.vsNow < -3))
+      warns.push(["gap", `You ${side === "buy" ? "pay" : "get"} ${Math.abs(rv.vsNow).toFixed(1)}% ${side === "buy" ? "more" : "less"} per coin than the live price.`]);
+    if (desk?.status === "conflict") warns.push(["conflict", "The price sources don't agree right now, so the live price above may be wrong."]);
+  } else if (rv && rv.vsNow != null) {
+    if (side === "buy" && rv.vsNow > 0) warns.push(["above", `Your buy price is ${rv.vsNow.toFixed(1)}% above the live price; a market buy would be cheaper.`]);
+    if (side === "sell" && rv.vsNow < 0) warns.push(["below", `Your sell price is ${Math.abs(rv.vsNow).toFixed(1)}% below the live price; a market sell would pay more.`]);
+  }
+  // "since you opened this" counts from the first real trade price of this review
+  if (base.current.n !== review?.n) base.current = { n: review?.n, usd: 0 };
+  if (rv && !base.current.usd && midSol > 0) base.current.usd = curUsd;
+  const acked = warns.every(([id]) => ack.includes(id)); // a new kind of warning needs a new tick
+  const market = rv?.kind === "market";
+  const age = market && liveQ ? Date.now() - liveQ.at : 0;
+  // Jupiter not answering for long: the tap is allowed again, since the trade is priced anew after it anyway
+  const stale = market && (!liveQ || (age > OLD_MS && age < 25000));
+  // a coin that fails the scam check, or can't be sold again, isn't bought here (wrapped majors keep their issuer's keys)
+  const unsafeWhy = side === "buy" && !solanaVersion && desk?.safe?.ok === false ? desk.safe.why || "it failed the scam check" : "";
+  const blocked = Boolean(unsafeWhy) || (side === "buy" && market && rv.noSell);
+
+  // While a review is open: Jupiter's price for exactly this trade, again and again (also while the wallet is open)
+  const reviewKey = review ? `${review.n}:${review.kind}` : "";
+  const askRaw = kind === "market" ? inRaw : side === "buy" ? toRaw(dec9(lt), 9) : toRaw(dec9(la) || lAmt, decimals ?? 0);
+  const ask = { inputMint: side === "buy" ? SOL_MINT : mint, outputMint: side === "buy" ? mint : SOL_MINT, amount: askRaw.toString() };
+  const askRef = useRef(null);
+  askRef.current = { ask, figures };
+  useEffect(() => {
+    if (!reviewKey) {
+      liveRef.current = null;
+      setLiveQ(null);
+      return undefined;
     }
-    return w;
-  };
+    let off = false;
+    let t = null;
+    let half = 0; // the real price as a share of this trade's price: moves only with fees and pool size, so it is measured every 10 s
+    let halfAt = 0;
+    const buy = askRef.current.ask.inputMint === SOL_MINT;
+    const run = async () => {
+      const t0 = Date.now();
+      try {
+        const q = await getQuote(askRef.current.ask);
+        const f = askRef.current.figures(q);
+        const put = () => {
+          if (off || !f) return;
+          liveRef.current = { q, f, at: t0, mid: half > 0 ? f.priceSol * half : 0 };
+          setLiveQ(liveRef.current);
+        };
+        put();
+        if (!off && f && q.via === "swap" && Date.now() - halfAt > BACK_MS) {
+          const b = await getQuote({ inputMint: askRef.current.ask.outputMint, outputMint: askRef.current.ask.inputMint, amount: q.outAmount }).catch(() => null);
+          const g = b?.via === "swap" ? Number(b.outAmount) / Number(q.inAmount) : 0; // what comes back of what went in
+          if (g > 0.05 && g < 1.05) {
+            half = buy ? Math.sqrt(g) : 1 / Math.sqrt(g);
+            halfAt = Date.now();
+            put();
+          }
+        }
+      } catch {}
+      if (!off) t = setTimeout(run, Math.max(700, LIVE_MS - (Date.now() - t0)));
+    };
+    run();
+    return () => {
+      off = true;
+      clearTimeout(t);
+    };
+  }, [reviewKey]);
+
+  // The robot tries the whole trade once on Solana as soon as the review opens (nothing is signed), so a problem
+  // shows before the tap; the final transaction gets its own test run after it
+  useEffect(() => {
+    if (!reviewKey.endsWith("market") || !owner) return undefined;
+    let off = false;
+    setTest(["run", "Test run on Solana…"]);
+    (async () => {
+      try {
+        const once = async () => {
+          const q = await getQuote({ ...askRef.current.ask, taker: owner, connection });
+          return tryOut({ tx: q.transaction, owner, connection, expect: { side, mint, inRaw: askRef.current.ask.amount, minOut: q.minOut } });
+        };
+        const run = await once().catch((e) => (e?.moved && !off ? once() : Promise.reject(e))); // moved meanwhile: tried at the new price
+        if (off) return;
+        const gets = run?.coin == null || run.sol == null || decimals == null ? "" : side === "buy" ? `: ${fmt(rawToUi(run.coin, decimals))} ${symbol} would arrive` : "";
+        setTest(run ? ["ok", `Test run on Solana passed${gets}`] : ["wait", "Solana's test run isn't available right now; your wallet shows its own preview"]);
+      } catch (e) {
+        if (!off) setTest(["warn", e?.moved ? "Test run: the price is moving fast. The trade is priced again and tried again when you confirm." : `Test run: ${String(e?.message || e)}`]);
+      }
+    })();
+    return () => {
+      off = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reviewKey, owner]);
+
+  const checks = !rv
+    ? []
+    : [
+        priceCheck(desk, curUsd, midSol > 0),
+        side === "buy" && !solanaVersion ? (!desk ? ["run", "Scam check…"] : desk.safe?.ok ? ["ok", "Passed the scam check"] : unsafeWhy ? ["bad", `Buying is off: ${unsafeWhy}`] : ["wait", "The scam check hasn't answered yet"]) : null,
+        side === "buy" && market ? (rv.noSell ? ["bad", NO_SELL_MSG] : rv.sellBack === "yes" ? ["ok", "It can be sold again: Jupiter has a way back to SOL"] : ["wait", "Checking that it can be sold again…"]) : null,
+        market ? test : ["wait", "Test run on Solana right before your wallet opens"],
+        desk?.trouble ? ["warn", desk.trouble] : null,
+      ];
 
   const openReview = async () => {
     setResult(null);
@@ -368,34 +516,22 @@ function TradeBox({ mint, symbol, priceUsd = 0, solanaVersion = false, wrapped =
     if (!wallet.signTransaction) return setResult({ ok: false, text: "This wallet can't sign here. Try Phantom, Solflare or Backpack." });
     if (kind === "market") {
       if (!fig || inRaw <= 0n || mktTooMuch) return;
-      const r = {
-        kind: "market",
-        side,
-        sol: fig.sol,
-        coins: fig.coins,
-        minOut: fig.minOut,
-        priceSol: fig.priceSol,
-        impact: quote.priceImpact,
-        route: quote.route,
-        siteFee: Number(quote.siteFeeLamports) / 1e9,
-        jupFeeBps: quote.feeBps,
-        slippageBps: quote.slippageBps,
-        vsNow: curSol > 0 && fig.priceSol > 0 ? (fig.priceSol / curSol - 1) * 100 : null,
-      };
-      r.warns = warnsFor(r);
-      setAck(false);
-      return setReview(r);
+      liveRef.current = { q: quote, f: fig, at: quote.at || 0 };
+      setLiveQ(liveRef.current);
+      setTest(null);
+      setConf(null);
+      setAck([]);
+      return setReview({ kind: "market", side, ...marketRow(quote, fig), n: Date.now() });
     }
     if (!(lp > 0 && la > 0 && lt > 0) || decimals == null || limTooMuch) return;
-    if (px.sol > 0 && limitUsd < MIN_ORDER_USD) return setResult({ ok: false, text: `Limit orders must be worth at least $${MIN_ORDER_USD} (this one is ${usd(limitUsd)}).` });
+    if (solUsd > 0 && limitUsd < MIN_ORDER_USD) return setResult({ ok: false, text: `Limit orders must be worth at least $${MIN_ORDER_USD} (this one is ${usd(limitUsd)}).` });
     if (side === "buy") {
       const coinsRaw = toRaw(dec9(la) || lAmt, decimals);
       if ((await sellRoute(mint, coinsRaw.toString())) === "no") return setResult({ ok: false, text: NO_SELL_MSG });
     }
-    const r = { kind: "limit", side, sol: lt, coins: la, priceSol: lp, vsNow: limitVsNow, expiry: Number(expiry), siteFee: (lt * SITE_FEE_BPS) / 10000 };
-    r.warns = warnsFor(r);
-    setAck(false);
-    setReview(r);
+    setConf(null);
+    setAck([]);
+    setReview({ kind: "limit", side, sol: lt, coins: la, priceSol: lp, expiry: Number(expiry), siteFee: (lt * SITE_FEE_BPS) / 10000, n: Date.now() });
   };
 
   const finish = (text, signature, screen) => {
@@ -413,50 +549,96 @@ function TradeBox({ mint, symbol, priceUsd = 0, solanaVersion = false, wrapped =
     if (/insufficient|not enough sol/i.test(text)) {
       text = side === "buy" ? "Not enough SOL in your wallet for this order and its network fee." : `Your wallet doesn't hold that many ${symbol} (or lacks SOL for the network fee).`;
     }
-    setResult({ ok: false, text });
+    // sent, but Solana hasn't confirmed it in time: the robot keeps watching and this line changes by itself
+    setResult({ ok: false, wait: Boolean(e?.pending), text, signature: e?.pending });
     setReview(null);
   };
 
   // ---------- Confirm (layers 2-4) ----------
   const confirm = async () => {
-    if (!review || busy) return;
-    if (review.warns.length && !ack) return;
+    if (!rv || busy || stale || blocked || !acked) return;
+    const seen = rv; // exactly what was on the screen at the tap
+    let sent = "";
     setBusy(true);
+    setConf({ usd: curUsd });
+    // the price got worse: back to the review with the new figures, nothing signed or sent
+    const again = (q, moved) => {
+      const f = q ? figures(q) : null;
+      if (f) {
+        liveRef.current = { q, f, at: Date.now(), mid: liveRef.current?.mid || 0 };
+        setLiveQ(liveRef.current);
+      }
+      setConf(null);
+      setAck([]);
+      setReview({ ...seen, ...(f ? marketRow(q, f) : {}), moved, n: Date.now() });
+    };
     try {
-      if (review.kind === "market") {
-        setStep("Re-checking the price for your wallet…");
-        const q = await getQuote({ inputMint: side === "buy" ? SOL_MINT : mint, outputMint: side === "buy" ? mint : SOL_MINT, amount: inRaw.toString(), taker: owner, connection, referrer: currentRef(owner) });
-        const f = figures(q);
-        const worse = f && review.priceSol > 0 ? (side === "buy" ? (f.priceSol / review.priceSol - 1) * 100 : (1 - f.priceSol / review.priceSol) * 100) : 0;
-        if (f && worse > MOVE_LIMIT) {
-          // Price got worse since the review: show the new figures and ask again
-          setQuote(q);
-          const r = { ...review, sol: f.sol, coins: f.coins, minOut: f.minOut, priceSol: f.priceSol, impact: q.priceImpact, route: q.route, siteFee: Number(q.siteFeeLamports) / 1e9, vsNow: curSol > 0 ? (f.priceSol / curSol - 1) * 100 : null, moved: worse };
-          r.warns = warnsFor(r);
-          setAck(false);
-          setReview(r);
-          return;
+      if (seen.kind === "market") {
+        setStep("Last price check…");
+        let q;
+        let res;
+        // twice at most: a fast coin can leave the price between Jupiter's answer and Solana's test run
+        for (let go = 0; !res; go++) {
+          q = await getQuote({ ...ask, taker: owner, connection, referrer: currentRef(owner) });
+          const mine = q;
+          const built = Date.now();
+          const f = figures(q);
+          const worse = f && seen.priceSol > 0 ? (side === "buy" ? (f.priceSol / seen.priceSol - 1) * 100 : (1 - f.priceSol / seen.priceSol) * 100) : 0;
+          if (f && worse > MOVE_LIMIT && !go) {
+            setStep("The price jumped, asking again…"); // one odd answer is no reason to stop
+            await new Promise((r) => setTimeout(r, 500));
+            continue;
+          }
+          if (f && worse > MOVE_LIMIT) return again(q, `The price moved ${worse.toFixed(1)}% against you at the last moment, so your wallet wasn't asked.`);
+          const know = { owner, mint, symbol, side, spent: side === "buy" ? f.sol : f.coins, got: side === "buy" ? f.coins : f.sol, solUsd };
+          try {
+            res = await executeTrade({
+              quote: q,
+              wallet,
+              connection,
+              onStep: setStep,
+              expect: { side, mint, inRaw: ask.amount, minOut: q.minOut },
+              onRun: (run) => run && setTest(["ok", "Test run of the final transaction passed"]),
+              // signed: one last look before it is sent
+              beforeSend: async () => {
+                setStep("Last look at the price…");
+                const stop = (text) => Object.assign(new Error(text), { back: true });
+                if (Date.now() - built > SIGN_MS) throw stop("Your wallet was open for more than a minute, so that price ran out. Nothing was sent or spent.");
+                let v = liveRef.current;
+                if (!v || Date.now() - v.at > 3500) v = await Promise.race([getQuote(ask).then((x) => ({ q: x })), new Promise((r) => setTimeout(() => r(null), 2000))]).catch(() => null);
+                if (v?.q && BigInt(v.q.outAmount) < BigInt(mine.minOut)) throw stop("The price ran away while your wallet was open, so the trade robot didn't send it. Nothing was spent.");
+              },
+              onSent: (sig) => {
+                sent = sig;
+                followTrade({ sig, ...know });
+              },
+              known: tradeResult,
+            });
+          } catch (e) {
+            if (!e?.moved || go) throw e; // .moved comes from the test run, before the wallet was asked
+            setStep("The price moved, asking again…");
+          }
         }
-        const res = await executeTrade({ quote: q, wallet, connection, onStep: setStep });
         const spent = rawToUi(res.inAmount, side === "buy" ? 9 : decimals);
         const got = rawToUi(res.outAmount, side === "buy" ? decimals : 9);
         const ab = q.via === "swap" ? "about " : "";
-        saveTrade(owner, { mint, symbol, side, kind: "market", spent, got, solUsd: px.sol || 0, signature: res.signature, t: Date.now() });
+        saveTrade(owner, { mint, symbol, side, kind: "market", spent, got, solUsd: solUsd || 0, signature: res.signature, t: Date.now() });
         setAmount("");
         finish(side === "buy" ? `Bought ${ab}${fmt(got)} ${symbol} for ${fmt(spent)} SOL` : `Sold ${fmt(spent)} ${symbol} for ${ab}${fmt(got)} SOL`, res.signature, {
           side,
           title: side === "buy" ? "Purchase successful!" : "Sale successful!",
-          subtitle: side === "buy" ? `${ab}${fmt(got)} ${symbol} are now in your wallet.` : `${ab}${fmt(got)} SOL is now in your wallet.`,
+          subtitle: side === "buy" ? `Your ${symbol} is now in your wallet.` : "The SOL is now in your wallet.",
           lines: side === "buy"
             ? [["You paid", `${fmt(spent)} SOL`], ["You received", `${ab}${fmt(got)} ${symbol}`]]
             : [["You sold", `${fmt(spent)} ${symbol}`], ["You received", `${ab}${fmt(got)} SOL`]],
-          note: "Confirmed on Solana. It also shows in your wallet's activity.",
+          exactFor: symbol, // the trade robot's reading from Solana replaces these figures in a moment
+          note: "It also shows in your wallet's activity.",
         });
       } else {
         const coinsRaw = toRaw(dec9(la) || lAmt, decimals);
         const solRaw = toRaw(dec9(lt), 9);
-        const expiredAt = review.expiry > 0 ? Math.floor(Date.now() / 1000) + review.expiry * 86400 : null;
-        const { signature, siteFeeLamports } = await placeLimitOrder({
+        const expiredAt = seen.expiry > 0 ? Math.floor(Date.now() / 1000) + seen.expiry * 86400 : null;
+        const { order, signature, siteFeeLamports } = await placeLimitOrder({
           inputMint: side === "buy" ? SOL_MINT : mint,
           outputMint: side === "buy" ? mint : SOL_MINT,
           makingAmount: side === "buy" ? solRaw : coinsRaw,
@@ -467,6 +649,8 @@ function TradeBox({ mint, symbol, priceUsd = 0, solanaVersion = false, wrapped =
           onStep: setStep,
         });
         saveTrade(owner, { mint, symbol, side, kind: "limit", spent: side === "buy" ? lt : la, got: side === "buy" ? la : lt, signature, t: Date.now() });
+        watchLimit({ order, owner, mint, symbol, side, sig: signature }); // the site says so when it fills
+        askPermission();
         setLAmt("");
         setLTotal("");
         setTab("orders");
@@ -475,14 +659,17 @@ function TradeBox({ mint, symbol, priceUsd = 0, solanaVersion = false, wrapped =
           title: side === "buy" ? "Limit buy placed!" : "Limit sell placed!",
           subtitle: "Jupiter fills it when the price gets there.",
           lines: [["Amount", `${fmt(la)} ${symbol}`], ["Price", `${fmtP(lp)} SOL each`], ["Total", `${fmt(lt)} SOL`], ...(siteFeeLamports > 0n ? [["CreateCrypto fee", `${fmt(Number(siteFeeLamports) / 1e9)} SOL`]] : [])],
-          note: "See or cancel it under Open orders.",
+          note: "See or cancel it under Open orders. The trade robot tells you when it fills.",
         });
       }
     } catch (e) {
-      fail(e);
+      if (e?.back) again(liveRef.current?.q, e.message);
+      else fail(e);
+      if (e?.pending) letGo(sent); // this box can't say what became of it: the robot's card does
     } finally {
       setBusy(false);
       setStep("");
+      if (sent && !here.current) letGo(sent); // the page was left meanwhile
     }
   };
 
@@ -492,6 +679,7 @@ function TradeBox({ mint, symbol, priceUsd = 0, solanaVersion = false, wrapped =
     setResult(null);
     try {
       const signature = await cancelLimitOrder({ order: o.orderKey, wallet, connection, onStep: setStep });
+      forgetLimit(o.orderKey);
       setResult({ ok: true, text: "Order cancelled. The unfilled amount is back in your wallet.", signature });
       setTimeout(loadOrders, 2500);
       setTimeout(loadBalances, 2500);
@@ -579,8 +767,20 @@ function TradeBox({ mint, symbol, priceUsd = 0, solanaVersion = false, wrapped =
         </p>
       )}
 
+      {/* The price right now, before anything is typed */}
+      <div className="flex justify-between items-baseline mt-2 text-[10px]">
+        <span className="flex items-center gap-1.5 text-emerald-200/60">
+          <span className="relative flex w-1.5 h-1.5"><span className="absolute inset-0 rounded-full bg-emerald-400 animate-ping opacity-60" /><span className="relative w-1.5 h-1.5 rounded-full bg-emerald-400" /></span>
+          Live price
+        </span>
+        <span className="font-mono text-white font-bold text-[12px]">
+          {curUsd > 0 ? `$${fmtPrice(curUsd)}` : "…"}
+          {curSol > 0 && <span className="text-emerald-200/50 font-normal text-[10px]"> · {fmtPrice(curSol)} SOL</span>}
+        </span>
+      </div>
+
       {/* Available */}
-      <div className="flex justify-between mt-2 mb-1.5 text-[10px]">
+      <div className="flex justify-between mt-1 mb-1.5 text-[10px]">
         <span className="text-emerald-200/50">Avbl</span>
         <span className="font-mono text-emerald-100">
           {!wallet.publicKey ? "—" : isBuy ? (solBal == null ? "…" : `${fmt(solBal, 4)} SOL`) : tokBal == null ? "…" : `${fmt(tokBal.ui)} ${symbol}`}
@@ -613,7 +813,7 @@ function TradeBox({ mint, symbol, priceUsd = 0, solanaVersion = false, wrapped =
           </div>
           <div className="flex items-center justify-between text-[10px] px-0.5">
             <span className="text-emerald-200/50">
-              ≈ {usd(lp * px.sol)} per coin
+              ≈ {usd(lp * solUsd)} per coin
               {limitVsNow != null && Math.abs(limitVsNow) >= 0.05 && (
                 <span className={limitVsNow > 0 ? "text-emerald-300" : "text-red-300"}> · {limitVsNow > 0 ? "+" : ""}{limitVsNow.toFixed(1)}% vs now</span>
               )}
@@ -692,7 +892,7 @@ function TradeBox({ mint, symbol, priceUsd = 0, solanaVersion = false, wrapped =
             <p className="flex items-center gap-1.5 text-emerald-200/60"><Loader2 className="w-3 h-3 animate-spin" /> Finding the best price…</p>
           ) : (
             <>
-              <div className="flex justify-between"><span className="text-emerald-200/60">Price per coin</span><span className="font-mono text-white font-bold">{fmtP(fig.priceSol)} SOL <span className="text-emerald-200/50 font-normal">({usd(fig.priceSol * px.sol)})</span></span></div>
+              <div className="flex justify-between"><span className="text-emerald-200/60">Price per coin</span><span className="font-mono text-white font-bold">{fmtP(fig.priceSol)} SOL <span className="text-emerald-200/50 font-normal">({usd(fig.priceSol * solUsd)})</span></span></div>
               <div className="flex justify-between"><span className="text-emerald-200/60">You {isBuy ? "receive" : "get"} about</span><span className="font-mono text-white font-bold">{isBuy ? `${fmt(fig.coins)} ${symbol}` : `${fmt(fig.sol)} SOL`}</span></div>
               {quote.priceImpact != null && (
                 <div className="flex justify-between"><span className="text-emerald-200/60">Price impact</span><span className={`font-mono ${quote.priceImpact > 5 ? "text-red-400 font-black" : quote.priceImpact > 1 ? "text-amber-300" : "text-emerald-300"}`}>{quote.priceImpact < 0.01 ? "<0.01" : quote.priceImpact.toFixed(2)}%</span></div>
@@ -727,11 +927,11 @@ function TradeBox({ mint, symbol, priceUsd = 0, solanaVersion = false, wrapped =
       )}
 
       {result && (
-        <div className={`mt-2.5 rounded-xl p-2.5 text-[11px] border ${result.ok ? "bg-emerald-500/10 border-emerald-500/50 text-emerald-100" : "bg-red-500/10 border-red-500/50 text-red-200"}`}>
-          <p className="font-bold flex items-start gap-1.5">{result.ok ? <Check className="w-3.5 h-3.5 mt-px shrink-0 text-emerald-400" /> : <AlertTriangle className="w-3.5 h-3.5 mt-px shrink-0" />}{result.text}</p>
+        <div className={`mt-2.5 rounded-xl p-2.5 text-[11px] border ${result.ok ? "bg-emerald-500/10 border-emerald-500/50 text-emerald-100" : result.wait ? "bg-amber-500/10 border-amber-500/50 text-amber-100" : "bg-red-500/10 border-red-500/50 text-red-200"}`}>
+          <p className="font-bold flex items-start gap-1.5">{result.wait ? <Loader2 className="w-3.5 h-3.5 mt-px shrink-0 animate-spin" /> : result.ok ? <Check className="w-3.5 h-3.5 mt-px shrink-0 text-emerald-400" /> : <AlertTriangle className="w-3.5 h-3.5 mt-px shrink-0" />}{result.text}</p>
           {result.signature && (
             <p className="mt-1 text-emerald-200/70">
-              Confirmed on Solana and shown in your wallet's activity.{" "}
+              {result.ok ? "Confirmed on Solana and shown in your wallet's activity. " : "Transaction "}
               <button type="button" onClick={() => copy(result.signature, "sig")} className="inline-flex items-center gap-1 text-emerald-300 hover:text-white font-mono">
                 {copied === "sig" ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />} {result.signature.slice(0, 8)}…
               </button>
@@ -798,99 +998,100 @@ function TradeBox({ mint, symbol, priceUsd = 0, solanaVersion = false, wrapped =
       )}
 
       <p className="mt-3 flex items-start gap-1.5 text-[10px] text-emerald-200/50">
-        <ShieldCheck className="w-3.5 h-3.5 shrink-0 text-emerald-400/70" />
-        Every order is reviewed, re-priced and checked before your wallet signs. Coins go straight to your wallet; CreateCrypto never holds your funds.
+        <Bot className={`w-3.5 h-3.5 shrink-0 ${calm?.trouble ? "text-amber-300" : "text-emerald-400"}`} />
+        <span>
+          {calm?.trouble ? <span className="text-amber-200">Trade robot: {calm.trouble}</span> : <><b className="text-emerald-300">Trade robot on duty.</b> It checks the price up to your last tap, test-runs every order on Solana and reads back what really moved.</>} Coins go straight to your wallet; CreateCrypto never holds your funds.
+        </span>
       </p>
 
-      {/* Review (layer 1) */}
-      {review && (
+      {/* Review: live up to the last tap */}
+      {rv && (
         <div className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center bg-black/70 p-3" onClick={() => !busy && setReview(null)}>
-          <div className={`w-full max-w-sm rounded-2xl bg-[#07120d] border ${isBuy ? "border-emerald-500/60" : "border-red-500/60"} p-4 shadow-2xl`} onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between mb-3">
+          <div data-review={rv.kind} className={`w-full max-w-sm max-h-[calc(100dvh-24px)] overflow-y-auto rounded-2xl bg-[#07120d] border ${isBuy ? "border-emerald-500/60" : "border-red-500/60"} p-4 shadow-2xl`} onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between mb-2.5">
               <h3 className={`text-sm font-black ${isBuy ? "text-emerald-300" : "text-red-300"}`}>
-                Confirm {review.kind === "limit" ? "limit " : ""}{side} · {symbol}
+                Confirm {rv.kind === "limit" ? "limit " : ""}{side} · {symbol}
               </h3>
-              <button type="button" disabled={busy} onClick={() => setReview(null)} className="text-emerald-200/60 hover:text-white" aria-label="Close">
+              <button type="button" disabled={busy} onClick={() => setReview(null)} className="text-emerald-200/60 hover:text-white disabled:opacity-40" aria-label="Close">
                 <X className="w-4 h-4" />
               </button>
             </div>
-            {review.moved != null && (
+            <LivePrice usd={curUsd} sol={curSol} side={side} since={conf?.usd || base.current.usd} sinceText={conf ? "since you confirmed" : "since you opened this"} label={conf ? "Live price while you sign" : "Live price"} />
+            {rv.moved && (
               <p className="mb-2 rounded-lg bg-amber-500/10 border border-amber-500/50 p-2 text-[11px] text-amber-200">
-                The price moved {review.moved.toFixed(1)}% against you since you reviewed. These are the new figures; confirm again only if they're fine.
+                {rv.moved} These are the live figures now; confirm again only if they&apos;re fine.
               </p>
             )}
-            <div className="rounded-xl bg-black/40 border border-emerald-900/60 p-3 text-[12px] space-y-1.5">
+            <div className="rounded-xl bg-[#040a07] border border-emerald-900/60 p-3 text-[12px] space-y-1.5">
               <div className="flex justify-between gap-3">
-                <span className="text-emerald-200/60">{review.kind === "limit" ? `${isBuy ? "Buy" : "Sell"} at` : "Price per coin"}</span>
-                <span className="text-right font-mono font-black text-white">
-                  {fmtP(review.priceSol)} SOL
-                  <span className="block text-[10px] font-normal text-emerald-200/60">{usd(review.priceSol * px.sol)}{review.kind === "market" ? " · fees included" : ""}</span>
+                <span className="text-emerald-200/60 whitespace-nowrap">
+                  {market ? `You ${isBuy ? "pay" : "get"} per coin` : `${isBuy ? "Buy" : "Sell"} at`}
+                  {market && <span className="block text-[10px]">all fees included</span>}
                 </span>
-              </div>
-              <div className="flex justify-between gap-3">
-                <span className="text-emerald-200/60">Current price</span>
-                <span className="text-right font-mono text-emerald-100">
-                  {curSol > 0 ? `${fmtP(curSol)} SOL` : "—"}
-                  {review.vsNow != null && (
-                    <span className={`block text-[10px] ${Math.abs(review.vsNow) < 1 ? "text-emerald-200/60" : (isBuy ? review.vsNow > 0 : review.vsNow < 0) ? "text-red-300" : "text-emerald-300"}`}>
-                      {review.kind === "market"
-                        ? `you ${isBuy ? "pay" : "get"} ${Math.abs(review.vsNow).toFixed(2)}% ${review.vsNow > 0 ? "more" : "less"}${Math.abs(review.vsNow) >= 0.5 ? " (fees + impact)" : ""}`
-                        : `your price is ${Math.abs(review.vsNow).toFixed(2)}% ${review.vsNow > 0 ? "above" : "below"} it`}
-                    </span>
-                  )}
+                <span className="text-right font-mono font-black text-white">
+                  {fmtPrice(rv.priceSol)} SOL
+                  <span className="block text-[10px] font-normal text-emerald-200/60">
+                    {solUsd > 0 ? `$${fmtPrice(rv.priceSol * solUsd)}` : "—"}
+                    {rv.vsNow != null && (
+                      <span className={Math.abs(rv.vsNow) < 1 ? "" : (isBuy ? rv.vsNow > 0 : rv.vsNow < 0) ? "text-red-300" : "text-emerald-300"}>
+                        {market ? ` · ${Math.abs(rv.vsNow).toFixed(2)}% ${rv.vsNow > 0 ? "over" : "under"} live` : ` · ${Math.abs(rv.vsNow).toFixed(2)}% ${rv.vsNow > 0 ? "above" : "below"} the live price`}
+                      </span>
+                    )}
+                  </span>
                 </span>
               </div>
               <div className="border-t border-emerald-900/60 my-1" />
-              <div className="flex justify-between"><span className="text-emerald-200/60">{isBuy ? "You pay" : "You sell"}</span><span className="font-mono text-white">{isBuy ? `${fmt(review.sol)} SOL` : `${fmt(review.coins)} ${symbol}`}</span></div>
-              <div className="flex justify-between"><span className="text-emerald-200/60">You {review.kind === "limit" ? "get" : "receive about"}</span><span className="font-mono font-bold text-white">{isBuy ? `${fmt(review.coins)} ${symbol}` : `${fmt(review.sol)} SOL`}</span></div>
-              {review.kind === "market" ? (
+              <div className="flex justify-between"><span className="text-emerald-200/60">{isBuy ? "You pay" : "You sell"}</span><span className="font-mono text-white">{isBuy ? `${fmt(rv.sol)} SOL` : `${fmt(rv.coins)} ${symbol}`}</span></div>
+              <div className="flex justify-between"><span className="text-emerald-200/60">You {market ? "receive about" : "get"}</span><span className="font-mono font-bold text-white">{isBuy ? `${fmt(rv.coins)} ${symbol}` : `${fmt(rv.sol)} SOL`}</span></div>
+              {market ? (
                 <>
-                  <div className="flex justify-between"><span className="text-emerald-200/60">At least</span><span className="font-mono text-emerald-100">{fmt(review.minOut)} {isBuy ? symbol : "SOL"}</span></div>
-                  {review.impact != null && <div className="flex justify-between"><span className="text-emerald-200/60">Price impact</span><span className={`font-mono ${review.impact > 5 ? "text-red-400 font-black" : review.impact > 1 ? "text-amber-300" : "text-emerald-300"}`}>{review.impact < 0.01 ? "<0.01" : review.impact.toFixed(2)}%</span></div>}
-                  <div className="flex justify-between"><span className="text-emerald-200/60">CreateCrypto fee</span><span className="font-mono text-emerald-300">{review.siteFee > 0 ? `${fmt(review.siteFee)} SOL` : "0% (free)"}</span></div>
-                  {review.jupFeeBps > 0 && <div className="flex justify-between"><span className="text-emerald-200/60">Jupiter fee</span><span className="font-mono text-emerald-100">{(review.jupFeeBps / 100).toFixed(2)}%</span></div>}
-                  {review.route && <div className="flex justify-between gap-2"><span className="text-emerald-200/60">Route</span><span className="text-emerald-100 truncate">{review.route}</span></div>}
+                  <div className="flex justify-between"><span className="text-emerald-200/60">At least</span><span className="font-mono text-emerald-100">{fmt(rv.minOut)} {isBuy ? symbol : "SOL"}</span></div>
+                  {rv.impact != null && <div className="flex justify-between"><span className="text-emerald-200/60">Price impact</span><span className={`font-mono ${rv.impact > 5 ? "text-red-400 font-black" : rv.impact > 1 ? "text-amber-300" : "text-emerald-300"}`}>{rv.impact < 0.01 ? "<0.01" : rv.impact.toFixed(2)}%</span></div>}
+                  <div className="flex justify-between"><span className="text-emerald-200/60">CreateCrypto fee</span><span className="font-mono text-emerald-300">{rv.siteFee > 0 ? `${fmt(rv.siteFee)} SOL` : "0% (free)"}</span></div>
+                  {rv.jupFeeBps > 0 && <div className="flex justify-between"><span className="text-emerald-200/60">Jupiter fee</span><span className="font-mono text-emerald-100">{(rv.jupFeeBps / 100).toFixed(2)}%</span></div>}
+                  {rv.route && <div className="flex justify-between gap-2"><span className="text-emerald-200/60">Route</span><span className="text-emerald-100 truncate">{rv.route}</span></div>}
                 </>
               ) : (
                 <>
-                  <div className="flex justify-between"><span className="text-emerald-200/60">Order value</span><span className="font-mono text-emerald-100">{usd(review.sol * px.sol)}</span></div>
-                  <div className="flex justify-between"><span className="text-emerald-200/60">Expires</span><span className="text-emerald-100">{review.expiry ? `in ${review.expiry} day${review.expiry > 1 ? "s" : ""}` : "Never (cancel any time)"}</span></div>
-                  <div className="flex justify-between"><span className="text-emerald-200/60">CreateCrypto fee</span><span className="font-mono text-emerald-300">{review.siteFee > 0 ? `${fmt(review.siteFee)} SOL, paid now` : "0% (free)"}</span></div>
+                  <div className="flex justify-between"><span className="text-emerald-200/60">Order value</span><span className="font-mono text-emerald-100">{usd(rv.sol * solUsd)}</span></div>
+                  <div className="flex justify-between"><span className="text-emerald-200/60">Expires</span><span className="text-emerald-100">{rv.expiry ? `in ${rv.expiry} day${rv.expiry > 1 ? "s" : ""}` : "Never (cancel any time)"}</span></div>
+                  <div className="flex justify-between"><span className="text-emerald-200/60">CreateCrypto fee</span><span className="font-mono text-emerald-300">{rv.siteFee > 0 ? `${fmt(rv.siteFee)} SOL, paid now` : "0% (free)"}</span></div>
                   <div className="flex justify-between"><span className="text-emerald-200/60">Jupiter fee</span><span className="text-emerald-100">0.1% when it fills</span></div>
                 </>
               )}
             </div>
-            {review.kind === "limit" && (
+            <RobotChecks list={checks} />
+            {rv.kind === "limit" && (
               <p className="mt-2 text-[10px] text-emerald-200/60">
-                Your {isBuy ? "SOL" : symbol} is held in Jupiter's on-chain limit-order program until the order fills or you cancel it. It fills only at your price or better. {review.siteFee > 0 ? "CreateCrypto's fee is paid in SOL when you place the order and isn't refunded if you cancel it." : "CreateCrypto charges no fee (0%); Jupiter takes 0.1% only when it fills."}
+                Your {isBuy ? "SOL" : symbol} is held in Jupiter&apos;s on-chain limit-order program until the order fills or you cancel it. It fills only at your price or better. {rv.siteFee > 0 ? "CreateCrypto's fee is paid in SOL when you place the order and isn't refunded if you cancel it." : "CreateCrypto charges no fee (0%); Jupiter takes 0.1% only when it fills."}
               </p>
             )}
-            {review.warns.length > 0 && (
+            {warns.length > 0 && !busy && (
               <div className="mt-2 rounded-lg bg-red-500/10 border border-red-500/50 p-2 text-[11px] text-red-200 space-y-1">
-                {review.warns.map((w) => (
-                  <p key={w} className="flex items-start gap-1.5"><AlertTriangle className="w-3.5 h-3.5 mt-px shrink-0" /> {w}</p>
+                {warns.map(([id, text]) => (
+                  <p key={id} className="flex items-start gap-1.5"><AlertTriangle className="w-3.5 h-3.5 mt-px shrink-0" /> {text}</p>
                 ))}
                 <label className="flex items-center gap-2 pt-1 font-bold text-red-100">
-                  <input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} className="accent-red-500" /> I understand, continue anyway
+                  <input type="checkbox" checked={acked} onChange={(e) => setAck(e.target.checked ? warns.map(([id]) => id) : [])} className="accent-red-500" /> I understand, continue anyway
                 </label>
               </div>
             )}
-            <div className="grid grid-cols-2 gap-2 mt-3">
-              <button type="button" disabled={busy} onClick={() => setReview(null)} className="py-2.5 rounded-xl border border-emerald-900/70 text-xs font-bold text-emerald-100 hover:bg-white/5 disabled:opacity-50">
+            <div className="grid grid-cols-[auto_1fr] gap-2 mt-3">
+              <button type="button" disabled={busy} onClick={() => setReview(null)} className="px-4 py-2.5 rounded-xl border border-emerald-900/70 text-xs font-bold text-emerald-100 hover:bg-white/5 disabled:opacity-50">
                 Cancel
               </button>
               <button
                 type="button"
-                disabled={busy || (review.warns.length > 0 && !ack)}
+                disabled={busy || stale || blocked || !acked}
                 onClick={confirm}
-                className={`py-2.5 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 disabled:opacity-50 ${isBuy ? "bg-emerald-500 hover:bg-emerald-400 text-black" : "bg-red-500 hover:bg-red-400 text-white"}`}
+                className={`py-2.5 px-2 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 disabled:opacity-50 ${isBuy ? "bg-emerald-500 hover:bg-emerald-400 text-black" : "bg-red-500 hover:bg-red-400 text-white"}`}
               >
-                {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ShieldCheck className="w-3.5 h-3.5" />}
-                {busy ? step || "Working…" : "Confirm & sign"}
+                {busy || stale ? <Loader2 className="w-3.5 h-3.5 shrink-0 animate-spin" /> : <ShieldCheck className="w-3.5 h-3.5 shrink-0" />}
+                <span className="tabular-nums">{busy ? step || "Working…" : stale ? "Getting the live price…" : market ? `${isBuy ? "Buy" : "Sell"} at ${solUsd > 0 ? `$${fmtPrice(rv.priceSol * solUsd)}` : `${fmtPrice(rv.priceSol)} SOL`}` : `Place limit ${side}`}</span>
               </button>
             </div>
-            <p className="mt-2 text-[10px] text-emerald-200/40 text-center">
-              {review.kind === "market" ? `Re-priced for your wallet before signing; stops if it got more than ${MOVE_LIMIT}% worse.` : "Checked by simulation before your wallet signs."}
+            <p className="mt-2 text-[10px] text-emerald-200/50 text-center">
+              {market ? `Jupiter's price, ${age < 1500 ? "just now" : `${Math.round(age / 1000)} s ago`}. More than ${MOVE_LIMIT}% worse = nothing is signed.` : "Test-run on Solana before your wallet signs."}
             </p>
           </div>
         </div>

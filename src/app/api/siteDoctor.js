@@ -97,6 +97,7 @@ const OWN = [
   ["labai", "Chart Lab: AI", { url: "/api/lab-ai" }, (j) => (!j ? "no answer" : j.on && j.failed > 5 && j.failed > j.done * 2 ? `the chart AI keeps failing (${j.lastError?.why || "no reason given"}); short orders still work` : null), 1500],
   ["logoai", "Logo maker: AI designer", { url: "/api/logo-ai" }, (j) => (!j?.library ? "no answer" : j.text && j.failed > 5 && j.failed > j.done * 2 ? `the AI designer keeps failing (${j.lastError?.why || "no reason given"}); instant designs still work` : null), 1500],
   ["tools", "Tools page", { url: "/api/tools-bot" }, (j) => (!j?.running ? "the tools robot isn't running" : j.down?.length > 4 ? `${j.down.length} tools aren't working: ${j.down.slice(0, 3).join(", ")}…` : null), 1500],
+  ["trade", "Buying and selling", { url: "/api/trade-bot" }, (j) => (!j?.on ? "the trade robot isn't running" : j.down?.length ? `not working: ${j.down.join(", ")}` : null), 1500],
   ["wallet", "My Coins: wallet holdings", { url: `/api/wallet-tokens?owner=${TREASURY_ADDRESS}` }, (j) => (j && !j.error ? null : j?.error || "no answer"), 8000],
 ];
 

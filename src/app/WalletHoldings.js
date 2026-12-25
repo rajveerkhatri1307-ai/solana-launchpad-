@@ -126,10 +126,11 @@ async function tokenInfo(mints) {
 
 // Average-cost ledger from the visitor's own market trades on this site that saved the SOL/USD price at the
 // time (buys add coins and cost; sells take coins out at the average cost and book the difference as realized
-// P&L). Trades without a SOL price (limit orders, old trades) are left out, so a coin bought only that way has no P&L.
+// P&L), and from limit orders once Jupiter filled them (tradeWatch.js). Trades without a SOL price are left out, so a
+// coin bought only that way has no P&L.
 function ledger(trades) {
   const by = {};
-  const list = trades.filter((t) => t.kind === "market" && t.solUsd > 0 && t.got > 0 && t.spent > 0).sort((a, b) => (a.t || 0) - (b.t || 0));
+  const list = trades.filter((t) => (t.kind === "market" || t.filled) && t.solUsd > 0 && t.got > 0 && t.spent > 0).sort((a, b) => (a.t || 0) - (b.t || 0));
   for (const t of list) {
     const b = (by[t.mint] ||= { qty: 0, cost: 0, realized: 0, buys: 0, sells: 0 });
     if (t.side === "buy") {
@@ -679,7 +680,7 @@ export default function WalletHoldings({ onChart }) {
                 {buy ? <ArrowDownRight className="w-4 h-4 text-emerald-400 shrink-0" /> : <ArrowUpRight className="w-4 h-4 text-red-400 shrink-0" />}
                 <div className="min-w-0 flex-1">
                   <p className="text-white font-bold truncate">
-                    {t.kind === "limit" ? "Limit " : ""}{buy ? "Bought" : "Sold"} {hide ? "••••" : amt(coins)} {t.symbol}
+                    {t.kind !== "limit" ? (buy ? "Bought" : "Sold") : t.filled ? (buy ? "Limit buy filled:" : "Limit sell filled:") : buy ? "Limit buy order:" : "Limit sell order:"} {hide ? "••••" : amt(coins)} {t.symbol}
                   </p>
                   <p className="text-emerald-200/50 truncate">
                     {t.t ? new Date(t.t).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : ""}

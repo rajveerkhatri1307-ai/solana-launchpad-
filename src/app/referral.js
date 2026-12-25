@@ -9,7 +9,7 @@ import { PublicKey } from "@solana/web3.js";
 
 const KEY = "pr_ref_v1";
 const DAYS = 30;
-export const REF_SHARE_BPS = 0; // spot is free (0% site fee), so there is nothing to share; 10 (0.10%) when the 0.25% fee was on
+export { REF_SHARE_BPS } from "./siteFees"; // 0 while spot is free
 
 const valid = (a) => {
   try {

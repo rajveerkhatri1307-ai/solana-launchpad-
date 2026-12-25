@@ -36,6 +36,7 @@ const ToolsTab = lazyPart(() => import("./ToolsTab"), SectionLoading);
 const CreatedCoinsPage = lazyPart(() => import("./CreatedCoinsPage"), SectionLoading);
 const CreateModal = lazyPart(() => import("./CreateModal"), WindowLoading);
 const PriceAlerts = lazyPart(() => import("./PriceAlerts"));
+const TradeCards = lazyPart(() => import("./TradeCards"));
 if (typeof window !== "undefined" && /[?&]coin=/.test(window.location.search)) CoinAnalyzer.preload();
 
 const COIN_SNAP_KEY = "pr_coins_snap_v1";
@@ -92,6 +93,18 @@ export default function HomePage() {
   const [section, setSection] = useState("market");
   const [watchlist, setWatchlist] = useState([]);
   const [alerts, setAlerts] = useState([]);
+  // A trade still being confirmed or a limit order waiting (of this or an earlier visit): the trade robot's cards watch them
+  const [tradeOpen, setTradeOpen] = useState(false);
+  useEffect(() => {
+    const look = () => {
+      try {
+        if (["pr_trade_open_v1", "pr_limit_open_v1"].some((k) => (localStorage.getItem(k) || "[]") !== "[]")) setTradeOpen(true);
+      } catch {}
+    };
+    look();
+    window.addEventListener("pr:watch", look);
+    return () => window.removeEventListener("pr:watch", look);
+  }, []);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
@@ -578,6 +591,7 @@ export default function HomePage() {
           onOpen={(h) => setChartCoin(masterCoinsRef.current.get(h.addr) || masterCoinsRef.current.get(`GLOBAL_${h.addr}`) || { chainId: h.chain || undefined, baseToken: { address: h.addr, symbol: h.symbol, name: h.name || h.symbol }, info: { imageUrl: h.img || "" }, priceUsd: h.hitPrice, priceChange: {}, volume: {}, liquidity: {} })}
         />
       )}
+      {tradeOpen && <TradeCards />}
       <LaunchCopilot onOpenCreate={() => setShowCreate(true)} onNavigate={goTo} onOpenChart={setChartCoin} section={section} allCoins={safeCoins} focusCoin={chartCoin} />
     </div>
   );
