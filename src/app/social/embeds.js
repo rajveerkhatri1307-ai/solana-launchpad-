@@ -133,17 +133,21 @@ export function XPost({ post, active, onGone }) {
         slot = document.createElement("div");
         host.current.appendChild(slot);
         const wide = Math.min(550, Math.max(250, host.current.clientWidth));
-        const made = await Promise.race([
-          t.widgets.createTweet(post.id, slot, { theme: document.documentElement.classList.contains("light") ? "light" : "dark", dnt: true, conversation: "none", align: "center", width: wide }),
-          pause(10000).then(() => "slow"),
-        ]);
-        if (dead) return;
-        const frame = slot.querySelector("iframe");
-        if (made === undefined || !frame || (made === "slow" && frame.offsetHeight < 60)) {
-          slot.remove();
-          setSt(made === undefined ? "gone" : "blocked");
-          onGone?.(post, made === undefined);
-        } else setSt("ready");
+        const mine = slot;
+        const job = t.widgets.createTweet(post.id, slot, { theme: document.documentElement.classList.contains("light") ? "light" : "dark", dnt: true, conversation: "none", align: "center", width: wide });
+        const done = Promise.race([job, pause(40000).then(() => "slow")]).then(
+          (made) => {
+            if (dead) return;
+            const frame = mine.querySelector("iframe");
+            if (made === undefined || !frame || (made === "slow" && frame.offsetHeight < 60)) {
+              mine.remove();
+              setSt(made === undefined ? "gone" : "blocked");
+              onGone?.(post, made === undefined);
+            } else setSt("ready");
+          },
+          () => !dead && setSt("blocked")
+        );
+        await Promise.race([done, pause(8000)]); // a slow one keeps loading while the next one starts
       } catch {
         if (!dead) setSt("blocked");
       }
@@ -210,14 +214,18 @@ export function InstaEmbed({ link, account = false, active, tall = account ? 424
         slot.appendChild(q);
         host.current.appendChild(slot);
         g.Embeds.process();
-        for (let i = 0; i < 70 && !dead; i++) {
-          await pause(150);
-          if ((slot.querySelector("iframe")?.offsetHeight || 0) > 150) return setSt("ready");
-        }
-        if (dead) return;
-        slot.remove();
-        setSt("blocked");
-        onGone?.();
+        const mine = slot;
+        const done = (async () => {
+          for (let i = 0; i < 260 && !dead; i++) {
+            await pause(150);
+            if ((mine.querySelector("iframe")?.offsetHeight || 0) > 150) return dead || setSt("ready");
+          }
+          if (dead) return undefined;
+          mine.remove();
+          setSt("blocked");
+          return onGone?.();
+        })();
+        await Promise.race([done, pause(8000)]); // a slow one keeps loading while the next one starts
       } catch {
         if (!dead) setSt("blocked");
       }
