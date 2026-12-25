@@ -291,6 +291,12 @@ async function sweepGt() {
 const SCOUT_CHAINS = new Set(SWEEP_NETS.filter((n) => n !== "solana").map(chainFromGt));
 const NON_EVM = new Set(["sui", "ton", "tron", "aptos", "near", "xrpl"]);
 const scoutWin = [];
+/** A living coin another robot of this server found (pumpFinder.js) */
+export function foundCoin(chain, addr, src) {
+  const known = S.coins.has(keyOf(chain, norm(addr)));
+  if (!known && S.coins.size >= MAX_COINS) return;
+  found(chain, addr, src);
+}
 export function scoutCoins(items) {
   if (!Array.isArray(items)) return { took: 0, known: 0 };
   const now = Date.now();
@@ -643,5 +649,6 @@ export function chainCoinsStatus() {
     trackedByChain: byChain,
     dexScreenerPaused: Date.now() < S.pausedDs,
     ...S.stats,
+    pumpFinder: globalThis.__prPumpFinder?.stats, // pumpFinder.js
   };
 }

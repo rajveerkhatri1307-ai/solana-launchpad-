@@ -1,9 +1,8 @@
 // Post and reel robot (started in instrumentation.js, a turn every 5 s): the real posts on X and Instagram that coins
 // were made from, for the Community page's X and Instagram categories and the coin page.
 //   Hearing: a coin's makers put the post it comes from in its profile. The site's robots leave those links in
-//   socialInbox.js while they read coins (Jupiter's lists, DexScreener's pairs, profiles and boosts); this robot also
-//   reads Jupiter's newest coins twice a minute, and a page of older ones from pump.fun's search every 40 s
-//   (socialTerms.js). Visitors can add a post too.
+//   socialInbox.js while they read coins: every new one (pumpFinder.js), Jupiter's lists, DexScreener's pairs, profiles
+//   and boosts, pump.fun's search. Visitors can add a post too.
 //   Checking: each post is asked for at X's or Instagram's own embed service (oEmbed, free, no key). A post that was
 //   deleted, made private or can't be embedded is dropped and looked at again a day later. Of an X post its text, writer
 //   and language are kept, as X's service gives them for showing (they are what a visitor reads while the real post
@@ -28,13 +27,10 @@ import { cexAll } from "./cexCoins";
 import { withCheckedChanges, checkedRefsOf } from "./priceBot";
 import { isGenuine } from "../coinQuality";
 import { noteLogos } from "./logoBot";
-import { TERMS } from "./socialTerms";
 import SEED from "./socialSeed.json";
 
 const FILE = path.join(os.tmpdir(), "createcrypto-social-v1.json");
 const JUP = "https://lite-api.jup.ag/tokens/v2";
-const PF = "https://frontend-api-v3.pump.fun/coins/search-v2";
-const CHAINS = { "eip155:56": "bsc", "eip155:8453": "base", "eip155:1": "ethereum", "eip155:4663": "robinhood" }; // pump.fun lists other chains' coins too
 const DAY = 864e5;
 const MAX = { x: 8000, i: 3000 };
 const SOL = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
@@ -113,26 +109,7 @@ async function getJson(url, ms = 9000) {
   if (!r.ok) throw Object.assign(new Error(String(r.status)), { status: r.status });
   return r.json();
 }
-async function newest() {
-  const j = await getJson(`${JUP}/recent`);
-  S.stats.jup++;
-  for (const t of Array.isArray(j) ? j : []) hearJup(t);
-}
 const hearJup = (t) => heardLinks("solana", t?.id, { y: t?.symbol, n: t?.name, i: t?.icon, m: t?.mcap, b: Date.parse(t?.createdAt || t?.firstPool?.createdAt || "") || 0 }, [t?.twitter, t?.website, t?.telegram]);
-/** Older coins with the post they came from and the most they were ever worth: pump.fun's search, one page at a time */
-async function older() {
-  const n = (S.word = ((S.word ?? Math.floor(Math.random() * TERMS.length * 3)) + 1) % (TERMS.length * 3));
-  const r = await fetch(`${PF}?searchTerm=${encodeURIComponent(TERMS[n % TERMS.length])}&limit=50&offset=${Math.floor(n / TERMS.length) * 50}`, { cache: "no-store", signal: AbortSignal.timeout(9000), headers: { Accept: "application/json", Origin: "https://pump.fun" } });
-  if (!r.ok) {
-    S.at.older = Date.now() + 10 * 60000; // it asked us to slow down
-    throw new Error(`pump.fun ${r.status}`);
-  }
-  const j = await r.json();
-  for (const c of Array.isArray(j) ? j : []) {
-    const chain = String(c.chain_id || "").startsWith("solana:") ? "solana" : CHAINS[c.chain_id];
-    if (chain) heardLinks(chain, c.mint, { y: c.symbol, n: c.name, i: c.image_uri, m: c.usd_market_cap, b: num(c.created_timestamp) || 0, k: num(c.ath_market_cap) || 0 }, [c.twitter, c.website, c.telegram]);
-  }
-}
 
 /* ---------- checking a post at X's and Instagram's own embed service ---------- */
 async function checkX(p) {
@@ -578,8 +555,6 @@ async function turn() {
     const ease = easeLevel();
     const jobs = [];
     if (ease < 2) jobs.push(checkPosts(ease ? 4 : 14, 1));
-    if (!ease && due("recent", 30000)) jobs.push(newest());
-    if (!ease && due("older", 40000)) jobs.push(older());
     if (ease < 2 && due("figures", ease ? 45000 : 20000)) jobs.push(figures());
     if (!ease && due("safety", 20000)) jobs.push(safety());
     const done = await Promise.allSettled(jobs);

@@ -621,13 +621,16 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 - Community has three categories (switch at the top of `CommunityPage.js`; `?ccat=callouts|x|insta`, kept in `pr_comm_cat_v1`): Callouts (everything below), X and Instagram
   (`social/SocialPage.js`, a `lazyPart`).
 - Post robot (`api/socialBot.js`, started in `instrumentation.js`, every 5 s; state `globalThis.__prSocial`, file `createcrypto-social-v1.json`): the real X posts and Instagram reels coins
-  were made from. The coin robots leave post links of coins' profiles in `api/socialInbox.js` (`heardLinks(chain, addr, {y,n,i,m,b,k}, links)`); it also reads Jupiter's newest coins every
-  30 s and one page of pump.fun's coin search every 40 s (`socialTerms.js`), and visitors add posts (8 an hour). Each post is asked for at X's oEmbed (`publish.x.com/oembed`, free, no key:
+  were made from. The coin robots leave post links of coins' profiles in `api/socialInbox.js` (`heardLinks(chain, addr, {y,n,i,m,b,k}, links)`), and visitors add posts (8 an hour).
+  Each post is asked for at X's oEmbed (`publish.x.com/oembed`, free, no key:
   text, writer, language; 404/403 = dropped, asked again after a day) or Instagram's (`graph.facebook.com/v25.0/instagram_oembed`, no token, 1,000 an hour). Instagram's terms allow it for
   embedding only: keep nothing but "it can be shown", never captions, names or likes. `socialWords.js` hides slurs, sexual and "free money" posts; an advert shows only while its coin passes.
   A coin is named only when it passes the scam check, `isGenuine` and was read in the last 45 min. Lists: hot, new, copied, big, legends (`pk` = pump.fun's ATH or two readings), names
   (`BIG_NAMES` in `socialLinks.js`). 8,000 X + 3,000 Instagram posts at most; `api/socialSeed.json` = links of the first day (numbers only). Reports: 3 visitors hide a post.
   `/api/social` (`k`, `sort`, `cat`, `q`, `from`, `n`; `sums=1`; `coin=&chain=`; `status=1`; POST `add` / `report` / `gone`).
+- pump.fun coin finder (`api/pumpFinder.js`, every 5 s; state `globalThis.__prPumpFinder`): one page of pump.fun's coin search every 20 s (`socialTerms.js`, 562 words x 150 coins, ~9 h a round)
+  and Jupiter's newest coins every 25 s, each looked at again after 4, 20 and 90 min; living ones ($1K+ liquidity or on the curve, $400+ traded a day, $5K+ market cap by Jupiter, 100 a call)
+  go to the all-chains robot (`foundCoin`), which reads their pools; the usual scam check follows. 9 in 10 of pump.fun's "living" coins that the lists miss have no trading.
 - `social/embeds.js`: posts are drawn by X's `widgets.js` and Instagram's `embed.js` in the visitor's browser, 4 at a time, the one nearest the screen first, and taken down far from it; an X
   post shows its text at once. `social/accounts.json`: ~190 Instagram accounts, each opened and checked (real, named right, not a copy or a "send me money" page), shown with their 6 newest posts by
   Instagram's profile embed. X's timelines can't be embedded (rate limited). `SwipeView.js` = one post at a time over the whole screen (a portal on `body`). `CoinPosts.js` = the post

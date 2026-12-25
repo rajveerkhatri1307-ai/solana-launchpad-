@@ -48,6 +48,9 @@ export async function register() {
     // Post and reel robot: the real X posts and Instagram reels coins are made from
     const { startSocialBot } = await import("./app/api/socialBot");
     startSocialBot();
+    // pump.fun coin finder: its living coins that no trending list carries
+    const { startPumpFinder } = await import("./app/api/pumpFinder");
+    startPumpFinder();
     // First screen robot: the coin table's first rows ready in one answer for every new visitor
     const { startFirstScreen } = await import("./app/api/firstScreen");
     startFirstScreen();
