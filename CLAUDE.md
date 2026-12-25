@@ -222,7 +222,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   other-chain rows get live prices from their main pool every 3 s (5 s on phones; `pollOtherChains` in `useEverySecondPrices.js`: DexScreener
   `latest/dex/pairs`, 30 pools of one chain per call, chains in turn, `dexNews` so copies never zigzag; a late pool's longer windows keep the
   row's own figure).
-- `/api/search` finds any coin on any chain by name, ticker or contract address (exchange coins from the robot; CoinGecko's index only when it knows none, and
+- `/api/search` finds any coin on any chain by name, ticker or contract address (the site's own listed coins first (`ownCoins`, the index in `worldCalls.js`): DexScreener often refuses Hostinger's address; with those to show, the others get 2.5 s; exchange coins from the robot; CoinGecko's index only when it knows none, and
   only coins with $10K+ traded a day: the index is full of dead namesakes; DexScreener search and
   `latest/dex/tokens/{addr}`, pump.fun `coins/search-v2`, GeckoTerminal `search/pools` without a network filter, and
   the Solana bonding curve on-chain); the browser also asks DexScreener directly. Coins carry `chainId` (DexScreener

@@ -9,6 +9,7 @@ import { splitGtId, chainFromGt } from "../../chains";
 import { isOtherCurve } from "../../curveDex";
 import { cexSearch } from "../cexCoins";
 import { ageOf } from "../coinAges";
+import { withCheckedChanges } from "../priceBot";
 
 export const dynamic = "force-dynamic";
 
@@ -49,6 +50,19 @@ async function cexCoins(q) {
         fdv: num(c.fully_diluted_valuation),
       };
     });
+}
+// The coins this site lists right now (worldCalls.js keeps the index: every pool coin of every list, any chain). They
+// are found at once, also while the outside searches are busy or refuse this server
+function ownCoins(q, isAddr) {
+  const out = [];
+  for (const [k, hit] of globalThis.__prWorld?.idx || []) {
+    const c = hit?.row;
+    const b = c?.baseToken;
+    if (!b || k[0] === ":" || !(Number(c.priceUsd) > 0)) continue;
+    const fits = isAddr ? String(b.address).toLowerCase() === q : String(b.symbol || "").toLowerCase().includes(q) || String(b.name || "").toLowerCase().includes(q);
+    if (fits) out.push({ ...c, chainId: c.chainId || "solana", fillOnly: undefined, info: { imageUrl: c.info?.imageUrl || "" } });
+  }
+  return out.sort((a, b) => (Number(b.volume?.h24) || 0) - (Number(a.volume?.h24) || 0)).slice(0, 60);
 }
 const CACHE = new Map(); // q -> { at, coins }
 const TTL = 30000;
@@ -158,7 +172,14 @@ export async function GET(request) {
   const none = Promise.resolve(null);
   // the exchange coins this server follows (live prices, no waiting); CoinGecko's own search only when none matches
   const known = isAddr ? [] : cexSearch(q, 40);
-  const [dex, dexAll, pf1, pf2, gt, cex] = await Promise.all([
+  const own = ownCoins(key, isAddr);
+  // with coins to show already, the outside searches get 2.5 s; with none, all the time they need
+  let cut = false;
+  const wait = (p) => {
+    if (!own.length && !known.length) return p;
+    return Promise.race([p, new Promise((r) => setTimeout(() => ((cut = true), r(null)), 2500))]);
+  };
+  const asked = [
     getJson(isMint ? `${DEX}/token-pairs/v1/solana/${enc}` : isAddr ? none : `${DEX}/latest/dex/search?q=${enc}`),
     // every chain's pools for an address (EVM tokens can live on several chains)
     isAddr ? getJson(`${DEX}/latest/dex/tokens/${enc}`) : none,
@@ -166,7 +187,11 @@ export async function GET(request) {
     isAddr ? none : getJson(`${PF}/coins/search-v2?searchTerm=${enc}&offset=50&limit=50`, pfHeaders),
     getJson(`${GT}/search/pools?query=${enc}&include=base_token&page=1`, gtHeaders),
     isAddr || known.length ? Promise.resolve([]) : cexCoins(q).catch(() => []),
-  ]);
+  ];
+  let open = asked.length;
+  for (const p of asked) p.then(() => open--);
+  const [dex, dexAll, pf1, pf2, gt, cex] = await Promise.all(asked.map(wait));
+  if (!open) cut = false;
   // Deepest pool per coin, the coin as the pool's base token (so price and market cap are its own)
   const map = new Map();
   // one row per coin per chain (an EVM address can exist on several chains)
@@ -198,7 +223,8 @@ export async function GET(request) {
     const meta = new Map((gt.included || []).filter((x) => x.type === "token").map((x) => [x.id, x.attributes || {}]));
     for (const pool of gt.data) put(fromGtPool(pool, meta));
   }
-  for (const c of [...known, ...cex]) if (!map.has(`cex:${c.cgId}`)) map.set(`cex:${c.cgId}`, c);
+  for (const c of own) if (!map.has(keyOf(c))) map.set(keyOf(c), c);
+  for (const c of [...known, ...(cex || [])]) if (!map.has(`cex:${c.cgId}`)) map.set(`cex:${c.cgId}`, c);
   if (isMint && !map.has(`solana:${q.toLowerCase()}`)) {
     const c = await curveCoin(q);
     if (c) map.set(`solana:${q.toLowerCase()}`, { chainId: "solana", ...c });
@@ -206,14 +232,15 @@ export async function GET(request) {
 
   let coins = Array.from(map.values());
   if (isAddr) coins = coins.filter((c) => c.baseToken.address.toLowerCase() === q.toLowerCase());
-  coins = coins.map((c) => {
+  // the gains the price robot checked, so a coin shows the same figure here and in the table
+  coins = withCheckedChanges(coins).map((c) => {
     const why = fakeReason(c);
     return why ? { ...c, suspect: why } : c;
   });
   // Exact ticker / name matches first (the exchange-listed coin first), risky ones last, then by real 24h volume
   coins = rankSearch(coins, key).slice(0, 150);
 
-  CACHE.set(key, { at: Date.now(), coins });
+  CACHE.set(key, { at: Date.now() - (cut ? TTL - 6000 : 0), coins }); // an answer some source missed is asked again soon
   if (CACHE.size > 500) CACHE.delete(CACHE.keys().next().value);
   noteLogos(coins, 30);
   return NextResponse.json({ coins });
