@@ -16,20 +16,34 @@ export const onBrowserEase = (fn) => {
   return () => W.subs.delete(fn);
 };
 
+let holds = 0;
+function paint() {
+  const level = Math.max(W.level, holds ? 1 : 0);
+  try {
+    if (level) document.documentElement.dataset.ease = String(level);
+    else delete document.documentElement.dataset.ease;
+  } catch {}
+}
+/** A window covers the page: the decoration behind it rests until the returned function is called. */
+export function restDecor() {
+  holds++;
+  paint();
+  return () => {
+    holds = Math.max(0, holds - 1);
+    paint();
+  };
+}
+
 function setLevel(n) {
   const level = Math.max(0, Math.min(2, n));
   if (level === W.level) return;
   if (level > W.level) W.ups++;
   W.level = level;
   if (level) W.eased = true;
+  paint();
   try {
-    if (level) {
-      document.documentElement.dataset.ease = String(level);
-      localStorage.setItem(KEY, String(Date.now()));
-    } else {
-      delete document.documentElement.dataset.ease;
-      localStorage.removeItem(KEY);
-    }
+    if (level) localStorage.setItem(KEY, String(Date.now()));
+    else localStorage.removeItem(KEY);
   } catch {}
   W.subs.forEach((f) => f(level));
 }

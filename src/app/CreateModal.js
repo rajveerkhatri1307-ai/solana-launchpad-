@@ -6,6 +6,8 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import LiveCoinPreview from "./LiveCoinPreview";
 import { getTreasuryPubkey as getSiteTreasury } from "./treasury";
 import { throneMemoIx } from "./KingSpotlight";
+import { lazyPart } from "./lazyPart";
+import { restDecor } from "./speedWatch";
 import {
   X,
   Check,
@@ -18,6 +20,7 @@ import {
   Globe,
   Send,
   Crown,
+  Wand2,
 } from "lucide-react";
 import {
   Connection,
@@ -40,6 +43,12 @@ import {
   LAUNCH_FEE_SOL,
   MIN_FIRST_BUY_USD,
 } from "./curveSettings";
+
+// The AI logo maker loads when it is opened (its pictures and letters are drawn in the visitor's browser)
+const LogoMaker = lazyPart(
+  () => import("./logo/LogoMaker"),
+  () => <div className="fixed inset-0 z-[95] bg-black/85 flex items-center justify-center text-sm text-emerald-200/80">Opening the logo maker…</div>
+);
 
 // Solana account costs of a curve launch (coin, metadata, curve accounts), measured on mainnet
 const ACCOUNT_COSTS_SOL = 0.016;
@@ -111,7 +120,7 @@ function cutBytes(str, max) {
   return enc.encode(out);
 }
 
-export default function CreateModal({ onClose, onOpenMyCoins }) {
+export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }) {
   const [name, setName] = useState("");
   const [symbol, setSymbol] = useState("");
   const [description, setDescription] = useState("");
@@ -124,6 +133,12 @@ export default function CreateModal({ onClose, onOpenMyCoins }) {
   const [logoTheme, setLogoTheme] = useState("emerald");
   const [uploadedLogo, setUploadedLogo] = useState("");
   const [uploadedName, setUploadedName] = useState("");
+  const [logoMaker, setLogoMaker] = useState(openLogo);
+  useEffect(() => restDecor(), []); // the glows behind this window rest while it is open
+  useEffect(() => {
+    const t = setTimeout(() => LogoMaker.preload(), 1500);
+    return () => clearTimeout(t);
+  }, []);
   const [imageUrl, setImageUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState("");
@@ -375,7 +390,24 @@ export default function CreateModal({ onClose, onOpenMyCoins }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 overflow-y-auto">
+    <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-3 overflow-y-auto">
+      {logoMaker && (
+        <LogoMaker
+          name={name}
+          symbol={symbol}
+          description={description}
+          onName={setName}
+          onSymbol={setSymbol}
+          onClose={() => setLogoMaker(false)}
+          onUse={(png, title) => {
+            setUploadedLogo(png);
+            setUploadedName(title);
+            setImageUrl("");
+            setErrorMsg("");
+            setLogoMaker(false);
+          }}
+        />
+      )}
       <div className="bg-[#08130e] border border-emerald-500/40 rounded-2xl max-w-4xl w-full p-5 shadow-2xl shadow-emerald-900/30 relative my-auto max-h-[94vh] overflow-y-auto">
         <button
           type="button"
@@ -595,6 +627,11 @@ export default function CreateModal({ onClose, onOpenMyCoins }) {
                     <div className="text-[11px] text-white font-semibold truncate">{uploadedName || "Your photo"}</div>
                     <div className="text-[10px] text-emerald-200/55">Tap ✕ to remove it and choose another.</div>
                   </div>
+                  {/-logo\.png$/.test(uploadedName) ? (
+                    <button type="button" onClick={() => setLogoMaker(true)} className="ml-auto shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20 font-bold text-[10px]">
+                      <Wand2 className="w-3 h-3" /> Change
+                    </button>
+                  ) : null}
                 </div>
               ) : (
                 <>
@@ -611,6 +648,13 @@ export default function CreateModal({ onClose, onOpenMyCoins }) {
                       <span>Upload Photo</span>
                     </button>
                   </div>
+                  <button type="button" onClick={() => setLogoMaker(true)} className="group w-full flex items-center gap-3 rounded-xl border border-emerald-500/40 bg-gradient-to-r from-emerald-500/15 to-fuchsia-500/15 px-3 py-2.5 text-left hover:border-emerald-400 transition">
+                    <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-emerald-500 to-fuchsia-500"><Wand2 className="w-4 h-4 text-black" /></span>
+                    <span className="min-w-0">
+                      <span className="block text-[12px] font-black text-white">Design my logo with AI <span className="ml-1 rounded bg-emerald-500 px-1 py-px text-[9px] font-black text-black align-middle">FREE</span></span>
+                      <span className="block text-[10px] text-emerald-200/70">Describe it in English or Hindi, get finished logos in a second, change anything by chat.</span>
+                    </span>
+                  </button>
                   <div className="space-y-2 min-w-0">
                     <div className="flex flex-wrap gap-1.5">
                       {LOGO_THEMES.map((t) => {

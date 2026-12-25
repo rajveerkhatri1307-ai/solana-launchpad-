@@ -231,6 +231,8 @@ export default function HomePage() {
     else if (qs.get("community") || qs.get("hub") === "callouts" || qs.get("call")) setSection("community");
     else if (qs.get("hub")) setSection("home");
     else if (qs.get("tool")) setSection("tools");
+    // /?create=1 opens the launch form, /?logo=1 opens it on the free AI logo maker
+    if (qs.get("create") || qs.get("logo")) setShowCreate(qs.get("logo") ? "logo" : true);
   }, []);
 
   // The menu's section again while it is open: the section goes back to its own start (Tools: from a tool to the list)
@@ -547,6 +549,7 @@ export default function HomePage() {
       <MobileBottomNav section={section} setSection={go} onOpenCreate={() => setShowCreate(true)} />
       {showCreate && (
         <CreateModal
+          openLogo={showCreate === "logo"}
           onClose={() => setShowCreate(false)}
           onOpenMyCoins={(mint) => {
             setShowCreate(false);

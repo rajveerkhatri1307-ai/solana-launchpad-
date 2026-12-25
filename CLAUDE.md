@@ -577,6 +577,18 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   My Coins). The whole life cycle (settings, launch, buys, every claim, graduation, 5% withdrawal and sale, pool fees)
   was tested against Meteora's real programs in a local Solana (LiteSVM).
 
+- AI logo maker (`logo/LogoMaker.js`, a `lazyPart` of the launch form; links `/?create=1` form, `/?logo=1` straight to it; free). A logo is a small "recipe" (`logo/vocab.js`:
+  background, colours, style, pictures/letters/drawn shapes, things worn, effects, frame, text; `cleanRecipe` lets nothing else through) that `logo/engine.js` turns into
+  one SVG and `logo/render.js` into a 1024 px PNG in the browser. Parts: `backs.js` (26 backgrounds), `wear.js` (42 things), `anchors.js` (where eyes, head and neck are on each
+  picture: a new character needs a line there), `own.js` (samosa, chai, rupee coin…), `text.js` (letters as outlines from `fonts.json`), `paint.js`. Pictures: `public/logo-art`
+  (Microsoft Fluent Emoji, MIT, licence file beside them), listed with bounds, main colour and English + Hindi search words in `logo/artIndex.json`.
+  `logo/drafts.js` = the instant designer, no AI: `readWish` (English, Hinglish, Hindi), `designs` (4 finished logos), `change` (edits by chat; null when the words aren't an
+  edit), `remix`. The AI designer (`api/logoAi.js`, `/api/logo-ai`) adds its own a few seconds later: Gemini's small models first, then Groq, answers checked by `cleanRecipe`;
+  Claude only with `LOGO_CLAUDE=1` (paid); limits 30 an hour per visitor, `LOGO_AI_DAILY_LIMIT` 700 a day. Real AI pictures only when the owner sets `CF_ACCOUNT_ID` +
+  `CF_AI_TOKEN` (Cloudflare Workers AI, free 10,000 neurons a day) or `GEMINI_IMAGE_MODEL` (Google bills it). Never real people, gods, brands or film characters (`REAL`).
+- `restDecor()` (speedWatch.js): a window that covers the page stops the glows behind it while it is open; full-screen windows use a plain dark cover, never `backdrop-blur`
+  (the blur re-rendered with every live price: the logo maker's first designs took 12.9 s instead of 1.4 s on a computer without a graphics card).
+
 ## Growth (referrals, sharing, alerts)
 
 - Referrals (`referral.js`): `?ref=<wallet>` is kept 30 days (first link wins, `pr_ref_v1`). In the Swap API route, `REF_SHARE_BPS` (10) of the
