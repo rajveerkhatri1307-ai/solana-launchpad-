@@ -1,9 +1,10 @@
 // Who calls coins in the world feed (Community), shared by the callout robot (api/worldCalls.js) and the page.
 // Every callout carries its source's own facts (`f`), and `why()` turns them into one plain sentence.
 import { chainName } from "./chains";
+import { fmtPct } from "./pctFormat";
 
 export const SOURCES = {
-  run: { name: "Big winners", by: "CreateCrypto scanner", about: "A coin crossed 2x, 5x, 10x… since it launched or in 24 hours" },
+  run: { name: "Big winners", by: "CreateCrypto scanner", about: "A coin rose +100%, +500%, +1,000% or more since it launched or in 24 hours" },
   surge: { name: "Volume surge", by: "CreateCrypto scanner", about: "Trading many times its own normal hour, with buyers ahead" },
   list: { name: "New listing", by: "Exchange price lists", about: "An exchange has just started trading it" },
   ex: { name: "Exchange mover", by: "Exchange price lists", about: "Up strongly today on the big exchanges" },
@@ -23,7 +24,8 @@ const EX = { binance: "Binance", okx: "OKX", bybit: "Bybit", kucoin: "KuCoin", g
 export const exName = (id) => EX[id] || id;
 const SPAN = { "5m": "in the last 5 minutes", "1h": "in the last hour", "6h": "in the last 6 hours", "24h": "today" };
 const usd = (n) => (n >= 1e9 ? `$${(n / 1e9).toFixed(2)}B` : n >= 1e6 ? `$${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `$${(n / 1e3).toFixed(1)}K` : `$${Math.round(n)}`);
-export const times = (x) => `${x >= 100 ? Math.round(x).toLocaleString("en-US") : x >= 10 ? x.toFixed(1).replace(/\.0$/, "") : x.toFixed(2).replace(/0$/, "").replace(/\.0?$/, "")}x`;
+// a price ratio written as a % change (the site never writes gains as "10x"): 11 → "+1,000%"
+export const times = (x) => fmtPct((Number(x) - 1) * 100);
 export const ageText = (ms) => {
   const m = Math.max(1, Math.round(ms / 60000));
   if (m < 60) return `${m} min`;
@@ -48,7 +50,7 @@ export function why(c) {
     case "run":
       return `${times(f.x)} ${f.age ? `since it launched ${ageText(f.age)} earlier` : "in 24 hours"}`;
     case "surge":
-      return `Trading ${Math.round(f.k)}x its normal hour: ${usd(f.v)} in one hour, ${f.b}% of trades were buys`;
+      return `Trading ${Math.round(f.k)} times its normal hour: ${usd(f.v)} in one hour, ${f.b}% of trades were buys`;
     case "list":
       return `Now trading on ${exName(f.on)}`;
     case "ex":

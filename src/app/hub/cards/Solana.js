@@ -28,7 +28,7 @@ const NOTE = "Only coins this site follows and that passed its scam check, so th
 function Spread({ coins }) {
   const l = useSol(coins);
   const [k, set] = useState("h24");
-  const G = [["Fell over 50%", -1e9, -50], ["Fell 20-50%", -50, -20], ["Fell 5-20%", -20, -5], ["About the same", -5, 5], ["Rose 5-20%", 5, 20], ["Rose 20-100%", 20, 100], ["2x to 5x", 100, 400], ["Over 5x", 400, 1e12]];
+  const G = [["Fell over 50%", -1e9, -50], ["Fell 20-50%", -50, -20], ["Fell 5-20%", -20, -5], ["About the same", -5, 5], ["Rose 5-20%", 5, 20], ["Rose 20-100%", 20, 100], ["Rose 100-400%", 100, 400], ["Rose over 400%", 400, 1e12]];
   const v = l.map((c) => num(c.priceChange?.[k])).filter((x) => x != null);
   return (
     <Go l={v}>

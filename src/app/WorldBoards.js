@@ -2,7 +2,7 @@
 
 // Community → the boards built from the world callout robot's summary (/api/world-calls?sums=1, useWorldSums):
 //   Radar: every call of the last hour as a dot (the closer to the middle, the newer; one sector per source)
-//   WinnersClub: coins at 2x, 5x, 10x … 1000x their launch price (or their price 24 hours ago), in steps
+//   WinnersClub: coins up 500% or more since their launch (or in 24 hours), ranked by %, in steps (never written as "10x")
 //   MostCalled: coins the most different sources called in 24 hours, with who called when and the move since the first
 //   SourceBoard: each source's real track record (a coin that died or failed the scam check counts as a total loss)
 //   WorldTicker / WorldSide: the best real results and the themes money is moving into
@@ -97,19 +97,18 @@ export function Radar({ sums, onOpen }) {
   );
 }
 
-/* ---------- the 2x-1000x club ---------- */
+/* ---------- the 500%+ club ---------- */
+// steps by price ratio: 1,001 = +100,000%
 const STEPS = [
-  [1000, "1000x club", "from-fuchsia-500 via-pink-400 to-amber-300"],
-  [100, "100x club", "from-violet-400 via-fuchsia-400 to-pink-300"],
-  [50, "50x club", "from-indigo-400 to-fuchsia-400"],
-  [20, "20x club", "from-sky-400 to-violet-400"],
-  [10, "10x club", "from-cyan-400 to-sky-400"],
-  [5, "5x club", "from-emerald-400 to-cyan-400"],
-  [2, "2x club", "from-lime-400 to-emerald-400"],
+  [1001, "Up 100,000% or more", "from-fuchsia-500 via-pink-400 to-amber-300"],
+  [101, "Up 10,000% or more", "from-violet-400 via-fuchsia-400 to-pink-300"],
+  [51, "Up 5,000% or more", "from-indigo-400 to-fuchsia-400"],
+  [11, "Up 1,000% or more", "from-sky-400 to-violet-400"],
+  [6, "Up 500% or more", "from-emerald-400 to-cyan-400"],
 ];
 export function WinnersClub({ sums, onOpen }) {
   const [chain, setChain] = useState("");
-  const list = useMemo(() => (sums?.club || []).filter((c) => !chain || (c.c || "exchanges") === chain), [sums, chain]);
+  const list = useMemo(() => (sums?.club || []).filter((c) => c.x >= 6 && (!chain || (c.c || "exchanges") === chain)).sort((a, b) => b.x - a.x), [sums, chain]);
   const chains = useMemo(() => [...new Set((sums?.club || []).map((c) => c.c || "exchanges"))], [sums]);
   const groups = STEPS.map(([v, name, grad], i) => ({ v, name, grad, rows: list.filter((c) => c.x >= v && (i === 0 || c.x < STEPS[i - 1][0])) })).filter((g) => g.rows.length);
   if (!sums) return <Empty>Loading the winners…</Empty>;
@@ -117,7 +116,7 @@ export function WinnersClub({ sums, onOpen }) {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
         <p className="text-[12px] text-purple-100/65 max-w-2xl">
-          Coins at 2 to 1,000 and more times their launch price (coins under a day old) or their price 24 hours ago. Only checked figures of coins that passed the scam check.
+          Every coin up 500% or more since it launched (coins under a day old) or in the last 24 hours, biggest rise first. Only checked figures of coins that passed the scam check.
         </p>
         <select value={chain} onChange={(e) => setChain(e.target.value)} aria-label="Chain" className="ml-auto bg-[#120a20] border border-purple-900/60 rounded-lg px-2 py-1.5 text-[11.5px] font-black text-purple-100/90 outline-none focus:border-fuchsia-400">
           <option value="">Every chain</option>
@@ -128,7 +127,7 @@ export function WinnersClub({ sums, onOpen }) {
           ))}
         </select>
       </div>
-      {!groups.length && <Empty>No coin has doubled right now.</Empty>}
+      {!groups.length && <Empty>No coin is up 500% or more right now.</Empty>}
       {groups.map((g) => (
         <section key={g.v}>
           <h3 className="flex items-center gap-2 mb-2">
@@ -136,7 +135,7 @@ export function WinnersClub({ sums, onOpen }) {
             <span className={`text-lg font-black bg-gradient-to-r ${g.grad} bg-clip-text text-transparent`}>{g.name}</span>
           </h3>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-2.5">
-            {g.rows.slice(0, g.v >= 10 ? 40 : 24).map((c) => (
+            {g.rows.slice(0, 60).map((c) => (
               <button key={`${c.c}:${c.a}`} type="button" onClick={() => onOpen(c)} className="relative overflow-hidden text-left rounded-2xl border border-fuchsia-500/25 bg-[#0c0716] p-3 hover:border-fuchsia-400/60">
                 <span aria-hidden="true" className={`absolute left-0 top-0 bottom-0 w-1 bg-gradient-to-b ${g.grad}`} />
                 <div className="flex items-center gap-2.5">
@@ -239,16 +238,16 @@ export function SourceBoard({ sums, onPick }) {
         <Trophy className="w-4 h-4 text-amber-300" /> Whose calls really worked
       </h3>
       <p className="mt-0.5 mb-2 text-[11.5px] text-purple-100/55">
-        The last 7 days, on real prices. A call goes on the record one hour after it was made; a coin that died or failed the scam check later counts as a total loss.
+        The last 48 hours, on real prices. A call goes on the record one hour after it was made; a coin that died or failed the scam check later counts as a total loss.
       </p>
       <div className="overflow-x-auto no-scrollbar">
         <table className="w-full text-[12.5px] min-w-[720px]">
           <thead>
             <tr className="text-[11px] text-purple-100/50">
               <th className="text-left font-bold py-1.5 px-2">Source</th>
-              <th className={cell} title="Callouts in 7 days (24 hours)">Calls</th>
+              <th className={cell} title="Callouts in 48 hours (24 hours)">Calls</th>
               <th className={cell} title="Share of its judged calls that are above the price they were called at">Up now</th>
-              <th className={cell} title="Share of its judged calls that at least doubled at some point after the call">Doubled</th>
+              <th className={cell} title="Share of its judged calls that rose 100% or more at some point after the call">Rose 100%+</th>
               <th className={cell} title="The middle one of all its calls: move since the call">Typical now</th>
               <th className={cell} title="The middle one of all its calls: highest price reached after the call">Typical high</th>
               <th className={cell} title="Coins that died or failed the scam check after the call">Lost</th>

@@ -151,10 +151,10 @@ function Callouts({ allCoins = [], onChart }) {
     };
   }, [load]);
 
-  // Alerts: a coin reaching 10x, or called by three or more different sources
+  // Alerts: a coin up 1,000% or more, or called by three or more different sources
   useEffect(() => {
     if (!sums) return;
-    const now = [...(sums.club || []).filter((c) => c.x >= 10).map((c) => [`x:${c.c}:${c.a}`, c, `${times(c.x)} ${c.age ? "since it launched" : "in 24 hours"}`]), ...(sums.hot || []).filter((h) => h.by.length >= 3).map((h) => [`h:${h.c}:${h.a}`, h, `Called by ${h.by.map((b) => SOURCES[b.s]?.name).join(", ")}`])];
+    const now = [...(sums.club || []).filter((c) => c.x >= 11).map((c) => [`x:${c.c}:${c.a}`, c, `${times(c.x)} ${c.age ? "since it launched" : "in 24 hours"}`]), ...(sums.hot || []).filter((h) => h.by.length >= 3).map((h) => [`h:${h.c}:${h.a}`, h, `Called by ${h.by.map((b) => SOURCES[b.s]?.name).join(", ")}`])];
     if (!heardNews.current) {
       heardNews.current = new Set(now.map((n) => n[0]));
       return;
@@ -318,7 +318,7 @@ function Callouts({ allCoins = [], onChart }) {
 
   const TABS = [
     { id: "feed", label: "World feed", icon: Globe2 },
-    { id: "club", label: "2x to 1000x club", icon: Rocket },
+    { id: "club", label: "500%+ club", icon: Rocket },
     { id: "hot", label: "Most called", icon: Flame },
     { id: "leaders", label: "Who calls best", icon: Trophy },
     { id: "signals", label: "Signals", icon: Radio },
@@ -371,7 +371,7 @@ function Callouts({ allCoins = [], onChart }) {
           <button type="button" onClick={() => setCallOpen((v) => !v)} aria-expanded={callOpen} className="sm:hidden inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-black bg-fuchsia-500 text-black">
             <Send className="w-3.5 h-3.5" /> Call a coin
           </button>
-          <button type="button" onClick={toggleAlerts} title="Browser alerts while CreateCrypto is open: coins reaching 10x, coins called by three or more sources, and new calls of people you follow" className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-black ${alerts ? "bg-fuchsia-500 text-black" : "bg-[#120a20]/80 border border-fuchsia-500/30 text-fuchsia-100/85 hover:text-white"}`}>
+          <button type="button" onClick={toggleAlerts} title="Browser alerts while CreateCrypto is open: coins up 1,000% or more, coins called by three or more sources, and new calls of people you follow" className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-black ${alerts ? "bg-fuchsia-500 text-black" : "bg-[#120a20]/80 border border-fuchsia-500/30 text-fuchsia-100/85 hover:text-white"}`}>
             {alerts ? <Bell className="w-3.5 h-3.5" /> : <BellOff className="w-3.5 h-3.5" />} {alerts ? "Alerts on" : "Alert me"}
           </button>
           </div>
@@ -381,7 +381,7 @@ function Callouts({ allCoins = [], onChart }) {
           <div className="mt-3 grid grid-cols-2 xl:grid-cols-4 gap-2">
             <Stat icon={Megaphone} label="Callouts in 24h" value={day.calls.toLocaleString("en-US")} sub={`from ${sums.sources.filter((x) => x.day > 0).length} kinds of sources`} />
             <Stat icon={Target} label="Up since called" value={day.judged >= 10 ? `${day.up}%` : "—"} sub="Last 24h, judged after an hour" cls={day.judged >= 10 && day.up >= 50 ? "text-emerald-400" : "text-white"} />
-            <Stat icon={TrendingUp} label="Doubled after the call" value={day.x2.toLocaleString("en-US")} sub="Last 24h, at their highest" cls={day.x2 > 0 ? "text-amber-300" : "text-white"} />
+            <Stat icon={TrendingUp} label="Rose 100%+ after the call" value={day.x2.toLocaleString("en-US")} sub="Last 24h, at their highest" cls={day.x2 > 0 ? "text-amber-300" : "text-white"} />
             <Stat icon={Star} label="Best call today" value={topCall ? `$${topCall.y} ${moveText(topCall.pk / topCall.p0)}` : "—"} sub={topCall ? `called by ${SOURCES[topCall.s]?.name}` : "Waiting for the first results"} cls={topCall ? "text-emerald-400" : "text-white"} />
           </div>
         )}

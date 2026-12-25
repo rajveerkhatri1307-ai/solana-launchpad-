@@ -11,7 +11,7 @@ import { formatExactPrice } from "./chartHelpers";
 import { fmtPct } from "./pctFormat";
 import { chainName } from "./chains";
 import { useLiveQuotesVersion, liveQuote } from "./liveQuotes";
-import { SOURCES, SOURCE_IDS, why, times, ageText } from "./worldSources";
+import { SOURCES, SOURCE_IDS, why, ageText } from "./worldSources";
 
 const LOOK = {
   run: [Rocket, "bg-amber-500/15 text-amber-300 border-amber-400/40"],
@@ -43,8 +43,8 @@ export const ago = (ms) => {
   return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m` : s < 86400 ? `${Math.floor(s / 3600)}h` : `${Math.floor(s / 86400)}d`;
 };
 const short = (a) => `${a.slice(0, 4)}…${a.slice(-4)}`;
-/** A move since a call: "+34.2%" under a doubling, "3.4x" from there on */
-export const moveText = (x) => (x >= 2 ? times(x) : fmtPct((x - 1) * 100));
+/** A move since a call, always as a % change ("+34.2%", "+240%") */
+export const moveText = (x) => fmtPct((x - 1) * 100);
 export const moveTone = (x) => (x >= 1.005 ? "text-emerald-400" : x <= 0.995 ? "text-red-400" : "text-white/60");
 export const chainText = (c) => (c ? chainName(c) : "Exchanges");
 /** The coin as the rest of the site opens it */
@@ -275,11 +275,11 @@ const PAGE = 40;
 const MINS = [
   [0, "Any result"],
   [1.5, "+50%"],
-  [2, "2x+"],
-  [5, "5x+"],
-  [10, "10x+"],
-  [100, "100x+"],
-  [1000, "1000x+"],
+  [2, "+100%"],
+  [6, "+500%"],
+  [11, "+1,000%"],
+  [101, "+10,000%"],
+  [1001, "+100,000%"],
 ];
 const SORTS = [
   ["new", "Newest"],

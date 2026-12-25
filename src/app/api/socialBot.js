@@ -21,7 +21,7 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import { registerRobot, beat, easeLevel, onMemoryShort } from "./robots";
 import { socialInbox, heardLinks } from "./socialInbox";
-import { badWords, isAdvert, isCrypto, topicsOf } from "./socialWords";
+import { badWords, isAdvert, isCrypto, isMarket, topicsOf } from "./socialWords";
 import { readPress, pressLoad, pressSaved, pressStatus, PRESS } from "./pressPosts";
 import { parsePost, postLink, postTime, BIG_NAMES } from "../socialLinks";
 import { chainRow, chainReadAt } from "./chainCoins";
@@ -36,6 +36,11 @@ import SHAPES from "./instaShapes.json";
 const FILE = path.join(os.tmpdir(), "createcrypto-social-v1.json");
 const JUP = "https://lite-api.jup.ag/tokens/v2";
 const DAY = 864e5;
+// the X page shows posts of the last 48 hours only (older ones stay for the coin pages they belong to)
+const FRESH = 2 * DAY;
+// "Up 500%+": posts behind coins up this much in 24 hours (or since launch for a coin under a day old)
+const WIN = 500;
+const isFresh = (p, now = Date.now()) => p.k === "x" && p.at > 0 && now - p.at < FRESH;
 // big names who also write about everything else: their posts count as crypto only when they say so
 const WIDER = new Set("elonmusk sama openai xai grok gork x jack ye kanyewest snoopdogg mrbeast garyvee realdonaldtrump potus whitehouse nayibbukele unusual_whales polymarket kalshi davidsacks47 cynthialummis gensler secgov".split(" "));
 const MAX = { x: 9000, i: 3000, press: 5000 };
@@ -113,6 +118,8 @@ function put(link, coins, extra) {
 }
 /** A post quoted by a crypto news site, with the article's time */
 function pressPut(link, siteId, at) {
+  // a quoted X post older than 48 hours can never be shown on the X page: don't ask X about it
+  if (link.k === "x" && !S.posts.has(link.key) && !isFresh({ k: "x", at: postTime("x", link.id) })) return;
   const p = S.posts.get(link.key) || put(link, [], { w: [siteId], f: Math.min(at, Date.now()) });
   if (!p) return;
   if (!p.w?.includes(siteId)) p.w = [...(p.w || []), siteId].slice(-4);
@@ -180,6 +187,7 @@ function keepIt(p) {
   p.bad = badWords(`${p.tx || ""} ${p.nm || ""} ${p.by || ""}`) || undefined;
   p.ad = isAdvert(p.tx, p.c.slice(0, 6).map((k) => S.coins.get(k)?.y)) || undefined;
   p.cr = isCrypto(p.tx) || undefined;
+  p.mk = p.k === "x" ? (isMarket(p.tx) ? 1 : 0) : undefined;
   p.tp = topicsOf(`${p.tx || ""} ${p.by || ""}`) || undefined;
   if (p.bad) S.stats.bad++;
   S.stats.checked++;
@@ -203,11 +211,16 @@ async function checkPosts(nx, ni) {
   const x = [], i = [], old = [];
   for (const p of S.posts.values()) {
     if (now - (p.try || 0) < 120000) continue;
+    // a press-only X post past 48 hours will never be shown
+    if (p.k === "x" && !p.st && p.w && !p.n && !p.v && !isFresh(p, now)) {
+      lose(p);
+      continue;
+    }
     if (!p.st || p.re) (p.k === "x" ? x : i).push(p);
     else if (now - p.ck > 3 * DAY) old.push(p); // a post its writer deleted must go here too
   }
   // the ones people would see first: worth the most now, then the newest
-  const worth = (p) => Math.max(0, ...p.c.slice(0, 8).map((k) => S.coins.get(k)?.m || 0)) + p.n * 3000 + (p.re || p.v ? 1e12 : 0) + (p.w ? (now - (p.at || p.f) < 4 * DAY ? 1e7 : 15000) : 0);
+  const worth = (p) => Math.max(0, ...p.c.slice(0, 8).map((k) => S.coins.get(k)?.m || 0)) + p.n * 3000 + (p.re || p.v ? 1e12 : 0) + (isFresh(p, now) ? 5e12 : 0) + (p.w ? (now - (p.at || p.f) < 4 * DAY ? 1e7 : 15000) : 0);
   const order = (l) => l.map((p) => [worth(p), p]).sort((a, b) => b[0] - a[0] || b[1].f - a[1].f).map((e) => e[1]);
   const jobs = [...(now > S.pausedX ? order(x).slice(0, nx) : []), ...(now > S.pausedI ? order(i).slice(0, ni) : [])];
   if (jobs.length < nx) jobs.push(...old.sort((a, b) => a.ck - b.ck).slice(0, 2));
@@ -336,14 +349,40 @@ async function safety() {
 }
 
 /* ---------- the pages ---------- */
+// a coin's gain as its card shows it: the price robot's checked figure; a Solana coin under a day old only once checked
+// (pools and lists each measure from another start)
+const gainOf = (ck, c, r) => (c.b && Date.now() - c.b < DAY && ck.startsWith("solana:") && checkedRefsOf(ck.slice(7))?.[0] == null ? null : num(r?.priceChange?.h24));
+// the same writer posting the same words twice is shown once
+const dupKey = (p) => {
+  const t = (p.tx || "").toLowerCase().replace(/\s+/g, " ").trim().slice(0, 140);
+  return t.length >= 24 ? `${(p.by || "").toLowerCase()}|${t}` : "";
+};
 function build() {
   const now = Date.now();
   const ok = new Map();
   for (const [ck, c] of S.coins) if (passes(ck, c, now)) ok.set(ck, c);
+  const keys = [...ok.keys()];
+  const rows = withCheckedChanges(keys.map((ck) => rowOf(ck, ok.get(ck))));
+  const gains = new Map();
+  keys.forEach((ck, i) => {
+    const g = gainOf(ck, ok.get(ck), rows[i]);
+    if (g != null) gains.set(ck, g);
+  });
+  // the X page: posts of the last 48 hours about crypto, futures, gold or commodities, each text once (the copy behind
+  // the most coins, else the first one)
+  const xShown = (p) => p.k === "x" && p.st === 1 && !p.bad && !p.hid && p.mk === 1 && isFresh(p, now);
+  const twin = new Map();
+  for (const p of S.posts.values()) {
+    if (!xShown(p)) continue;
+    const k = dupKey(p);
+    const had = k && twin.get(k);
+    if (k && (!had || p.n > had.n || (p.n === had.n && p.at < had.at))) twin.set(k, p);
+  }
   const L = { x: [], i: [] };
   const makers = new Map();
   for (const p of S.posts.values()) {
     if (p.st !== 1 || p.bad || p.hid) continue;
+    if (p.k === "x" && (!xShown(p) || (dupKey(p) && twin.get(dupKey(p)) !== p))) continue;
     const mine = p.c.filter((k) => ok.has(k)).sort((a, b) => ok.get(b).m - ok.get(a).m);
     if (mine.length) p.q = now;
     if (p.ad && !mine.length) continue; // an advert for a coin that doesn't pass
@@ -361,7 +400,8 @@ function build() {
     const old = (now - last) / DAY;
     // trading behind it now, being turned into coins now, then how far its coins ever got (fading with age)
     const heat = vol + (p.k === "i" && TALKS.has(p.id) ? 2500 : 0) + (old < 0.25 ? Math.min(p.n, 25) * 400 : 0) + (Math.min(400, Math.sqrt(top) / 4) + (name ? 150 : 0) + Math.min(p.n, 20) * 10) / (1 + Math.max(0, old) / 10);
-    const e = { p, ok: mine, one, last, heat, top, name, big: mine.length ? ok.get(mine[0]).m : 0, peak: Math.max(0, ...mine.map((k) => ok.get(k).pk || 0)) };
+    const gain = Math.max(-1e9, ...mine.map((k) => gains.get(k) ?? -1e9));
+    const e = { p, ok: mine, one, last, heat, top, name, gain, big: mine.length ? ok.get(mine[0]).m : 0, peak: Math.max(0, ...mine.map((k) => ok.get(k).pk || 0)) };
     L[p.k].push(e);
     if (p.k === "x" && p.by) {
       const w = makers.get(p.by) || { by: p.by, nm: p.nm, posts: 0, coins: 0, best: null };
@@ -386,6 +426,7 @@ function build() {
       copied: by(l.filter((e) => e.p.n > 1), (e) => e.p.n),
       big: by(l.filter((e) => e.big), (e) => e.big),
       legends: by(l.filter((e) => e.peak >= 100000), (e) => e.peak),
+      winners: by(l.filter((e) => e.gain >= WIN), (e) => e.gain),
       names: by(l.filter((e) => e.name), (e) => e.p.at || e.p.f),
       crypto: by(l.filter(talk), (e) => e.p.at || e.p.f),
       day: l.filter((e) => now - e.last < DAY).length,
@@ -415,8 +456,7 @@ function coinView(ck) {
   const c = S.coins.get(ck);
   const r = withCheckedChanges([rowOf(ck, c)])[0];
   const i = ck.indexOf(":");
-  // a coin under a day old: only a gain the price robot has checked (pools and lists each measure from another start)
-  const g = c.b && Date.now() - c.b < DAY && ck.startsWith("solana:") && checkedRefsOf(ck.slice(7))?.[0] == null ? null : r.priceChange?.h24;
+  const g = gainOf(ck, c, r);
   return { c: ck.slice(0, i), a: ck.slice(i + 1), y: c.y, n: c.n, i: c.i || "", p: c.p, m: Math.round(c.m), l: c.l ? Math.round(c.l) : null, v: c.v24 != null ? Math.round(c.v24) : null, g: g ?? null, b: c.b || null, k: c.pk > c.m * 1.05 ? Math.round(c.pk) : undefined };
 }
 const view = (e) => ({ key: e.p.key, k: e.p.k, id: e.p.id, by: e.p.by || undefined, nm: e.p.nm, tx: e.p.tx, lg: e.p.lg, med: e.p.med, reel: e.p.reel, at: e.p.at || undefined, f: e.one ?? e.p.f, l: e.last ?? e.p.f, n: e.p.n, r: e.p.r, ...(e.p.k === "i" ? seenBy(e.p.id) : null), v: e.p.v, w: e.p.w?.map((s) => PRESS[s]).filter(Boolean).slice(-2).join(", ") || undefined, ln: e.p.ln, cs: e.ok.slice(0, 3).map(coinView), more: Math.max(0, e.ok.length - 3) || undefined });
@@ -424,9 +464,11 @@ const view = (e) => ({ key: e.p.key, k: e.p.k, id: e.p.id, by: e.p.by || undefin
 export function socialFeed({ k = "x", sort = "hot", cat = "", q = "", from = 0, n = 24 } = {}) {
   load();
   if (!S.lists || Date.now() - S.builtAt > 60000) build();
-  let list = S.lists[k === "i" ? "i" : "x"][["hot", "new", "copied", "big", "legends", "names", "crypto"].includes(sort) ? sort : "hot"];
+  let list = S.lists[k === "i" ? "i" : "x"][["hot", "new", "copied", "big", "legends", "names", "crypto", "winners"].includes(sort) ? sort : "hot"] || [];
   if (cat === "crypto") list = list.filter((e) => (e.p.k === "i" ? TALKS.has(e.p.id) : e.p.cr));
-  else if (cat === "memes") list = list.filter((e) => !e.p.cr);
+  else if (cat === "memes") list = list.filter((e) => (e.p.k === "x" ? e.p.tp?.includes("m") : !e.p.cr));
+  else if (cat === "gold") list = list.filter((e) => e.p.tp?.includes("g"));
+  else if (cat === "futures") list = list.filter((e) => e.p.tp?.includes("f"));
   else if (cat === "media") list = list.filter((e) => e.p.med);
   else if (cat === "reels") list = list.filter((e) => seenBy(e.p.id)?.pl ?? e.p.reel);
   else if (cat === "pics") list = list.filter((e) => !(seenBy(e.p.id)?.pl ?? e.p.reel));
@@ -439,7 +481,7 @@ export function socialFeed({ k = "x", sort = "hot", cat = "", q = "", from = 0, 
 export function socialSums() {
   load();
   if (!S.lists || Date.now() - S.builtAt > 60000) build();
-  const one = (k) => ({ posts: S.lists[k].new.length, day: S.lists[k].day, press: S.lists[k].press, topics: S.lists[k].topics, copied: S.lists[k].copied[0] ? { by: S.lists[k].copied[0].p.by, n: S.lists[k].copied[0].p.n, key: S.lists[k].copied[0].p.key } : null, big: S.lists[k].big[0] ? { y: S.coins.get(S.lists[k].big[0].ok[0])?.y, m: Math.round(S.lists[k].big[0].big) } : null });
+  const one = (k) => ({ posts: S.lists[k].new.length, day: S.lists[k].day, winners: S.lists[k].winners.length, press: S.lists[k].press, topics: S.lists[k].topics, copied: S.lists[k].copied[0] ? { by: S.lists[k].copied[0].p.by, n: S.lists[k].copied[0].p.n, key: S.lists[k].copied[0].p.key } : null, big: S.lists[k].big[0] ? { y: S.coins.get(S.lists[k].big[0].ok[0])?.y, m: Math.round(S.lists[k].big[0].big) } : null });
   return { x: one("x"), i: one("i"), makers: S.makers.map((w) => ({ ...w, best: w.best ? { y: w.best.y, m: Math.round(w.best.m) } : null })) };
 }
 /** Everything the Community page needs for its first moment, in one answer */
@@ -570,7 +612,10 @@ function load() {
     const j = JSON.parse(fs.readFileSync(FILE, "utf8"));
     for (const [k, c] of j.coins || []) S.coins.set(k, { t: 0, ...c, ps: [] });
     for (const p of j.posts || []) {
-      if (p.k === "x" && p.tx && !p.tp) p.tp = topicsOf(`${p.tx} ${p.by || ""}`) || undefined;
+      if (p.k === "x" && p.st === 1) {
+        p.tp = topicsOf(`${p.tx || ""} ${p.by || ""}`) || undefined;
+        p.mk = isMarket(p.tx) ? 1 : 0;
+      }
       S.posts.set(p.key, p);
       for (const ck of p.c) S.coins.get(ck)?.ps.push(p.key);
     }
@@ -592,6 +637,8 @@ function prune(max = MAX) {
     // posts only the press quoted: the newest ones
     const press = all.filter((p) => p.w && !p.n && !p.v).sort((a, b) => (a.at || a.f) - (b.at || b.f));
     for (const p of press.splice(0, Math.max(0, press.length - (max.press || 1200)))) lose(p);
+    // the X page shows 48 hours: a press-only post past that (and half a day) has no page left
+    if (k === "x") for (const p of press.splice(0, press.filter((p) => now - (p.at || p.f) > FRESH + DAY / 2).length)) lose(p);
     const l = all.filter((p) => !(p.w && !p.n && !p.v));
     // h = since when it is kept here (f is when its first coin was made, which can be a year ago)
     const drop = l.filter((p) => !p.q && p.n < 3 && !p.v && now - (p.h || now) > 21 * DAY);
@@ -599,7 +646,7 @@ function prune(max = MAX) {
     if (l.length - drop.length > room) {
       const out = new Set(drop);
       const best = (p) => Math.max(0, ...p.c.slice(0, 8).map((k) => S.coins.get(k)?.pk || S.coins.get(k)?.m || 0)) + (BIG_NAMES.has((p.by || "").toLowerCase()) ? 1e6 : 0) + p.n * 5000;
-      const left = l.filter((p) => !out.has(p)).map((p) => [p.q ? 1 : 0, now - (p.h || now) < DAY / 2 ? 1 : 0, best(p), p]).sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]).map((e) => e[3]);
+      const left = l.filter((p) => !out.has(p)).map((p) => [isFresh(p, now) ? 1 : 0, p.q ? 1 : 0, now - (p.h || now) < DAY / 2 ? 1 : 0, best(p), p]).sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2] || a[3] - b[3]).map((e) => e[4]);
       drop.push(...left.slice(0, left.length - room));
     }
     for (const p of drop) {

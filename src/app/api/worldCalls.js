@@ -31,6 +31,10 @@ import { SOURCE_IDS } from "../worldSources";
 const FILE = path.join(os.tmpdir(), "createcrypto-world-calls-v1.json");
 const DAY = 864e5;
 const KEEP = 7 * DAY;
+// what the page shows: callouts of the last 48 hours only (older ones are kept a while for the robot's own memory)
+const SHOWN = 2 * DAY;
+// the 500%+ club: coins at 6 times (or more) their launch price or their price 24 hours ago
+const CLUB_X = 6;
 const MAX_CALLS = 20000;
 const JUDGE_AFTER = 3600000; // a call goes on its source's record after an hour
 const TIERS = [2, 3, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000];
@@ -534,9 +538,10 @@ export function worldFeed({ src = "", chain = "", min = 0, sort = "new", from = 
   const want = src ? new Set(src.split(",")) : null;
   const rows = [];
   let hid = 0;
+  const lim = within ? Math.min(within, SHOWN) : SHOWN;
   for (const x of sortedCalls()) {
+    if (now - x.t > lim) break;
     if (want && !want.has(x.s)) continue;
-    if (within && now - x.t > within) break;
     const c = W.coins.get(x.k);
     if (!c || (chain && (chain === "exchanges" ? c.chain : c.chain !== chain))) continue;
     if (coin && c.addr !== coin) continue;
@@ -566,10 +571,11 @@ function buildSums() {
   const recent = []; // the last hour, for the radar
   const rec = (s) => (bySrc[s] ||= { day: 0, week: 0, moves: [], peaks: [], lost: 0, best: null, last: 0 });
   for (const x of sortedCalls()) {
+    const age = now - x.t;
+    if (age > SHOWN) break; // everything the page shows is from the last 48 hours
     const c = W.coins.get(x.k);
     if (!c) continue;
     const hidden = isHidden(c);
-    const age = now - x.t;
     const lost = hidden || c.dead;
     const cur = lost ? 0 : c.p / x.p0;
     const peak = x.pk / x.p0;
@@ -635,6 +641,8 @@ function buildSums() {
     };
   });
   const club = (W.winners || [])
+    .filter((w) => w.x >= CLUB_X)
+    .sort((a, b) => b.x - a.x)
     .map((w) => {
       const hit = W.idx.get(w.k);
       const n = hit && nowOf(w.k, hit);

@@ -2,8 +2,9 @@
 // articles. This reads the sites' own public feeds (RSS, made for reading by programs) and hands the links of the quoted
 // posts to the robot, which asks X or Instagram for each one like for any other post. Only the link and the site that
 // quoted it are kept, never a word of an article.
-//   Newest page of every feed: every 12 min. Older pages (only where the site's robots.txt allows them): one page a turn
-//   until the feed ends, then never again. A site that refuses is left alone for an hour, longer each time.
+//   Newest page of every feed: every 8 min. Older pages (only where the site's robots.txt allows them): every 6 hours, one
+//   page a turn, back to articles 48 hours old (the X page shows posts of the last 48 hours only). A site that refuses is left
+//   alone for an hour, longer each time.
 import { easeLevel } from "./robots";
 import { parsePost } from "../socialLinks";
 
@@ -17,9 +18,24 @@ const FEEDS = [
   { id: "cryptopotato", name: "CryptoPotato", url: "https://cryptopotato.com/feed/", back: 1 }, // its feed has one page
   { id: "cryptonews", name: "Cryptonews", url: "https://cryptonews.com/news/feed/", back: 1 }, // asks robots not to page back
   { id: "bitcoinist", name: "Bitcoinist", url: "https://bitcoinist.com/feed/", back: 1 },
+  // more sites whose feeds carry whole articles with the posts they quote (checked Dec 2026: fresh X posts on the first page;
+  // their robots.txt allows the feed; older pages aren't read)
+  { id: "timestabloid", name: "Times Tabloid", url: "https://timestabloid.com/feed/", back: 1 },
+  { id: "coinfomania", name: "Coinfomania", url: "https://coinfomania.com/feed/", back: 1 },
+  { id: "unchained", name: "Unchained", url: "https://unchainedcrypto.com/feed/", back: 1 },
+  { id: "cryptopolitan", name: "Cryptopolitan", url: "https://www.cryptopolitan.com/feed/", back: 1 },
+  { id: "zerohedge", name: "ZeroHedge", url: "https://feeds.feedburner.com/zerohedge/feed", back: 1 },
+  { id: "cryptonewsz", name: "CryptoNewsZ", url: "https://www.cryptonewsz.com/feed/", back: 1 },
+  { id: "blockonomi", name: "Blockonomi", url: "https://blockonomi.com/feed/", back: 1 },
+  { id: "cryptoticker", name: "CryptoTicker", url: "https://cryptoticker.io/en/feed/", back: 1 },
+  { id: "coinedition", name: "Coin Edition", url: "https://coinedition.com/feed/", back: 1 },
+  { id: "thenewscrypto", name: "TheNewsCrypto", url: "https://thenewscrypto.com/feed/", back: 1 },
+  { id: "cryptodaily", name: "Crypto Daily", url: "https://cryptodaily.co.uk/feed", back: 1 },
 ];
 export const PRESS = Object.fromEntries(FEEDS.map((f) => [f.id, f.name]));
-const FRONT = 12 * 60000;
+const FRONT = 8 * 60000;
+const SWEEP = 6 * 3600000; // how often older pages are read again
+const FRESH = 2 * 864e5; // older articles don't quote posts the X page can show
 const LINK = /https?:\/\/(?:www\.|mobile\.)?(?:(?:x|twitter)\.com\/[A-Za-z0-9_]{1,20}\/status(?:es)?\/\d{8,25}|instagram\.com\/(?:[\w.]{1,30}\/)?(?:p|reel|tv)\/[\w-]{6,40})/gi;
 
 const P = (globalThis.__prPress ||= { sites: {}, at: 0, stats: { pages: 0, links: 0, failed: 0 } });
@@ -57,6 +73,7 @@ export async function readPress(hear) {
   if (page === 1) s.front = now;
   try {
     const r = await fetch(page > 1 ? `${f.url}?paged=${page}` : f.url, { cache: "no-store", signal: AbortSignal.timeout(12000), headers: { "User-Agent": "Mozilla/5.0 (compatible; RSS reader)", Accept: "application/rss+xml, application/xml, text/xml, */*" } });
+    if (page === 1 && f.back > 1 && now - (s.sweep || 0) > SWEEP) Object.assign(s, { sweep: now, page: 2, done: false });
     if (r.status === 404 && page > 1) return void (s.done = true);
     if (!r.ok) throw new Error(`${f.id} ${r.status}`);
     const xml = await r.text();
@@ -66,6 +83,9 @@ export async function readPress(hear) {
     }
     const l = linksOf(xml);
     for (const e of l) hear(e.post, f.id, e.at);
+    // an older page whose articles are past 48 hours ends this sweep
+    const oldest = Math.min(...[...xml.matchAll(/<pubDate>([^<]+)</gi)].map((m) => Date.parse(m[1]) || now));
+    if (page > 1 && now - oldest > FRESH) s.done = true;
     P.stats.pages++;
     P.stats.links += l.length;
     s.miss = 0;
@@ -81,6 +101,6 @@ export async function readPress(hear) {
 }
 export const pressSaved = () => P.sites;
 export function pressLoad(j) {
-  if (j && typeof j === "object") for (const f of FEEDS) if (j[f.id] && !P.sites[f.id]) P.sites[f.id] = { ...j[f.id], front: 0, until: 0, miss: 0 };
+  if (j && typeof j === "object") for (const f of FEEDS) if (j[f.id] && !P.sites[f.id]) P.sites[f.id] = { ...j[f.id], front: 0, until: 0, miss: 0, sweep: 0 };
 }
 export const pressStatus = () => ({ ...P.stats, lastError: P.lastError, sites: Object.fromEntries(FEEDS.map((f) => [f.id, { page: site(f.id).page, done: site(f.id).done || site(f.id).page > f.back || undefined, resting: Date.now() < site(f.id).until || undefined }])) });

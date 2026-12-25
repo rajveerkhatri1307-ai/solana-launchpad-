@@ -1,7 +1,7 @@
 // The world feed (Community): coins called all over the world and what really happened after each call. Kept by the
 // world callout robot (../worldCalls.js); this only reads what it holds, so it answers in milliseconds.
 //   GET ?src=gt,jup&chain=base&min=2&sort=new|now|peak&from=0&n=40&within=<hours>&coin=<address> → a page of callouts
-//   ?sums=1 → counts, each source's track record, the 2x-1000x club, the most-called coins and the best calls
+//   ?sums=1 → counts, each source's track record, the 500%+ club, the most-called coins and the best calls
 //   ?status=1 → the robot's own state
 import { gzipSync } from "node:zlib";
 import { worldFeed, worldSums, worldStatus } from "../worldCalls";

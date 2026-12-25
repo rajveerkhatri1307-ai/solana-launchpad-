@@ -19,10 +19,9 @@ export function fmtPct(v, { sign = true } = {}) {
   return `${s}${body}%`;
 }
 
-// The full figure and how many times the price grew, for a big rise (a cell's tooltip); null under 1,000%
+// The full figure of a big rise (a cell's tooltip), never as a multiple; null under 1,000%
 export function pctTitle(v, span = "24h") {
   const n = Number(v);
   if (v == null || !Number.isFinite(n) || Math.abs(n) < 1000) return undefined;
-  const x = 1 + n / 100;
-  return `${n > 0 ? "+" : ""}${n.toLocaleString("en-US", { maximumFractionDigits: 1 })}% in ${span} (×${x.toLocaleString("en-US", { maximumFractionDigits: x >= 100 ? 0 : 1 })})`;
+  return `${n > 0 ? "+" : ""}${n.toLocaleString("en-US", { maximumFractionDigits: 1 })}% in ${span}`;
 }

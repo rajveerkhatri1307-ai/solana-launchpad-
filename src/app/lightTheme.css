@@ -181,7 +181,6 @@ html.light .from-emerald-600 { --tw-gradient-from: rgb(8, 145, 178) var(--tw-gra
 html.light .from-emerald-950 { --tw-gradient-from: rgb(236, 254, 255) var(--tw-gradient-from-position); --tw-gradient-to: rgba(236, 254, 255, 0) var(--tw-gradient-to-position); --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to); }
 html.light .from-emerald-950\/80 { --tw-gradient-from: rgba(236, 254, 255, 0.8) var(--tw-gradient-from-position); --tw-gradient-to: rgba(236, 254, 255, 0) var(--tw-gradient-to-position); --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to); }
 html.light .from-fuchsia-700 { --tw-gradient-from: rgb(245, 208, 254) var(--tw-gradient-from-position); --tw-gradient-to: rgba(245, 208, 254, 0) var(--tw-gradient-to-position); --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to); }
-html.light .from-lime-400 { --tw-gradient-from: rgb(34, 211, 238) var(--tw-gradient-from-position); --tw-gradient-to: rgba(34, 211, 238, 0) var(--tw-gradient-to-position); --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to); }
 html.light .from-orange-700\/15 { --tw-gradient-from: rgba(254, 215, 170, 0.15) var(--tw-gradient-from-position); --tw-gradient-to: rgba(254, 215, 170, 0) var(--tw-gradient-to-position); --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to); }
 html.light .placeholder\:text-emerald-100\/35::placeholder { color: rgba(22, 78, 99, 0.35); }
 html.light .placeholder\:text-emerald-200\/30::placeholder { color: rgba(21, 94, 117, 0.3); }

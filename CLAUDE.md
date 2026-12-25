@@ -108,7 +108,8 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   and the ticker's Solana coins (page.js), every 15-20 s unless the table checked them a moment ago; it pins their references and puts the
   robot's figures in the quote store, so the banner, ticker and table show one price and one % per coin whatever tab is open.
   Every % on the site is written by `fmtPct` (pctFormat.js): 2 decimals under 100%, 1 under 1,000%, whole numbers to 100,000%, then
-  K/M ("+682.9K%"); `pctTitle` puts the exact figure and the multiple in the cell's tooltip.
+  K/M ("+682.9K%"); `pctTitle` puts the exact figure in the cell's tooltip. A gain is never written as a multiple ("10x"): always a %
+  (`times()` in `worldSources.js` writes a price ratio as a % change).
   Budgets per minute: Jupiter 40, DexScreener 80, on-chain
   reads 60 "live" (on-screen prices) + 30 "list" (coin lists, safety) with in-flight reads shared; over budget, cached states serve (live up
   to 15 s, list 60 s); an `exact` quote needs a read under 15 s old. Disagreements are logged once per 10 min per coin. Answers:
@@ -647,12 +648,15 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   Each post is asked for at X's oEmbed (`publish.x.com/oembed`, free, no key:
   text, writer, language; 404/403 = dropped, asked again after a day) or Instagram's (`graph.facebook.com/v25.0/instagram_oembed`, no token, 1,000 an hour). Instagram's terms allow it for
   embedding only: keep nothing but "it can be shown", never captions, names or likes. `socialWords.js` hides slurs, sexual and "free money" posts; an advert shows only while its coin passes.
-  A coin is named only when it passes the scam check, `isGenuine` and was read in the last 45 min. Lists: hot (every third post = crypto news), crypto (`sort=crypto`, topics
-  `cat=t:b|e|s|x|m|d|r|h|i` from `topicsOf`), new, copied, big, legends (`pk` = pump.fun's ATH or two readings), names
-  (`BIG_NAMES` in `socialLinks.js`). 9,000 X + 3,000 Instagram + 5,000 press posts at most, each checked again after 3 days; `api/socialSeed.json` = links of the first day (numbers only). Reports: 3 visitors hide a post.
+  A coin is named only when it passes the scam check, `isGenuine` and was read in the last 45 min. The X page shows only posts of the last 48 hours (post time from its id,
+  `isFresh`) about crypto, futures, gold or commodities (`isMarket` in `socialWords.js`, `p.mk`), the same writer's same words once (`dupKey`); older posts stay for coin pages.
+  Lists: hot (every third post = crypto news), crypto (`sort=crypto`, topics
+  `cat=t:b|e|s|x|m|d|r|h|i|g|f` from `topicsOf`), winners ("Up 500%+": coins up 500%+ by their checked gain, `gainOf`), new, copied, big, legends (`pk` = pump.fun's ATH or two readings), names
+  (`BIG_NAMES` in `socialLinks.js`); filters `cat=memes|gold|futures|media|coins`. 9,000 X + 3,000 Instagram + 5,000 press posts at most, each checked again after 3 days; `api/socialSeed.json` = links of the first day (numbers only). Reports: 3 visitors hide a post.
   `/api/social` (`k`, `sort`, `cat`, `q`, `from`, `n`; `sums=1`; `boot=1` = the first screen of both pages; `coin=&chain=`; `status=1`; POST `add` / `report` / `gone` / `frames`).
-- Press reader (`api/pressPosts.js`, part of the post robot): X posts that crypto news sites quote, found in their public RSS feeds (one page every 9 s or more, only what their robots.txt allows; `w` = who
-  quoted it); kept only when the post itself is about crypto (`isCrypto`; `WIDER` = big names who write about everything).
+- Press reader (`api/pressPosts.js`, part of the post robot): X posts that crypto news sites quote, found in their public RSS feeds (20 sites, newest page every 8 min, one page every 9 s or more,
+  older pages every 6 h back to 48-hour-old articles, only what their robots.txt allows; `w` = who quoted it); a quoted X post over 48 hours old is never asked for; kept only when the
+  post itself is about crypto (`isCrypto`; `WIDER` = big names who write about everything). Feeds that only carry summaries (Cointelegraph, Decrypt, CoinDesk…) hold no post links.
 - pump.fun coin finder (`api/pumpFinder.js`, every 5 s; state `globalThis.__prPumpFinder`): one page of pump.fun's coin search every 20 s (`socialTerms.js`, 562 words x 150 coins, ~9 h a round)
   and Jupiter's newest coins every 25 s, each looked at again after 4, 20 and 90 min; living ones ($1K+ liquidity or on the curve, $400+ traded a day, $5K+ market cap by Jupiter, 100 a call)
   go to the all-chains robot (`foundCoin`), which reads their pools; the usual scam check follows. 9 in 10 of pump.fun's "living" coins that the lists miss have no trading.
@@ -677,17 +681,18 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   (`leadersBy`, judged after 15 min, median move), `hot` (coins called by the most wallets in 24 h) and `stats`. People's own calls
   (`CallFeed.js`: Following, My calls) show the caller's real Position (balance read on-chain × price, `/api/calls?pos=wallet:mint,…`, `positionsOf`, cached 60 s)
   and Profit since the call (`balAt`, the balance read when the server saw the call within 15 min, × the price move; else the % move).
-  Tabs: World feed, 2x to 1000x club, Most called, Who calls best (each source's record, then the people's podium + table), Signals (`HubCallouts.js`:
+  Only callouts of the last 48 hours are shown (feed, records, best calls; `SHOWN` in `worldCalls.js`; people's calls in `callsStore.js` too, their leaderboards keep 24 h / 7 d / 30 d).
+  Tabs: World feed, 500%+ club (coins up 500%+ since launch or in 24 h, biggest first, `CLUB_X`), Most called, Who calls best (each source's record, then the people's podium + table), Signals (`HubCallouts.js`:
   automatic callouts; `CATS` gives each category its own score from the live figures (Momentum, Buyers, New <24h, Volume surge, Big buyers = volume/trades,
   Bounces = up after an 8-60% drop (never a rug or dust), Steady uptrend, Deep liquidity), each tab ranked by its own score, "All" = the top of every category
   in turn, one coin per ticker, up to 1,000, grows as the visitor scrolls. Browsers report the coins being called to `/api/signal-log` (`api/signalLog.js`): the
   server records each coin's first call time and prices it itself from Jupiter (re-callable after 24 h, kept 48 h, temp file) and GET returns the 24 h track record
   (judged after 15 min: share up, median, best, per category)), Following, My calls; a caller's record opens in a sheet. Follows live in `pr_follow_v1`; alerts are
-  browser notifications while the site is open (followed callers, a coin reaching 10x, a coin called by 3+ sources). Opening a person's call runs `offerRef(caller)`
+  browser notifications while the site is open (followed callers, a coin up 1,000%+, a coin called by 3+ sources). Opening a person's call runs `offerRef(caller)`
   (referral.js: sets the referrer only when none is stored).
 - World callout robot (`api/worldCalls.js`, started in `instrumentation.js`, every 10 s; state `globalThis.__prWorld`, file `createcrypto-world-calls-v1.json`; 7 days,
   20,000 calls): hears coins called anywhere (`worldInbox.js` `heard(src, chain, addr, facts, tier)`), checks and follows them. Sources (`worldSources.js`: names and
-  `why()`, one plain sentence from the source's own facts): `run` (2x to 10,000x since launch or in 24 h, from checked references only; a higher multiple calls again),
+  `why()`, one plain sentence from the source's own facts): `run` (+100% to +999,900% since launch or in 24 h, from checked references only; a higher step calls again; written as %),
   `surge`, `list` (a pair an exchange never showed before: `hearNewPairs` in `cexCoins.js`, only after 12 h of following that exchange, never when 12+ appear at once),
   `ex`, `ath`, `cg` (CoinGecko searches), `gt`, `cto` and `boost` (from the all-chains robot; boosts are labelled paid), `jup`, `live` (pump.fun streams with 5+
   watching), `sig` and `wallet`. A coin becomes a callout only when it passed the scam check, is genuine, holds $1,000+ and can be priced right then; one call per source and

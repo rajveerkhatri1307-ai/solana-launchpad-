@@ -241,7 +241,8 @@ export async function callsView({ limit = 300 } = {}) {
   // calls on coins that have since failed the safety check are left out of the board
   const safety = await checkCoins([...new Set(list.map((c) => c.mint))].map((mint) => ({ mint }))).catch(() => ({}));
   const safe = list.filter((c) => safety[c.mint]?.ok !== false);
-  const latest = safe.slice(-limit).reverse();
+  // the feed shows calls of the last 48 hours only (the records below still judge their whole window)
+  const latest = safe.filter((c) => Date.now() - c.at < 2 * 86400_000).slice(-limit).reverse();
   await Promise.all([...new Set(latest.map((c) => c.mint))].map((m) => metaOf(m)));
   const view = (c) => {
     const now = prices[c.mint] || null;

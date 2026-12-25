@@ -7,7 +7,7 @@
 //   Every card is complete the moment the page opens (embeds.js); nothing on it leads out of the site.
 //   Both pages are kept ready behind the Community page (CommunityPage.js), so opening them takes no time.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Bitcoin, Crown, Flame, Layers, Plus, Search, Smartphone, Sparkles, Star, TrendingUp, Trophy, X } from "lucide-react";
+import { Bitcoin, Crown, Flame, Layers, Plus, Rocket, Search, Smartphone, Sparkles, Star, TrendingUp, Trophy, X } from "lucide-react";
 import { useWidth } from "../vizKit";
 import { useCoinCheck } from "../priceVerifier";
 import { useLiveQuotesVersion } from "../liveQuotes";
@@ -26,16 +26,19 @@ const HIDE_KEY = "pr_social_hide_v1";
 const X_SORTS = [
   ["hot", "For you", Flame, "Posts whose coins trade the most right now, mixed with what the crypto world talks about"],
   ["crypto", "Crypto", Bitcoin, "What the crypto world talks about: posts quoted by crypto news sites and written by its big names, newest first"],
+  ["winners", "Up 500%+", Rocket, "Posts behind coins up 500% or more in 24 hours (since launch for a coin under a day old), biggest rise first"],
   ["new", "New coins", Sparkles, "Posts that became a coin most recently"],
   ["copied", "Most copied", Layers, "Posts that were turned into the most coins"],
   ["big", "Biggest coins", TrendingUp, "Posts behind the coins with the highest market cap"],
   ["legends", "Legends", Trophy, "Posts whose coin was once worth a fortune, by its best market cap ever"],
   ["names", "Big names", Star, "Posts of people and projects that move the crypto world"],
 ];
+// every X post is about crypto, futures, gold or commodities (api/socialWords.js isMarket) and under 48 hours old
 const X_CATS = [
   ["", "Everything"],
-  ["memes", "Memes"],
-  ["crypto", "Crypto talk"],
+  ["memes", "Meme coins"],
+  ["gold", "Gold & commodities"],
+  ["futures", "Futures"],
   ["media", "Pictures & video"],
   ["coins", "With a coin that passes"],
 ];
@@ -51,6 +54,8 @@ const X_TOPICS = [
   ["t:r", "Law & ETFs"],
   ["t:h", "Hacks & scams"],
   ["t:i", "India"],
+  ["t:g", "Gold & commodities"],
+  ["t:f", "Futures"],
 ];
 const I_SORTS = [
   ["hot", "For you", Flame, "Reels and posts whose coins trade the most right now"],
@@ -313,7 +318,7 @@ export default function SocialPage({ kind, sums, onOpen, on = true }) {
   const s = sums?.[kind];
   const pill = (on) => `shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-black whitespace-nowrap border ${on ? "bg-fuchsia-500 border-fuchsia-400 text-black" : "bg-[#120a20]/70 border-purple-900/60 text-purple-100/75 hover:text-white"}`;
   const facts = [
-    ["posts" + (x ? "" : " and reels that became coins"), count(s?.posts)],
+    [x ? "posts from the last 48 hours" : "posts and reels that became coins", count(s?.posts)],
     x && s?.press ? ["from the crypto press", count(s.press)] : null,
     x && s?.copied ? [`coins made from one post by @${s.copied.by}`, s.copied.n] : null,
     s?.big ? [`biggest coin from a ${x ? "post" : "reel"}, ${usd(s.big.m)}`, `$${s.big.y}`] : null,
@@ -400,7 +405,7 @@ export default function SocialPage({ kind, sums, onOpen, on = true }) {
         <div className="min-w-0 flex-1">
           {!items.length && (
             <div className="rounded-2xl border border-purple-500/25 bg-[#07040d] text-center text-[13px] text-purple-100/55 py-16 px-5">
-              {!posts.ready ? "One moment…" : posts.failed ? "The posts didn't answer. Trying again in a few seconds." : q ? `Nothing found for "${q}".` : "The robot is reading its first posts. They appear here within a minute."}
+              {!posts.ready ? "One moment…" : posts.failed ? "The posts didn't answer. Trying again in a few seconds." : q ? `Nothing found for "${q}".` : x && sort === "winners" ? "No coin from a post of the last 48 hours is up 500% right now." : x && cat ? "No post of the last 48 hours in this group yet." : "The robot is reading its first posts. They appear here within a minute."}
             </div>
           )}
           <div className="grid gap-3 items-start" style={{ gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))` }}>

@@ -17,6 +17,12 @@ export const badWords = (s) => BAD.test(String(s || "")) || SCAM.test(String(s |
 export const isAdvert = (s, tickers = []) => ADVERT.test(String(s || "")) || tickers.some((y) => y && y.length > 1 && String(s || "").toLowerCase().includes(`$${y.toLowerCase()}`));
 export const isCrypto = (s) => CRYPTO.test(String(s || ""));
 
+// Gold, metals, oil and other commodities, and futures trading: with crypto, the only subjects of the X page
+const GOLD = /\b(gold|silver|xau|xag|bullion|precious metals?|platinum|palladium|copper|commodit(y|ies)|crude|oil|brent|wti|opec|natural gas|uranium)\b/i;
+const FUTURES = /\b(futures|perps?|perpetuals?|leveraged?|liquidat\w+|open interest|funding rates?|cme|comex|options expiry|longs|shorts)\b/i;
+/** Is a post about crypto, futures, gold or commodities (the X page shows nothing else) */
+export const isMarket = (s) => CRYPTO.test(String(s || "")) || GOLD.test(String(s || "")) || FUTURES.test(String(s || ""));
+
 // What a post is about, one letter each: the topics of the X page's Crypto tab
 const TOPICS = {
   b: /\b(bitcoin|btc|satoshis?|sats|saylor|halving|lightning network|bitcoincoreorg)\b/i,
@@ -28,5 +34,7 @@ const TOPICS = {
   h: /\b(hack(ed|er|ers|ing)?|exploit\w*|drain(ed|er)?|phish\w*|scam\w*|rug ?pull\w*|stolen|vulnerab\w+|attack\w*|laundering|breach)\b/i,
   i: /\b(india|indian|inr|rupees?|rbi|sebi|coindcx|coinswitch|wazirx|zebpay|mudrex|polygon|sandeep)\b/i,
   d: /\b(stablecoins?|usdt|usdc|tether|circle|defi|yield|staking|lending|aave|perps?|hyperliquid|dex(es)?|liquidat\w+|tokeni[sz]\w+|rwa)\b/i,
+  g: GOLD,
+  f: FUTURES,
 };
 export const topicsOf = (s) => Object.keys(TOPICS).filter((k) => TOPICS[k].test(String(s || ""))).join("");
