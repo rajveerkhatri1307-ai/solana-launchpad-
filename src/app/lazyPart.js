@@ -33,9 +33,21 @@ export function lazyPart(load, Loading = null) {
     useEffect(() => {
       if (Comp) return;
       let on = true;
-      preload().then(() => on && redraw((n) => n + 1)).catch(reloadOnce);
+      let tries = 0;
+      let timer = null;
+      // a failed load reloads the page once (a deploy replaced the files); when that was done in the last 5 minutes, it
+      // is tried again a few times (right after a deploy the server can answer for a moment with old or missing files)
+      const go = () =>
+        preload()
+          .then(() => on && redraw((n) => n + 1))
+          .catch(() => {
+            reloadOnce();
+            if (on && ++tries < 6) timer = setTimeout(go, 3000 * tries);
+          });
+      go();
       return () => {
         on = false;
+        clearTimeout(timer);
       };
     }, []);
     if (Comp) return <Comp {...props} />;
