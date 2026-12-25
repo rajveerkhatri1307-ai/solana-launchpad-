@@ -7,6 +7,7 @@ import { formatExactPrice } from "./chartHelpers";
 import { evmWallets, evmConnect, ensureChain, evmBalance } from "./lifi";
 import { evmDisconnect } from "./walletConnect";
 import FuturesMoney, { noteDeposit, noteWithdraw } from "./FuturesMoney";
+import { SideSwitch, MarkSlider, levMarks, LEV_GRADIENT, riskOf } from "./futuresControls";
 import { ethUsdc, ethBalance } from "./cctp";
 import { UPI_ON, openUpi } from "./onmeta";
 import { useUsdInr, inr } from "./fx";
@@ -884,6 +885,7 @@ export default function LighterFutures() {
       if (!w?.market || Date.now() - w.at > 60000 || !markets.some((x) => x.sym === w.market)) return;
       window.__prOpenTrade = null;
       openMarket(w.market);
+      if (w.side === "long" || w.side === "short") setSide(w.side);
       setView("trade");
     };
     want();
@@ -1411,12 +1413,15 @@ export default function LighterFutures() {
       <div className={compact ? "space-y-2" : "space-y-2.5"}>
         {/* margin mode + leverage */}
         <div className="relative flex items-center gap-1.5">
-          <select value={isolated ? "iso" : "cross"} onChange={(e) => setIsolated(e.target.value === "iso")} aria-label="Margin mode" className={`flex-1 min-w-0 bg-black/40 border border-emerald-900/70 rounded-lg px-2 ${compact ? "py-1 text-[11.5px]" : "py-1.5 text-[12px]"} font-black text-white outline-none`}>
-            <option value="cross">Cross</option>
-            <option value="iso">Isolated</option>
-          </select>
-          <button type="button" onClick={() => setLevOpen((o) => !o)} aria-label="Leverage" className={`flex-1 flex items-center justify-center gap-1 bg-black/40 border border-emerald-900/70 rounded-lg px-2 ${compact ? "py-1 text-[11.5px]" : "py-1.5 text-[12px]"} font-black text-white`}>
-            {lev}× <ChevronDown className="w-3.5 h-3.5 text-emerald-300" />
+          <div className="flex-1 min-w-0 grid grid-cols-2 p-0.5 rounded-lg bg-black/40 border border-emerald-900/70" role="group" aria-label="Margin mode">
+            {[["cross", "Cross"], ["iso", "Isolated"]].map(([id, label]) => (
+              <button key={id} type="button" onClick={() => setIsolated(id === "iso")} aria-pressed={(id === "iso") === isolated} className={`rounded-md ${compact ? "py-0.5 text-[11px]" : "py-1 text-[11.5px]"} font-black ${(id === "iso") === isolated ? "bg-white/10 text-white" : "text-emerald-200/50 hover:text-white"}`}>
+                {label}
+              </button>
+            ))}
+          </div>
+          <button type="button" onClick={() => setLevOpen((o) => !o)} aria-label="Leverage" title={riskOf(lev).label} className={`flex-1 flex items-center justify-center gap-1.5 bg-black/40 border rounded-lg px-2 ${compact ? "py-1 text-[11.5px]" : "py-1.5 text-[12.5px]"} font-black`} style={{ borderColor: `${riskOf(lev).color}66`, color: riskOf(lev).color }}>
+            <span className="w-1.5 h-1.5 rounded-full" style={{ background: riskOf(lev).color }} /> {lev}× <ChevronDown className="w-3.5 h-3.5 opacity-80" />
           </button>
           {!compact && (
             <>
@@ -1427,33 +1432,31 @@ export default function LighterFutures() {
             </>
           )}
           {levOpen && (
-            <div className={`${compact ? "fixed inset-x-3 top-1/4 z-[80]" : "absolute left-0 right-0 top-full mt-1 z-30"} rounded-xl border border-emerald-500/40 bg-[#08130e] shadow-2xl p-3 space-y-2.5`}>
+            <div className={`${compact ? "fixed inset-x-3 top-1/4 z-[80]" : "absolute left-0 right-0 top-full mt-1 z-30"} rounded-2xl border border-white/10 bg-[#0a1410] shadow-2xl p-3.5 space-y-3`}>
               <div className="flex items-center justify-between">
-                <span className="text-[12px] font-black text-white">Leverage</span>
+                <span className="text-[13px] font-black text-white">Adjust leverage</span>
                 <span className="text-[10.5px] text-emerald-200/55">max {m?.maxLev || "—"}× on {m?.sym}</span>
               </div>
-              <div className="flex items-center gap-1.5">
-                <button type="button" onClick={() => setLev((l) => Math.max(1, l - 1))} aria-label="Less leverage" className="p-2 rounded-lg bg-black/40 text-emerald-200"><Minus className="w-4 h-4" /></button>
-                <input value={lev} onChange={(e) => setLev(Math.max(1, Math.min(m?.maxLev || 1, Math.round(num(e.target.value)) || 1)))} inputMode="numeric" aria-label="Leverage number" className="flex-1 min-w-0 bg-black/40 border border-emerald-900/70 rounded-lg px-2 py-1.5 text-center text-base font-black text-white outline-none" />
-                <button type="button" onClick={() => setLev((l) => Math.min(m?.maxLev || 1, l + 1))} aria-label="More leverage" className="p-2 rounded-lg bg-black/40 text-emerald-200"><Plus className="w-4 h-4" /></button>
+              <div className="flex items-center gap-2">
+                <button type="button" onClick={() => setLev((l) => Math.max(1, l - 1))} aria-label="Less leverage" className="w-10 h-10 rounded-xl bg-white/[0.06] hover:bg-white/10 text-white grid place-items-center"><Minus className="w-4 h-4" /></button>
+                <div className="flex-1 text-center">
+                  <input value={lev} onChange={(e) => setLev(Math.max(1, Math.min(m?.maxLev || 1, Math.round(num(e.target.value)) || 1)))} inputMode="numeric" aria-label="Leverage number" className="w-full bg-transparent text-center text-[28px] leading-none font-black outline-none" style={{ color: riskOf(lev).color }} />
+                  <span className="text-[10.5px] font-black uppercase tracking-wide" style={{ color: riskOf(lev).color }}>{riskOf(lev).label}</span>
+                </div>
+                <button type="button" onClick={() => setLev((l) => Math.min(m?.maxLev || 1, l + 1))} aria-label="More leverage" className="w-10 h-10 rounded-xl bg-white/[0.06] hover:bg-white/10 text-white grid place-items-center"><Plus className="w-4 h-4" /></button>
               </div>
-              <input type="range" min={1} max={m?.maxLev || 1} value={lev} onChange={(e) => setLev(Number(e.target.value))} className="w-full accent-emerald-500" aria-label="Leverage slider" />
-              <div className="flex flex-wrap gap-1">
-                {[...new Set([1, 2, 3, 5, 10, 20, 25, 50, m?.maxLev || 1])].filter((x) => x <= (m?.maxLev || 1)).sort((a, b) => a - b).map((x) => (
-                  <button key={x} type="button" onClick={() => setLev(x)} className={`px-2 py-0.5 rounded-md text-[11px] font-black ${lev === x ? "bg-emerald-500 text-black" : "bg-black/40 text-emerald-200/75"}`}>{x}×</button>
-                ))}
+              <MarkSlider value={lev} min={1} max={m?.maxLev || 1} onChange={(v) => setLev(Math.max(1, Math.round(v)))} marks={levMarks(m?.maxLev || 1)} gradient={LEV_GRADIENT} color={riskOf(lev).color} format={(v) => `${v}×`} markLabel={(v) => `${v}×`} ariaLabel="Leverage slider" />
+              <div className="rounded-xl bg-black/30 px-3 py-2 text-[11px] leading-snug text-emerald-100/70">
+                Buying power <b className="text-white">{usd(available * lev)}</b> with {usd(available)} available.
+                {lev > 1 && <> A <b style={{ color: riskOf(lev).color }}>{(100 / lev).toFixed(1)}%</b> move against you can wipe out the margin.</>}
               </div>
-              {lev >= 10 && <p className="text-[10.5px] text-yellow-300/90">At {lev}× a {(100 / lev).toFixed(1)}% move against you can wipe out the margin.</p>}
-              <button type="button" onClick={() => setLevOpen(false)} className="w-full py-1.5 rounded-lg bg-emerald-500 text-black text-[12px] font-black">Done</button>
+              <button type="button" onClick={() => setLevOpen(false)} className="w-full py-2 rounded-xl bg-white text-black text-[13px] font-black">Confirm {lev}×</button>
             </div>
           )}
         </div>
 
         {/* Buy / Sell */}
-        <div className="grid grid-cols-2 gap-1 p-0.5 rounded-xl bg-black/30">
-          <button type="button" onClick={() => setSide("long")} className={`${compact ? "py-1.5 text-[12.5px]" : "py-2 text-sm"} rounded-lg font-black ${isLong ? "text-white" : "text-emerald-200/60"}`} style={isLong ? { background: LONG } : undefined}>{compact ? "Buy" : "Buy / Long"}</button>
-          <button type="button" onClick={() => setSide("short")} className={`${compact ? "py-1.5 text-[12.5px]" : "py-2 text-sm"} rounded-lg font-black ${!isLong ? "text-white" : "text-emerald-200/60"}`} style={!isLong ? { background: SHORT } : undefined}>{compact ? "Sell" : "Sell / Short"}</button>
-        </div>
+        <SideSwitch isLong={isLong} onLong={() => setSide("long")} onShort={() => setSide("short")} compact={compact} longLabel={compact ? "Buy" : "Buy / Long"} shortLabel={compact ? "Sell" : "Sell / Short"} />
 
         {/* order type */}
         {compact ? (
@@ -1520,11 +1523,8 @@ export default function LighterFutures() {
               <input value={sizeIn} onChange={(e) => setSizeIn(e.target.value.replace(/[^0-9.]/g, ""))} inputMode="decimal" placeholder={unit === "margin" ? "Margin in $" : unit === "coin" ? `Amount of ${m?.sym || "coin"}` : unit === "inr" ? "Value in ₹" : "Position value in $"} className={`${inputCls} mt-0.5`} />
             </>
           )}
-          <input type="range" min={0} max={100} step={1} value={sizePct} onChange={(e) => (Number(e.target.value) > 0 ? setPctOf(Number(e.target.value)) : setSizeIn(""))} disabled={!(available > 0)} className="w-full mt-2 accent-emerald-500 disabled:opacity-40" aria-label="Size as % of buying power" />
-          <div className="flex justify-between mt-0.5">
-            {[0, 25, 50, 75, 100].map((p) => (
-              <button key={p} type="button" onClick={() => (p ? setPctOf(p) : setSizeIn(""))} disabled={!(available > 0)} className={`text-[10px] font-black disabled:opacity-40 ${sizePct >= p && p ? "text-emerald-300" : "text-emerald-200/45 hover:text-white"}`}>{p}%</button>
-            ))}
+          <div className="mt-2">
+            <MarkSlider value={sizePct} min={0} max={100} onChange={(v) => (v > 0 ? setPctOf(v) : setSizeIn(""))} marks={[0, 25, 50, 75, 100]} color={isLong ? LONG : SHORT} format={(v) => `${v}%`} markLabel={(v) => `${v}%`} disabled={!(available > 0)} ariaLabel="Size as % of buying power" />
           </div>
         </div>
 
@@ -1561,8 +1561,9 @@ export default function LighterFutures() {
         </div>
         {!compact && kind === "market" && <p className="text-[10.5px] text-emerald-200/45">Market orders on free accounts wait about 0.3 s before they trade (Lighter's rule); limit orders are instant.</p>}
 
-        <button type="button" disabled={!wallet || !keyOk || Boolean(problem) || Boolean(busy)} onClick={openReview} className={`w-full ${compact ? "py-2 text-[13px]" : "py-2.5 text-sm"} rounded-xl font-black text-white disabled:opacity-45`} style={{ background: isLong ? LONG : SHORT }}>
-          {isLong ? "Buy / Long" : "Sell / Short"}{compact ? "" : ` ${m?.sym || ""}`}
+        <button type="button" disabled={!wallet || !keyOk || Boolean(problem) || Boolean(busy)} onClick={openReview} className={`w-full ${compact ? "py-2" : "py-2.5"} rounded-xl font-black text-white disabled:opacity-45 transition-[filter] hover:brightness-110 active:brightness-95`} style={{ background: isLong ? "linear-gradient(180deg, #22d993, #16c784)" : "linear-gradient(180deg, #ff5a66, #ea3943)", boxShadow: "inset 0 1px 0 rgba(255,255,255,.22)" }}>
+          <span className={`block ${compact ? "text-[13px]" : "text-[15px]"}`}>{isLong ? "Buy / Long" : "Sell / Short"}{compact ? "" : ` ${m?.sym || ""}`}</span>
+          {!compact && marginNeed > 0 && <span className="block text-[10.5px] font-bold opacity-85">{usd(marginNeed)} margin · {lev}× · {isolated ? "Isolated" : "Cross"}</span>}
         </button>
         {wallet && keyOk && problem && sizeIn && <p className="text-[11px] text-yellow-300/90">{problem}</p>}
         {msg && (

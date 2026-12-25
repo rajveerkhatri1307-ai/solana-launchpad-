@@ -174,94 +174,107 @@ const Post = memo(function Post({ x, p, m, fresh, delay, onOpen, onShare, onCopy
   const src = SOURCES[x.s] || {};
   const person = x.s === "wallet" && x.f?.w;
   return (
-    <article className={`relative flex gap-3 px-3 sm:px-4 py-3.5 border-b border-purple-900/45 hover:bg-fuchsia-500/[0.05] ${fresh ? "callout-in" : ""}`} style={{ contentVisibility: "auto", containIntrinsicSize: "auto 190px", ...(fresh && delay ? { animationDelay: `${delay}ms` } : {}) }}>
-      <SrcIcon s={x.s} title={src.about} />
+    <article className={`relative flex gap-3 px-3.5 sm:px-5 pt-4 pb-3 border-b border-purple-900/40 hover:bg-white/[0.02] ${fresh ? "callout-in" : ""}`} style={{ contentVisibility: "auto", containIntrinsicSize: "auto 200px", ...(fresh && delay ? { animationDelay: `${delay}ms` } : {}) }}>
+      {/* who called it, with the thread line under it */}
+      <div className="shrink-0 flex flex-col items-center">
+        {person ? (
+          <button type="button" onClick={() => onProfile?.(x.f.w)} aria-label="Caller's record">
+            <SrcIcon s={x.s} size="w-11 h-11" icon="w-5 h-5" title={src.about} />
+          </button>
+        ) : (
+          <SrcIcon s={x.s} size="w-11 h-11" icon="w-5 h-5" title={src.about} />
+        )}
+        <span aria-hidden="true" className="mt-1.5 w-[2px] flex-1 rounded-full bg-purple-500/20" />
+      </div>
       <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-1.5 min-w-0 text-[13px]">
+        <div className="flex items-center gap-1.5 min-w-0 text-[14px]">
           {person ? (
             <button type="button" onClick={() => onProfile?.(x.f.w)} className="font-black text-white truncate hover:underline font-mono">
               {x.f.w === me ? "You" : short(x.f.w)}
             </button>
           ) : (
-            <span className="font-black text-white truncate" title={src.about}>
+            <span className="font-black text-white truncate text-[15px]" title={src.about}>
               {src.name}
             </span>
           )}
-          {src.paid && <span className="shrink-0 text-[10px] font-black px-1.5 rounded border border-slate-400/40 bg-slate-500/15 text-slate-300">paid</span>}
+          <span className="shrink-0 text-[10.5px] font-black px-1.5 py-px rounded-md bg-sky-500/20 text-sky-300">{chainText(x.c)}</span>
+          {src.paid && <span className="shrink-0 text-[10px] font-black px-1.5 rounded-md border border-slate-400/40 bg-slate-500/15 text-slate-300">paid</span>}
           <span className="shrink-0 text-purple-100/45" title={new Date(x.t).toLocaleString()}>
             · {ago(x.t)}
           </span>
           {person && FollowBtn && <FollowBtn wallet={x.f.w} follows={follows} onFollow={onFollow} me={me} small />}
-          {x.o?.length > 0 && (
-            <span className="ml-auto shrink-0 flex items-center gap-1" title={`Also called by ${x.o.map((s) => SOURCES[s]?.name).join(", ")}`}>
-              <span className="hidden sm:inline text-[10.5px] text-purple-100/45">also</span>
-              {x.o.slice(0, 4).map((s) => (
-                <SrcIcon key={s} s={s} size="w-5 h-5" icon="w-3 h-3" />
-              ))}
-            </span>
-          )}
         </div>
-        <p className="mt-0.5 text-[14px] leading-snug text-white/90 break-words">{why(x)}</p>
-        <div className="mt-2 max-w-4xl rounded-xl bg-purple-500/[0.07] border border-purple-900/45 px-3 py-2.5">
-          <div className="flex items-center gap-3">
-            <button type="button" onClick={() => onOpen(x)} className="shrink-0" aria-label={`Open ${x.y}`}>
-              <TokenLogo src={x.i} mint={x.a} symbol={x.y} sizeClass="w-11 h-11 rounded-xl text-[11px]" />
-            </button>
-            <div className="min-w-0 flex-1 sm:flex-none sm:w-48">
-              <div className="flex items-center gap-1 min-w-0">
-                <button type="button" onClick={() => onOpen(x)} className="font-black text-white text-[14px] truncate hover:underline">
-                  {x.n || x.y || short(x.a)}
-                </button>
-                <button type="button" onClick={() => onCopy(x.a)} className="shrink-0 text-purple-100/45 hover:text-white" title="Copy the coin's address">
-                  {copied === x.a ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                </button>
-              </div>
-              <p className="text-[12px] text-purple-100/50 truncate">
-                ${x.y} · {chainText(x.c)}
-              </p>
+        <p className="mt-0.5 text-[15px] leading-snug text-white/90 break-words">{why(x)}</p>
+
+        {/* the coin, as pump.fun shows it: who it is on the left, the result on the right */}
+        <div className="mt-2.5 max-w-[600px] flex items-center gap-3 rounded-2xl bg-white/[0.04] border border-purple-500/20 px-3 sm:px-3.5 py-3">
+          <button type="button" onClick={() => onOpen(x)} className="shrink-0" aria-label={`Open ${x.y}`}>
+            <TokenLogo src={x.i} mint={x.a} symbol={x.y} sizeClass="w-12 h-12 rounded-full text-[11px]" />
+          </button>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1 min-w-0">
+              <button type="button" onClick={() => onOpen(x)} className="font-black text-white text-[15px] truncate hover:underline">
+                {x.n || x.y || short(x.a)}
+              </button>
+              <button type="button" onClick={() => onCopy(x.a)} className="shrink-0 text-purple-100/45 hover:text-white" title="Copy the coin's address">
+                {copied === x.a ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+              </button>
             </div>
-            <span className="hidden sm:block flex-1 min-w-0">
-              <CallLine coin={x} t={x.t} p0={x.p0} price={p} />
-            </span>
-            <div className="text-right shrink-0 min-w-[62px]" title="Real price move since the call">
-              {x.d ? (
-                <span className="inline-flex items-center gap-1 text-[12px] font-black text-red-400" title="Nothing trades this coin any more">
-                  <Skull className="w-3.5 h-3.5" /> gone
-                </span>
-              ) : (
-                <p className={`font-black text-[17px] leading-tight ${moveTone(r)}`}>{moveText(r)}</p>
-              )}
-              <p className="text-[10.5px] text-purple-100/45">since call</p>
-            </div>
+            <p className="text-[12.5px] font-bold uppercase tracking-wide text-purple-100/45 truncate">{x.y}</p>
           </div>
-          <span className="sm:hidden block mt-1.5">
-            <CallLine coin={x} t={x.t} p0={x.p0} price={p} h={38} />
+          <span className="hidden md:block w-24 lg:w-28 shrink-0">
+            <CallLine coin={x} t={x.t} p0={x.p0} price={p} h={34} />
           </span>
-          <div className="mt-2 flex flex-wrap gap-x-4 gap-y-0.5 text-[11.5px] text-purple-100/55">
-            <span title={`Price when called: ${formatExactPrice(x.p0)}`}>
-              Called at <b className="text-white/85">{x.m0 ? usd(x.m0) : formatExactPrice(x.p0)}</b>
-            </span>
-            <span title={`Price now: ${formatExactPrice(p)}`}>
-              Now <b className="text-white/85">{m ? usd(m) : formatExactPrice(p)}</b>
-            </span>
-            {peak >= 1.05 && (
-              <span title="The highest price it reached since the call (two readings in a row)">
-                Highest <b className="text-amber-300">{moveText(peak)}</b> {x.kt > x.t + 60000 ? `after ${ageText(x.kt - x.t)}` : ""}
-              </span>
-            )}
-            {x.l > 0 && <span>Liquidity {usd(x.l)}</span>}
+          <div className="shrink-0 grid grid-cols-2 gap-3 sm:gap-5 text-right">
+            <div title={`Price when called: ${formatExactPrice(x.p0)}`}>
+              <p className="text-[11.5px] text-purple-100/45">Called at</p>
+              <p className="font-black text-white text-[14px] sm:text-[15px]">{x.m0 ? usd(x.m0) : formatExactPrice(x.p0)}</p>
+            </div>
+            <div title="Real price move since the call">
+              <p className="text-[11.5px] text-purple-100/45">Since call</p>
+              {x.d ? (
+                <p className="inline-flex items-center gap-1 text-[13px] font-black text-red-400" title="Nothing trades this coin any more">
+                  <Skull className="w-3.5 h-3.5" /> gone
+                </p>
+              ) : (
+                <p className={`font-black text-[14px] sm:text-[15px] ${moveTone(r)}`}>{moveText(r)}</p>
+              )}
+            </div>
           </div>
         </div>
-        <div className="mt-2 flex items-center gap-1">
+
+        {/* actions, then the market cap now on the right */}
+        <div className="mt-2 max-w-[600px] flex items-center gap-1 text-[12.5px] text-purple-100/55">
           {!x.d && (
             <button type="button" onClick={() => onOpen(x, "buy")} className="px-3 py-1 rounded-lg text-[12px] font-black text-white" style={{ background: "#16c784" }}>
               Buy
             </button>
           )}
-          <button type="button" onClick={() => onOpen(x)} className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[12px] font-bold text-purple-100/60 hover:text-white hover:bg-white/5">
-            <LineChart className="w-4 h-4" /> Chart
+          <button type="button" onClick={() => onOpen(x)} className="inline-flex items-center gap-1 px-2 py-1 rounded-lg font-bold hover:text-white hover:bg-white/5" title="Chart">
+            <LineChart className="w-4 h-4" /> <span className="hidden sm:inline">Chart</span>
           </button>
-          <button type="button" onClick={() => onShare(x)} className="p-1.5 rounded-lg text-purple-100/50 hover:text-white hover:bg-white/5" title="Share" aria-label="Share">
+          {peak >= 1.05 && (
+            <span className="px-1.5 whitespace-nowrap" title="The highest price it reached since the call (two readings in a row)">
+              High <b className="text-amber-300">{moveText(peak)}</b>
+            </span>
+          )}
+          {x.o?.length > 0 && (
+            <span className="hidden sm:flex items-center gap-0.5 px-1" title={`Also called by ${x.o.map((s) => SOURCES[s]?.name).join(", ")}`}>
+              {x.o.slice(0, 3).map((s) => (
+                <SrcIcon key={s} s={s} size="w-5 h-5" icon="w-3 h-3" />
+              ))}
+            </span>
+          )}
+          <span className="ml-auto whitespace-nowrap" title={x.l > 0 ? `Liquidity ${usd(x.l)}` : "Market cap now"}>
+            {m ? (
+              <>
+                <b className="text-lime-300">{usd(m)}</b> MC
+              </>
+            ) : (
+              <b className="text-white/80">{formatExactPrice(p)}</b>
+            )}
+          </span>
+          <button type="button" onClick={() => onShare(x)} className="p-1.5 rounded-lg hover:text-white hover:bg-white/5" title="Share" aria-label="Share">
             {copied === x.id ? <Check className="w-4 h-4 text-emerald-400" /> : <Share2 className="w-4 h-4" />}
           </button>
         </div>
@@ -281,17 +294,17 @@ const MINS = [
   [101, "+10,000%"],
   [1001, "+100,000%"],
 ];
-const SORTS = [
-  ["new", "Newest"],
-  ["now", "Best now"],
-  ["peak", "Highest reached"],
-];
 
-export default function WorldFeed({ sums, onOpen, onShare, onCopy, copied, FollowBtn, follows, onFollow, me, onProfile }) {
+
+export const WORLD_SORTS = [
+  ["new", "Recent"],
+  ["now", "Best now"],
+  ["peak", "Highest"],
+];
+export default function WorldFeed({ sums, onOpen, onShare, onCopy, copied, FollowBtn, follows, onFollow, me, onProfile, sort = "new", filters = false }) {
   const [src, setSrc] = useState([]);
   const [chain, setChain] = useState("");
   const [min, setMin] = useState(0);
-  const [sort, setSort] = useState("new");
   const [st, setSt] = useState({ rows: [], more: false, ready: false });
   const [held, setHeld] = useState([]); // new calls waiting while the visitor reads further down
   const [fresh, setFresh] = useState(() => new Map());
@@ -383,47 +396,59 @@ export default function WorldFeed({ sums, onOpen, onShare, onCopy, copied, Follo
   const pill = (on) => `shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11.5px] font-black whitespace-nowrap border ${on ? "bg-fuchsia-500 border-fuchsia-400 text-black" : "bg-[#120a20]/70 border-purple-900/60 text-purple-100/75 hover:text-white"}`;
 
   return (
-    <div className="space-y-2 min-w-0">
-      <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5" role="group" aria-label="Who called">
-        <button type="button" onClick={() => setSrc([])} className={pill(!src.length)}>
-          Everyone
-        </button>
-        {shownSrc.map((s) => {
-          const [Icon] = LOOK[s];
-          return (
-            <button key={s} type="button" aria-pressed={src.includes(s)} onClick={() => flip(s)} title={SOURCES[s].about} className={pill(src.includes(s))}>
-              <Icon className="w-3.5 h-3.5" /> {SOURCES[s].name}
-              {counts[s] > 0 && <span className="opacity-60 font-bold">{counts[s]}</span>}
+    <div className="min-w-0">
+      {filters && (
+        <div className="px-3.5 sm:px-5 py-3 space-y-2 border-b border-purple-900/40 bg-white/[0.015]">
+          <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5" role="group" aria-label="Who called">
+            <button type="button" onClick={() => setSrc([])} className={pill(!src.length)}>
+              Everyone
             </button>
-          );
-        })}
-      </div>
-      <div className="flex flex-wrap items-center gap-1.5">
-        <select value={chain} onChange={(e) => setChain(e.target.value)} aria-label="Chain" className="bg-[#120a20] border border-purple-900/60 rounded-lg px-2 py-1.5 text-[11.5px] font-black text-purple-100/90 outline-none focus:border-fuchsia-400">
-          <option value="">Every chain</option>
-          {(sums?.chains || []).map(([c]) => (
-            <option key={c} value={c}>
-              {c === "exchanges" ? "Exchange coins" : chainName(c)}
-            </option>
-          ))}
-        </select>
-        <div className="flex gap-1 overflow-x-auto no-scrollbar" role="group" aria-label="Result since the call">
-          {MINS.map(([v, label]) => (
-            <button key={v} type="button" onClick={() => setMin(v)} title={v ? "Coins that reached this since they were called (big winners: since they launched)" : ""} className={pill(min === v)}>
-              {label}
-            </button>
-          ))}
+            {shownSrc.map((s) => {
+              const [Icon] = LOOK[s];
+              return (
+                <button key={s} type="button" aria-pressed={src.includes(s)} onClick={() => flip(s)} title={SOURCES[s].about} className={pill(src.includes(s))}>
+                  <Icon className="w-3.5 h-3.5" /> {SOURCES[s].name}
+                  {counts[s] > 0 && <span className="opacity-60 font-bold">{counts[s]}</span>}
+                </button>
+              );
+            })}
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <select value={chain} onChange={(e) => setChain(e.target.value)} aria-label="Chain" className="bg-[#120a20] border border-purple-900/60 rounded-lg px-2 py-1.5 text-[11.5px] font-black text-purple-100/90 outline-none focus:border-fuchsia-400">
+              <option value="">Every chain</option>
+              {(sums?.chains || []).map(([c]) => (
+                <option key={c} value={c}>
+                  {c === "exchanges" ? "Exchange coins" : chainName(c)}
+                </option>
+              ))}
+            </select>
+            <div className="flex gap-1 overflow-x-auto no-scrollbar" role="group" aria-label="Result since the call">
+              {MINS.map(([v, label]) => (
+                <button key={v} type="button" onClick={() => setMin(v)} title={v ? "Coins that reached this since they were called (big winners: since they launched)" : ""} className={pill(min === v)}>
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
-        <div className="flex gap-1 lg:ml-auto" role="group" aria-label="Order">
-          {SORTS.map(([v, label]) => (
-            <button key={v} type="button" onClick={() => setSort(v)} className={`px-2 py-1.5 rounded-md text-[11.5px] font-black ${sort === v ? "bg-white text-black" : "text-purple-100/65 hover:text-white"}`}>
-              {label}
-            </button>
-          ))}
+      )}
+      {!filters && (src.length > 0 || chain || min > 0) && (
+        <div className="px-3.5 sm:px-5 py-2 border-b border-purple-900/40 text-[11.5px] text-purple-100/60 flex items-center gap-2">
+          Filtered: {[src.length ? src.map((s) => SOURCES[s]?.name).join(", ") : "", chain ? (chain === "exchanges" ? "Exchange coins" : chainName(chain)) : "", min ? MINS.find(([v]) => v === min)?.[1] : ""].filter(Boolean).join(" · ")}
+          <button
+            type="button"
+            onClick={() => {
+              setSrc([]);
+              setChain("");
+              setMin(0);
+            }}
+            className="ml-auto font-black text-fuchsia-300 hover:text-white"
+          >
+            Clear
+          </button>
         </div>
-      </div>
-      <div ref={top} className="comm-feed relative rounded-2xl border border-fuchsia-500/25 bg-[#07040d] overflow-hidden min-w-0">
-        <span aria-hidden="true" className="comm-scan" />
+      )}
+      <div ref={top} className="relative min-w-0">
         {held.length > 0 && !nearTop() && (
           <div className="sticky top-20 z-20 flex justify-center pointer-events-none">
             <button

@@ -13,7 +13,7 @@ import { chainName } from "../chains";
 import { XPost, InstaEmbed } from "./embeds";
 import { BskyPost } from "./BskyPost";
 import { NewsPost } from "./NewsPost";
-import { MentionStrip } from "./mentions";
+import { MentionStrip, futuresIn } from "./mentions";
 
 /** The coin with the site's live price, market cap and 24h change */
 export function liveCoin(c) {
@@ -84,6 +84,7 @@ export const PostCard = memo(function PostCard({ post, onOpen, onHide, onGone, a
   };
   const cs = post.cs || [];
   const named = useMemo(() => (find && onCoin ? find(wordsOf(post), (post.cs || []).map((c) => c.a), 3) : []), [find, onCoin, post]);
+  const futures = useMemo(() => (onCoin ? futuresIn(wordsOf(post), 2) : []), [onCoin, post]);
   return (
     <article className={`soc-card relative min-w-0 rounded-2xl overflow-hidden border border-purple-500/25 bg-[#0b0614] ${plain ? "" : "soc-in"}`}>
       {cs.length > 0 && (
@@ -106,7 +107,7 @@ export const PostCard = memo(function PostCard({ post, onOpen, onHide, onGone, a
       ) : (
         <InstaEmbed post={post} active={active} warm={warm} onOpen={onView ? () => onView(post.key) : undefined} />
       )}
-      <MentionStrip coins={named} onCoin={onCoin} />
+      <MentionStrip coins={named} futures={futures} onCoin={onCoin} />
       <div className="flex items-center gap-1 px-3 py-1.5 border-t border-purple-500/15 text-[11.5px] text-purple-100/55">
         {post.k === "n" ? (
           post.src === "news" ? (

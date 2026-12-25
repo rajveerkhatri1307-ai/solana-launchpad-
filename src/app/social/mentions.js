@@ -106,6 +106,59 @@ function findIn(index, text, skip = [], max = 3) {
   return out;
 }
 
+// Futures on Lighter that a post can name in words: commodities, big US stocks and indices, forex and pre-IPO markets.
+// Each opens Trade → Futures on that market. [pattern, Lighter symbol, label]; names are matched case-blind, tickers
+// only in capitals.
+const FUT = [
+  [/\bgold\b|\bXAU(?:USD)?\b/i, "XAU", "Gold"],
+  [/\bsilver\b|\bXAG(?:USD)?\b/i, "XAG", "Silver"],
+  [/\bbrent\b/i, "BRENTOIL", "Brent oil"],
+  [/\bcrude\b|\boil prices?\b|\bWTI\b/i, "WTI", "Crude oil"],
+  [/\bnatural gas\b|\bnat ?gas\b/i, "NATGAS", "Natural gas"],
+  [/\bcopper\b/i, "XCU", "Copper"],
+  [/\bplatinum\b/i, "XPT", "Platinum"],
+  [/\bpalladium\b/i, "XPD", "Palladium"],
+  [/\bS&P ?500\b|\bSPX\b/i, "US500", "S&P 500"],
+  [/\bnasdaq\b/i, "US100", "Nasdaq-100"],
+  [/\bnvidia\b|\bNVDA\b/i, "NVDA", "Nvidia"],
+  [/\btesla\b|\bTSLA\b/i, "TSLA", "Tesla"],
+  [/\bapple inc\b|\bAAPL\b/i, "AAPL", "Apple"],
+  [/\bmicrosoft\b|\bMSFT\b/i, "MSFT", "Microsoft"],
+  [/\balphabet\b|\bGOOGL?\b/i, "GOOGL", "Alphabet"],
+  [/\bamazon\b|\bAMZN\b/i, "AMZN", "Amazon"],
+  [/\bmeta platforms\b/i, "META", "Meta"],
+  [/\bmicrostrategy\b|\bMSTR\b/i, "MSTR", "Strategy (MSTR)"],
+  [/\bcoinbase\b/i, "COIN", "Coinbase stock"],
+  [/\brobinhood\b/i, "HOOD", "Robinhood"],
+  [/\bCRCL\b|\bcircle internet\b/i, "CRCL", "Circle"],
+  [/\bpalantir\b|\bPLTR\b/i, "PLTR", "Palantir"],
+  [/\bEUR\/?USD\b/i, "EURUSD", "EUR/USD"],
+  [/\bGBP\/?USD\b/i, "GBPUSD", "GBP/USD"],
+  [/\bUSD\/?JPY\b/i, "USDJPY", "USD/JPY"],
+  [/\bopenai\b/i, "OPENAI", "OpenAI"],
+  [/\banthropic\b/i, "ANT", "Anthropic"],
+  [/\bspacex\b/i, "SPCX", "SpaceX"],
+];
+// coins that also have a futures market on Lighter (a "Futures" button beside Buy)
+const FUT_COINS = new Set(["BTC", "ETH", "SOL", "XRP", "DOGE", "BNB", "HYPE", "ZEC", "XMR", "LINK", "AAVE", "NEAR", "SUI", "AVAX", "LTC", "ENA", "ARB", "UNI", "TAO", "WLD", "PUMP", "XLM", "FIL", "ONDO"]);
+export function futuresIn(text, max = 2) {
+  if (!text) return [];
+  const hits = [];
+  for (const [re, sym, label] of FUT) {
+    const m = re.exec(text);
+    if (m) hits.push([m.index, sym, label]);
+  }
+  return hits.sort((a, b) => a[0] - b[0]).slice(0, max).map(([, sym, label]) => ({ sym, label }));
+}
+export function openFutures(sym, side) {
+  window.__prOpenTrade = { tab: "futures", market: sym, side, at: Date.now() };
+  try {
+    localStorage.setItem("pr_trade_tab", "futures");
+  } catch {}
+  window.dispatchEvent(new CustomEvent("pr:goto", { detail: "trade" }));
+  setTimeout(() => window.dispatchEvent(new Event("pr:trade")), 50);
+}
+
 // A stable finder for the cards: re-made when the listed coins first arrive and then at most once a minute
 export function useMentionFinder(coins) {
   const latest = useRef(coins);
@@ -125,29 +178,49 @@ export function useMentionFinder(coins) {
   return useMemo(() => (index ? (text, skip, max) => findIn(index, text, skip, max) : null), [index]);
 }
 
-// The strip under a post: each coin it mentions with its live 24h move and a Buy button
-export const MentionStrip = memo(function MentionStrip({ coins, onCoin }) {
-  if (!coins?.length || !onCoin) return null;
+// The strip under a post: each coin it mentions with its live 24h move and Buy (plus Futures when Lighter lists it), and
+// each futures market it names (gold, oil, Nvidia…) with Long / Short
+export const MentionStrip = memo(function MentionStrip({ coins, futures, onCoin }) {
+  if ((!coins?.length || !onCoin) && !futures?.length) return null;
   return (
     <div className="flex flex-wrap items-center gap-1.5 px-3 py-2 border-t border-purple-500/15 bg-purple-500/[0.04]">
       <span className="text-[10.5px] font-black uppercase tracking-wide text-purple-100/45 mr-0.5">Mentioned</span>
-      {coins.map((raw) => {
-        const c = coinChain(raw) === "solana" ? withLiveQuote(raw) : raw;
-        const b = c.baseToken || {};
-        const v = c.priceChange?.h24;
-        return (
-          <span key={addrOf(c)} className="inline-flex items-center gap-1.5 rounded-xl border border-purple-500/25 bg-[#0c0716] pl-1 pr-1 py-1">
-            <button type="button" onClick={() => onCoin(c)} className="inline-flex items-center gap-1.5 min-w-0" title={`Open ${b.name || b.symbol}`}>
-              <TokenLogo src={c.info?.imageUrl} mint={b.address} symbol={b.symbol} sizeClass="w-5 h-5 rounded-full text-[8px]" />
-              <span className="text-[12px] font-black text-white">{b.symbol}</span>
-              {v != null && <span className={`text-[11px] font-mono font-black ${Number(v) >= 0 ? "text-emerald-400" : "text-red-400"}`}>{fmtPct(v)}</span>}
-            </button>
-            <button type="button" onClick={() => onCoin(c, "buy")} className="px-2 py-0.5 rounded-lg text-[11px] font-black text-white" style={{ background: "#16c784" }}>
-              Buy
-            </button>
-          </span>
-        );
-      })}
+      {onCoin &&
+        (coins || []).map((raw) => {
+          const c = coinChain(raw) === "solana" ? withLiveQuote(raw) : raw;
+          const b = c.baseToken || {};
+          const v = c.priceChange?.h24;
+          const fut = !coinChain(c) && FUT_COINS.has(String(b.symbol || "").toUpperCase()) ? String(b.symbol).toUpperCase() : "";
+          return (
+            <span key={addrOf(c)} className="inline-flex items-center gap-1.5 rounded-xl border border-purple-500/25 bg-[#0c0716] pl-1 pr-1 py-1">
+              <button type="button" onClick={() => onCoin(c)} className="inline-flex items-center gap-1.5 min-w-0" title={`Open ${b.name || b.symbol}`}>
+                <TokenLogo src={c.info?.imageUrl} mint={b.address} symbol={b.symbol} sizeClass="w-5 h-5 rounded-full text-[8px]" />
+                <span className="text-[12px] font-black text-white">{b.symbol}</span>
+                {v != null && <span className={`text-[11px] font-mono font-black ${Number(v) >= 0 ? "text-emerald-400" : "text-red-400"}`}>{fmtPct(v)}</span>}
+              </button>
+              <button type="button" onClick={() => onCoin(c, "buy")} className="px-2 py-0.5 rounded-lg text-[11px] font-black text-white" style={{ background: "#16c784" }}>
+                Buy
+              </button>
+              {fut && (
+                <button type="button" onClick={() => openFutures(fut)} title={`${fut} futures on Lighter, 0% fees`} className="px-2 py-0.5 rounded-lg text-[11px] font-black text-amber-200 bg-amber-500/15 border border-amber-400/30">
+                  Futures
+                </button>
+              )}
+            </span>
+          );
+        })}
+      {(futures || []).map((f) => (
+        <span key={f.sym} className="inline-flex items-center gap-1.5 rounded-xl border border-amber-400/25 bg-[#0c0716] pl-2 pr-1 py-1" title={`${f.label} futures on Lighter, 0% fees`}>
+          <span className="text-[12px] font-black text-white">{f.label}</span>
+          <span className="text-[10px] font-black text-amber-300/80">futures</span>
+          <button type="button" onClick={() => openFutures(f.sym, "long")} className="px-2 py-0.5 rounded-lg text-[11px] font-black text-white" style={{ background: "#16c784" }}>
+            Long
+          </button>
+          <button type="button" onClick={() => openFutures(f.sym, "short")} className="px-2 py-0.5 rounded-lg text-[11px] font-black text-white" style={{ background: "#ea3943" }}>
+            Short
+          </button>
+        </span>
+      ))}
     </div>
   );
 });

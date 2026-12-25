@@ -116,13 +116,16 @@ export default function CallFeed({ calls = [], sort = "new", me, follows = [], F
     const position = bal != null && x.priceNow > 0 ? bal * x.priceNow : null;
     const profit = x.balAt > 0 && x.priceAt > 0 && x.priceNow > 0 ? x.balAt * (x.priceNow - x.priceAt) : null;
     return (
-      <article key={x.key} className={`relative flex gap-3 px-3 sm:px-4 py-3.5 border-b border-purple-900/45 hover:bg-fuchsia-500/[0.05] ${fresh.has(x.key) ? "callout-in" : ""}`}>
-        {/* avatar */}
-        <button type="button" onClick={() => onProfile?.(x.wallet)} className="comm-av shrink-0 w-10 h-10 sm:w-11 sm:h-11 rounded-full" style={{ background: `linear-gradient(135deg, hsl(${hue(x.wallet)} 75% 58%), hsl(${(hue(x.wallet) + 60) % 360} 70% 42%))` }} aria-label="Caller's record" />
+      <article key={x.key} className={`relative flex gap-3 px-3.5 sm:px-5 pt-4 pb-3 border-b border-purple-900/40 hover:bg-white/[0.02] ${fresh.has(x.key) ? "callout-in" : ""}`}>
+        {/* avatar, with the thread line under it */}
+        <div className="shrink-0 flex flex-col items-center">
+          <button type="button" onClick={() => onProfile?.(x.wallet)} className="comm-av w-11 h-11 rounded-full" style={{ background: `linear-gradient(135deg, hsl(${hue(x.wallet)} 75% 58%), hsl(${(hue(x.wallet) + 60) % 360} 70% 42%))` }} aria-label="Caller's record" />
+          <span aria-hidden="true" className="mt-1.5 w-[2px] flex-1 rounded-full bg-purple-500/20" />
+        </div>
         <div className="min-w-0 flex-1">
           {/* who · when · follow */}
-          <div className="flex items-center gap-1.5 min-w-0 text-[13px]">
-            <button type="button" onClick={() => onProfile?.(x.wallet)} className="font-black text-white truncate hover:underline">
+          <div className="flex items-center gap-1.5 min-w-0 text-[14px]">
+            <button type="button" onClick={() => onProfile?.(x.wallet)} className="font-black text-white text-[15px] truncate hover:underline">
               {x.wallet === me ? "You" : short(x.wallet)}
             </button>
             {x.caller?.rank && x.caller.rank <= 10 && (
@@ -134,11 +137,11 @@ export default function CallFeed({ calls = [], sort = "new", me, follows = [], F
             {FollowBtn && <FollowBtn wallet={x.wallet} follows={follows} onFollow={onFollow} me={me} small />}
           </div>
           {/* text */}
-          <p className="mt-0.5 text-[14px] leading-snug text-white/90 break-words">{x.note || <span className="text-purple-100/40">Called ${sym(x.symbol) || "this coin"}</span>}</p>
+          <p className="mt-0.5 text-[15px] leading-snug text-white/90 break-words">{x.note || <span className="text-purple-100/40">Called ${sym(x.symbol) || "this coin"}</span>}</p>
           {/* coin card */}
-          <div className="mt-2 max-w-md flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl bg-purple-500/[0.07] border border-purple-900/45 px-3 py-2">
+          <div className="mt-2.5 max-w-[600px] flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-2xl bg-white/[0.04] border border-purple-500/20 px-3 sm:px-3.5 py-3">
             <button type="button" onClick={() => onOpen?.(x)} className="shrink-0" aria-label="Open the coin">
-              <TokenLogo src={x.icon} mint={x.mint} symbol={x.symbol} sizeClass="w-11 h-11 rounded-xl text-[11px]" />
+              <TokenLogo src={x.icon} mint={x.mint} symbol={x.symbol} sizeClass="w-12 h-12 rounded-full text-[11px]" />
             </button>
             <div className="min-w-[7.5rem] flex-1">
               <div className="flex items-center gap-1 min-w-0">
@@ -163,7 +166,7 @@ export default function CallFeed({ calls = [], sort = "new", me, follows = [], F
             </div>
           </div>
           {/* actions */}
-          <div className="mt-2 flex items-center gap-1 max-w-md">
+          <div className="mt-2 flex items-center gap-1 max-w-[600px]">
             <button type="button" onClick={() => onOpen?.(x, "buy")} className="px-3 py-1 rounded-lg text-[12px] font-black text-white" style={{ background: "#16c784" }}>
               Buy
             </button>
@@ -175,7 +178,7 @@ export default function CallFeed({ calls = [], sort = "new", me, follows = [], F
             </button>
             {x.mcapNow > 0 && (
               <span className="ml-auto text-[13px]" title={x.mcapAt > 0 ? `Market cap when called: ${usd(x.mcapAt)}` : "Market cap now"}>
-                <span className="font-black text-amber-300">{usd(x.mcapNow)}</span> <span className="text-purple-100/45">MC</span>
+                <span className="font-black text-lime-300">{usd(x.mcapNow)}</span> <span className="text-purple-100/45">MC</span>
               </span>
             )}
           </div>

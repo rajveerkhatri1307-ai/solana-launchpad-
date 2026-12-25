@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Megaphone, Trophy, Users, Bell, BellOff, UserPlus, UserCheck, Send, Flame, Radio, X, Activity, Target, Star, Globe2, Rocket, TrendingUp, Newspaper } from "lucide-react";
+import { Megaphone, Trophy, Users, Bell, BellOff, UserPlus, UserCheck, Send, Flame, Radio, X, Activity, Target, Star, Globe2, Rocket, TrendingUp, Newspaper, SlidersHorizontal, UserRound } from "lucide-react";
 import { PublicKey, SystemProgram, Transaction, TransactionInstruction } from "@solana/web3.js";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { useWalletModal } from "@solana/wallet-adapter-react-ui";
@@ -10,7 +10,8 @@ import { formatExactPrice } from "./chartHelpers";
 import { offerRef, refLink } from "./referral";
 import HubCallouts from "./HubCallouts";
 import CallFeed from "./CallFeed";
-import WorldFeed, { coinRow, moveText } from "./WorldFeed";
+import WorldFeed, { coinRow, moveText, WORLD_SORTS } from "./WorldFeed";
+import { CalloutsToday, WhatsHappening, BestCallers } from "./CalloutSide";
 import { useWorldSums, Radar, WinnersClub, MostCalled, SourceBoard, WorldTicker, WorldSide } from "./WorldBoards";
 import { SOURCES, why, times } from "./worldSources";
 import { useLiveQuotesVersion, withLiveQuote } from "./liveQuotes";
@@ -90,6 +91,8 @@ function Callouts({ allCoins = [], onChart }) {
   const [data, setData] = useState(null);
   const [tab, setTabState] = useState("feed");
   const [feedSort, setFeedSort] = useState("new");
+  const [worldSort, setWorldSort] = useState("new"); // the world feed's order, picked in the feed box's header
+  const [showFilters, setShowFilters] = useState(false);
   const [period, setPeriod] = useState("week");
   const [follows, setFollows] = useState([]);
   const [alerts, setAlerts] = useState(false);
@@ -318,7 +321,7 @@ function Callouts({ allCoins = [], onChart }) {
   const prof = profile ? { wallet: profile, stats: (data?.leadersBy?.month || []).find((l) => l.wallet === profile) || null, calls: allCalls.filter((c) => c.wallet === profile) } : null;
 
   const TABS = [
-    { id: "feed", label: "World feed", icon: Globe2 },
+    { id: "feed", label: "Callouts", icon: Globe2 },
     { id: "club", label: "500%+ club", icon: Rocket },
     { id: "hot", label: "Most called", icon: Flame },
     { id: "leaders", label: "Who calls best", icon: Trophy },
@@ -337,142 +340,131 @@ function Callouts({ allCoins = [], onChart }) {
     </div>
   );
 
+  const wideTab = tab === "signals" || tab === "club"; // grids that use the whole width
+  const sorts = tab === "feed" ? WORLD_SORTS : tab === "following" || tab === "mine" ? [["new", "Recent"], ["best", "Best"], ["top", "Top callers"]] : null;
+  const sortNow = tab === "feed" ? worldSort : feedSort;
+  const setSort = tab === "feed" ? setWorldSort : setFeedSort;
+  const sortPills = sorts && (
+    <div className="flex items-center gap-1.5">
+      {sorts.map(([id, label]) => (
+        <button key={id} type="button" onClick={() => setSort(id)} className={`px-3 py-1.5 rounded-lg text-[12.5px] font-black whitespace-nowrap ${sortNow === id ? "bg-white/10 text-white" : "text-purple-100/55 hover:text-white"}`}>
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+  const bell = (
+    <button type="button" onClick={toggleAlerts} aria-label={alerts ? "Alerts on" : "Alert me"} title="Browser alerts while CreateCrypto is open: coins up 1,000% or more, coins called by three or more sources, and new calls of people you follow" className={`shrink-0 p-2 rounded-lg ${alerts ? "bg-fuchsia-500 text-black" : "text-purple-100/60 hover:text-white hover:bg-white/5"}`}>
+      {alerts ? <Bell className="w-4 h-4" /> : <BellOff className="w-4 h-4" />}
+    </button>
+  );
+  const typing = callOpen || ca || note;
+
   return (
     <div className="space-y-3">
-      {/* header */}
-      <section className="comm-aura rounded-2xl">
-        <div className="comm-inner relative overflow-hidden rounded-[14px] p-3.5 sm:p-5">
-        {/* purple lights: drifting glows, a sweeping shine and rising sparks (transform/opacity only; still on phones) */}
-        <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
-          <span className="comm-orb comm-orb-a" />
-          <span className="comm-orb comm-orb-b" />
-          <span className="comm-orb comm-orb-c" />
-          <span className="comm-sweep" />
-          {SPARKS.map(([l, d, w], i) => (
-            <span key={i} className="comm-spark" style={{ left: `${l}%`, animationDuration: `${d}s`, animationDelay: `${w}s` }} />
-          ))}
-        </div>
-        <div className="relative md:flex md:gap-5">
-        <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0">
-            <h1 className="flex items-center gap-2 font-black text-xl sm:text-2xl text-white">
-              <span className="relative flex w-2.5 h-2.5">
-                <span className="absolute inset-0 rounded-full bg-fuchsia-400 animate-ping opacity-60" />
-                <span className="relative w-2.5 h-2.5 rounded-full bg-fuchsia-400" />
-              </span>
-              <span className="comm-title">Callouts from the whole world</span>
-            </h1>
-            <p className="text-[12px] text-purple-100/65 mt-0.5 max-w-2xl">
-              Coins called on trending lists, exchanges, streams and wallets around the world, each one checked for scams and followed to its real result. Call one yourself: your
-              call is on-chain, so nobody can edit or delete it.
-            </p>
-          </div>
-          <div className="flex gap-2">
-          <button type="button" onClick={() => setCallOpen((v) => !v)} aria-expanded={callOpen} className="sm:hidden inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-black bg-fuchsia-500 text-black">
-            <Send className="w-3.5 h-3.5" /> Call a coin
-          </button>
-          <button type="button" onClick={toggleAlerts} title="Browser alerts while CreateCrypto is open: coins up 1,000% or more, coins called by three or more sources, and new calls of people you follow" className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-black ${alerts ? "bg-fuchsia-500 text-black" : "bg-[#120a20]/80 border border-fuchsia-500/30 text-fuchsia-100/85 hover:text-white"}`}>
-            {alerts ? <Bell className="w-3.5 h-3.5" /> : <BellOff className="w-3.5 h-3.5" />} {alerts ? "Alerts on" : "Alert me"}
-          </button>
-          </div>
-        </div>
-
-        {day?.calls > 0 && (
-          <div className="mt-3 grid grid-cols-2 xl:grid-cols-4 gap-2">
-            <Stat icon={Megaphone} label="Callouts in 24h" value={day.calls.toLocaleString("en-US")} sub={`from ${sums.sources.filter((x) => x.day > 0).length} kinds of sources`} />
-            <Stat icon={Target} label="Up since called" value={day.judged >= 10 ? `${day.up}%` : "—"} sub="Last 24h, judged after an hour" cls={day.judged >= 10 && day.up >= 50 ? "text-emerald-400" : "text-white"} />
-            <Stat icon={TrendingUp} label="Rose 100%+ after the call" value={day.x2.toLocaleString("en-US")} sub="Last 24h, at their highest" cls={day.x2 > 0 ? "text-amber-300" : "text-white"} />
-            <Stat icon={Star} label="Best call today" value={topCall ? `$${topCall.y} ${moveText(topCall.pk / topCall.p0)}` : "—"} sub={topCall ? `called by ${SOURCES[topCall.s]?.name}` : "Waiting for the first results"} cls={topCall ? "text-emerald-400" : "text-white"} />
-          </div>
-        )}
-
-        {/* call box */}
-        <form ref={formRef} onSubmit={call} className={`mt-3 ${callOpen || ca ? "flex" : "hidden sm:flex"} flex-col sm:flex-row gap-2 bg-[#0c0716]/85 border border-fuchsia-500/30 rounded-xl p-2 comm-callbox`}>
-          <input value={ca} onChange={(e) => setCa(e.target.value)} placeholder="Coin address to call" aria-label="Coin address to call" className="sm:flex-[3] min-w-0 bg-[#07040d] border border-purple-900/60 focus:border-fuchsia-400 rounded-lg px-3 py-2.5 text-xs text-white font-mono outline-none" />
-          <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={60} placeholder="Why? (e.g. strong community, dev active)" aria-label="Why are you calling it" className="sm:flex-[2] min-w-0 bg-[#07040d] border border-purple-900/60 focus:border-fuchsia-400 rounded-lg px-3 py-2.5 text-xs text-white outline-none" />
-          <button type="submit" disabled={!!busy} className="inline-flex items-center justify-center gap-1.5 bg-fuchsia-500 hover:bg-fuchsia-400 text-black font-black text-xs px-5 py-2.5 rounded-lg shrink-0 disabled:opacity-50">
-            <Send className="w-3.5 h-3.5" /> {busy || (!publicKey ? "Connect wallet to call" : waitMs > 0 ? `Next call in ${left(waitMs)}` : "Call it")}
-          </button>
-        </form>
-        <p className={`mt-1.5 text-[10.5px] text-purple-200/55 ${callOpen || ca ? "" : "hidden sm:block"}`}>Free: only Solana&apos;s network fee (a fraction of a paisa). Your call is judged 15 minutes after you make it.</p>
-        {msg && <div className="mt-1.5 text-xs text-fuchsia-200/90">{msg}</div>}
-        </div>
-        <div className="hidden md:block self-center">
-          <Radar sums={sums} onOpen={openWorld} />
-        </div>
-        </div>
-        </div>
-      </section>
-
       <WorldTicker sums={sums} onOpen={openWorld} />
 
-      {/* tabs */}
-      <div role="tablist" className="comm-tabs flex gap-1.5 overflow-x-auto no-scrollbar p-1 bg-[#0c0716] border border-fuchsia-500/25 rounded-xl">
-        {TABS.map((t) => (
-          <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)} className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-black whitespace-nowrap ${tab === t.id ? "bg-fuchsia-500 text-black comm-tab-on" : "text-purple-200/70 hover:text-white"}`}>
-            <t.icon className="w-3.5 h-3.5" /> {t.label}
-          </button>
-        ))}
-      </div>
-
-      {tab === "signals" && <HubCallouts coins={coins} onChart={onChart} />}
-
-      {tab === "feed" && (
-        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_300px] xl:grid-cols-[minmax(0,1fr)_340px] gap-3 items-start">
-          <WorldFeed sums={sums} onOpen={openWorld} onShare={shareWorld} onCopy={copyWorld} copied={copied} FollowBtn={FollowBtn} follows={follows} onFollow={toggleFollow} me={me} onProfile={setProfile} />
-          <WorldSide sums={sums} onOpen={openWorld} />
-        </div>
-      )}
-      {tab === "club" && <WinnersClub sums={sums} onOpen={openWorld} />}
-      {tab === "hot" && <MostCalled sums={sums} onOpen={openWorld} />}
-
-      {(tab === "following" || tab === "mine") && (
-        <div className="space-y-2">
-          <div className="flex items-center justify-end gap-1 text-[11px]">
-            <span className="text-purple-200/55 font-bold mr-1">Sort</span>
-            {[
-              ["new", "Newest"],
-              ["best", "Best since call"],
-              ["top", "Top callers first"],
-            ].map(([id, label]) => (
-              <button key={id} type="button" onClick={() => setFeedSort(id)} className={`px-2 py-1 rounded-md font-black ${feedSort === id ? "bg-white text-black" : "text-purple-200/65 hover:text-white"}`}>
-                {label}
-              </button>
-            ))}
-          </div>
-          <div>
-            <div className="comm-feed relative rounded-2xl border border-fuchsia-500/25 bg-[#07040d] overflow-hidden min-w-0">
-              <span aria-hidden="true" className="comm-scan" />
-              {!data ? (
-                <div className="text-xs text-emerald-200/50 text-center py-10">Loading callouts…</div>
-              ) : (
-                <CallFeed
-                  calls={calls}
-                  sort={feedSort}
-                  me={me}
-                  follows={follows}
-                  FollowBtn={FollowBtn}
-                  onFollow={toggleFollow}
-                  onOpen={openCall}
-                  onProfile={setProfile}
-                  onShare={share}
-                  copied={copied}
-                  onCopy={copyCa}
-                  empty={
-                    <div className="text-xs text-emerald-200/50 text-center py-10">
-                      {tab === "following" ? "Follow callers from the World feed or Who calls best to see their calls here." : "Your calls appear here, scored on the real price since."}
-                    </div>
-                  }
-                />
-              )}
+      <div className={`grid grid-cols-1 gap-3 items-start ${wideTab ? "" : "lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_350px]"}`}>
+        {/* the feed box, laid out like pump.fun's: tabs, a line to call a coin, the posts */}
+        <section className="comm-feed relative min-w-0 rounded-2xl border border-fuchsia-500/25 bg-[#07040d] overflow-hidden">
+          <span aria-hidden="true" className="comm-scan" />
+          <div className="relative flex items-end gap-2 px-1.5 sm:px-3 border-b border-purple-900/50">
+            <div role="tablist" className="flex items-end overflow-x-auto no-scrollbar min-w-0 flex-1">
+              {TABS.map((t) => {
+                const on = tab === t.id;
+                return (
+                  <span key={t.id} className="relative shrink-0 flex items-center">
+                    <button type="button" role="tab" aria-selected={on} onClick={() => setTab(t.id)} className={`px-3 xl:px-3.5 pt-4 pb-3.5 text-[14px] sm:text-[15px] font-black whitespace-nowrap ${on ? "text-white" : "text-purple-100/45 hover:text-white"}`}>
+                      {t.label}
+                    </button>
+                    {t.id === "feed" && on && (
+                      <button type="button" onClick={() => setShowFilters((v) => !v)} aria-pressed={showFilters} aria-label="Filters" title="Filter by source, chain and result" className={`-ml-2.5 mr-1 p-1 rounded-md ${showFilters ? "text-fuchsia-300 bg-fuchsia-500/15" : "text-purple-100/55 hover:text-white"}`}>
+                        <SlidersHorizontal className="w-4 h-4" />
+                      </button>
+                    )}
+                    {on && <span aria-hidden="true" className="absolute left-2 right-2 -bottom-px h-[3px] rounded-full bg-fuchsia-400" />}
+                  </span>
+                );
+              })}
+            </div>
+            <div className="hidden xl:flex items-center gap-1 pb-2 shrink-0">
+              {sortPills}
+              {bell}
             </div>
           </div>
-        </div>
-      )}
 
+          {/* call a coin */}
+          <form ref={formRef} onSubmit={call} className="relative px-3.5 sm:px-5 py-3 border-b border-purple-900/40">
+            <div className="flex items-center gap-3">
+              {me ? <Avatar wallet={me} size="w-10 h-10" /> : <span className="shrink-0 w-10 h-10 rounded-full bg-white/[0.06] grid place-items-center text-purple-100/60"><UserRound className="w-5 h-5" /></span>}
+              <input
+                value={ca}
+                onChange={(e) => setCa(e.target.value)}
+                onFocus={() => setCallOpen(true)}
+                placeholder="Paste a coin address to call it to your followers…"
+                aria-label="Coin address to call"
+                className="min-w-0 flex-1 bg-transparent outline-none text-[15px] text-white placeholder:text-purple-100/40"
+              />
+              <button type="submit" disabled={!!busy} className="shrink-0 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] text-white text-[13px] font-black disabled:opacity-50">
+                <Send className="w-3.5 h-3.5" /> {busy || (!publicKey ? "Connect" : waitMs > 0 ? `Next in ${left(waitMs)}` : "Call it")}
+              </button>
+            </div>
+            {typing && (
+              <div className="mt-2 pl-[52px] space-y-1.5">
+                <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={60} placeholder="Why? (e.g. strong community, dev active)" aria-label="Why are you calling it" className="w-full bg-[#120a20]/70 border border-purple-900/60 focus:border-fuchsia-400 rounded-lg px-3 py-2 text-[13px] text-white outline-none" />
+                <p className="text-[10.5px] text-purple-200/55">Free: only Solana&apos;s network fee (a fraction of a paisa). Your call is on-chain, so nobody can edit or delete it, and it is judged 15 minutes after you make it.</p>
+              </div>
+            )}
+            {msg && <div className="mt-1.5 pl-[52px] text-xs text-fuchsia-200/90">{msg}</div>}
+          </form>
+          {(
+            <div className="xl:hidden flex items-center gap-1 px-2 py-1.5 border-b border-purple-900/40 overflow-x-auto no-scrollbar">
+              {sortPills}
+              <span className="ml-auto">{bell}</span>
+            </div>
+          )}
+
+          {tab === "feed" && <WorldFeed sums={sums} sort={worldSort} filters={showFilters} onOpen={openWorld} onShare={shareWorld} onCopy={copyWorld} copied={copied} FollowBtn={FollowBtn} follows={follows} onFollow={toggleFollow} me={me} onProfile={setProfile} />}
+          {tab === "signals" && (
+            <div className="p-3 sm:p-4">
+              <HubCallouts coins={coins} onChart={onChart} />
+            </div>
+          )}
+          {tab === "club" && (
+            <div className="p-3 sm:p-4">
+              <WinnersClub sums={sums} onOpen={openWorld} />
+            </div>
+          )}
+          {tab === "hot" && (
+            <div className="p-3 sm:p-4">
+              <MostCalled sums={sums} onOpen={openWorld} />
+            </div>
+          )}
+          {(tab === "following" || tab === "mine") &&
+            (!data ? (
+              <div className="text-xs text-purple-100/50 text-center py-10">Loading callouts…</div>
+            ) : (
+              <CallFeed
+                calls={calls}
+                sort={feedSort}
+                me={me}
+                follows={follows}
+                FollowBtn={FollowBtn}
+                onFollow={toggleFollow}
+                onOpen={openCall}
+                onProfile={setProfile}
+                onShare={share}
+                copied={copied}
+                onCopy={copyCa}
+                empty={
+                  <div className="text-xs text-purple-100/50 text-center py-10 px-4">
+                    {tab === "following" ? "Follow callers from Callouts or Who calls best to see their calls here." : "Your calls appear here, scored on the real price since."}
+                  </div>
+                }
+              />
+            ))}
       {tab === "leaders" && (
-        <div className="space-y-3">
+        <div className="p-3 sm:p-4 space-y-3">
           <SourceBoard sums={sums} onPick={openWorld} />
           <h3 className="flex items-center gap-2 pt-1 font-black text-white text-[15px]">
             <Users className="w-4 h-4 text-pink-300" /> People
@@ -568,6 +560,17 @@ function Callouts({ allCoins = [], onChart }) {
           <p className="text-[10.5px] text-emerald-200/40">Ranked by the typical (median) move since call of each caller&apos;s judged calls in the period; callers with 3+ judged calls come first. Real prices only.</p>
         </div>
       )}
+        </section>
+
+        {!wideTab && (
+          <aside className="space-y-3 min-w-0 lg:sticky lg:top-[84px] lg:max-h-[calc(100vh-96px)] lg:overflow-y-auto no-scrollbar lg:pb-2">
+            <CalloutsToday sums={sums} onWorld={openWorld} />
+            <WhatsHappening coins={coins} sums={sums} onCoin={onChart} onWorld={openWorld} />
+            <BestCallers sums={sums} onAll={() => setTab("leaders")} onPick={() => setTab("leaders")} />
+            <WorldSide sums={sums} onOpen={openWorld} />
+          </aside>
+        )}
+      </div>
 
       <p className="text-[11px] text-emerald-200/40 leading-snug flex items-start gap-1.5">
         <Activity className="w-3.5 h-3.5 shrink-0 mt-px" />

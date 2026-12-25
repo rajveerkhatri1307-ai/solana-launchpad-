@@ -531,11 +531,11 @@ export default function HomePage() {
   useCoinCheck(hotCoins.filter((c) => !c.chainId || c.chainId === "solana").map((c) => c.baseToken?.address), 20000);
 
   return (
-    <div className="min-h-screen w-full overflow-x-hidden bg-transparent text-white flex flex-col justify-between pb-16 md:pb-0">
-      <div>
-        <LiveTicker coins={hotCoins} onSelectCoin={setChartCoin} />
-        <Navbar section={section} setSection={go} onOpenCreate={() => setShowCreate(true)} />
-      </div>
+    <div className="min-h-screen w-full overflow-x-hidden supports-[overflow:clip]:overflow-x-clip bg-transparent text-white flex flex-col justify-between pb-16 md:pb-0">
+      {/* overflow-x clip, not hidden: a hidden overflow makes this box a scroll box, and nothing inside could stay pinned
+          (the menu, Callouts' side column, Pro Hub's page rail, Chart Lab's chart) */}
+      <LiveTicker coins={hotCoins} onSelectCoin={setChartCoin} />
+      <Navbar section={section} setSection={go} onOpenCreate={() => setShowCreate(true)} />
 
       <main className="max-w-[1880px] w-full mx-auto px-3 sm:px-4 py-3 flex-1">
         {section === "market" && <HomeTabs page={homePage} onPage={goHome} coins={safeCoins} onChart={setChartCoin} />}

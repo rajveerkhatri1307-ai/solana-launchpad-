@@ -30,16 +30,17 @@ html.light .bg-\[\#08130e\] { background-color: rgb(244, 249, 250); }
 html.light .bg-\[\#08130e\]\/80 { background-color: rgba(244, 249, 250, 0.8); }
 html.light .bg-\[\#0a0514\] { background-color: rgb(246, 244, 251); }
 html.light .bg-\[\#0a0611\] { background-color: rgb(247, 245, 251); }
+html.light .bg-\[\#0a1410\] { background-color: rgb(243, 248, 249); }
 html.light .bg-\[\#0a1711\] { background-color: rgb(241, 248, 249); }
 html.light .bg-\[\#0b0614\] { background-color: rgb(246, 244, 251); }
 html.light .bg-\[\#0c0716\] { background-color: rgb(245, 242, 250); }
-html.light .bg-\[\#0c0716\]\/85 { background-color: rgba(245, 242, 250, 0.85); }
 html.light .bg-\[\#0c1a12\] { background-color: rgb(239, 246, 248); }
 html.light .bg-\[\#0d0707\] { background-color: rgb(251, 247, 247); }
 html.light .bg-\[\#120a20\] { background-color: rgb(241, 237, 248); }
 html.light .bg-\[\#120a20\]\/60 { background-color: rgba(241, 237, 248, 0.6); }
 html.light .bg-\[\#120a20\]\/70 { background-color: rgba(241, 237, 248, 0.7); }
 html.light .bg-\[\#120a20\]\/80 { background-color: rgba(241, 237, 248, 0.8); }
+html.light .bg-\[\#1a2a22\] { background-color: rgb(230, 238, 239); }
 html.light .bg-\[\#25D366\] { background-color: rgb(37, 182, 211); }
 html.light .bg-black { background-color: rgb(255, 255, 255); }
 html.light .bg-black\/20 { background-color: rgba(15, 23, 42, 0.04); }
@@ -98,10 +99,13 @@ html.light .bg-white\/10 { background-color: rgba(15, 23, 42, 0.06); }
 html.light .bg-white\/25 { background-color: rgba(15, 23, 42, 0.15); }
 html.light .bg-white\/5 { background-color: rgba(15, 23, 42, 0.03); }
 html.light .bg-white\/80 { background-color: rgba(15, 23, 42, 0.48); }
+html.light .bg-white\/\[0\.015\] { background-color: rgba(15, 23, 42, 0.009); }
 html.light .bg-white\/\[0\.02\] { background-color: rgba(15, 23, 42, 0.012); }
 html.light .bg-white\/\[0\.03\] { background-color: rgba(15, 23, 42, 0.018); }
+html.light .bg-white\/\[0\.04\] { background-color: rgba(15, 23, 42, 0.024); }
 html.light .bg-white\/\[0\.05\] { background-color: rgba(15, 23, 42, 0.03); }
 html.light .bg-white\/\[0\.06\] { background-color: rgba(15, 23, 42, 0.036); }
+html.light .bg-white\/\[0\.08\] { background-color: rgba(15, 23, 42, 0.048); }
 html.light .border-\[\#040a07\] { border-color: rgb(204, 230, 235); }
 html.light .border-\[\#050d0a\] { border-color: rgb(203, 230, 235); }
 html.light .border-\[\#08130e\] { border-color: rgb(205, 229, 234); }
@@ -200,6 +204,7 @@ html.light .placeholder\:text-emerald-200\/30::placeholder { color: rgba(21, 94,
 html.light .placeholder\:text-emerald-200\/35::placeholder { color: rgba(21, 94, 117, 0.35); }
 html.light .placeholder\:text-emerald-200\/40::placeholder { color: rgba(21, 94, 117, 0.4); }
 html.light .placeholder\:text-emerald-200\/45::placeholder { color: rgba(21, 94, 117, 0.45); }
+html.light .placeholder\:text-purple-100\/40::placeholder { color: rgba(88, 28, 135, 0.4); }
 html.light .ring-black\/40 { --tw-ring-color: rgba(15, 23, 42, 0.1); }
 html.light .ring-emerald-400\/60 { --tw-ring-color: rgba(34, 211, 238, 0.6); }
 html.light .ring-white { --tw-ring-color: rgb(15, 23, 42); }
@@ -219,6 +224,8 @@ html.light .shadow-emerald-900\/30 { --tw-shadow-color: rgba(236, 254, 255, 0.3)
 html.light .shadow-emerald-900\/40 { --tw-shadow-color: rgba(236, 254, 255, 0.4); --tw-shadow: var(--tw-shadow-colored); }
 html.light .stroke-purple-300\/40 { stroke: rgba(126, 34, 206, 0.4); }
 html.light .stroke-white { stroke: rgb(15, 23, 42); }
+html.light .text-\[\#16c784\] { color: rgb(20, 156, 184); }
+html.light .text-\[\#ea3943\] { color: rgb(147, 16, 24); }
 html.light .text-amber-100 { color: rgb(120, 53, 15); }
 html.light .text-amber-100\/70 { color: rgba(120, 53, 15, 0.7); }
 html.light .text-amber-100\/90 { color: rgba(120, 53, 15, 0.9); }
@@ -275,7 +282,7 @@ html.light .text-emerald-500 { color: rgb(8, 145, 178); }
 html.light .text-emerald-500\/70 { color: rgba(8, 145, 178, 0.7); }
 html.light .text-emerald-700 { color: rgb(14, 116, 144); }
 html.light .text-emerald-900 { color: rgb(22, 78, 99); }
-html.light .text-fuchsia-100\/85 { color: rgba(112, 26, 117, 0.85); }
+html.light .text-fuchsia-100 { color: rgb(112, 26, 117); }
 html.light .text-fuchsia-100\/90 { color: rgba(112, 26, 117, 0.9); }
 html.light .text-fuchsia-200\/90 { color: rgba(134, 25, 143, 0.9); }
 html.light .text-fuchsia-300 { color: rgb(162, 28, 175); }
@@ -303,8 +310,6 @@ html.light .text-purple-100\/75 { color: rgba(88, 28, 135, 0.75); }
 html.light .text-purple-100\/90 { color: rgba(88, 28, 135, 0.9); }
 html.light .text-purple-200\/55 { color: rgba(107, 33, 168, 0.55); }
 html.light .text-purple-200\/60 { color: rgba(107, 33, 168, 0.6); }
-html.light .text-purple-200\/65 { color: rgba(107, 33, 168, 0.65); }
-html.light .text-purple-200\/70 { color: rgba(107, 33, 168, 0.7); }
 html.light .text-purple-50\/80 { color: rgba(88, 28, 135, 0.8); }
 html.light .text-purple-50\/85 { color: rgba(88, 28, 135, 0.85); }
 html.light .text-red-100 { color: rgb(127, 29, 29); }
@@ -425,6 +430,7 @@ html.light .hover\:bg-white\/5:hover { background-color: rgba(15, 23, 42, 0.03);
 html.light .hover\:bg-white\/\[0\.02\]:hover { background-color: rgba(15, 23, 42, 0.012); }
 html.light .hover\:bg-white\/\[0\.03\]:hover { background-color: rgba(15, 23, 42, 0.018); }
 html.light .hover\:bg-white\/\[0\.04\]:hover { background-color: rgba(15, 23, 42, 0.024); }
+html.light .hover\:bg-white\/\[0\.14\]:hover { background-color: rgba(15, 23, 42, 0.084); }
 html.light .hover\:border-amber-700:hover { border-color: rgb(252, 211, 77); }
 html.light .hover\:border-emerald-400:hover { border-color: rgb(34, 211, 238); }
 html.light .hover\:border-emerald-400\/60:hover { border-color: rgba(34, 211, 238, 0.6); }

@@ -505,6 +505,11 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 ## Futures (Lighter)
 
 - Trade → Futures = Lighter only (Hyperliquid's screen, `HubFutures.js`/`hyperliquid.js`, was removed; its builder-fee env vars are unused).
+- Order box controls (`futuresControls.js`, looks only; values still go through setSide / setLev / setPctOf): slanted Long / Short halves
+  (`SideSwitch`), Cross / Isolated as a segmented pair, the leverage button coloured by risk (`riskOf`: ≤3× low, ≤10× medium, ≤25× high, else
+  extreme), a leverage window with a big number, a green→red slider with evenly spaced marks (`levMarks`: 1×, 10×, 20×… max), buying power and the
+  wipe-out move, and the size slider with diamond marks at 0/25/50/75/100% (`MarkSlider`, a styled layer over a real range input). The submit
+  button shows margin, leverage and mode.
 - First screen = the market list like Spot (`FuturesBoard` in `LighterFutures.js`, `view` "board"; not saved, a new visit starts there): four cards
   (top gainer / loser 24h and most traded among markets with $100K+ volume, biggest funding), the visitor's positions when connected, a trust line with
   "How it works", categories (All, Favourites, `LT_GROUPS`), sorts, search, top 30 per category (any other by search), Long / Short on every row. A row
@@ -719,9 +724,21 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
     visitor's frame (`noteShape`, looks only). 3 refusals and no success, or `embed.js` refused = `useInstaShut`: our own pictures (`Poster.js`) and a line with "Try again".
   - Thousands of crypto reels would need Meta's Business Discovery API (the owner's own professional account and token); web pages and coin profiles hold very few.
   - `SwipeView.js` = one at a time over the whole screen (a portal on `body`). `CoinPosts.js` = the post behind a coin on its page. `InstaMark.js` = Instagram's current app icon.
+  - Callouts is laid out like pump.fun's: one feed box (tabs Callouts / 500%+ club / Most called / Who calls best / Signals / Following / My calls
+    with an underline, sort pills on the right (`WORLD_SORTS`, phones and <xl in a row below), a filter button beside "Callouts" for sources /
+    chain / result), a one-line "Paste a coin address to call it" composer (the note box opens on focus), then posts: icon with a thread line,
+    name, chain badge, time, text, a coin card (logo, name, ticker, the real line, "Called at" + "Since call"), then Buy / Chart / High / also
+    called and the market cap now + share. Side column (`CalloutSide.js`, pinned while the feed scrolls, own scroll): Callouts today (numbers +
+    radar), What's happening (Coins = biggest real 24h gainers among listed coins; Perps = Lighter markets with $1M+ volume, read once a minute
+    with `ltMarkets` only while that tab is open; 500%+), Who calls best, then `WorldSide`. 500%+ club and Signals use the full width.
+  - The page wrapper in `page.js` is `overflow-x-clip` (hidden only where clip isn't supported): `overflow-x-hidden` made it a scroll box,
+    so nothing inside stayed pinned (the menu, Callouts' side, Pro Hub's rail, Chart Lab's chart, Tools' side). The ticker and Navbar are
+    direct children so the menu (69 px) stays on top while scrolling.
   - Every X, Bluesky and News card ends with "Mentioned" + Buy for each coin its words name (`social/mentions.js`: cashtags of any listed coin, big coins by
     capital ticker or full name; only the site's own scam-checked rows, never a dollar coin; a shared cashtag goes to the exchange coin, else the most
-    liquid; at most 3, coins already shown on the card left out). Callout boards (feed, people's calls, 500%+ club, Most called, Best calls, Signals) each
+    liquid; at most 3, coins already shown on the card left out); a coin Lighter lists (`FUT_COINS`) also gets "Futures", and futures markets named in
+    words (gold, silver, oil, gas, copper, S&P 500, Nasdaq, Nvidia, Tesla…, EUR/USD, OpenAI, Anthropic, SpaceX: `FUT` in mentions.js) get Long / Short
+    (`openFutures(sym, side)` → `__prOpenTrade` `{market, side}`). Instagram keeps no captions (its terms), so its cards offer only the coins tied to them. Callout boards (feed, people's calls, 500%+ club, Most called, Best calls, Signals) each
     have a Buy button too.
 - Callouts (`CommunityPage.js`, section "community", top menu "Community", phone bar "Social"; `?community=1`, old `?hub=callouts` links and
   `?call=<mint>` land there, `?ctab=` picks a tab, saved as `pr_comm_tab_v1`). A call is the caller's own transaction, a Memo
