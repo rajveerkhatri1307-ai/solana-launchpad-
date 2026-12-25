@@ -219,7 +219,7 @@ async function getJson(url) {
 }
 async function readHn() {
   const now = Date.now();
-  if (now - S.hnAt < 60000) return;
+  if (now - S.hnAt < 30000) return;
   S.hnAt = now;
   const q = HN_Q[S.hnTurn++ % HN_Q.length];
   const j = await getJson(`https://hn.algolia.com/api/v1/search_by_date?${new URLSearchParams({ query: q, tags: "story", numericFilters: `created_at_i>${Math.floor((now - FRESH) / 1000)}`, hitsPerPage: "100" })}`);
@@ -500,7 +500,7 @@ async function turn() {
         }
       }
     }
-    if (Date.now() - S.builtAt > 20000) build();
+    if (Date.now() - S.builtAt > 10000) build();
     if (S.stats.turns++ % 60 === 30) prune();
     save();
     beat("news");

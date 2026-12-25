@@ -147,7 +147,7 @@ function Callouts({ allCoins = [], onChart }) {
   }, []);
   useEffect(() => {
     load();
-    const id = setInterval(() => document.visibilityState === "visible" && load(), 20_000);
+    const id = setInterval(() => document.visibilityState === "visible" && load(), 10_000);
     const t = setInterval(() => tick((x) => x + 1), 30_000);
     return () => {
       clearInterval(id);

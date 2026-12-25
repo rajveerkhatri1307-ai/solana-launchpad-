@@ -729,13 +729,20 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   - Callouts is laid out like pump.fun's: one feed box (tabs Callouts / 500%+ club / Most called / Who calls best / Signals / Following / My calls
     with an underline, sort pills on the right (`WORLD_SORTS`, phones and <xl in a row below), a filter button beside "Callouts" for sources /
     chain / result), a one-line "Paste a coin address to call it" composer (the note box opens on focus), then posts: icon with a thread line,
-    name, chain badge, time, text, a coin card (logo, name, ticker, the real line, "Called at" + "Since call"), then Buy / Chart / High / also
+    name, chain badge, time, text, a coin card (logo, name, ticker, the real line, "Called at" + "P/L on ₹1,000": stake × (price now ÷ price at
+    the call − 1), a dead coin = −₹1,000, the % in the tooltip; `callLive.js`: `useLiveCallPrices` prices the callouts on screen every second
+    (Solana through `useEverySecondPrices`, exchange coins `/api/cex-live` every 3 s), `LivePnl` flashes on each move; people's calls show the
+    caller's real profit when their balance was read, else the same ₹1,000 P/L), then Buy / Chart / High / also
     called and the market cap now + share. Side column (`CalloutSide.js`, pinned while the feed scrolls, own scroll): Callouts today (numbers +
     radar), What's happening (Coins = biggest real 24h gainers among listed coins; Perps = Lighter markets with $1M+ volume, read once a minute
     with `ltMarkets` only while that tab is open; 500%+), Who calls best, then `WorldSide`. 500%+ club and Signals use the full width.
   - The page wrapper in `page.js` is `overflow-x-clip` (hidden only where clip isn't supported): `overflow-x-hidden` made it a scroll box,
     so nothing inside stayed pinned (the menu, Callouts' side, Pro Hub's rail, Chart Lab's chart, Tools' side). The ticker and Navbar are
     direct children so the menu (69 px) stays on top while scrolling.
+  - All five Community pages bring in new items every 10 s while open: callouts and people's calls poll every 10 s, X / Instagram / Bluesky / News
+    (`usePosts` in `SocialPage.js`) add new posts on top near the top of the page (further down they wait, no badge, and come in on scrolling
+    back up; `.post-in` fades them in) and a card keeps its column (`columns(…, place)`), so nothing jumps; the robots rebuild their lists every
+    10 s (Bluesky reads two feeds a turn, each about every 50 s; Hacker News every 30 s).
   - Every X, Bluesky and News card ends with "Mentioned" + Buy for each coin its words name (`social/mentions.js`: cashtags of any listed coin, big coins by
     capital ticker or full name; only the site's own scam-checked rows, never a dollar coin; a shared cashtag goes to the exchange coin, else the most
     liquid; at most 3, coins already shown on the card left out); a coin Lighter lists (`FUT_COINS`) also gets "Futures", and futures markets named in

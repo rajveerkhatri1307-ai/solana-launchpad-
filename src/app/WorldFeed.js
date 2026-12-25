@@ -12,6 +12,8 @@ import { fmtPct } from "./pctFormat";
 import { chainName } from "./chains";
 import { useLiveQuotesVersion, liveQuote } from "./liveQuotes";
 import { SOURCES, SOURCE_IDS, why, ageText } from "./worldSources";
+import { useLiveCallPrices, LivePnl, STAKE_INR } from "./callLive";
+import { watchRow } from "./browserSparklines";
 
 const LOOK = {
   run: [Rocket, "bg-amber-500/15 text-amber-300 border-amber-400/40"],
@@ -168,13 +170,17 @@ export const CallLine = memo(function CallLine({ coin, t, p0, price, h = 44, who
 });
 
 /* ---------- one post ---------- */
+const watchCard = (el) => {
+  if (el) watchRow(el);
+};
+
 const Post = memo(function Post({ x, p, m, fresh, delay, onOpen, onShare, onCopy, copied, FollowBtn, follows, onFollow, me, onProfile }) {
   const r = p / x.p0;
   const peak = Math.max(x.pk / x.p0, 1);
   const src = SOURCES[x.s] || {};
   const person = x.s === "wallet" && x.f?.w;
   return (
-    <article className={`relative flex gap-3 px-3.5 sm:px-5 pt-4 pb-3 border-b border-purple-900/40 hover:bg-white/[0.02] ${fresh ? "callout-in" : ""}`} style={{ contentVisibility: "auto", containIntrinsicSize: "auto 200px", ...(fresh && delay ? { animationDelay: `${delay}ms` } : {}) }}>
+    <article ref={watchCard} data-addr={x.a} className={`relative flex gap-3 px-3.5 sm:px-5 pt-4 pb-3 border-b border-purple-900/40 hover:bg-white/[0.02] ${fresh ? "callout-in" : ""}`} style={{ contentVisibility: "auto", containIntrinsicSize: "auto 200px", ...(fresh && delay ? { animationDelay: `${delay}ms` } : {}) }}>
       {/* who called it, with the thread line under it */}
       <div className="shrink-0 flex flex-col items-center">
         {person ? (
@@ -230,14 +236,16 @@ const Post = memo(function Post({ x, p, m, fresh, delay, onOpen, onShare, onCopy
               <p className="text-[11.5px] text-purple-100/45">Called at</p>
               <p className="font-black text-white text-[14px] sm:text-[15px]">{x.m0 ? usd(x.m0) : formatExactPrice(x.p0)}</p>
             </div>
-            <div title="Real price move since the call">
-              <p className="text-[11.5px] text-purple-100/45">Since call</p>
+            <div title={`Profit or loss on ₹${STAKE_INR.toLocaleString("en-IN")} put in at the call, from the real price then and now (${moveText(r)}). Not a real trade.`}>
+              <p className="text-[11.5px] text-purple-100/45">P/L on ₹{STAKE_INR.toLocaleString("en-IN")}</p>
               {x.d ? (
                 <p className="inline-flex items-center gap-1 text-[13px] font-black text-red-400" title="Nothing trades this coin any more">
-                  <Skull className="w-3.5 h-3.5" /> gone
+                  <Skull className="w-3.5 h-3.5" /> −₹{STAKE_INR.toLocaleString("en-IN")}
                 </p>
               ) : (
-                <p className={`font-black text-[14px] sm:text-[15px] ${moveTone(r)}`}>{moveText(r)}</p>
+                <p className="font-black text-[14px] sm:text-[15px]">
+                  <LivePnl ratio={r} />
+                </p>
               )}
             </div>
           </div>
@@ -312,6 +320,7 @@ export default function WorldFeed({ sums, onOpen, onShare, onCopy, copied, Follo
   const rows = useRef([]);
   rows.current = st.rows;
   useLiveQuotesVersion();
+  useLiveCallPrices(st.rows);
 
   const query = useMemo(() => new URLSearchParams({ ...(src.length ? { src: src.join(",") } : {}), ...(chain ? { chain } : {}), ...(min ? { min: String(min) } : {}), sort }).toString(), [src, chain, min, sort]);
   const asking = useRef(query);

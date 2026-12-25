@@ -152,7 +152,23 @@ function usePosts(on, k, sort, cat, q) {
     if (j || !now.current.rows.length) put({ of: query, rows: j?.posts || [], more: Boolean(j?.more), ready: true, failed: !j, all: j?.all || 0 });
     return Boolean(j);
   }, [read, query, put]);
-  // the figures of the posts already here; new ones never push anything around, they are there at the next opening
+  // every 10 s: the newest figures of the posts already here, and new posts on top. They come in by themselves
+  // while the visitor is near the top; further down they wait (no badge) and come in once they scroll back up.
+  const heldNew = useRef([]);
+  const [freshKeys, setFreshKeys] = useState(() => new Set());
+  const nearTop = () => typeof window === "undefined" || window.scrollY < 700;
+  const addNew = useCallback(
+    (list) => {
+      const s = now.current;
+      if (s.of !== query || !list.length) return;
+      const have = new Set(s.rows.map((p) => p.key));
+      const add = list.filter((p) => !have.has(p.key));
+      if (!add.length) return;
+      setFreshKeys(new Set(add.map((p) => p.key)));
+      put({ ...s, of: query, rows: [...add, ...s.rows] });
+    },
+    [query, put]
+  );
   const again = useCallback(async () => {
     const have = now.current;
     if (busy.current) return undefined;
@@ -161,8 +177,43 @@ function usePosts(on, k, sort, cat, q) {
     if (!j) return undefined;
     const got = new Map(j.posts.map((p) => [p.key, p]));
     const s = now.current.of === query ? now.current : have;
-    return put({ ...s, of: query, rows: s.rows.map((p) => got.get(p.key) || p), all: j.all });
-  }, [first, read, query, put]);
+    const known = new Set(s.rows.map((p) => p.key));
+    const fresh = j.posts.slice(0, PAGE).filter((p) => !known.has(p.key) && !heldNew.current.some((h) => h.key === p.key));
+    let rows = s.rows.map((p) => got.get(p.key) || p);
+    if (fresh.length && !nearTop()) heldNew.current = [...fresh, ...heldNew.current].slice(0, 40);
+    else if (fresh.length || (heldNew.current.length && nearTop())) {
+      const add = [...fresh, ...heldNew.current.filter((h) => !known.has(h.key))];
+      heldNew.current = [];
+      setFreshKeys(new Set(add.map((p) => p.key)));
+      rows = [...add, ...rows];
+    }
+    put({ ...s, of: query, rows, all: j.all });
+    return undefined;
+  }, [first, read, query, put, addNew]);
+  useEffect(() => {
+    heldNew.current = [];
+    setFreshKeys(new Set());
+  }, [query]);
+  useEffect(() => {
+    if (!on) return undefined;
+    let raf = 0;
+    const onScroll = () => {
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        if (heldNew.current.length && nearTop()) {
+          const h = heldNew.current;
+          heldNew.current = [];
+          addNew(h);
+        }
+      });
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      if (raf) cancelAnimationFrame(raf);
+    };
+  }, [on, addNew]);
   useEffect(() => {
     const kept = recall(query);
     let on2 = true;
@@ -184,7 +235,7 @@ function usePosts(on, k, sort, cat, q) {
     if (!on) return undefined;
     const kept = recall(query);
     if (kept?.rows.length && Date.now() - kept.at > 60000) again();
-    const id = setInterval(() => document.visibilityState === "visible" && again(), 25000);
+    const id = setInterval(() => document.visibilityState === "visible" && again(), 10000);
     return () => clearInterval(id);
   }, [on, query, again]);
   const more = useCallback(async () => {
@@ -198,7 +249,7 @@ function usePosts(on, k, sort, cat, q) {
     const have = new Set(v.rows.map((p) => p.key));
     put({ ...v, of: query, rows: [...v.rows, ...j.posts.filter((p) => !have.has(p.key))], more: j.more && j.posts.length > 0, all: j.all });
   }, [read, query, put]);
-  return { ...st, loadMore: more, reload: first };
+  return { ...st, loadMore: more, reload: first, freshKeys };
 }
 
 // Cards go into the shortest column, in order: adding more never moves the ones already there
@@ -213,16 +264,35 @@ const tall = (it) => {
   return p.k === "i" ? 104 + 330 * shapeOf(p) + coin : 190 + coin + Math.min(14, Math.ceil((p.tx || "").length / 42)) * 21 + (p.med ? 300 : 0);
 };
 // start: how far down each column already is (the side column starts under its board)
-function columns(items, n, start) {
+// place: the column each card already sits in (kept, so a new post on top never moves a card to another column);
+// new posts above every placed card go on top of the shortest columns
+function columns(items, n, start, place = new Map()) {
   const cols = Array.from({ length: n }, () => []);
+  const tops = Array.from({ length: n }, () => []);
   const h = start ? [...start] : new Array(n).fill(0);
-  for (const it of items) {
+  const shortest = () => {
     let c = 0;
     for (let i = 1; i < n; i++) if (h[i] < h[c] - 1) c = i;
+    return c;
+  };
+  let first = items.findIndex((it) => (place.get(it.key) ?? n) < n);
+  if (first < 0) first = 0;
+  for (const it of items.slice(first)) {
+    let c = place.get(it.key);
+    if (c == null || c >= n) {
+      c = shortest();
+      place.set(it.key, c);
+    }
     cols[c].push(it);
     h[c] += tall(it) + 12;
   }
-  return cols;
+  for (const it of items.slice(0, first)) {
+    const c = shortest();
+    place.set(it.key, c);
+    tops[c].push(it);
+    h[c] += tall(it) + 12;
+  }
+  return cols.map((list, c) => (tops[c].length ? [...tops[c], ...list] : list));
 }
 
 function AddPost({ kind, onDone, onClose }) {
@@ -369,7 +439,13 @@ export default function SocialPage({ kind, sums, onOpen, on = true, coins = NONE
   const n = Math.max(1, Math.min(wordy ? 3 : 5, Math.floor((room + 12) / (wordy ? 330 : 318))));
   // on a wide screen the side column carries the board, then more posts under it (no empty space beside the feed)
   const boardH = wide && x && sums?.makers?.length ? 64 + Math.min(15, sums.makers.length) * 50 : 0;
-  const all = useMemo(() => columns(items, wide ? n + 1 : n, wide ? [...new Array(n).fill(0), boardH] : null), [items, n, wide, boardH]);
+  const placeRef = useRef({ sig: "", map: new Map() });
+  const all = useMemo(() => {
+    const sig = `${kind}|${sort}|${cat}|${q}|${n}|${wide}|${boardH}`;
+    if (placeRef.current.sig !== sig) placeRef.current = { sig, map: new Map() };
+    return columns(items, wide ? n + 1 : n, wide ? [...new Array(n).fill(0), boardH] : null, placeRef.current.map);
+  }, [items, n, wide, boardH, kind, sort, cat, q]);
+  const freshKeys = posts.freshKeys;
   const cols = wide ? all.slice(0, n) : all;
   const side = wide ? all[n] : NONE;
   // the coins on the first cards get the site's live price check
@@ -485,7 +561,9 @@ export default function SocialPage({ kind, sums, onOpen, on = true, coins = NONE
             {cols.map((list, i) => (
               <div key={i} className="space-y-3 min-w-0">
                 {list.map((it, k) => (
-                  <PostCard key={it.key} post={it.post} onOpen={open} onHide={hide} onGone={gone} warm={k < (wordy ? 1 : 2)} onView={view} find={find} onCoin={openNamed} />
+                  <div key={it.key} className={freshKeys.has(it.key) ? "post-in" : undefined}>
+                    <PostCard post={it.post} onOpen={open} onHide={hide} onGone={gone} warm={k < (wordy ? 1 : 2)} onView={view} find={find} onCoin={openNamed} />
+                  </div>
                 ))}
               </div>
             ))}
@@ -500,7 +578,9 @@ export default function SocialPage({ kind, sums, onOpen, on = true, coins = NONE
           <div className="w-[300px] shrink-0 space-y-3 min-w-0">
             {x && <Makers makers={sums?.makers} flow onPick={(by) => setText(`@${by}`)} />}
             {side.map((it) => (
-              <PostCard key={it.key} post={it.post} onOpen={open} onHide={hide} onGone={gone} onView={view} find={find} onCoin={openNamed} />
+              <div key={it.key} className={freshKeys.has(it.key) ? "post-in" : undefined}>
+                <PostCard post={it.post} onOpen={open} onHide={hide} onGone={gone} onView={view} find={find} onCoin={openNamed} />
+              </div>
             ))}
           </div>
         )}

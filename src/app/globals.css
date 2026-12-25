@@ -133,6 +133,15 @@ body {
 @keyframes ambRunYr { from { transform: translate3d(0,102vh,0) } to { transform: translate3d(0,-36vh,0) } }
 @keyframes ambEmber { 0% { transform: translate3d(0,0,0) scale(.6); opacity: 0 } 10% { opacity: 1 } 75% { opacity: .85 } 100% { transform: translate3d(var(--amb-drift, 24px),-92vh,0) scale(1.1); opacity: 0 } }
 @keyframes ambSpin { to { transform: rotate(360deg) } }
+/* a new post arriving on top of a Community page */
+.post-in { animation: postIn 0.55s ease-out both; }
+@keyframes postIn { from { opacity: 0; transform: translateY(-10px) scale(0.98); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .post-in { animation: none; } }
+/* callout P/L: a short flash when a new price moves it */
+.pnl-up { animation: pnlUp 0.7s ease-out; }
+.pnl-down { animation: pnlDown 0.7s ease-out; }
+@keyframes pnlUp { from { background-color: rgba(22, 199, 132, 0.35); } to { background-color: rgba(22, 199, 132, 0); } }
+@keyframes pnlDown { from { background-color: rgba(234, 57, 67, 0.35); } to { background-color: rgba(234, 57, 67, 0); } }
 /* Copilot mark: a turning light ring (transform only) */
 .cp-ring { background: conic-gradient(from 0deg, rgba(110,231,183,0), rgba(110,231,183,0.95), rgba(253,230,138,0.9), rgba(110,231,183,0) 60%); -webkit-mask: radial-gradient(circle, transparent 62%, #000 64%); mask: radial-gradient(circle, transparent 62%, #000 64%); animation: ambSpin 3.2s linear infinite; will-change: transform; }
 @media (prefers-reduced-motion: reduce) { .cp-ring { animation: none; } }

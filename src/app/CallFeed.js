@@ -8,6 +8,13 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUp, Copy, Check, Share2, LineChart, Crown } from "lucide-react";
 import TokenLogo from "./TokenLogo";
 import { fmtPct } from "./pctFormat";
+import { useLiveCallPrices, LivePnl, STAKE_INR } from "./callLive";
+import { watchRow } from "./browserSparklines";
+import { liveQuote } from "./liveQuotes";
+
+const watchCard = (el) => {
+  if (el) watchRow(el);
+};
 
 const short = (a) => `${a.slice(0, 4)}…${a.slice(-4)}`;
 const pct = (v) => (Math.abs(v) < 0.005 ? "0.00%" : fmtPct(v));
@@ -29,6 +36,9 @@ export default function CallFeed({ calls = [], sort = "new", me, follows = [], F
     if (sort === "top") return list.sort((x, y) => (x.caller?.rank ?? 1e6) - (y.caller?.rank ?? 1e6) || y.at - x.at);
     return list.sort((x, y) => y.at - x.at);
   }, [calls, sort]);
+  // live prices for the calls on screen, every second
+  const liveRows = useMemo(() => all.map((x) => ({ a: x.mint, c: "solana", y: x.symbol, p: x.priceNow })), [all]);
+  useLiveCallPrices(liveRows);
 
   // ---------- one by one: new posts wait in a queue ----------
   const [shown, setShown] = useState(() => new Set());
@@ -113,10 +123,13 @@ export default function CallFeed({ calls = [], sort = "new", me, follows = [], F
   // ---------- one post ----------
   const post = (x) => {
     const bal = pos[`${x.wallet}:${x.mint}`];
-    const position = bal != null && x.priceNow > 0 ? bal * x.priceNow : null;
-    const profit = x.balAt > 0 && x.priceAt > 0 && x.priceNow > 0 ? x.balAt * (x.priceNow - x.priceAt) : null;
+    const lq = liveQuote(x.mint)?.priceUsd;
+    const pNow = lq > 0 ? lq : x.priceNow;
+    const position = bal != null && pNow > 0 ? bal * pNow : null;
+    const profit = x.balAt > 0 && x.priceAt > 0 && pNow > 0 ? x.balAt * (pNow - x.priceAt) : null;
+    const ratio = x.priceAt > 0 && pNow > 0 ? pNow / x.priceAt : x.move != null ? 1 + x.move / 100 : null;
     return (
-      <article key={x.key} className={`relative flex gap-3 px-3.5 sm:px-5 pt-4 pb-3 border-b border-purple-900/40 hover:bg-white/[0.02] ${fresh.has(x.key) ? "callout-in" : ""}`}>
+      <article key={x.key} ref={watchCard} data-addr={x.mint} className={`relative flex gap-3 px-3.5 sm:px-5 pt-4 pb-3 border-b border-purple-900/40 hover:bg-white/[0.02] ${fresh.has(x.key) ? "callout-in" : ""}`}>
         {/* avatar, with the thread line under it */}
         <div className="shrink-0 flex flex-col items-center">
           <button type="button" onClick={() => onProfile?.(x.wallet)} className="comm-av w-11 h-11 rounded-full" style={{ background: `linear-gradient(135deg, hsl(${hue(x.wallet)} 75% 58%), hsl(${(hue(x.wallet) + 60) % 360} 70% 42%))` }} aria-label="Caller's record" />
@@ -159,10 +172,19 @@ export default function CallFeed({ calls = [], sort = "new", me, follows = [], F
                 <p className="text-[10.5px] text-purple-100/45">Position</p>
                 <p className="font-black text-white text-[13px]">{position != null ? `$${position >= 1000 ? position.toLocaleString("en-US", { maximumFractionDigits: 0 }) : position.toFixed(2)}` : "—"}</p>
               </div>
-              <div className="text-right shrink-0" title="What the coins the caller held when calling have gained or lost since the call (real prices)">
-                <p className="text-[10.5px] text-purple-100/45">Profit</p>
-                <p className={`font-black text-[13px] ${tone(profit)}`}>{profit != null ? money(profit) : x.move != null ? pct(x.move) : "—"}</p>
-              </div>
+              {profit != null ? (
+                <div className="text-right shrink-0" title="What the coins the caller held when calling have gained or lost since the call (real prices)">
+                  <p className="text-[10.5px] text-purple-100/45">Profit</p>
+                  <p className={`font-black text-[13px] ${tone(profit)}`}>{money(profit)}</p>
+                </div>
+              ) : (
+                <div className="text-right shrink-0" title={`Profit or loss on ₹${STAKE_INR.toLocaleString("en-IN")} put in at the call, from the real price then and now${ratio != null ? ` (${pct((ratio - 1) * 100)})` : ""}. Not a real trade.`}>
+                  <p className="text-[10.5px] text-purple-100/45">P/L on ₹{STAKE_INR.toLocaleString("en-IN")}</p>
+                  <p className="font-black text-[13px]">
+                    <LivePnl ratio={ratio} />
+                  </p>
+                </div>
+              )}
             </div>
           </div>
           {/* actions */}

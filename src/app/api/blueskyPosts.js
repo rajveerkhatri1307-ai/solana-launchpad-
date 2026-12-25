@@ -1,7 +1,7 @@
 // Bluesky robot (started in instrumentation.js, a turn every 5 s): real Bluesky posts about crypto, futures, gold and
 // commodities of the last 48 hours, for the Community page's Bluesky category.
 //   Reading: Bluesky is an open network; its public API (public.api.bsky.app, no key) serves the crypto feeds people
-//   built there. Each feed's newest page is read in turn (about every 2 minutes), and every 30 minutes a feed is read
+//   built there. Each feed's newest page is read in turn (about every 50 seconds), and every 30 minutes a feed is read
 //   back to 48 hours. Nothing is invented: every post, writer, picture and like count is Bluesky's own.
 //   Filtering: only posts whose own words (or the article they share) are about crypto, futures, gold or commodities
 //   (socialWords.js isMarket), no replies, no slurs / sexual content / "free money" (badWords), nothing that carries a
@@ -180,11 +180,12 @@ async function readFeed(id, uri, cursor) {
 }
 async function readSome(ease) {
   const jobs = [];
-  // the newest page of the next feed in turn
+  // the newest page of the next two feeds in turn (each feed about every 50 s)
+  for (let k = 0; k < (ease ? 1 : 2); k++) {
   const [id, uri] = FEEDS[S.turn++ % FEEDS.length];
   const f = S.feeds.get(id) || {};
   S.feeds.set(id, f);
-  if (Date.now() - (f.front || 0) > 90000) {
+  if (Date.now() - (f.front || 0) > 45000) {
     f.front = Date.now();
     jobs.push(
       readFeed(id, uri).then((r) => {
@@ -196,6 +197,7 @@ async function readSome(ease) {
         }
       })
     );
+  }
   }
   // one older page of a feed being read back
   if (!ease) {
@@ -365,7 +367,7 @@ async function turn() {
       S.checkAt = Date.now();
       await recheck();
     }
-    if (Date.now() - S.builtAt > 30000) build();
+    if (Date.now() - S.builtAt > 10000) build();
     if (S.stats.turns++ % 60 === 30) prune();
     save();
     beat("bluesky");

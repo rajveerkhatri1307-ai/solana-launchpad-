@@ -680,7 +680,7 @@ async function turn() {
     if (!ease) jobs.push(readPress(pressPut));
     const done = await Promise.allSettled(jobs);
     S.stats.failed += done.filter((d) => d.status === "rejected").length;
-    if (Date.now() - S.builtAt > (ease ? 45000 : 15000)) build();
+    if (Date.now() - S.builtAt > (ease ? 45000 : 10000)) build();
     if (S.stats.turns++ % 120 === 60) prune();
     save();
     beat("social");
