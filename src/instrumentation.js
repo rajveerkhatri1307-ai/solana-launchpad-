@@ -50,6 +50,9 @@ export async function register() {
     // Post and reel robot: the real X posts and Instagram reels coins are made from
     const { startSocialBot } = await import("./app/api/socialBot");
     startSocialBot();
+    // Bluesky robot: open Bluesky posts about crypto, futures, gold and commodities of the last 48 hours
+    const { startBlueskyBot } = await import("./app/api/blueskyPosts");
+    startBlueskyBot();
     // pump.fun coin finder: its living coins that no trending list carries
     const { startPumpFinder } = await import("./app/api/pumpFinder");
     startPumpFinder();

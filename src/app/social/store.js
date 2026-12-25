@@ -7,7 +7,7 @@ const K = { lists: new Map(), boot: null, at: 0, sums: null, warmed: new Set() }
 const json = (u) => fetch(u, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
 
 export const queryOf = (k, sort, cat = "", q = "") => new URLSearchParams({ k, sort, ...(cat ? { cat } : {}), ...(q ? { q } : {}) }).toString();
-const first = { x: queryOf("x", "hot"), i: queryOf("i", "hot") };
+const first = { x: queryOf("x", "hot"), i: queryOf("i", "hot"), b: queryOf("b", "hot") };
 
 export function remember(query, st) {
   K.lists.delete(query);
@@ -38,6 +38,7 @@ export function loadBoot() {
     K.sums = j.sums || K.sums;
     take(first.x, j.x);
     take(first.i, j.i);
+    take(first.b, j.b);
     return j;
   });
   return K.boot;

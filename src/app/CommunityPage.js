@@ -19,8 +19,9 @@ import { browserEase } from "./speedWatch";
 import { lazyPart } from "./lazyPart";
 import { XMark } from "./social/xmark";
 import { InstaMark } from "./social/InstaMark";
+import { BskyMark } from "./social/BskyMark";
 
-// Community, in three categories: Callouts, X and Instagram (social/SocialPage.js: real posts and reels coins were made
+// Community, in four categories: Callouts, X, Instagram and Bluesky (social/SocialPage.js: real posts and reels coins were made
 // from). Callouts: the world feed: coins called all over the world (trending lists of every chain, new exchange listings,
 // community takeovers, streams, big winners, the site's signals and people's own calls), each one checked and followed by
 // the server's callout robot (WorldFeed.js, WorldBoards.js, /api/world-calls). And people's calls: anyone calls a coin
@@ -637,7 +638,9 @@ const CATS = [
   ["callouts", "Callouts", "Coins called all over the world", Megaphone, "linear-gradient(135deg, #d946ef, #7c3aed)"],
   ["x", "X", "What crypto talks about", XMark, "linear-gradient(135deg, #3f3f46, #000)"],
   ["insta", "Instagram", "Reels and memes", InstaIcon, ""],
+  ["bsky", "Bluesky", "Open crypto talk", BskyMark, "linear-gradient(135deg, #1185fe, #0a4fc2)"],
 ];
+const KIND = { x: "x", insta: "i", bsky: "b" };
 
 export default function CommunityPage({ allCoins = [], onChart }) {
   const [cat, setCatState] = useState("");
@@ -654,7 +657,7 @@ export default function CommunityPage({ allCoins = [], onChart }) {
   }, []);
   // the way to their pictures is opened before a page needs it
   useEffect(() => {
-    for (const href of ["https://www.instagram.com", "https://static.cdninstagram.com", "https://platform.twitter.com"]) {
+    for (const href of ["https://www.instagram.com", "https://static.cdninstagram.com", "https://platform.twitter.com", "https://cdn.bsky.app"]) {
       if (document.querySelector(`link[rel=preconnect][href="${href}"]`)) continue;
       const l = document.createElement("link");
       l.rel = "preconnect";
@@ -692,11 +695,12 @@ export default function CommunityPage({ allCoins = [], onChart }) {
     const idle = (fn) => (typeof requestIdleCallback === "function" ? requestIdleCallback(fn, { timeout: 3000 }) : setTimeout(fn, 300));
     const a = setTimeout(() => idle(() => keep("insta")), cat === "callouts" ? 1500 : 2500);
     const b = setTimeout(() => idle(() => keep("x")), cat === "callouts" ? 3000 : 4000);
-    return () => (clearTimeout(a), clearTimeout(b));
+    const c = setTimeout(() => idle(() => keep("bsky")), cat === "callouts" ? 4500 : 5500);
+    return () => (clearTimeout(a), clearTimeout(b), clearTimeout(c));
   }, [cat]);
   return (
     <div className="space-y-3">
-      <div role="tablist" aria-label="Community categories" className="comm-tabs grid grid-cols-3 gap-1.5 sm:gap-2 p-1.5 rounded-2xl border border-fuchsia-500/30 bg-[#07040d]">
+      <div role="tablist" aria-label="Community categories" className="comm-tabs grid grid-cols-4 gap-1.5 sm:gap-2 p-1.5 rounded-2xl border border-fuchsia-500/30 bg-[#07040d]">
         {CATS.map(([id, label, about, Icon, tone]) => {
           const on = cat === id;
           return (
@@ -708,13 +712,13 @@ export default function CommunityPage({ allCoins = [], onChart }) {
               onMouseEnter={() => keep(id)}
               onTouchStart={() => keep(id)}
               onClick={() => setCat(id)}
-              className={`soc-cat relative overflow-hidden rounded-xl px-2 sm:px-4 py-2.5 sm:py-3 flex items-center justify-center sm:justify-start gap-2 sm:gap-3 text-left ${on ? "soc-cat-on" : "hover:bg-fuchsia-500/10"}`}
+              className={`soc-cat relative overflow-hidden rounded-xl px-1 sm:px-4 py-2 sm:py-3 flex flex-col sm:flex-row items-center justify-center sm:justify-start gap-1 sm:gap-3 text-center sm:text-left ${on ? "soc-cat-on" : "hover:bg-fuchsia-500/10"}`}
             >
               <span className={`shrink-0 grid place-items-center w-7 h-7 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl soc-ico ${tone ? "" : "insta-mark"}`} style={tone ? { background: tone } : undefined}>
                 <Icon className={tone ? "w-4 h-4 sm:w-5 sm:h-5" : "w-7 h-7 sm:w-10 sm:h-10"} />
               </span>
               <span className="min-w-0">
-                <span className={`flex items-center gap-1.5 font-black text-[13px] sm:text-base leading-tight ${on ? "text-white" : "text-purple-100/75"}`}>
+                <span className={`flex items-center justify-center sm:justify-start gap-1.5 font-black text-[11.5px] sm:text-base leading-tight ${on ? "text-white" : "text-purple-100/75"}`}>
                   {label}
                 </span>
                 <span className="hidden sm:block text-[11.5px] text-purple-100/50 truncate">{about}</span>
@@ -725,11 +729,11 @@ export default function CommunityPage({ allCoins = [], onChart }) {
       </div>
       {cat === "callouts" && <Callouts allCoins={allCoins} onChart={onChart} />}
       <div className="relative">
-        {["x", "insta"].map(
+        {["x", "insta", "bsky"].map(
           (id) =>
             (cat === id || ready[id]) && (
               <div key={id} className={cat === id ? "" : "soc-behind"} aria-hidden={cat !== id} ref={(el) => el && (el.inert = cat !== id)}>
-                <SocialPage kind={id === "x" ? "x" : "i"} sums={sums} onOpen={onChart} on={cat === id} />
+                <SocialPage kind={KIND[id]} sums={sums} onOpen={onChart} on={cat === id} />
               </div>
             )
         )}

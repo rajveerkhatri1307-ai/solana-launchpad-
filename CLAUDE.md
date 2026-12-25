@@ -641,7 +641,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   treasury; only to a wallet that already holds the rent minimum). Links: My wallet "Refer & earn", coin page Share, My Coins share kit.
 - `SupplyBox.js`: who owns a site coin's supply, from its config on-chain (`split` in `/api/curve?mint=`: `swapBaseAmount`,
   `migrationBaseThreshold`, locked vesting, the rest = treasury leftover). With $5,000 graduation: 58% curve, 32% pool, 5% + 5%.
-- Community has three categories (switch at the top of `CommunityPage.js`; `?ccat=callouts|x|insta`, kept in `pr_comm_cat_v1`): Callouts (everything below), X and Instagram
+- Community has four categories (switch at the top of `CommunityPage.js`; `?ccat=callouts|x|insta|bsky`, kept in `pr_comm_cat_v1`): Callouts (everything below), X, Instagram and Bluesky
   (`social/SocialPage.js`, a `lazyPart`).
 - Post robot (`api/socialBot.js`, started in `instrumentation.js`, every 5 s; state `globalThis.__prSocial`, file `createcrypto-social-v1.json`): the real X posts and Instagram reels coins
   were made from. The coin robots leave post links of coins' profiles in `api/socialInbox.js` (`heardLinks(chain, addr, {y,n,i,m,b,k}, links)`), and visitors add posts (8 an hour).
@@ -655,6 +655,14 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   `cat=t:b|e|s|x|m|d|r|h|i|g|f` from `topicsOf`), winners ("Up 500%+": coins up 500%+ by their checked gain, `gainOf`), new, copied, big, legends (`pk` = pump.fun's ATH or two readings), names
   (`BIG_NAMES` in `socialLinks.js`); filters `cat=memes|gold|futures|media|coins`. 9,000 X + 3,000 Instagram + 5,000 press posts at most, each checked again after 3 days; `api/socialSeed.json` = links of the first day (numbers only). Reports: 3 visitors hide a post.
   `/api/social` (`k`, `sort`, `cat`, `q`, `from`, `n`; `sums=1`; `boot=1` = the first screen of both pages; `coin=&chain=`; `status=1`; POST `add` / `report` / `gone` / `frames`).
+- Bluesky robot (`api/blueskyPosts.js`, started in `instrumentation.js`, every 5 s; state `globalThis.__prBsky`, file `createcrypto-bsky-v1.json`): Community's fourth
+  category (`?ccat=bsky`, `/api/social?k=b`, sorts hot/new/top/talk, the same `cat` filters plus topics `t:b|e|s|x|d|r|h|i`). Bluesky's public API (`public.api.bsky.app`,
+  no key; its search answers 403 without a login, its feeds don't): ~20 crypto/markets feeds (`FEEDS`), each one's newest page in turn (~every 2 min), read back to 48 h every
+  30 min. Kept: no replies, no label on the post or writer (adult, spam, `!no-unauthenticated`), English/Hindi, `isMarket` on its words or shared article, no `badWords`; a writer's
+  same words (numbers aside) once, `WRITER` 4 posts per writer per list. Bluesky's developer guidelines: reports (3 visitors hide a post, 2 hidden = the writer is blocked),
+  deletions (every post asked for again about every 10 min with `getPosts`, gone = dropped), a public contact email on the site. Drawn by `social/BskyPost.js` (pictures and
+  videos from cdn.bsky.app / video.bsky.app, HLS plays where the browser plays it natively; a shared article shows its title, never a link). Reddit can't be added: Reddit closed
+  new Data API requests on 31 Oct 2026 and ends public access in March 2027 except paid partners.
 - Press reader (`api/pressPosts.js`, part of the post robot): X posts that crypto news sites quote, found in their public RSS feeds (23 sites, newest page every 8 min (Crypto Adventure's one big page every 30), one page every 9 s or more,
   older pages every 6 h back to 48-hour-old articles, only what their robots.txt allows; `w` = who quoted it); a quoted X post over 48 hours old is never asked for; kept only when the
   post itself is about crypto (`isCrypto`; `WIDER` = big names who write about everything). Feeds that only carry summaries (Cointelegraph, Decrypt, CoinDesk…) hold no post links.

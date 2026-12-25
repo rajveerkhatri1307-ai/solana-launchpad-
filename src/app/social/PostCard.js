@@ -3,7 +3,7 @@
 // One card of the Community page's X and Instagram categories: the coins made from the post (only those that pass the
 // site's scam check, with the same live price as everywhere else), the real post, and what a visitor can do with it.
 import React, { memo, useState } from "react";
-import { Flag, Sparkles } from "lucide-react";
+import { Flag, Heart, MessageCircle, Repeat2, Sparkles } from "lucide-react";
 import TokenLogo from "../TokenLogo";
 import { fmtPct, pctTitle } from "../pctFormat";
 import { withLiveQuote } from "../liveQuotes";
@@ -11,6 +11,7 @@ import { CallLine, coinRow, usd, ago } from "../WorldFeed";
 import { ageText } from "../worldSources";
 import { chainName } from "../chains";
 import { XPost, InstaEmbed } from "./embeds";
+import { BskyPost } from "./BskyPost";
 
 /** The coin with the site's live price, market cap and 24h change */
 export function liveCoin(c) {
@@ -58,6 +59,7 @@ export function CoinStrip({ c, at, onOpen, line = true }) {
   );
 }
 
+const count = (n) => (n >= 10000 ? `${Math.round(n / 1000)}K` : n >= 1000 ? `${(n / 1000).toFixed(1)}K` : String(n || 0));
 const Tool = ({ onClick, label, children }) => (
   <button type="button" onClick={onClick} title={label} aria-label={label} className="inline-flex items-center gap-1 p-1.5 rounded-lg text-[11px] font-bold text-purple-100/45 hover:text-white hover:bg-white/5">
     {children}
@@ -90,8 +92,29 @@ export const PostCard = memo(function PostCard({ post, onOpen, onHide, onGone, a
           )}
         </div>
       )}
-      {post.k === "x" ? <XPost post={post} active={active} onGone={onGone} warm={warm} /> : <InstaEmbed post={post} active={active} warm={warm} onOpen={onView ? () => onView(post.key) : undefined} />}
+      {post.k === "b" ? (
+        <BskyPost post={post} active={active} onView={onView ? () => onView(post.key) : undefined} />
+      ) : post.k === "x" ? (
+        <XPost post={post} active={active} onGone={onGone} warm={warm} />
+      ) : (
+        <InstaEmbed post={post} active={active} warm={warm} onOpen={onView ? () => onView(post.key) : undefined} />
+      )}
       <div className="flex items-center gap-1 px-3 py-1.5 border-t border-purple-500/15 text-[11.5px] text-purple-100/55">
+        {post.k === "b" ? (
+          <span className="min-w-0 flex items-center gap-3 truncate" title="Bluesky's own counts">
+            <span className="inline-flex items-center gap-1">
+              <Heart className="w-3.5 h-3.5 text-pink-400" /> <b className="text-white/80">{count(post.lk)}</b>
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <Repeat2 className="w-3.5 h-3.5 text-emerald-400" /> <b className="text-white/80">{count(post.rp)}</b>
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <MessageCircle className="w-3.5 h-3.5 text-sky-300" /> <b className="text-white/80">{count(post.rc)}</b>
+            </span>
+            <span className="text-purple-100/35">{ago(post.at)} ago</span>
+          </span>
+        ) : (
+          <>
         <Sparkles className="w-3.5 h-3.5 text-fuchsia-300 shrink-0" />
         <span className="min-w-0 truncate" title={post.n > 0 ? (cs.length ? "Every coin that links to this post. Only the ones that pass our checks are named." : "None of them passes our checks right now, so they aren't named.") : ""}>
           {post.n > 0 ? (
@@ -107,6 +130,8 @@ export const PostCard = memo(function PostCard({ post, onOpen, onHide, onGone, a
           )}
           <span className="text-purple-100/35">{post.n > 1 ? ` · the last one ${ago(post.l)} ago` : ` · ${ago(post.w && post.at ? post.at : post.f)} ago`}</span>
         </span>
+          </>
+        )}
         <span className="ml-auto flex items-center">
           <Tool onClick={report} label={flag ? "Tap again to report this post" : "Report this post"}>
             <Flag className="w-3.5 h-3.5" />

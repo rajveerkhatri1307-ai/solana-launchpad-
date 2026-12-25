@@ -86,6 +86,7 @@ const OWN = [
   ["signals", "Automatic signals", { url: "/api/signal-log" }, (j) => (j && !j.error ? null : "no answer"), 4000],
   ["world", "Callouts from the whole world", { url: "/api/world-calls?n=5" }, (j) => (Array.isArray(j?.calls) ? null : "no answer"), 3000],
   ["social", "Posts and reels behind coins", { url: "/api/social?status=1" }, (j) => (!j?.running ? "the robot isn't running" : j.x?.shown > 0 || j.turns < 60 ? null : "no posts"), 1500],
+  ["blueskyposts", "Bluesky posts", { url: "/api/social?status=1" }, (j) => (!j?.bluesky?.running ? "the robot isn't running" : j.bluesky.shown > 0 || j.bluesky.turns < 60 ? null : "no posts"), 1500],
   ["deriv", "Pro Hub: futures data", { url: "/api/derivatives" }, (j) => (j && !j.error && Object.keys(j).length > 1 ? null : j?.error || "no answer"), 6000],
   ["hub", "Pro Hub: market desk", { url: "/api/hub-data?k=world,themes,chains,stables,odds" }, (j) => (!(j?.world?.mcap > 0) ? "no market totals" : ["themes", "chains", "stables", "odds"].filter((k) => !j?.[k]?.rows?.length && !j?.[k]?.total).length > 1 ? "two or more of its sources are missing" : null), 7000],
   ["stats", "Pro Hub: market statistics", { url: "/api/hub-stats?k=health,btc" }, (j) => (!(j?.health?.coins > 50) ? j?.health?.error || "no market health" : !(j?.btc?.c?.length > 5000) ? "no Bitcoin history" : null), 6000],
@@ -163,6 +164,7 @@ const OUT = [
     const r = await fetch("https://api.pinata.cloud/data/testAuthentication", { headers: { Authorization: `Bearer ${k}` }, signal: AbortSignal.timeout(10000) });
     return r.ok || (r.status === 401 || r.status === 403 ? "the key isn't accepted" : `answered ${r.status}`);
   }],
+  ["bluesky", "Bluesky", "Community: posts on Bluesky", async () => ((await getJson("https://public.api.bsky.app/xrpc/app.bsky.feed.getPosts?uris=at%3A%2F%2Fdid%3Aplc%3Az72i7hdynmk6r22z27h6tvur%2Fapp.bsky.feed.post%2F3l6oveex3ii2l"))?.posts || []).length > 0 || "no answer"],
   ["xposts", "X (post viewer)", "Community: posts on X", async () => Boolean((await getJson("https://publish.x.com/oembed?url=https%3A%2F%2Fx.com%2Fi%2Fstatus%2F20&omit_script=1&dnt=true"))?.html) || "no answer"],
 ];
 

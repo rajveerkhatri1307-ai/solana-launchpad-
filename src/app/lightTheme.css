@@ -44,6 +44,7 @@ html.light .bg-black\/25 { background-color: rgba(15, 23, 42, 0.05); }
 html.light .bg-black\/30 { background-color: rgba(15, 23, 42, 0.06); }
 html.light .bg-black\/40 { background-color: rgba(15, 23, 42, 0.22); }
 html.light .bg-black\/50 { background-color: rgba(15, 23, 42, 0.275); }
+html.light .bg-black\/60 { background-color: rgba(15, 23, 42, 0.33); }
 html.light .bg-black\/70 { background-color: rgba(15, 23, 42, 0.385); }
 html.light .bg-black\/75 { background-color: rgba(15, 23, 42, 0.413); }
 html.light .bg-black\/80 { background-color: rgba(15, 23, 42, 0.44); }
@@ -275,6 +276,7 @@ html.light .text-orange-100\/85 { color: rgba(124, 45, 18, 0.85); }
 html.light .text-orange-300 { color: rgb(194, 65, 12); }
 html.light .text-orange-400 { color: rgb(194, 65, 12); }
 html.light .text-pink-300 { color: rgb(190, 24, 93); }
+html.light .text-pink-400 { color: rgb(190, 24, 93); }
 html.light .text-purple-100\/35 { color: rgba(88, 28, 135, 0.35); }
 html.light .text-purple-100\/40 { color: rgba(88, 28, 135, 0.4); }
 html.light .text-purple-100\/45 { color: rgba(88, 28, 135, 0.45); }

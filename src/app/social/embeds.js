@@ -72,9 +72,9 @@ function useNear(ref, force, warm) {
 }
 
 /* ---------- a post on X ---------- */
-const hue = (s) => [...String(s || "")].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 360, 7);
+export const hue = (s) => [...String(s || "")].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 360, 7);
 /** The text as written, with its @names, #tags and $tickers in colour */
-function Words({ text }) {
+export function Words({ text }) {
   return String(text)
     .split(/([@#$][\p{L}\p{N}_]{1,40})/u)
     .map((w, i, all) =>
