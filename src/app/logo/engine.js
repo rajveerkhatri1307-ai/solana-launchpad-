@@ -42,6 +42,7 @@ const RIM = `<feOffset in="SourceAlpha" dx=".5" dy=".7" result="r0"/><feComposit
 
 /** How a style treats a picture, as an SVG filter. */
 function styleFilter(id, style, { c, lo, hi, mid, night, main }) {
+  if (style === "mono" && hi - lo < 0.24) style = "sticker"; // one even tone (a plain coin, a cloud) would come out as a blank shape
   const shade = night ? "#000000" : dark(c[1], 0.45);
   const drop = (src, dy, blur, a) => `<feGaussianBlur in="${src}" stdDeviation="${blur}" result="d0"/><feOffset in="d0" dy="${dy}" result="d1"/>${flood(shade, a, "d1", "drop")}`;
   let f;
@@ -105,6 +106,7 @@ function drawItem(it, i, first, R) {
     plain = Boolean(metal) || recipe.style === "3d";
   } else {
     const info = OWN[it.art] ? { b: OWN[it.art].box, c: OWN[it.art].c, r: [0.15, 0.95, 0.6] } : lib.info[it.art];
+    if (recipe.style === "mono") it = { ...it, paint: "" }; // two-tone has its own two colours; a white-painted picture would be a blank
     let raw = OWN[it.art] ? ownArt(it.art, id + "o", R.wearCtx(id + "o", {})) : lib.art[it.art];
     if (!info || !raw) return "";
     if (it.paint) raw = repaint(raw, info.c, it.paint);

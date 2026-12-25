@@ -10,6 +10,8 @@ const PUMP_PCTS = new Array(5, 10, 25, 50);
 export default function ChartAlertsCard({
   addr,
   sym,
+  chain = "",
+  img = "",
   livePrice,
   alerts = [],
   onAddAlert,
@@ -32,6 +34,8 @@ export default function ChartAlertsCard({
       onAddAlert({
         id: `${addr}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         addr,
+        chain,
+        img,
         symbol: sym,
         target,
         direction: target >= livePrice ? "above" : "below",

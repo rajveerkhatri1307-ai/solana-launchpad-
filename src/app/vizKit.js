@@ -114,7 +114,8 @@ export function LineChart({ series, bands = [], refs = [], height = 220, fmt = c
   if (zero) lo = Math.min(0, lo);
   if (hi === lo) hi = lo + Math.abs(lo || 1) * 0.01;
   const f = log ? Math.log : (v) => v;
-  const pad = { l: 8, r: 58, t: 10, b: 22 };
+  const longest = Math.max(...[lo, hi, ...list.map((s) => s.points.at(-1)?.v)].map((v) => (Number.isFinite(v) ? String(fmt(v)).length : 0)));
+  const pad = { l: 8, r: Math.max(58, Math.ceil(longest * 6.6) + 14), t: 10, b: 22 }; // room for the widest figure
   const X = (t) => pad.l + ((t - all[0]) / Math.max(1e-9, all.at(-1) - all[0])) * (w - pad.l - pad.r);
   const span = f(hi) - f(lo);
   const Y = (v) => pad.t + (1 - (f(v) - f(lo) + span * 0.04) / (span * 1.08)) * (height - pad.t - pad.b);
@@ -249,7 +250,7 @@ export function BarList({ items, fmt = compact, signed = false, max = null, onPi
   const span = hi - lo || 1;
   const zeroAt = (-lo / span) * 100; // where the zero line stands, in %
   // every row has the same three columns, or bars of the same value would have different lengths
-  const nameW = Math.min(20, Math.max(5, ...items.map((x) => x.name.length + (x.logo ? 3 : 0))));
+  const nameW = Math.min(20, Math.max(5, ...items.map((x) => Math.ceil(x.name.length * 1.15) + (x.logo ? 5 : 0))));
   const valueW = Math.ceil(Math.max(...items.map((x) => Math.max(String(fmt(x.v)).length * 8.4, (x.note?.length || 0) * 5.7)))) + 2;
   const cols = `minmax(0, min(${nameW}ch, 40%)) minmax(0, 1fr) ${valueW}px`;
   return (
@@ -331,9 +332,9 @@ export function HeatGrid({ rows, cols, value, fmt = compact, say, diverge = fals
       <div className="flex flex-wrap items-center justify-between gap-2 min-h-[20px]">
         <p className="text-[12px] text-emerald-200/80">{on ? (say ? say(on[0], on[1]) : `${rows[on[0]]}, ${cols[on[1]]}: ${Number.isFinite(value(on[0], on[1])) ? fmt(value(on[0], on[1])) : "—"}`) : roomy ? "" : "Tap a square for its figure."}</p>
         <span className="inline-flex items-center gap-1.5 text-[11px] text-emerald-200/60">
-          {diverge ? `-${fmt(hi)}` : fmt(lo)}
+          {fmt(diverge ? -hi : lo)}
           <span className="w-24 h-2 rounded" style={{ background: diverge ? `linear-gradient(90deg, rgb(${down}), rgb(${base}), rgb(${up}))` : `linear-gradient(90deg, rgb(${base}), rgb(${full}))` }} />
-          {diverge ? `+${fmt(hi)}` : fmt(hi)}
+          {diverge && !/^\+/.test(fmt(hi)) ? `+${fmt(hi)}` : fmt(hi)}
         </span>
       </div>
     </div>

@@ -70,7 +70,8 @@ ITEM is one of:
  {"draw":[SHAPE,...],"eyes":[leftX,rightX,y],"top":[x,y,width],"x":50,"y":50,"s":74}  your OWN drawing, when no picture fits the wish (a character or thing the list doesn't have). It is a 100 x 100 sheet. SHAPE = {"d":"SVG path with absolute commands","fill":"#hex"} or {"cx":50,"cy":50,"rx":20,"ry":24,"fill":"#hex"} or {"x":10,"y":10,"width":30,"height":20,"round":6,"fill":"#hex"}; a line: "fill":"none","stroke":"#hex","w":3. Draw 12 to 36 big, smooth, rounded shapes from back to front: limbs and tail, body, belly, head, ears, a darker shade and a lighter highlight of each main colour, face, then white eyes with dark pupils and a small white glint, mouth. Symmetrical front view, cute and chunky, filling the sheet. "eyes" and "top" say where glasses and hats go.
 
 RULES
-- Follow the wish exactly: every animal, thing, colour, mood and word they ask for must be there. Then add one witty idea of your own.
+- Follow the wish exactly: every animal, thing, colour, mood and word they ask for must be there, in every one of the 4 logos. Then add one witty idea of your own.
+- A character with a vehicle or a seat: the vehicle behind and low (y 66, s 70, "behind":true), the character in front of it and higher (x 50, y 40, s 50). Faces (lion, tiger-face, monkey-face, dog-face) read better than whole bodies at 24 px.
 - New wish: 4 logos that differ clearly in background, style, colours and layout (at least one without text, at least one with the ticker). If the wish is not in the picture list, use "draw" in 2 or more of them.
 - When CURRENT is given and the visitor asks for a change to it: return exactly 1 logo, a full copy of CURRENT with only that change made.
 - Never use: real people (politicians, actors, sports stars, founders), gods or religious symbols, national flags or the Ashoka Chakra, brand or company logos, characters from films, cartoons or games. Such a coin gets taken down. Say so in one friendly sentence and design an original character with the same energy instead (for example a lion in a suit).
@@ -212,6 +213,12 @@ export async function designLogos(req) {
       const raw = Array.isArray(j?.logos) ? j.logos : j?.back ? [j] : salvage(text);
       const logos = raw.slice(0, 4).map((r, i) => cleanRecipe({ seed: 1 + Math.floor(Math.random() * 9000) + i, ...r, name: req.coin.name || "" }, set)).filter(Boolean);
       if (!logos.length) throw fail(502, "no usable logo in the answer");
+      // a design that forgot the character asked for goes, as long as two good ones stay
+      const lead = req.current ? null : readWish(req.ask, INDEX).named[0]?.n?.split("-")[0];
+      if (lead) {
+        const kept = logos.filter((l) => l.items.some((x) => x.draw || x.letters || x.art?.split("-")[0] === lead));
+        if (kept.length >= 2 && kept.length < logos.length) logos.splice(0, logos.length, ...kept);
+      }
       S.done++;
       S.last = { at: Date.now(), by: w.by, ms: Date.now() - start, logos: logos.length, drawn: logos.filter((l) => l.items.some((x) => x.draw)).length };
       return { say: sayOf(j?.say), logos, by: w.by, ms: Date.now() - start };

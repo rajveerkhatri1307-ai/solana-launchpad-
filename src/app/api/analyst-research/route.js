@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { extraResearch } from "../researchExtra";
+import { extraResearch, sameCoin } from "../researchExtra";
+import { cexRow } from "../cexCoins";
 
 // Extra real data for the Pro Hub AI Analyst, fetched on the server (cached) so every visitor
 // doesn't hit these APIs themselves:
@@ -134,14 +135,21 @@ async function cgId(sym) {
   return best?.id || null;
 }
 
-async function cgCoin(sym) {
-  const id = await cgId(sym);
+// CoinGecko refused: the facts its coin list already gave the exchange robot
+function fromList(id) {
+  const r = cexRow(id);
+  if (!r) return null;
+  const x = r.cex || {};
+  return { id, name: r.baseToken.name, rank: null, mcapUsd: n(r.marketCap), fdvUsd: null, volume24hUsd: n(r.volume?.h24), circulating: n(x.supply), total: null, max: null, athUsd: n(x.ath), athDate: null, athChangePct: n(x.athPct), sentimentUpPct: null, categories: [], genesisDate: null, hashing: null };
+}
+async function cgCoin(sym, known) {
+  const id = known || (await cgId(sym));
   if (!id) return null;
   const hit = g.cg.get(id);
   if (hit && Date.now() - hit.ts < 10 * 60000) return hit.data;
   const c = await json(`${CG}/coins/${id}?localization=false&tickers=false&market_data=true&community_data=false&developer_data=false&sparkline=false`, 8000);
   const m = c?.market_data;
-  if (!m) return hit?.data || null;
+  if (!m) return hit?.data || fromList(id);
   const data = {
     id,
     name: c.name,
@@ -169,25 +177,31 @@ async function cgCoin(sym) {
   return data;
 }
 
+// ?sym=BTC · &id=<CoinGecko id> the exact coin (tickers repeat) · &price= its price now: futures under the same ticker
+// at another price belong to another coin and are left out
 export async function GET(req) {
-  const sym = String(new URL(req.url).searchParams.get("sym") || "")
+  const p = new URL(req.url).searchParams;
+  const id = /^[a-z0-9._-]{1,60}$/.test(p.get("id") || "") ? p.get("id") : "";
+  const price = n(p.get("price")) > 0 ? n(p.get("price")) : cexRow(id)?.priceUsd || 0;
+  const sym = String(p.get("sym") || "")
     .toUpperCase()
     .replace(/USDT$/, "")
     .replace(/[^A-Z0-9]/g, "")
     .slice(0, 12);
   if (!sym) return NextResponse.json({ error: "sym required" }, { status: 400 });
-  const hit = g.coins.get(sym);
+  const key = id ? `${sym}:${id}` : sym;
+  const hit = g.coins.get(key);
   if (hit && Date.now() - hit.ts < COIN_TTL) return NextResponse.json(hit.data);
-  const coinP = cgCoin(sym).catch(() => null);
+  const coinP = cgCoin(sym, id).catch(() => null);
   const [fut, fng, glob, coin, extra] = await Promise.all([
-    futures(sym).catch(() => null),
+    futures(sym).then((f) => (f && sameCoin(f.markPrice, price) ? f : null)).catch(() => null),
     fearGreed().catch(() => null),
     cgGlobal().catch(() => null),
     coinP,
-    coinP.then((c) => extraResearch(sym, c?.name)).catch(() => null), // Polymarket needs the coin's name
+    coinP.then((c) => extraResearch(sym, c?.name, price)).catch(() => null), // Polymarket needs the coin's name
   ]);
   const data = { sym, futures: fut, fearGreed: fng, global: glob, coin, extra, ts: Date.now() };
-  g.coins.set(sym, { ts: Date.now(), data });
+  g.coins.set(key, { ts: Date.now(), data });
   if (g.coins.size > 200) g.coins.delete(g.coins.keys().next().value);
   return NextResponse.json(data, { headers: { "Cache-Control": "no-store" } });
 }

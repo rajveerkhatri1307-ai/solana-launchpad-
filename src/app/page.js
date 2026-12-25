@@ -34,6 +34,7 @@ const CommunityPage = lazyPart(() => import("./CommunityPage"), SectionLoading);
 const ToolsTab = lazyPart(() => import("./ToolsTab"), SectionLoading);
 const CreatedCoinsPage = lazyPart(() => import("./CreatedCoinsPage"), SectionLoading);
 const CreateModal = lazyPart(() => import("./CreateModal"), WindowLoading);
+const PriceAlerts = lazyPart(() => import("./PriceAlerts"));
 if (typeof window !== "undefined" && /[?&]coin=/.test(window.location.search)) CoinAnalyzer.preload();
 
 const COIN_SNAP_KEY = "pr_coins_snap_v1";
@@ -270,6 +271,7 @@ export default function HomePage() {
   const toggleWatch = (addr) => saveList("pumproyal_watchlist", setWatchlist, (p) => (p.includes(addr) ? p.filter((x) => x !== addr) : [...p, addr]));
   const addAlert = (item) => saveList("pumproyal_alerts", setAlerts, (p) => [item, ...p]);
   const deleteAlert = (id) => saveList("pumproyal_alerts", setAlerts, (p) => p.filter((a) => a.id !== id));
+  const hitAlerts = (hits) => saveList("pumproyal_alerts", setAlerts, (p) => p.map((a) => { const h = hits.find((x) => x.id === a.id); return h ? { ...a, triggered: true, hitPrice: h.hitPrice, hitAt: h.hitAt } : a; }));
 
   const applyCoinBatch = useCallback((batch) => {
     if (!Array.isArray(batch) || batch.length === 0) return;
@@ -336,14 +338,6 @@ export default function HomePage() {
 
     // Unlimited coin accumulation — never slices or discards daily newly generated coins
     setAllCoins(Array.from(map.values()));
-    setAlerts((prev) =>
-      prev.map((a) => {
-        const c = map.get(a.addr) || map.get(`GLOBAL_${a.addr}`); // an exchange coin is kept by its CoinGecko id
-        if (!c) return a;
-        const hit = a.direction === "above" ? Number(c.priceUsd || 0) >= a.target : Number(c.priceUsd || 0) <= a.target;
-        return hit ? { ...a, triggered: true } : a;
-      })
-    );
   }, []);
 
   // The table's first screen (api/firstScreen.js), asked for in the page's very first script: safe rows with
@@ -532,6 +526,9 @@ export default function HomePage() {
             allCoins={safeCoins}
             onChart={setChartCoin}
             watchlist={watchlist}
+            alerts={alerts}
+            onAddAlert={addAlert}
+            onDeleteAlert={deleteAlert}
           />
         )}
 
@@ -573,6 +570,13 @@ export default function HomePage() {
         onAddAlert={addAlert}
         onDeleteAlert={deleteAlert}
       />
+      {alerts.length > 0 && (
+        <PriceAlerts
+          alerts={alerts}
+          onHit={hitAlerts}
+          onOpen={(h) => setChartCoin(masterCoinsRef.current.get(h.addr) || masterCoinsRef.current.get(`GLOBAL_${h.addr}`) || { chainId: h.chain || undefined, baseToken: { address: h.addr, symbol: h.symbol, name: h.name || h.symbol }, info: { imageUrl: h.img || "" }, priceUsd: h.hitPrice, priceChange: {}, volume: {}, liquidity: {} })}
+        />
+      )}
       <LaunchCopilot onOpenCreate={() => setShowCreate(true)} onNavigate={goTo} onOpenChart={setChartCoin} section={section} allCoins={safeCoins} focusCoin={chartCoin} />
     </div>
   );

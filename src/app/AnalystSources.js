@@ -44,7 +44,7 @@ export default function AnalystSources({ a }) {
   const maxOi = Math.max(1, ...venues.map((v) => v.oiUsd || 0));
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+    <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 items-start">
       {(showVenues || cb) && (
         <Box icon={Shuffle} title="Across exchanges" right={x.avgFunding8h != null ? <span className={`text-[11px] font-black ${x.avgFunding8h > 0.03 ? "text-red-300" : x.avgFunding8h < 0 ? "text-sky-300" : "text-emerald-300"}`}>avg funding {pct(x.avgFunding8h, 4)}</span> : null}>
           {showVenues && (

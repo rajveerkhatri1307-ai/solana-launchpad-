@@ -36,20 +36,26 @@ async function memo(key, ttl, fn) {
 // ---------- futures on other exchanges ----------
 // OKX lists PEPE/SHIB/BONK at their own unit price; Bybit and Hyperliquid use 1000x / k-prefixed contracts
 const K_SYMS = new Set(["PEPE", "SHIB", "BONK", "FLOKI", "LUNC", "DOGS", "NEIRO"]);
+/** The same coin? A contract under this ticker trades at the coin's price (or 1000 of them), else it is another coin. */
+export const sameCoin = (mark, price) => !(price > 0) || !(mark > 0) || [1, 1000].some((k) => Math.abs(mark / k / price - 1) < 0.08);
 
 async function okx(sym) {
   const id = `${sym}-USDT-SWAP`;
-  const [f, oi] = await Promise.all([json(`https://www.okx.com/api/v5/public/funding-rate?instId=${id}`), json(`https://www.okx.com/api/v5/public/open-interest?instType=SWAP&instId=${id}`)]);
+  const [f, oi, t] = await Promise.all([
+    json(`https://www.okx.com/api/v5/public/funding-rate?instId=${id}`),
+    json(`https://www.okx.com/api/v5/public/open-interest?instType=SWAP&instId=${id}`),
+    json(`https://www.okx.com/api/v5/market/ticker?instId=${id}`),
+  ]);
   const fr = f?.data?.[0];
   if (!fr) return null;
   const interval = n(fr.nextFundingTime) && n(fr.fundingTime) ? (n(fr.nextFundingTime) - n(fr.fundingTime)) / 3600e3 : null;
-  return { venue: "OKX", funding: n(fr.fundingRate) != null ? n(fr.fundingRate) * 100 : null, intervalH: interval > 0 && interval <= 24 ? interval : null, oiUsd: n(oi?.data?.[0]?.oiUsd) };
+  return { venue: "OKX", mark: n(t?.data?.[0]?.last), funding: n(fr.fundingRate) != null ? n(fr.fundingRate) * 100 : null, intervalH: interval > 0 && interval <= 24 ? interval : null, oiUsd: n(oi?.data?.[0]?.oiUsd) };
 }
 async function bybit(sym) {
   for (const s of K_SYMS.has(sym) ? [`1000${sym}USDT`, `${sym}1000USDT`, `${sym}USDT`] : [`${sym}USDT`]) {
     const j = await json(`https://api.bybit.com/v5/market/tickers?category=linear&symbol=${s}`);
     const t = j?.result?.list?.[0];
-    if (t) return { venue: "Bybit", funding: n(t.fundingRate) != null ? n(t.fundingRate) * 100 : null, intervalH: n(t.fundingIntervalHour), oiUsd: n(t.openInterestValue) };
+    if (t) return { venue: "Bybit", mark: n(t.markPrice), funding: n(t.fundingRate) != null ? n(t.fundingRate) * 100 : null, intervalH: n(t.fundingIntervalHour), oiUsd: n(t.openInterestValue) };
   }
   return null;
 }
@@ -61,7 +67,7 @@ async function hyperliquid(sym) {
   if (i < 0 && K_SYMS.has(sym)) i = names.indexOf(`k${sym}`);
   const c = i >= 0 ? all[1][i] : null;
   if (!c) return null;
-  return { venue: "Hyperliquid", funding: n(c.funding) != null ? n(c.funding) * 100 : null, intervalH: 1, oiUsd: n(c.openInterest) != null && n(c.markPx) ? n(c.openInterest) * n(c.markPx) : null, vol24hUsd: n(c.dayNtlVlm) };
+  return { venue: "Hyperliquid", mark: n(c.markPx), funding: n(c.funding) != null ? n(c.funding) * 100 : null, intervalH: 1, oiUsd: n(c.openInterest) != null && n(c.markPx) ? n(c.openInterest) * n(c.markPx) : null, vol24hUsd: n(c.dayNtlVlm) };
 }
 export async function venues(sym) {
   return memo(`venues:${sym}`, 60_000, async () => {
@@ -229,7 +235,7 @@ export async function polymarket(sym, name) {
   });
 }
 
-export async function extraResearch(sym, name) {
+export async function extraResearch(sym, name, price = 0) {
   const [v, o, cb, ch, st, pm] = await Promise.all([
     venues(sym).catch(() => null),
     options(sym).catch(() => null),
@@ -238,5 +244,6 @@ export async function extraResearch(sym, name) {
     stables().catch(() => null),
     polymarket(sym, name).catch(() => null),
   ]);
-  return { venues: v, options: o, coinbase: cb, chain: ch, stables: st, polymarket: pm?.length ? pm : null };
+  const own = (v || []).filter((x) => sameCoin(x.mark, price));
+  return { venues: own.length ? own : null, options: o, coinbase: cb && sameCoin(cb.coinbaseUsd, price) ? cb : null, chain: ch, stables: st, polymarket: pm?.length ? pm : null };
 }

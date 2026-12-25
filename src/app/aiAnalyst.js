@@ -25,6 +25,34 @@ async function klines(sym, interval, limit = 1000, endTime) {
   return toCandles(await binanceJson(q, 9000));
 }
 
+// A coin that isn't on Binance: the same candles, book and trades from the exchange it trades on most
+// (/api/cex-market), all as that exchange gives them
+async function other(id, q) {
+  const r = await fetch(`/api/cex-market?id=${encodeURIComponent(id)}${q}`, { cache: "no-store", signal: AbortSignal.timeout(15000) });
+  return r.ok ? r.json() : null;
+}
+async function otherCandles(id, tf, want) {
+  const first = await other(id, `&tf=${tf}`);
+  let all = first?.candles || [];
+  for (let page = 0; page < 14 && all.length && all.length < want; page++) {
+    const older = ((await other(id, `&tf=${tf}&end=${all[0].time - 1}`).catch(() => null))?.candles || []).filter((c) => c.time < all[0].time);
+    if (!older.length) break;
+    all = [...older, ...all];
+  }
+  return { all, name: first?.name, pair: first?.pair };
+}
+// Monday weeks (UTC), as Binance counts them, from the daily candles
+function toWeeks(daily) {
+  const out = [];
+  for (const c of daily) {
+    const t = Math.floor((c.time - 4 * DAY) / (7 * DAY)) * 7 * DAY + 4 * DAY;
+    const w = out[out.length - 1];
+    if (w?.time === t) Object.assign(w, { high: Math.max(w.high, c.high), low: Math.min(w.low, c.low), close: c.close, volume: w.volume + c.volume });
+    else out.push({ ...c, time: t });
+  }
+  return out;
+}
+
 // Every daily candle Binance has for the pair (up to ~11 years, 4 pages of 1,000)
 async function fullDaily(sym) {
   let all = await klines(sym, "1d");
@@ -38,28 +66,50 @@ async function fullDaily(sym) {
 }
 
 // ---------- data collection ----------
-export async function collect(sym, onStep = () => {}) {
+/** coin: { id, sym, name, pair, binance, price } → everything the report needs. */
+export async function collect(coin, onStep = () => {}) {
   const t0 = performance.now();
+  const sym = coin.pair || `${coin.sym}USDT`;
   // started at once, read after the candles: the site's research route and Bitcoin's daily history (for comparison)
-  const researchP = fetch(`/api/analyst-research?sym=${sym.replace(/USDT$/, "")}`, { cache: "no-store", signal: AbortSignal.timeout(20000) })
+  const researchP = fetch(`/api/analyst-research?sym=${coin.sym}${coin.id ? `&id=${encodeURIComponent(coin.id)}` : ""}${coin.price > 0 ? `&price=${coin.price}` : ""}`, { cache: "no-store", signal: AbortSignal.timeout(20000) })
     .then((r) => (r.ok ? r.json() : null))
     .catch(() => null);
   const btcP = sym === "BTCUSDT" ? Promise.resolve(null) : klines("BTCUSDT", "1d").catch(() => null);
-  onStep("history", "Reading every daily and weekly candle on Binance…");
-  const [daily, weekly] = await Promise.all([fullDaily(sym), klines(sym, "1w")]);
-  if (daily.length < 60) throw new Error(`Binance has no ${sym} history (not listed there).`);
+  let exName = "Binance";
+  let daily, weekly;
+  if (coin.binance) {
+    onStep("history", "Reading every daily and weekly candle on Binance…");
+    [daily, weekly] = await Promise.all([fullDaily(sym), klines(sym, "1w")]);
+    if (daily.length < 60) throw new Error(`Binance has no long ${coin.sym} history yet.`);
+  } else {
+    onStep("history", `Reading ${coin.sym}'s daily candles from the exchange it trades on most…`);
+    const got = await otherCandles(coin.id, "1d", 4000);
+    daily = got.all;
+    exName = got.name || "its main exchange";
+    if (daily.length < 60) throw new Error(`${coin.sym} has under two months of history on ${exName}: too little for a report.`);
+    weekly = toWeeks(daily);
+  }
   onStep("history", `Read ${daily.length.toLocaleString("en-US")} daily + ${weekly.length.toLocaleString("en-US")} weekly candles`, true);
 
   onStep("intraday", "Reading 4-hour and 1-hour candles…");
-  const [h4, h1] = await Promise.all([klines(sym, "4h"), klines(sym, "1h")]);
+  const [h4, h1] = coin.binance ? await Promise.all([klines(sym, "4h"), klines(sym, "1h")]) : (await Promise.all([otherCandles(coin.id, "4h", 800), otherCandles(coin.id, "1h", 800)])).map((x) => x.all);
   onStep("intraday", `Read ${h4.length.toLocaleString("en-US")} 4h + ${h1.length.toLocaleString("en-US")} 1h candles`, true);
 
   onStep("book", "Reading the live order book and latest trades…");
-  const [depth, trades, ticker] = await Promise.all([
-    binanceJson(`/api/v3/depth?symbol=${sym}&limit=1000`, 8000).catch(() => null),
-    binanceJson(`/api/v3/aggTrades?symbol=${sym}&limit=1000`, 8000).catch(() => null),
-    binanceJson(`/api/v3/ticker/24hr?symbol=${sym}`, 8000).catch(() => null),
-  ]);
+  const [depth, trades, ticker] = coin.binance
+    ? await Promise.all([
+        binanceJson(`/api/v3/depth?symbol=${sym}&limit=1000`, 8000).catch(() => null),
+        binanceJson(`/api/v3/aggTrades?symbol=${sym}&limit=1000`, 8000).catch(() => null),
+        binanceJson(`/api/v3/ticker/24hr?symbol=${sym}`, 8000).catch(() => null),
+      ])
+    : await Promise.all([other(coin.id, "").catch(() => null), fetch(`/api/cex-coins?id=${encodeURIComponent(coin.id)}`, { cache: "no-store" }).then((r) => r.json()).catch(() => null)]).then(([m, c]) => {
+        const row = c?.coin;
+        return [
+          m?.book || null,
+          [...(m?.trades || [])].sort((x, y) => x.t - y.t).map((t) => ({ p: t.price, q: t.size, m: t.side === "sell", T: t.t })),
+          row ? { lastPrice: row.priceUsd, priceChangePercent: row.priceChange?.h24, quoteVolume: row.volume?.h24 } : null,
+        ];
+      });
   const bookLevels = (depth?.bids?.length || 0) + (depth?.asks?.length || 0);
   onStep("book", `Read ${bookLevels.toLocaleString("en-US")} order-book levels + ${(trades?.length || 0).toLocaleString("en-US")} latest trades`, true);
 
@@ -80,7 +130,7 @@ export async function collect(sym, onStep = () => {}) {
   ].filter(Boolean);
   onStep("research", got.length ? `Read ${got.join(", ")}` : "Extra research sources unavailable right now", true);
 
-  return { sym, daily, weekly, h4, h1, depth, trades: Array.isArray(trades) ? trades : [], ticker, research: research || null, btcDaily: btcDaily || null, ms: performance.now() - t0 };
+  return { sym, coin, exName, daily, weekly, h4, h1, depth, trades: Array.isArray(trades) ? trades : [], ticker, research: research || null, btcDaily: btcDaily || null, ms: performance.now() - t0 };
 }
 
 // ---------- analysis ----------
@@ -156,6 +206,25 @@ function seasonality(daily) {
 
 // The deepest falls from a previous high in the coin's history (bear-market depth)
 // The deepest falls from a previous high, and how long the price took to get back above that high
+// Every calendar month's real move, year by year (a month the coin wasn't traded from its start is left out)
+function monthGrid(daily) {
+  const m = new Map();
+  for (const c of daily) {
+    const d = new Date(c.time * 1000);
+    const k = d.getUTCFullYear() * 12 + d.getUTCMonth();
+    const x = m.get(k);
+    if (x) x.close = c.close;
+    else m.set(k, { open: c.open, close: c.close, day: d.getUTCDate() });
+  }
+  const years = [...new Set([...m.keys()].map((k) => Math.floor(k / 12)))].sort((a, b) => b - a);
+  const v = years.map((y) => Array.from({ length: 12 }, (_, i) => ((x) => (x && x.day <= 2 ? (x.close / x.open - 1) * 100 : null))(m.get(y * 12 + i))));
+  const mid = Array.from({ length: 12 }, (_, i) => {
+    const xs = v.map((r) => r[i]).filter((x) => x != null);
+    return xs.length ? { n: xs.length, up: (xs.filter((x) => x > 0).length / xs.length) * 100, median: median(xs) } : null;
+  });
+  return years.length > 1 ? { years, v, mid } : null;
+}
+
 function drawdowns(daily) {
   let peak = 0, peakT = 0, worst = [];
   let cur = { dd: 0 };
@@ -383,6 +452,7 @@ function bigTrades(trades, price) {
 }
 
 const takerShare = (list) => {
+  if (!list.length || list.some((c) => c.takerBuy == null)) return null; // only Binance says who was the aggressive side
   const v = list.reduce((s, c) => s + c.volume, 0);
   return v > 0 ? (list.reduce((s, c) => s + c.takerBuy, 0) / v) * 100 : null;
 };
@@ -608,6 +678,9 @@ export function analyse(data) {
     daily.length + weekly.length + h4.length + h1.length + ((depth?.bids?.length || 0) + (depth?.asks?.length || 0)) + trades.length + research.futures + research.fng + research.btc;
   return {
     sym: data.sym,
+    exName: data.exName,
+    hist: daily.map((c) => [c.time, c.high, c.low, c.close]),
+    months: monthGrid(daily),
     price,
     chg24: Number(ticker?.priceChangePercent ?? NaN),
     vol24: Number(ticker?.quoteVolume ?? NaN),
@@ -698,7 +771,7 @@ function xrLines(x, f, fmt) {
   return out.join("\n");
 }
 
-export function brief(a, name, fmt) {
+export function brief(a, name, fmt, outlook = "") {
   const f = (x, d = 1) => (x == null || !Number.isFinite(x) ? "n/a" : x.toFixed(d));
   const z = (list, side) =>
     list
@@ -711,8 +784,9 @@ export function brief(a, name, fmt) {
   const st = (x, k) => (x ? `${k} later: ${x.n} cases with data, higher ${f(x.up, 0)}% of the time, median ${f(x.median)}%` : `${k} later: n/a`);
   const fw = (k, x) => (x ? `${k}: ${x.n} cases, rose ${f(x.up, 0)}% of the time, median ${f(x.median)}%, range p10 ${f(x.p10)}% to p90 ${f(x.p90)}%` : `${k}: n/a`);
   const lines = [
-    `Coin: ${name} (${a.sym} on Binance). Price ${fmt(a.price)}, 24h ${f(a.chg24, 2)}%, 24h volume ${usd(a.vol24)}.`,
+    `Coin: ${name} (${a.sym} on ${a.exName}). Price ${fmt(a.price)}, 24h ${f(a.chg24, 2)}%, 24h volume ${usd(a.vol24)}.`,
     `Data read: ${a.stats.daily} daily candles since ${new Date(a.stats.since * 1000).toISOString().slice(0, 10)}, ${a.stats.weekly} weekly, ${a.stats.h4} 4h, ${a.stats.h1} 1h, ${a.stats.book} order-book levels, ${a.stats.trades} latest trades.`,
+    outlook,
     `Computed bias: ${a.bias} (research score ${f(a.score, 2)} on -1..1, confidence ${a.confidence}%).`,
     `Research scorecard (each pillar -1 bearish … +1 bullish):\n${a.pillars.map((p) => `- ${p.label}: ${p.score >= 0 ? "+" : ""}${f(p.score, 2)} (${p.note})`).join("\n")}`,
     `Timeframes: ${a.tfs.map((t) => `${t.id} ${t.verdict} (RSI ${f(t.rsi)})`).join("; ")}.`,
@@ -720,7 +794,7 @@ export function brief(a, name, fmt) {
       .filter(([, v]) => v)
       .map(([k, v]) => `${k} ${fmt(v)} (price ${Math.abs(((a.price - v) / v) * 100).toFixed(1)}% ${a.price >= v ? "above" : "below"} it)`)
       .join(", ")}.`,
-    `All-time high (Binance) ${fmt(a.ath)} on ${new Date(a.athTime * 1000).toISOString().slice(0, 10)}; price is ${f(a.fromAth)}% from it. 1-year range ${fmt(a.yearLo)}–${fmt(a.yearHi)}.`,
+    `All-time high (${a.exName}) ${fmt(a.ath)} on ${new Date(a.athTime * 1000).toISOString().slice(0, 10)}; price is ${f(a.fromAth)}% from it. 1-year range ${fmt(a.yearLo)}–${fmt(a.yearHi)}.`,
     `Past deepest falls from a high: ${a.drawdowns.map((d) => `${f(d.dd, 0)}% (fell for ${d.fallDays} days to a low in ${new Date(d.lowT * 1000).toISOString().slice(0, 7)}; ${d.recoverDays != null ? `took ${d.recoverDays} days to get back above the old high` : "not back above the old high yet"})`).join(", ") || "n/a"}.`,
     a.volr ? `Volatility now: ${f(a.volr.now, 0)}% a year (30-day), higher than ${f(a.volr.pct, 0)}% of all past 30-day windows (median ${f(a.volr.median, 0)}%).` : "",
     a.range?.d7 ? `Typical moves (middle 80% of the last 2 years): 7 days ${f(a.range.d7.lo)}% to +${f(a.range.d7.hi)}% (${fmt(a.range.d7.priceLo)}–${fmt(a.range.d7.priceHi)} from here); 30 days ${f(a.range.d30?.lo)}% to +${f(a.range.d30?.hi)}% (${fmt(a.range.d30?.priceLo)}–${fmt(a.range.d30?.priceHi)}).` : "",
@@ -732,7 +806,7 @@ export function brief(a, name, fmt) {
       ? `Similar past setups (RSI ${f(a.analogs.now.rsi)}, ${f(a.analogs.now.dist)}% from 200D average, ${f(a.analogs.now.ret30)}% over 30 days)${a.analogs.widened ? " [tolerance widened]" : ""}: ${a.analogs.count} matches. ${fw("Next 7 days", a.analogs.d7)}. ${fw("Next 30 days", a.analogs.d30)}. ${fw("Next 90 days", a.analogs.d90)}.`
       : "Similar past setups: not enough history.",
     a.season ? `${monthName(a.season.month)} in past years: rose in ${f(a.season.up, 0)}% of ${a.season.years} years, median ${f(a.season.median)}%.` : "",
-    `Aggressive buyers' share of volume: last 24h ${f(a.flow.taker24h)}%, 7 days ${f(a.flow.taker7d)}%, 30 days ${f(a.flow.taker30d)}% (50% = balanced).`,
+    a.flow.taker24h != null ? `Aggressive buyers' share of volume: last 24h ${f(a.flow.taker24h)}%, 7 days ${f(a.flow.taker7d)}%, 30 days ${f(a.flow.taker30d)}% (50% = balanced).` : "",
     a.book ? `Order book: bids ${usd(a.book.bid2)} vs asks ${usd(a.book.ask2)} within 2%; bids ${usd(a.book.bid5)} vs asks ${usd(a.book.ask5)} within 5%. Biggest bid walls: ${a.book.bidWalls.map((w) => `${fmt(w.price)} ${usd(w.usd)}`).join(", ")}. Biggest ask walls: ${a.book.askWalls.map((w) => `${fmt(w.price)} ${usd(w.usd)}`).join(", ")}.` : "",
     a.whales ? `Large trades (top 2%, ≥ ${usd(a.whales.cut)}) in the last ${f(a.whales.spanMin, 1)} minutes: ${a.whales.count}, bought ${usd(a.whales.buyUsd)} vs sold ${usd(a.whales.sellUsd)}.` : "",
     sig
@@ -748,7 +822,16 @@ export function brief(a, name, fmt) {
     a.fng?.now ? `Crypto Fear & Greed index: ${a.fng.now.value} (${a.fng.now.label}); a week ago ${a.fng.weekAgo?.value ?? "n/a"}, 30-day average ${f(a.fng.avg30, 0)}.` : "",
     a.mkt ? `Whole crypto market: ${usd(a.mkt.totalMcapUsd)} total, ${f(a.mkt.mcapChange24h, 2)}% in 24h; Bitcoin dominance ${f(a.mkt.btcDominance)}%, Ethereum ${f(a.mkt.ethDominance)}%.` : "",
     a.coin
-      ? `Fundamentals (CoinGecko): market-cap rank #${a.coin.rank ?? "n/a"}, market cap ${usd(a.coin.mcapUsd)}, fully diluted ${usd(a.coin.fdvUsd)}, circulating ${a.coin.circulating != null ? Math.round(a.coin.circulating).toLocaleString("en-US") : "n/a"}${a.coin.max ? ` of max ${Math.round(a.coin.max).toLocaleString("en-US")} (${f((a.coin.circulating / a.coin.max) * 100, 1)}% issued)` : a.coin.total ? ` of total ${Math.round(a.coin.total).toLocaleString("en-US")}` : ""}. All-exchange ATH ${fmt(a.coin.athUsd)}${a.coin.athDate ? ` (${String(a.coin.athDate).slice(0, 10)})` : ""}. 1-year change ${f(a.coin.change1y)}%. CoinGecko community: ${f(a.coin.sentimentUpPct, 0)}% bullish votes. Categories: ${(a.coin.categories || []).join(", ") || "n/a"}.`
+      ? `Fundamentals: ${[
+          a.coin.rank && `market-cap rank #${a.coin.rank}`,
+          a.coin.mcapUsd > 0 && `market cap ${usd(a.coin.mcapUsd)}`,
+          a.coin.fdvUsd > 0 && `fully diluted ${usd(a.coin.fdvUsd)}`,
+          a.coin.circulating > 0 && `circulating ${Math.round(a.coin.circulating).toLocaleString("en-US")}${a.coin.max ? ` of max ${Math.round(a.coin.max).toLocaleString("en-US")} (${f((a.coin.circulating / a.coin.max) * 100, 1)}% issued)` : a.coin.total ? ` of total ${Math.round(a.coin.total).toLocaleString("en-US")}` : ""}`,
+          a.coin.athUsd > 0 && `all-exchange high ${fmt(a.coin.athUsd)}${a.coin.athDate ? ` (${String(a.coin.athDate).slice(0, 10)})` : ""}`,
+          a.coin.change1y != null && `1-year change ${f(a.coin.change1y)}%`,
+          a.coin.sentimentUpPct != null && `CoinGecko community ${f(a.coin.sentimentUpPct, 0)}% bullish votes`,
+          a.coin.categories?.length && `categories: ${a.coin.categories.join(", ")}`,
+        ].filter(Boolean).join("; ")}.`
       : "",
   ];
   return lines.filter(Boolean).join("\n");

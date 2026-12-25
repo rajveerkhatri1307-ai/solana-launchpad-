@@ -621,7 +621,7 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
               <AnalyzerChart title={`$${sym}`} onAlertAt={onAddAlert ? (target) => {
                   if (!(target > 0)) return;
                   if (typeof Notification !== "undefined" && Notification.permission === "default") Notification.requestPermission().catch(() => {});
-                  onAddAlert({ id: `${addr}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, addr, symbol: sym, target, direction: target >= price ? "above" : "below", triggered: false });
+                  onAddAlert({ id: `${addr}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, addr, chain: chain || "", img: coin?.info?.imageUrl || "", symbol: sym, target, direction: target >= price ? "above" : "below", triggered: false });
                 } : undefined} storageKey={`${chain || "solana"}:${addr}`} key={`${addr}:${range}`} candles={allCandles} onNeedOlder={needOlder} visibleBars={range ? CEX_RANGES[range].bars : 0} height={cexId ? (phone ? 340 : 540) : 420} loading={loadingChart} previewLine={previewLine} supplyMultiplier={supplyMultiplier} intervalSec={TF_SECONDS[effectiveTf] || 60} emptyText={isSolana ? "" : otherChain ? (gtNet ? "No real candles for this pool yet. They load on the next refresh (20s)." : "Charts for this chain are not available yet.") : "Waiting for real candles from Binance or CoinGecko. They load on the next refresh (20s)."} />
               )}
             </section>
@@ -707,7 +707,7 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
               <div className="space-y-2 min-w-0 xl:row-span-2">
                 {tradeBoxes()}
                 <FuturesCard futures={market.info?.futures} sym={sym} />
-                <ChartAlertsCard addr={addr} sym={sym} price={price} alerts={alerts} onAddAlert={onAddAlert} onDeleteAlert={onDeleteAlert} />
+                <ChartAlertsCard addr={addr} chain={chain} img={coin?.info?.imageUrl} sym={sym} livePrice={price} alerts={alerts} onAddAlert={onAddAlert} onDeleteAlert={onDeleteAlert} />
               </div>
               <div className="min-w-0 md:col-span-2">
                 <CexInfo coin={coin} id={cexId} market={market} price={price} rate={rate} />
@@ -821,7 +821,7 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
               </Card>
             )}
 
-            <ChartAlertsCard addr={addr} sym={sym} price={price} alerts={alerts} onAddAlert={onAddAlert} onDeleteAlert={onDeleteAlert} />
+            <ChartAlertsCard addr={addr} chain={chain} img={coin?.info?.imageUrl} sym={sym} livePrice={price} alerts={alerts} onAddAlert={onAddAlert} onDeleteAlert={onDeleteAlert} />
 
             {main?.info?.socials?.length || main?.info?.websites?.length ? (
               <Card icon={ExternalLink} title="Links">

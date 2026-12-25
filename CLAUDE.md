@@ -368,16 +368,21 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   `overlayLines` / `overlayMarkers` props (levels, volume zone, risk plan, ±1 ATR, backtest buys/sells, patterns, signals, replay trades; "On chart"
   toggle); a help line explains each tool; a stats strip sits above the chart; "/" focuses the search.
 
-- `HubAnalyst.js` (AI Analyst tab) + `aiAnalyst.js`: for coins traded against USDT on Binance, the browser reads the full daily history
-  (paged), 1,000 weekly/4h/1h candles, the order book (1,000 levels) and 1,000 latest trades, and computes only from them: bias on 4
+- `HubAnalyst.js` (AI Analyst tab; link `?hub=ai&ai=coins|report|vs|port|sip`, kept for the visit in `pr_ai_mode`): search box + five pages from `analyst/`. "All coins" =
+  `Board.js` (every coin of the market brain: tested 8-in-10 range for a week/month/3 months, strength rank, trend; a list on phones) with `Briefing.js` ("Today's market in one minute", AI)
+  and the visitor's alerts and past analyses; "Coin report" = `Report.js` (tabs Summary, Buy & sell plan, Big traders & mood, History); "Compare" = `Versus.js` (2-4 coins, `pr_ai_vs_v1`);
+  "My portfolio" = `Portfolio.js` (typed holdings, this browser only, `pr_ai_port_v1`: the same mix over every past stretch, which coin carries the risk); "SIP tester" = `Sip.js` (a rupee
+  amount every week/month at real closes and that day's official rupee rate, against a fixed deposit). Sums in `analyst/math.js` (server-safe, no React); `Outlook.js` (ranges and fan chart from
+  `/api/market-brain?id=`), `Target.js` ("Can it reach my price?": how often a move that big completed in this coin's own past), `ReportTools.js` (English / Hindi / Hinglish, reading aloud,
+  share picture drawn by `card.js`, alert bells), `common.js` (`useMoney` $ or ₹ `pr_ai_cur_v1`; `about()` writes estimates without false digits; `BigCoinPicker`). The model's figures and tests: Outlook engine above.
+- `aiAnalyst.js` (`collect` → `analyse` → `brief`): any exchange coin. On Binance the browser reads the full daily history (paged), 1,000 weekly/4h/1h candles, the order book (1,000 levels)
+  and 1,000 latest trades; other coins come from their main exchange through `/api/cex-market` (no taker share there). Computed only from them: bias on 4
   timeframes (`technicalRead`), buy/sell zones (swing points that turned price 2+ times, the year's heaviest-traded prices, 50D/200D/50W/200W
   averages, 1-year high/low, ATH; order-book walls add weight but never make a zone alone), invalidation (zone 1 minus one daily ATR),
-  similar past setups (RSI, distance from 200D average, 30-day move) with real 7/30/90-day outcomes and sample sizes, month seasonality,
-  past drawdowns, aggressive-buyer share (kline taker volume), book depth and large trades. `/api/ai-chat` with `analysis` (that brief) and
-  `analysisCoin` adds Google News headlines (`newsHeadlines`, sent as `{t:"n"}`) and `ANALYST_RULES`: the AI may only use the brief's numbers
-  and must present history as past outcomes, never a guaranteed prediction.
-  Deep research: `/api/analyst-research?sym=` (server, cached 2 min) adds Binance USDⓈ-M futures (funding, open interest, top traders' and all accounts'
-  long share, taker ratio; `1000PEPEUSDT`-style symbols), the alternative.me Fear & Greed index and CoinGecko's global market and coin fundamentals;
+  similar past setups (RSI, distance from 200D average, 30-day move) with real 7/30/90-day outcomes and sample sizes, every month of every year (`months`),
+  past drawdowns, aggressive-buyer share (kline taker volume), book depth and large trades.
+  Deep research: `/api/analyst-research?sym=&id=&price=` (server, cached 2 min; the coin is the exact CoinGecko id, and futures under the same ticker at another price are left out) adds Binance USDⓈ-M futures (funding, open interest, top traders' and all accounts'
+  long share, taker ratio; `1000PEPEUSDT`-style symbols), the alternative.me Fear & Greed index and CoinGecko's global market and coin fundamentals (else the exchange robot's row);
   plus `api/researchExtra.js` (all free, optional, cached): the coin's perps on OKX, Bybit (geo-blocked from some regions) and Hyperliquid (`kPEPE`-style;
   funding normalised to 8 h, OI-weighted average), Deribit options for BTC/ETH (put/call OI and volume, OI in $, max pain of the biggest expiry within 45 days,
   skew = 10% OTM put IV − call IV on the expiry nearest 30 days, DVOL with 1-year percentile), the Coinbase premium (Coinbase USD vs Binance USDT × Coinbase
@@ -388,11 +393,16 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   spot flow 10%, futures 20%, Fear & Greed 10%, vs Bitcoin 15%, options & US demand 10%: put/call OI, skew, Coinbase premium; a missing pillar is left out). Zones show how they held in past tests
   (`zoneTests`); signal track records (golden/death crosses, weekly RSI extremes, below the 200-week average), typical 7/30-day ranges,
   volatility percentile and crash recovery times are computed from the real candles. A figure or box that didn't load is not shown.
-  Follow-up questions (`FollowUps` in `HubAnalyst.js`): sent with `analysisFollowUp: true`, the report and last 4 Q&As as history and the report's
+- The analyst's AI (`/api/ai-chat` with `analysis` = the brief, `analysisCoin`, `analysisKind` market / compare / basket, `analysisLang` en / hi / hg): Google News headlines (`newsHeadlines`, sent as `{t:"n"}`),
+  `ANALYST_RULES` (only the brief's numbers; the tested ranges first; past outcomes, never a promise) and its own short system prompt (`ANALYST_SYSTEM`, no tools, web search for follow-ups only): the
+  Copilot's site facts made every report ~14,000 tokens, over Groq's free per-minute limit. Hindi goes to Gemini before Groq.
+  Follow-up questions: sent with `analysisFollowUp: true`, the report and last 4 Q&As as history and the report's
   headlines (`analysisNews`, no new news fetch); `ANALYST_FOLLOWUP_RULES` answers from the same brief. The AI's final `>> q1 | q2` line is
   shown as tappable question chips (`splitFollow`), never as text.
-  `AnalystExtras.js`: Market scan (the 20 `COINS`, Binance 1d + 4h candles: trend score 60/40 from `technicalRead`, RSI, vs 200D, 7/30-day move, from 1-year high; cached 10 min; Deep analysis runs `run`) and Your past analyses
-  (`pr_ai_hist_v1`, 30 kept, one per coin per hour: price, bias, zones, stop at the time, and the real move since from Binance prices).
+  `AnalystExtras.js`: Your past analyses (`pr_ai_hist_v1`, 30 kept, one per coin per hour: price, bias, zones, stop at the time, and the real move since).
+- Price alerts (`PriceAlerts.js`, mounted in `page.js` only when there are any; list `pumproyal_alerts`): set on a coin's page (`ChartAlertsCard.js`), on a chart line or by a bell in the analyst's plan; while the
+  site is open anywhere in the browser, every waiting coin's price is read every 12 s (exchange coins `/api/cex-live`, Solana `/api/verify-prices`, never a price in conflict; other chains their main pool), and a hit
+  shows a card and a browser notification.
 
 ## Trade (top menu, section "trade")
 

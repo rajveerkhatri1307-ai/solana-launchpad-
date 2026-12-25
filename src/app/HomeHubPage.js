@@ -20,11 +20,11 @@ const HubAnalyst = lazyPart(() => import("./HubAnalyst"), Opening);
 const HUB_TABS = [
   { id: "market", label: "Market", icon: BarChart2, note: "Overview, chart wall, scanner, flows" },
   { id: "lab", label: "Chart Lab", icon: FlaskConical, note: "Search any coin, analyse its chart" },
-  { id: "ai", label: "AI Analyst", icon: Brain, note: "Years of data → a buy/sell plan" },
+  { id: "ai", label: "AI Analyst", icon: Brain, note: "Price outlook, buy/sell plan, SIP tester" },
 ];
 const HUB_TAB_KEY = "pr_hub_tab";
 
-export default function HomeHubPage({ allCoins = [], onChart, watchlist }) {
+export default function HomeHubPage({ allCoins = [], onChart, watchlist, alerts, onAddAlert, onDeleteAlert }) {
   const [hubTab, setHubTabState] = useState("market");
   useEffect(() => {
     try {
@@ -143,7 +143,7 @@ export default function HomeHubPage({ allCoins = [], onChart, watchlist }) {
 
       {hubTab === "lab" && <HubChartLab coins={mergedCoins} onChart={onChart} />}
 
-      {hubTab === "ai" && <HubAnalyst />}
+      {hubTab === "ai" && <HubAnalyst onChart={onChart} alerts={alerts} onAddAlert={onAddAlert} onDeleteAlert={onDeleteAlert} />}
 
       {hubTab === "market" && <HubMarket coins={mergedCoins} watchlist={watchlist} onChart={onChart} onAnalyst={() => setHubTab("ai")} />}
     </div>

@@ -19,8 +19,12 @@ export async function GET(req) {
     return c ? NextResponse.json(c, OPT) : NextResponse.json({ error: "No long price history for this coin yet." }, { status: 404, ...OPT });
   }
   const days = Math.min(1500, Math.max(7, Number(p.get("days")) || 90));
+  const packed = (o) => new Response(gzipSync(JSON.stringify(o)), { headers: { "Content-Type": "application/json", "Content-Encoding": "gzip", "Cache-Control": "no-store" } });
   if (p.get("corr")) return NextResponse.json(brainCorrelation(ids(p.get("corr")), days), OPT);
-  if (p.get("closes")) return NextResponse.json({ closes: Object.fromEntries(ids(p.get("closes")).map((id) => [id, brainCloses(id, days)])) }, OPT);
+  if (p.get("closes")) {
+    const n = Math.min(5000, Math.max(7, Number(p.get("days")) || 90));
+    return packed({ closes: Object.fromEntries(ids(p.get("closes")).map((id) => [id, brainCloses(id, n)])) });
+  }
   const b = brainBoard();
   if (!kept || kept.at !== b.at || kept.n !== b.rows.length) kept = { at: b.at, n: b.rows.length, buf: gzipSync(JSON.stringify(b)) };
   return new Response(kept.buf, { headers: { "Content-Type": "application/json", "Content-Encoding": "gzip", "Cache-Control": "no-store" } });
