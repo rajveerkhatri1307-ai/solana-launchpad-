@@ -89,7 +89,7 @@ function put(link, coins, extra) {
   const list = coins.filter(([, info]) => !badWords(`${info?.y || ""} ${info?.n || ""}`));
   if (!p) {
     if (!list.length && !extra?.v) return null;
-    p = { key: link.key, k: link.k, id: link.id, by: link.by || "", reel: link.reel || undefined, at: postTime(link.k, link.id), f: Date.now(), n: 0, c: [], st: 0, ck: 0, ...extra };
+    p = { key: link.key, k: link.k, id: link.id, by: link.by || "", reel: link.reel || undefined, at: postTime(link.k, link.id), f: Date.now(), h: Date.now(), n: 0, c: [], st: 0, ck: 0, ...extra };
     S.posts.set(link.key, p);
     S.stats.heard++;
   }
@@ -524,9 +524,12 @@ function prune(max = MAX) {
   const now = Date.now();
   for (const k of ["x", "i"]) {
     const l = [...S.posts.values()].filter((p) => p.k === k);
-    const drop = l.filter((p) => !p.q && p.n < 3 && !p.v && now - p.f > 14 * DAY);
+    // h = since when it is kept here (f is when its first coin was made, which can be a year ago)
+    const drop = l.filter((p) => !p.q && p.n < 3 && !p.v && now - (p.h || now) > 21 * DAY);
     if (l.length - drop.length > max[k]) {
-      const left = l.filter((p) => !drop.includes(p)).sort((a, b) => (a.q ? 1 : 0) - (b.q ? 1 : 0) || Math.min(a.n, 5) - Math.min(b.n, 5) || a.f - b.f);
+      const out = new Set(drop);
+      const best = (p) => Math.max(0, ...p.c.slice(0, 8).map((k) => S.coins.get(k)?.pk || S.coins.get(k)?.m || 0)) + (BIG_NAMES.has((p.by || "").toLowerCase()) ? 1e6 : 0) + p.n * 5000;
+      const left = l.filter((p) => !out.has(p)).map((p) => [p.q ? 1 : 0, now - (p.h || now) < DAY / 2 ? 1 : 0, best(p), p]).sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]).map((e) => e[3]);
       drop.push(...left.slice(0, left.length - max[k]));
     }
     for (const p of drop) {
