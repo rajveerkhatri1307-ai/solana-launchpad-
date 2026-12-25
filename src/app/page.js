@@ -19,6 +19,7 @@ import MobileBottomNav from "./MobileBottomNav";
 import { startBrowserDiscovery } from "./browserDiscovery";
 import { startChainScout } from "./chainScout";
 import { lazyPart, preloadIdle } from "./lazyPart";
+import { loadBoot } from "./social/store";
 import { SectionLoading, CoinPageLoading, WindowLoading } from "./SectionLoading";
 import { takeEarly, takeHome } from "./earlyLink";
 import { setGlow } from "./AmbientGlow";
@@ -110,7 +111,7 @@ export default function HomePage() {
     }
   }, []);
 
-  useEffect(() => preloadIdle([CoinAnalyzer, LaunchCopilot, HomeHubPage, TradePage, CommunityPage, CreateModal, CreatedCoinsPage, ToolsTab]), []);
+  useEffect(() => preloadIdle([CoinAnalyzer, LaunchCopilot, HomeHubPage, TradePage, CommunityPage, CreateModal, CreatedCoinsPage, ToolsTab, { preload: loadBoot }]), []);
 
   // Speed guard: eases the page on a device that can't keep up (speedWatch.js)
   useEffect(() => startSpeedWatch(), []);

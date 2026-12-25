@@ -5,24 +5,30 @@
 //   figures, and the people whose posts become coins most often.
 //   Instagram: posts and reels behind coins, and accounts of the crypto and meme world (accounts.json, each one opened and
 //   checked on Instagram), shown with their newest posts by Instagram itself.
-// Every post is drawn by X or Instagram in the visitor's browser (embeds.js); nothing here is made up.
+//   Every card is complete the moment the page opens (embeds.js, Poster.js); X's and Instagram's own frames come over it.
+//   Both pages are kept ready behind the Community page (CommunityPage.js), so opening them takes no time.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowUp, Crown, Flame, Instagram, Layers, Newspaper, Plus, Search, Smartphone, Sparkles, Star, TrendingUp, Trophy, X } from "lucide-react";
+import { Bitcoin, Crown, Flame, Instagram, Layers, Newspaper, Plus, Search, Smartphone, Sparkles, Star, TrendingUp, Trophy, X } from "lucide-react";
 import { useWidth } from "../vizKit";
 import { useCoinCheck } from "../priceVerifier";
 import { useLiveQuotesVersion } from "../liveQuotes";
-import { browserEase } from "../speedWatch";
 import { coinRow, usd } from "../WorldFeed";
 import { PostCard, AccountCard } from "./PostCard";
 import SwipeView from "./SwipeView";
+import { Face } from "./Poster";
+import { PaneOn } from "./embeds";
+import { useInstaShut, askInstaAgain } from "./frames";
+import { queryOf, recall, remember, warmLists, loadBoot } from "./store";
 import { XMark } from "./xmark";
 import ACCOUNTS from "./accounts.json";
 
 const PAGE = 24;
+const NONE = [];
 const HIDE_KEY = "pr_social_hide_v1";
 const X_SORTS = [
-  ["hot", "Hot now", Flame, "Posts whose coins trade the most right now, and posts being turned into coins right now"],
-  ["new", "Newest", Sparkles, "Posts that became a coin most recently"],
+  ["hot", "For you", Flame, "Posts whose coins trade the most right now, mixed with what the crypto world talks about"],
+  ["crypto", "Crypto", Bitcoin, "What the crypto world talks about: posts quoted by crypto news sites and written by its big names, newest first"],
+  ["new", "New coins", Sparkles, "Posts that became a coin most recently"],
   ["copied", "Most copied", Layers, "Posts that were turned into the most coins"],
   ["big", "Biggest coins", TrendingUp, "Posts behind the coins with the highest market cap"],
   ["legends", "Legends", Trophy, "Posts whose coin was once worth a fortune, by its best market cap ever"],
@@ -35,17 +41,30 @@ const X_CATS = [
   ["media", "Pictures & video"],
   ["coins", "With a coin that passes"],
 ];
+// the topics of the Crypto tab (read from each post's text, api/socialWords.js)
+const X_TOPICS = [
+  ["", "All crypto"],
+  ["t:b", "Bitcoin"],
+  ["t:e", "Ethereum"],
+  ["t:s", "Solana"],
+  ["t:x", "XRP"],
+  ["t:m", "Meme coins"],
+  ["t:d", "DeFi & stablecoins"],
+  ["t:r", "Law & ETFs"],
+  ["t:h", "Hacks & scams"],
+  ["t:i", "India"],
+];
 const I_TABS = [
-  ["mix", "For you", Flame, "Reels behind coins, mixed with the newest posts of crypto and meme accounts"],
+  ["mix", "For you", Flame, "Reels that became coins, mixed with the newest posts of crypto accounts"],
   ["posts", "Became coins", Sparkles, "Reels and posts that coins were made from"],
-  ["viral", "Viral memes", Star],
   ["memes", "Crypto memes", Star],
   ["memecoins", "Meme coins", Star],
-  ["news", "News", Newspaper],
-  ["india", "India", Star],
+  ["news", "Crypto news", Newspaper],
   ["learn", "People & learning", Star],
+  ["india", "India", Star],
   ["exchanges", "Exchanges & wallets", Star],
   ["chains", "Projects", Star],
+  ["viral", "Viral memes", Star],
 ];
 const count = (n) => Number(n || 0).toLocaleString("en-US");
 
@@ -71,13 +90,19 @@ function readHidden() {
 }
 
 /* ---------- one kind's posts, page by page ---------- */
-function usePosts(k, sort, cat, q) {
-  const query = useMemo(() => new URLSearchParams({ k, sort, ...(cat ? { cat } : {}), ...(q ? { q } : {}) }).toString(), [k, sort, cat, q]);
-  const [st, setSt] = useState({ rows: [], more: false, ready: false, all: 0, news: 0 });
+const BLANK = { rows: [], more: false, ready: false, all: 0 };
+function usePosts(on, k, sort, cat, q) {
+  const query = useMemo(() => queryOf(k, sort, cat, q), [k, sort, cat, q]);
+  const [held, setHeld] = useState(() => ({ of: query, ...(recall(query) || BLANK) }));
+  // another tab: what the site already knows of it shows in the same moment
+  const st = held.of === query ? held : { of: query, ...(recall(query) || BLANK) };
   const now = useRef(st);
   now.current = st;
-  const asking = useRef(query);
   const busy = useRef(false);
+  const put = useCallback((v) => {
+    if (v.ready && !v.failed) remember(v.of, { rows: v.rows, more: v.more, all: v.all, ready: true });
+    if (now.current.of === v.of) setHeld(v);
+  }, []);
   const read = useCallback(async (from, n) => {
     const r = await fetch(`/api/social?${query}&from=${from}&n=${n}`, { cache: "no-store" });
     const j = r.ok ? await r.json() : null;
@@ -85,48 +110,64 @@ function usePosts(k, sort, cat, q) {
   }, [query]);
   const first = useCallback(async () => {
     const j = await read(0, PAGE).catch(() => null);
-    if (asking.current === query) setSt({ rows: j?.posts || [], more: Boolean(j?.more), ready: true, failed: !j, all: j?.all || 0, news: 0 });
+    if (j || !now.current.rows.length) put({ of: query, rows: j?.posts || [], more: Boolean(j?.more), ready: true, failed: !j, all: j?.all || 0 });
     return Boolean(j);
-  }, [read, query]);
+  }, [read, query, put]);
+  // the figures of the posts already here; new ones never push anything around, they are there at the next opening
+  const again = useCallback(async () => {
+    const have = now.current;
+    if (busy.current) return undefined;
+    if (!have.rows.length) return first();
+    const j = await read(0, Math.min(60, Math.max(PAGE, have.rows.length))).catch(() => null);
+    if (!j) return undefined;
+    const got = new Map(j.posts.map((p) => [p.key, p]));
+    const s = now.current.of === query ? now.current : have;
+    return put({ ...s, of: query, rows: s.rows.map((p) => got.get(p.key) || p), all: j.all });
+  }, [first, read, query, put]);
   useEffect(() => {
-    asking.current = query;
-    setSt({ rows: [], more: false, ready: false, all: 0, news: 0 });
-    first();
-    // the figures of the posts already here, and how many new ones wait at the top (they never jump in while reading)
-    const id = setInterval(async () => {
-      if (document.visibilityState !== "visible" || busy.current) return;
-      const have = now.current.rows;
-      if (!have.length) return first();
-      const j = await read(0, Math.min(60, Math.max(PAGE, have.length))).catch(() => null);
-      if (!j || asking.current !== query) return undefined;
-      const got = new Map(j.posts.map((p) => [p.key, p]));
-      const known = new Set(have.map((p) => p.key));
-      const news = sort === "new" ? j.posts.filter((p) => !known.has(p.key) && p.l > have[0].l).length : 0;
-      return setSt((s) => ({ ...s, rows: s.rows.map((p) => got.get(p.key) || p), all: j.all, news }));
-    }, 25000);
+    const kept = recall(query);
+    let on2 = true;
+    if (!kept?.rows.length) {
+      // the first pages of both kinds may be on their way already
+      loadBoot().then(() => {
+        if (!on2) return;
+        const v = recall(query);
+        if (v?.rows.length) put({ of: query, ...v });
+        else first();
+      });
+    } else if (on && Date.now() - kept.at > 20000) again();
+    return () => {
+      on2 = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query]);
+  useEffect(() => {
+    if (!on) return undefined;
+    const kept = recall(query);
+    if (kept?.rows.length && Date.now() - kept.at > 60000) again();
+    const id = setInterval(() => document.visibilityState === "visible" && again(), 25000);
     return () => clearInterval(id);
-  }, [query, first, read, sort]);
+  }, [on, query, again]);
   const more = useCallback(async () => {
     const s = now.current;
     if (busy.current || !s.more || !s.ready) return;
     busy.current = true;
     const j = await read(s.rows.length, PAGE).catch(() => null);
     busy.current = false;
-    if (!j || asking.current !== query) return;
-    setSt((v) => {
-      const have = new Set(v.rows.map((p) => p.key));
-      return { ...v, rows: [...v.rows, ...j.posts.filter((p) => !have.has(p.key))], more: j.more && j.posts.length > 0, all: j.all };
-    });
-  }, [read, query]);
+    if (!j || now.current.of !== query) return;
+    const v = now.current;
+    const have = new Set(v.rows.map((p) => p.key));
+    put({ ...v, of: query, rows: [...v.rows, ...j.posts.filter((p) => !have.has(p.key))], more: j.more && j.posts.length > 0, all: j.all });
+  }, [read, query, put]);
   return { ...st, loadMore: more, reload: first };
 }
 
 // Cards go into the shortest column, in order: adding more never moves the ones already there
 const tall = (it) => {
-  if (it.acc) return 440;
+  if (it.acc) return 400;
   const p = it.post;
   const coin = p.cs?.length ? 110 : 0;
-  return p.k === "i" ? 800 + coin : 190 + coin + Math.min(14, Math.ceil((p.tx || "").length / 42)) * 21 + (p.med ? 300 : 0);
+  return p.k === "i" ? 490 + coin : 190 + coin + Math.min(14, Math.ceil((p.tx || "").length / 42)) * 21 + (p.med ? 300 : 0);
 };
 function columns(items, n) {
   const cols = Array.from({ length: n }, () => []);
@@ -155,7 +196,7 @@ function AddPost({ kind, onDone, onClose }) {
       if (j.ok) {
         setUrl("");
         setCoin("");
-        setSay("Added. It is at the top of Newest now.");
+        setSay("Added. It is on the page now.");
         onDone?.();
       } else setSay(j.error || "It didn't work. Try again in a minute.");
     } catch {
@@ -216,7 +257,24 @@ function Makers({ makers, onPick, row }) {
   );
 }
 
-export default function SocialPage({ kind, sums, onOpen }) {
+/** The accounts as a row of faces: a tap opens the newest posts and reels of one */
+function Faces({ list, onPick }) {
+  if (list.length < 3) return null;
+  return (
+    <div className="flex gap-1 overflow-x-auto no-scrollbar -mx-1 px-1 py-0.5" aria-label="Accounts">
+      {list.slice(0, 60).map((a) => (
+        <button key={a.acc.u} type="button" onClick={() => onPick(a.key)} title={`@${a.acc.u}`} className="shrink-0 w-[74px] text-center group">
+          <span className="grid place-items-center group-hover:scale-105 transition-transform">
+            <Face acc={a.acc} size={56} />
+          </span>
+          <span className="block mt-1 text-[11px] font-bold text-purple-100/75 truncate">{a.acc.n}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export default function SocialPage({ kind, sums, onOpen, on = true }) {
   const x = kind === "x";
   const [sort, setSort] = useState("hot");
   const [cat, setCat] = useState("");
@@ -225,9 +283,9 @@ export default function SocialPage({ kind, sums, onOpen }) {
   const [q, setQ] = useState("");
   const [adding, setAdding] = useState(false);
   const [hidden, setHidden] = useState(() => new Set());
-  const [swipe, setSwipe] = useState(-1);
+  const [swipe, setSwipe] = useState(null); // { items, at }: one post at a time over the whole screen
+  const shut = useInstaShut();
   const [shown, setShown] = useState(12); // Instagram: how many cards of the mix or of an account list
-  const top = useRef(null);
   const end = useRef(null);
   const [box, width] = useWidth(280);
   useLiveQuotesVersion();
@@ -236,7 +294,8 @@ export default function SocialPage({ kind, sums, onOpen }) {
     const t = setTimeout(() => setQ(text.trim().slice(0, 50)), 350);
     return () => clearTimeout(t);
   }, [text]);
-  const posts = usePosts(kind, x ? sort : tab === "posts" ? "new" : "hot", x ? cat : "", q);
+  const posts = usePosts(on, kind, x ? sort : tab === "posts" ? "new" : "hot", x ? cat : "", q);
+  useEffect(() => (on ? warmLists(x ? X_SORTS.map(([id]) => queryOf("x", id)) : [queryOf("i", "new")]) : undefined), [on, x]);
   const hide = useCallback((key) => {
     setHidden((h) => {
       const n = new Set(h).add(key);
@@ -254,21 +313,21 @@ export default function SocialPage({ kind, sums, onOpen }) {
 
   const accounts = useMemo(() => {
     const s = q.toLowerCase().replace(/^@/, "");
-    const l = s ? ACCOUNTS.filter((a) => a.u.includes(s) || a.n.toLowerCase().includes(s)) : tab === "mix" ? ACCOUNTS : ACCOUNTS.filter((a) => a.k === tab);
-    return shuffled(l).map((acc) => ({ key: `a:${acc.u}`, acc }));
+    const l = s ? ACCOUNTS.filter((a) => a.u.includes(s) || a.n.toLowerCase().includes(s)) : tab === "mix" ? ACCOUNTS.filter((a) => a.k !== "viral" && a.t !== 3) : ACCOUNTS.filter((a) => a.k === tab);
+    // t: 1 = nothing but crypto (first), 3 = money in general (only in its own tab)
+    return shuffled(l).sort((a, b) => (a.t || 2) - (b.t || 2)).map((acc) => ({ key: `a:${acc.u}`, acc }));
   }, [tab, q]);
   const items = useMemo(() => {
     const rows = posts.rows.filter((p) => !hidden.has(p.key) && !dead.has(p.key)).map((post) => ({ key: post.key, post }));
     if (x || tab === "posts") return rows;
     if (tab !== "mix" && !q) return accounts;
-    // a reel behind a coin after every two accounts
+    // reels and accounts in turn
     const out = [];
-    let r = 0;
-    accounts.forEach((a, i) => {
-      if (i % 2 === 0 && r < rows.length) out.push(rows[r++]);
-      out.push(a);
-    });
-    return out.concat(rows.slice(r));
+    for (let i = 0; i < Math.max(rows.length, accounts.length); i++) {
+      if (rows[i]) out.push(rows[i]);
+      if (accounts[i]) out.push(accounts[i]);
+    }
+    return out;
   }, [posts.rows, hidden, dead, x, tab, accounts, q]);
   const cut = x || tab === "posts" ? items : items.slice(0, shown);
   const canMore = x || tab === "posts" ? posts.more : shown < items.length || posts.more;
@@ -280,58 +339,70 @@ export default function SocialPage({ kind, sums, onOpen }) {
   useEffect(() => setShown(12), [tab, q, kind]);
   useEffect(() => {
     const el = end.current;
-    if (!el || typeof IntersectionObserver === "undefined") return undefined;
+    if (!on || !el || typeof IntersectionObserver === "undefined") return undefined;
     const io = new IntersectionObserver((e) => e.some((v) => v.isIntersecting) && loadMore(), { rootMargin: "1400px 0px" });
     io.observe(el);
     return () => io.disconnect();
-  }, [loadMore, cut.length, canMore]);
+  }, [on, loadMore, cut.length, canMore]);
+  const at = useRef(items);
+  at.current = items;
+  const view = useCallback((key) => setSwipe({ items: at.current, at: Math.max(0, at.current.findIndex((i) => i.key === key)) }), []);
+  // more posts arrived while one is open over the whole screen: they go behind the ones already there
+  useEffect(() => {
+    setSwipe((s) => {
+      if (!s || s.accounts) return s;
+      const have = new Set(s.items.map((i) => i.key));
+      const add = items.filter((i) => !have.has(i.key));
+      return add.length ? { ...s, items: [...s.items, ...add] } : s;
+    });
+  }, [items]);
+  const seeAccount = useCallback((key) => setSwipe({ accounts: true, items: accounts, at: Math.max(0, accounts.findIndex((i) => i.key === key)) }), [accounts]);
 
   const wide = width >= 1180 && x;
   const room = wide ? width - 312 : width;
-  const n = Math.max(1, Math.min(x ? 3 : 4, Math.floor((room + 12) / (x ? 330 : 318))));
+  const n = Math.max(1, Math.min(x ? 3 : 5, Math.floor((room + 12) / (x ? 330 : 318))));
   const cols = useMemo(() => columns(cut, n), [cut, n]);
   // the coins on the first cards get the site's live price check
   const mints = useMemo(() => cut.flatMap((i) => (i.post?.cs?.[0]?.c === "solana" ? [i.post.cs[0].a] : [])).slice(0, 30), [cut]);
-  useCoinCheck(mints, 20000);
+  useCoinCheck(on ? mints : NONE, 20000);
   const open = useCallback((c, side) => onOpen(coinRow(c, side)), [onOpen]);
 
   const s = sums?.[kind];
   const pill = (on) => `shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-black whitespace-nowrap border ${on ? "bg-fuchsia-500 border-fuchsia-400 text-black" : "bg-[#120a20]/70 border-purple-900/60 text-purple-100/75 hover:text-white"}`;
-  const facts = x
-    ? [
-        ["Posts here", count(s?.posts), s?.day ? `${count(s.day)} in the last 24 hours` : ""],
-        ["Most copied post", s?.copied ? `${s.copied.n} coins` : "—", s?.copied ? `made from one post by @${s.copied.by}` : ""],
-        ["Biggest coin from a post", s?.big ? `$${s.big.y}` : "—", s?.big ? `${usd(s.big.m)} market cap` : ""],
-      ]
-    : [
-        ["Accounts", count(ACCOUNTS.length), "each with its newest posts and reels"],
-        ["Posts that became coins", count(s?.posts), s?.day ? `${count(s.day)} in the last 24 hours` : ""],
-        ["Biggest coin from a reel or post", s?.big ? `$${s.big.y}` : "—", s?.big ? `${usd(s.big.m)} market cap` : ""],
-      ];
+  const facts = (
+    x
+      ? [["posts", count(s?.posts)], s?.press ? ["from the crypto press", count(s.press)] : null, s?.copied ? [`coins made from one post by @${s.copied.by}`, s.copied.n] : null, s?.big ? [`biggest coin from a post, ${usd(s.big.m)}`, `$${s.big.y}`] : null]
+      : [["accounts", count(ACCOUNTS.length)], ["posts and reels that became coins", count(s?.posts)], s?.big ? [`biggest coin from a reel, ${usd(s.big.m)}`, `$${s.big.y}`] : null]
+  ).filter(Boolean);
 
   return (
+    <PaneOn.Provider value={on}>
     <div className="space-y-3" ref={box}>
       <section className="comm-aura rounded-2xl">
-        <div className="comm-inner relative overflow-hidden rounded-[14px] p-3.5 sm:p-5">
+        <div className="comm-inner relative overflow-hidden rounded-[14px] px-3.5 py-3 sm:px-5">
           <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
             <span className="comm-orb comm-orb-a" />
             <span className="comm-orb comm-orb-b" />
             <span className="comm-sweep" />
           </div>
-          <div className="relative flex flex-wrap items-start gap-3">
+          <div className="relative flex flex-wrap items-center gap-x-4 gap-y-2.5">
             <div className="min-w-0 flex-1 basis-[280px]">
-              <h1 className="flex items-center gap-2.5 font-black text-xl sm:text-2xl text-white">
-                {x ? <XMark className="w-6 h-6 shrink-0" /> : <Instagram className="w-7 h-7 text-pink-300 shrink-0" />}
-                <span className="comm-title">{x ? "The posts behind the coins" : "Reels and memes of the crypto world"}</span>
+              <h1 className="flex items-center gap-2 font-black text-lg sm:text-xl text-white">
+                {x ? <XMark className="w-5 h-5 shrink-0" /> : <Instagram className="w-6 h-6 text-pink-300 shrink-0" />}
+                <span className="comm-title">{x ? "Crypto on X" : "Crypto on Instagram"}</span>
               </h1>
-              <p className="text-[12.5px] text-purple-100/65 mt-1 max-w-2xl">
-                {x
-                  ? "Real posts from X that coins were made from, newest every minute. A coin is named only when it passed our scam check, with its live market cap."
-                  : "Real reels and posts from Instagram: the ones coins were made from, and the newest of the accounts worth following."}
-              </p>
+              {s && (
+                <p className="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-[12px] text-purple-100/60">
+                  {facts.map(([label, value], i) => (
+                    <span key={label} className={i > 1 ? "hidden sm:inline" : ""}>
+                      <b className="text-white">{value}</b> {label}
+                    </span>
+                  ))}
+                </p>
+              )}
             </div>
             <div className="flex gap-2 max-sm:w-full">
-              <button type="button" onClick={() => setSwipe(0)} disabled={!cut.length} className="max-sm:flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg text-[12.5px] font-black bg-fuchsia-500 text-black disabled:opacity-50">
+              <button type="button" onClick={() => setSwipe({ items: cut, at: 0 })} disabled={!cut.length} className="max-sm:flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg text-[12.5px] font-black bg-fuchsia-500 text-black disabled:opacity-50">
                 <Smartphone className="w-4 h-4" /> Swipe mode
               </button>
               <button type="button" onClick={() => setAdding((v) => !v)} aria-expanded={adding} className="max-sm:flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg text-[12.5px] font-black bg-[#120a20]/80 border border-fuchsia-500/30 text-fuchsia-100/90 hover:text-white">
@@ -339,24 +410,15 @@ export default function SocialPage({ kind, sums, onOpen }) {
               </button>
             </div>
           </div>
-          <div className="relative mt-3 grid grid-cols-1 sm:grid-cols-3 gap-2">
-            {facts.map(([label, value, sub]) => (
-              <div key={label} className="flex sm:block items-baseline gap-2 bg-[#120a20]/60 border border-fuchsia-500/20 rounded-xl px-3 py-2 min-w-0">
-                <p className="text-[11px] font-bold text-purple-200/60 truncate max-sm:flex-1">{label}</p>
-                <p className="font-black text-base leading-tight text-white truncate">{value}</p>
-                <p className="hidden sm:block text-[11px] text-purple-100/45 truncate">{sub}</p>
-              </div>
-            ))}
-          </div>
         </div>
       </section>
 
       {adding && <AddPost kind={kind} onClose={() => setAdding(false)} onDone={() => (x ? (setSort("new"), setCat("")) : setTab("posts"), posts.reload())} />}
 
-      <div ref={top} className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <div className="flex gap-1.5 overflow-x-auto no-scrollbar min-w-0 max-w-full" role="tablist" aria-label={x ? "Which posts" : "What to show"}>
           {(x ? X_SORTS : I_TABS).map(([id, label, Icon, about]) => (
-            <button key={id} type="button" role="tab" aria-selected={(x ? sort : tab) === id} title={about} onClick={() => (x ? setSort(id) : setTab(id))} className={pill((x ? sort : tab) === id)}>
+            <button key={id} type="button" role="tab" aria-selected={(x ? sort : tab) === id} title={about} onClick={() => ((x ? sort : tab) === id ? posts.reload() : x ? (setSort(id), setCat("")) : setTab(id))} className={pill((x ? sort : tab) === id)}>
               <Icon className="w-3.5 h-3.5" /> {label}
             </button>
           ))}
@@ -373,7 +435,7 @@ export default function SocialPage({ kind, sums, onOpen }) {
       </div>
       {x && (
         <div className="flex gap-1 overflow-x-auto no-scrollbar" role="group" aria-label="What kind">
-          {X_CATS.map(([id, label]) => (
+          {(sort === "crypto" ? X_TOPICS : X_CATS).map(([id, label]) => (
             <button key={id} type="button" aria-pressed={cat === id} onClick={() => setCat(id)} className={`shrink-0 px-2.5 py-1 rounded-md text-[12px] font-black ${cat === id ? "bg-white text-black" : "text-purple-100/65 hover:text-white"}`}>
               {label}
             </button>
@@ -381,40 +443,35 @@ export default function SocialPage({ kind, sums, onOpen }) {
           {posts.ready && posts.all > 0 && <span className="ml-auto shrink-0 self-center pl-3 text-[11.5px] text-purple-100/45">{count(posts.all)} posts</span>}
         </div>
       )}
-      {x && !wide && !q && <Makers makers={sums?.makers} row onPick={(by) => setText(`@${by}`)} />}
+      {x && !wide && n > 1 && !q && <Makers makers={sums?.makers} row onPick={(by) => setText(`@${by}`)} />}
 
-      {posts.news > 0 && x && (
-        <div className="sticky top-20 z-20 flex justify-center pointer-events-none">
-          <button
-            type="button"
-            onClick={() => {
-              posts.reload();
-              top.current?.scrollIntoView({ behavior: browserEase() ? "auto" : "smooth", block: "start" });
-            }}
-            className="pointer-events-auto inline-flex items-center gap-2 px-4 py-2 rounded-full bg-fuchsia-500 text-black text-sm font-black shadow-xl"
-          >
-            <ArrowUp className="w-4 h-4" /> {posts.news} new post{posts.news > 1 ? "s" : ""}
+      {!x && !q && tab !== "posts" && <Faces list={accounts} onPick={seeAccount} />}
+      {!x && shut && (
+        <p className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-purple-500/25 bg-[#0c0716] px-3 py-2 text-[12px] text-purple-100/70">
+          Instagram isn&apos;t answering this browser, so the cards show our own pictures. A content blocker or a private relay usually causes this.
+          <button type="button" onClick={askInstaAgain} className="font-black text-fuchsia-300 hover:text-white">
+            Try again
           </button>
-        </div>
+        </p>
       )}
 
       <div className="flex gap-3 items-start">
         <div className="min-w-0 flex-1">
           {!cut.length && (
             <div className="rounded-2xl border border-purple-500/25 bg-[#07040d] text-center text-[13px] text-purple-100/55 py-16 px-5">
-              {!posts.ready && !(tab !== "mix" && !x) ? "Loading posts…" : posts.failed ? "The posts didn't answer. Trying again in a few seconds." : q ? `Nothing found for "${q}".` : "The robot is reading its first posts. They appear here within a minute."}
+              {!posts.ready && !(tab !== "mix" && !x) ? "One moment…" : posts.failed ? "The posts didn't answer. Trying again in a few seconds." : q ? `Nothing found for "${q}".` : "The robot is reading its first posts. They appear here within a minute."}
             </div>
           )}
           <div className="grid gap-3 items-start" style={{ gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))` }}>
             {cols.map((list, i) => (
               <div key={i} className="space-y-3 min-w-0">
-                {list.map((it) => (it.acc ? <AccountCard key={it.key} acc={it.acc} /> : <PostCard key={it.key} post={it.post} onOpen={open} onHide={hide} onGone={gone} />))}
+                {list.map((it, k) => (it.acc ? <AccountCard key={it.key} acc={it.acc} warm={k === 0} onView={view} /> : <PostCard key={it.key} post={it.post} onOpen={open} onHide={hide} onGone={gone} warm={k === 0} onView={view} />))}
               </div>
             ))}
           </div>
           {canMore && cut.length > 0 && (
             <div ref={end} className="py-6 text-center text-[12px] text-purple-100/45">
-              Loading more…
+              …
             </div>
           )}
         </div>
@@ -426,11 +483,12 @@ export default function SocialPage({ kind, sums, onOpen }) {
       </div>
 
       <p className="text-[11.5px] text-purple-100/45 leading-snug">
-        {x ? "Posts belong to their writers and are shown by X. " : "Posts belong to the accounts that made them and are shown by Instagram. "}
+        {x ? "Posts belong to their writers. " : "Posts belong to the accounts that made them. "}
         CreateCrypto doesn&apos;t write, pick or pay for them. A post behind a coin is not advice to buy it: most meme coins lose nearly everything. CreateCrypto is not connected with {x ? "X" : "Instagram"}.
       </p>
 
-      {swipe >= 0 && <SwipeView items={cut} start={swipe} title={x ? "The posts behind the coins" : "Reels and memes"} onClose={() => setSwipe(-1)} onMore={loadMore} onOpen={open} onHide={hide} />}
+      {swipe && <SwipeView items={swipe.items} start={swipe.at} title={x ? "Crypto on X" : "Crypto on Instagram"} onClose={() => setSwipe(null)} onMore={swipe.accounts ? undefined : loadMore} onOpen={open} onHide={hide} />}
     </div>
+    </PaneOn.Provider>
   );
 }

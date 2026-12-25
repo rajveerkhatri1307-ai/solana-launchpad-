@@ -12,6 +12,7 @@ import { ageText } from "../worldSources";
 import { chainName } from "../chains";
 import { postLink } from "../socialLinks";
 import { XPost, InstaEmbed } from "./embeds";
+import { KIND_NAME } from "./Poster";
 
 /** The coin with the site's live price, market cap and 24h change */
 export function liveCoin(c) {
@@ -65,7 +66,7 @@ const Tool = ({ on, onClick, label, children }) => (
   </button>
 );
 
-export const PostCard = memo(function PostCard({ post, onOpen, onHide, onGone, active, plain }) {
+export const PostCard = memo(function PostCard({ post, onOpen, onHide, onGone, active, plain, warm, onView }) {
   const [all, setAll] = useState(false);
   const [copied, setCopied] = useState(false);
   const [flag, setFlag] = useState(0);
@@ -98,7 +99,7 @@ export const PostCard = memo(function PostCard({ post, onOpen, onHide, onGone, a
           )}
         </div>
       )}
-      {post.k === "x" ? <XPost post={post} active={active} onGone={onGone} /> : <InstaEmbed link={link} active={active} onGone={() => onGone?.(post, false)} />}
+      {post.k === "x" ? <XPost post={post} active={active} onGone={onGone} warm={warm} /> : <InstaEmbed post={post} active={active} warm={warm} onOpen={onView ? () => onView(post.key) : undefined} />}
       <div className="flex items-center gap-1 px-3 py-1.5 border-t border-purple-500/15 text-[11.5px] text-purple-100/55">
         <Sparkles className="w-3.5 h-3.5 text-fuchsia-300 shrink-0" />
         <span className="min-w-0 truncate" title={post.n > 0 ? (cs.length ? "Every coin that links to this post. Only the ones that pass our checks are named." : "None of them passes our checks right now, so they aren't named.") : ""}>
@@ -106,10 +107,14 @@ export const PostCard = memo(function PostCard({ post, onOpen, onHide, onGone, a
             <>
               Behind <b className="text-white/85">{post.n} coin{post.n > 1 ? "s" : ""}</b>
             </>
+          ) : post.w ? (
+            <>
+              Quoted by <b className="text-white/85">{post.w}</b>
+            </>
           ) : (
             "Added by a visitor"
           )}
-          <span className="text-purple-100/35">{post.n > 1 ? ` · the last one ${ago(post.l)} ago` : ` · ${ago(post.f)} ago`}</span>
+          <span className="text-purple-100/35">{post.n > 1 ? ` · the last one ${ago(post.l)} ago` : ` · ${ago(post.w && post.at ? post.at : post.f)} ago`}</span>
         </span>
         <span className="ml-auto flex items-center">
           <Tool onClick={copy} on={copied} label="Copy the post's link">
@@ -126,10 +131,16 @@ export const PostCard = memo(function PostCard({ post, onOpen, onHide, onGone, a
 });
 
 /** An Instagram account with its newest posts and reels, as Instagram itself shows it */
-export const AccountCard = memo(function AccountCard({ acc, active, plain }) {
+export const AccountCard = memo(function AccountCard({ acc, active, plain, warm, onView }) {
   return (
     <article className={`soc-card relative min-w-0 rounded-2xl overflow-hidden border border-pink-500/25 bg-[#0b0614] ${plain ? "" : "soc-in"}`}>
-      <InstaEmbed link={`https://www.instagram.com/${acc.u}/`} account active={active} />
+      <InstaEmbed acc={acc} active={active} warm={warm} onOpen={onView ? () => onView(`a:${acc.u}`) : undefined} />
+      <p className="flex items-center gap-1.5 px-3 py-1.5 border-t border-purple-500/15 text-[11.5px] text-purple-100/55">
+        <Sparkles className="w-3.5 h-3.5 text-fuchsia-300 shrink-0" />
+        <span className="truncate">
+          <b className="text-white/85">{acc.n}</b> · {KIND_NAME[acc.k]}
+        </span>
+      </p>
     </article>
   );
 });

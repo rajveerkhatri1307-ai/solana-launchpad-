@@ -399,8 +399,20 @@ html.light .soc-cat-on { background: linear-gradient(120deg, rgba(217, 70, 239, 
 .soc-in { animation: ambIn 0.35s ease-out both; }
 .soc-embed iframe { max-width: 100% !important; }
 .soc-embed .twitter-tweet { margin: 0 auto !important; }
-.soc-insta { background: #fff; }
-.soc-insta > div:not(:first-child) { background: #0b0614; }
-html.light .soc-insta > div:not(:first-child) { background: #faf5ff; }
-.soc-insta iframe { min-width: 0 !important; width: 100% !important; margin: 0 !important; box-shadow: none !important; border: 0 !important; border-radius: 0 !important; }
-@media (prefers-reduced-motion: reduce) { .soc-in { animation: none; } }
+.soc-tag { color: #7dd3fc; }
+html.light .soc-tag { color: #0369a1; }
+/* a card of Instagram: as tall as its picture will be, so nothing moves when the frame arrives */
+.ig-box { container-type: inline-size; }
+.ig-post { height: calc(54px + 125cqw); }
+.ig-acc { height: calc(150px + 66.7cqw); }
+.ig-corner { background: linear-gradient(90deg, rgba(255, 255, 255, 0), #fff 17%); }
+.soc-face { background: #12081f; }
+html.light .soc-face { background: #fff; }
+.soc-shine { position: absolute; inset: 0; background: linear-gradient(100deg, transparent 35%, rgba(255, 255, 255, 0.09) 50%, transparent 65%); transform: translateX(-100%); animation: socShine 1.5s ease-in-out infinite; }
+html.light .soc-shine { background: linear-gradient(100deg, transparent 35%, rgba(255, 255, 255, 0.5) 50%, transparent 65%); }
+@keyframes socShine { to { transform: translateX(100%); } }
+html[data-ease] .soc-shine { animation: none; }
+/* the X or Instagram page kept ready behind the one being read */
+.soc-behind { position: absolute; left: 0; right: 0; top: 0; height: 0; overflow: hidden; visibility: hidden; pointer-events: none; }
+.soc-first { min-height: 70vh; }
+@media (prefers-reduced-motion: reduce) { .soc-in, .soc-shine { animation: none; } }

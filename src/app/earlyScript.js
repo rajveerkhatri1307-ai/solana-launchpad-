@@ -8,6 +8,9 @@ var sec=c?"coin":(q.get("trade")||q.get("hub")==="futures")?"trade":(q.get("comm
 (F[sec]||[]).forEach(function(f){var l=document.createElement("link");l.rel="preload";l.as="script";l.href="/_next/static/chunks/"+f;document.head.appendChild(l)});
 if(!sec&&location.pathname==="/"){var L="?l=1";try{if(localStorage.getItem("pr_coins_snap_v1"))L=""}catch(x){}
 window.__prHome=fetch("/api/first-screen"+L).then(function(r){return r.ok?r.json():null}).catch(function(){return null})}
+if(sec==="community"){var cc=q.get("ccat");try{cc=cc||localStorage.getItem("pr_comm_cat_v1")}catch(x){}
+if(cc==="x"||cc==="insta")window.__prSocial=fetch("/api/social?boot=1").then(function(r){return r.ok?r.json():null}).catch(function(){return null});
+if(cc==="insta"){var pc=document.createElement("link");pc.rel="preconnect";pc.href="https://www.instagram.com";document.head.appendChild(pc)}}
 if(!c)return;
 var e=window.__prEarly={coin:c,chain:h,t:Date.now()};
 var j=function(u){return fetch(u).then(function(r){return r.ok?r.json():null}).catch(function(){return null})};

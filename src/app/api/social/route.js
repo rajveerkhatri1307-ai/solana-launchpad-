@@ -1,11 +1,12 @@
 // The Community page's X and Instagram categories: real posts coins were made from, kept by the post robot
 // (../socialBot.js); this only reads what it holds.
 //   GET ?k=x|i&sort=hot|new|copied|big|names&cat=memes|crypto|media|reels|coins&q=&from=0&n=24 → a page of posts
+//   (sort=crypto = what the crypto press quotes, cat=t:b|e|s|x|m|r|h|i|d a topic) · ?boot=1 → the first moment of both pages
 //   ?sums=1 → how many posts, the most copied one, and the people whose posts become coins
 //   ?coin=<address>&chain=<id> → the posts one coin was made from · ?status=1 → the robot's own state
 //   POST { add: { url, coin? } } a visitor's find · { report: key } · { gone: key } (the robot checks it itself)
 import { gzipSync } from "node:zlib";
-import { socialFeed, socialSums, socialStatus, postsOfCoin, addPost, reportPost, recheckPost } from "../socialBot";
+import { socialFeed, socialSums, socialBoot, noteFrames, socialStatus, postsOfCoin, addPost, reportPost, recheckPost } from "../socialBot";
 
 export const dynamic = "force-dynamic";
 const KEPT = (globalThis.__prSocialPages ||= new Map()); // query -> { at, gz }
@@ -26,6 +27,7 @@ export async function GET(request) {
   const q = new URL(request.url).searchParams;
   if (q.get("status")) return json(socialStatus());
   if (q.get("sums")) return answer("sums", 15000, socialSums);
+  if (q.get("boot")) return answer("boot", 8000, socialBoot);
   const coin = String(q.get("coin") || "").replace(/[^A-Za-z0-9:._-]/g, "").slice(0, 120);
   if (coin) return json({ posts: await postsOfCoin(String(q.get("chain") || "solana").replace(/[^a-z0-9_-]/gi, "").slice(0, 30), coin) });
   const int = (k, lo, hi, d) => Math.min(hi, Math.max(lo, Math.round(Number(q.get(k))) || d));
@@ -50,5 +52,6 @@ export async function POST(req) {
   }
   if (b?.report) return json(reportPost(b.report, ip));
   if (b?.gone) recheckPost(b.gone);
+  if (b?.frames && typeof b.frames === "object") noteFrames(b.frames);
   return json({ ok: true });
 }

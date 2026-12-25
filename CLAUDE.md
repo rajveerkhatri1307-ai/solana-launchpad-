@@ -629,16 +629,24 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   Each post is asked for at X's oEmbed (`publish.x.com/oembed`, free, no key:
   text, writer, language; 404/403 = dropped, asked again after a day) or Instagram's (`graph.facebook.com/v25.0/instagram_oembed`, no token, 1,000 an hour). Instagram's terms allow it for
   embedding only: keep nothing but "it can be shown", never captions, names or likes. `socialWords.js` hides slurs, sexual and "free money" posts; an advert shows only while its coin passes.
-  A coin is named only when it passes the scam check, `isGenuine` and was read in the last 45 min. Lists: hot, new, copied, big, legends (`pk` = pump.fun's ATH or two readings), names
-  (`BIG_NAMES` in `socialLinks.js`). 8,000 X + 3,000 Instagram posts at most; `api/socialSeed.json` = links of the first day (numbers only). Reports: 3 visitors hide a post.
-  `/api/social` (`k`, `sort`, `cat`, `q`, `from`, `n`; `sums=1`; `coin=&chain=`; `status=1`; POST `add` / `report` / `gone`).
+  A coin is named only when it passes the scam check, `isGenuine` and was read in the last 45 min. Lists: hot (every third post = crypto news), crypto (`sort=crypto`, topics
+  `cat=t:b|e|s|x|m|d|r|h|i` from `topicsOf`), new, copied, big, legends (`pk` = pump.fun's ATH or two readings), names
+  (`BIG_NAMES` in `socialLinks.js`). 9,000 X + 3,000 Instagram + 5,000 press posts at most, each checked again after 3 days; `api/socialSeed.json` = links of the first day (numbers only). Reports: 3 visitors hide a post.
+  `/api/social` (`k`, `sort`, `cat`, `q`, `from`, `n`; `sums=1`; `boot=1` = the first screen of both pages; `coin=&chain=`; `status=1`; POST `add` / `report` / `gone` / `frames`).
+- Press reader (`api/pressPosts.js`, part of the post robot): X posts that crypto news sites quote, found in their public RSS feeds (one page every 9 s or more, only what their robots.txt allows; `w` = who
+  quoted it); kept only when the post itself is about crypto (`isCrypto`; `WIDER` = big names who write about everything).
 - pump.fun coin finder (`api/pumpFinder.js`, every 5 s; state `globalThis.__prPumpFinder`): one page of pump.fun's coin search every 20 s (`socialTerms.js`, 562 words x 150 coins, ~9 h a round)
   and Jupiter's newest coins every 25 s, each looked at again after 4, 20 and 90 min; living ones ($1K+ liquidity or on the curve, $400+ traded a day, $5K+ market cap by Jupiter, 100 a call)
   go to the all-chains robot (`foundCoin`), which reads their pools; the usual scam check follows. 9 in 10 of pump.fun's "living" coins that the lists miss have no trading.
-- `social/embeds.js`: posts are drawn by X's `widgets.js` and Instagram's `embed.js` in the visitor's browser, 4 at a time, the one nearest the screen first, and taken down far from it; an X
-  post shows its text at once. `social/accounts.json`: ~190 Instagram accounts, each opened and checked (real, named right, not a copy or a "send me money" page), shown with their 6 newest posts by
-  Instagram's profile embed. X's timelines can't be embedded (rate limited). `SwipeView.js` = one post at a time over the whole screen (a portal on `body`). `CoinPosts.js` = the post
-  behind a coin on its page. These embeds carry X's and Instagram's own links, as both sites require.
+- X and Instagram pages open at once and are never blank (the owner's rule): the data comes from `social/store.js` (memory 30 min, `loadBoot()`, asked for by `earlyScript.js`), a card is whole before X or
+  Instagram answers, and `CommunityPage.js` keeps both pages ready behind the open one (`.soc-behind`, `PaneOn` = false: nothing new starts; not on phones, slow devices or saved data). No "N new" badges.
+  - `social/embeds.js`: an X post shows our own card (text, writer, time, @names and #tags linked, reply / repost / like icons, as X's display rules ask); only one with a picture, video or link is drawn over by
+    X's `widgets.js`, cut 50 px above its end ("Read … replies" bar). Instagram: `Poster.js` (our own drawing) first, then Instagram's own frame straight from `/p|reel/<code>/embed/` or `/<user>/embed/`
+    (never `embed.js`: 15-20 s in Safari), as tall as the frame says (`MEASURE` messages) minus `TAIL` (154 px post, 48 px account: "View more on Instagram"), `.ig-corner` over the "View profile" button.
+    The writer's name and picture always stay visible (Instagram's attribution). `frames.js`: after 3 refusals and no success the grid stops asking (`useInstaShut`), the posters stay and a slim line offers "Try again".
+    No "View on X / Instagram" wording anywhere; the "Watch on X" pill on videos is inside X's frame and can't be removed.
+  - `social/accounts.json`: ~230 Instagram accounts, each opened and checked (real, named right, not a copy or a "send me money" page); `t` 1 = nothing but crypto (shown first), 3 = money in general (own tab only).
+    X's timelines can't be embedded (rate limited). `SwipeView.js` = one at a time over the whole screen (a portal on `body`). `CoinPosts.js` = the post behind a coin on its page.
 - Callouts (`CommunityPage.js`, section "community", top menu "Community", phone bar "Social"; `?community=1`, old `?hub=callouts` links and
   `?call=<mint>` land there, `?ctab=` picks a tab, saved as `pr_comm_tab_v1`). A call is the caller's own transaction, a Memo
   `createcrypto-call:v1:<mint>|<note>` plus a 0-lamport self-transfer carrying the read-only key `CALLS_REF` (no payment). `/api/calls` + `api/callsStore.js`

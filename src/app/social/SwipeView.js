@@ -48,7 +48,7 @@ export default function SwipeView({ items, start = 0, onClose, onMore, onOpen, o
         {items.map((it, k) => (
           <section key={it.key} className="h-[100dvh] flex items-center justify-center px-2 sm:px-4 pt-12 pb-3" style={{ scrollSnapAlign: "start", scrollSnapStop: "always" }}>
             {Math.abs(k - i) <= 1 && (
-              <div className="w-full max-w-[480px] max-h-full overflow-y-auto no-scrollbar rounded-2xl">
+              <div className="w-full max-h-full overflow-y-auto no-scrollbar rounded-2xl" style={{ maxWidth: it.post?.k === "i" ? "min(480px, calc((100dvh - 300px) / 1.25))" : 480 }}>
                 {it.acc ? <AccountCard acc={it.acc} active plain /> : <PostCard post={it.post} active plain onOpen={(c, s) => (onClose(), onOpen(c, s))} onHide={onHide} />}
               </div>
             )}

@@ -16,3 +16,17 @@ const CRYPTO = /\b(bitcoin|btc|ethereum|eth|solana|sol|crypto(currency|currencie
 export const badWords = (s) => BAD.test(String(s || "")) || SCAM.test(String(s || ""));
 export const isAdvert = (s, tickers = []) => ADVERT.test(String(s || "")) || tickers.some((y) => y && y.length > 1 && String(s || "").toLowerCase().includes(`$${y.toLowerCase()}`));
 export const isCrypto = (s) => CRYPTO.test(String(s || ""));
+
+// What a post is about, one letter each: the topics of the X page's Crypto tab
+const TOPICS = {
+  b: /\b(bitcoin|btc|satoshis?|sats|saylor|halving|lightning network|bitcoincoreorg)\b/i,
+  e: /\b(ethereum|eth|ether|vitalik\w*|layer ?2|l2s?|arbitrum|optimism|uniswap|base chain|erc-?\d+)\b/i,
+  s: /\b(solana|sol|jupiter|raydium|meteora|pump\.?fun|pumpdotfun|phantom|jito)\b/i,
+  x: /\b(xrp|xrpl|ripple|rlusd|garlinghouse|bgarlinghouse)\b/i,
+  m: /\b(meme ?coins?|doge(coin)?|shib(a|token)?|pepe\w*|bonk|wif|dogwifhat|floki|fartcoin|pengu|pudgy ?penguins|trump ?coin|\$?melania|degens?|trenches)\b/i,
+  r: /\b(etfs?|sec|cftc|regulat\w+|lawsuit|court|senate|congress|bill|act|law|tax(es)?|ban(ned)?|approv\w+|federal reserve|fed|treasury)\b/i,
+  h: /\b(hack(ed|er|ers|ing)?|exploit\w*|drain(ed|er)?|phish\w*|scam\w*|rug ?pull\w*|stolen|vulnerab\w+|attack\w*|laundering|breach)\b/i,
+  i: /\b(india|indian|inr|rupees?|rbi|sebi|coindcx|coinswitch|wazirx|zebpay|mudrex|polygon|sandeep)\b/i,
+  d: /\b(stablecoins?|usdt|usdc|tether|circle|defi|yield|staking|lending|aave|perps?|hyperliquid|dex(es)?|liquidat\w+|tokeni[sz]\w+|rwa)\b/i,
+};
+export const topicsOf = (s) => Object.keys(TOPICS).filter((k) => TOPICS[k].test(String(s || ""))).join("");

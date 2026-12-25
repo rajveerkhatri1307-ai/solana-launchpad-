@@ -263,7 +263,6 @@ html.light .text-emerald-700 { color: rgb(14, 116, 144); }
 html.light .text-emerald-900 { color: rgb(22, 78, 99); }
 html.light .text-fuchsia-100\/85 { color: rgba(112, 26, 117, 0.85); }
 html.light .text-fuchsia-100\/90 { color: rgba(112, 26, 117, 0.9); }
-html.light .text-fuchsia-200 { color: rgb(134, 25, 143); }
 html.light .text-fuchsia-200\/90 { color: rgba(134, 25, 143, 0.9); }
 html.light .text-fuchsia-300 { color: rgb(162, 28, 175); }
 html.light .text-gray-200 { color: rgb(51, 65, 85); }
@@ -276,8 +275,6 @@ html.light .text-orange-100\/85 { color: rgba(124, 45, 18, 0.85); }
 html.light .text-orange-300 { color: rgb(194, 65, 12); }
 html.light .text-orange-400 { color: rgb(194, 65, 12); }
 html.light .text-pink-300 { color: rgb(190, 24, 93); }
-html.light .text-pink-300\/60 { color: rgba(190, 24, 93, 0.6); }
-html.light .text-pink-300\/70 { color: rgba(190, 24, 93, 0.7); }
 html.light .text-purple-100\/35 { color: rgba(88, 28, 135, 0.35); }
 html.light .text-purple-100\/40 { color: rgba(88, 28, 135, 0.4); }
 html.light .text-purple-100\/45 { color: rgba(88, 28, 135, 0.45); }
@@ -285,6 +282,7 @@ html.light .text-purple-100\/50 { color: rgba(88, 28, 135, 0.5); }
 html.light .text-purple-100\/55 { color: rgba(88, 28, 135, 0.55); }
 html.light .text-purple-100\/60 { color: rgba(88, 28, 135, 0.6); }
 html.light .text-purple-100\/65 { color: rgba(88, 28, 135, 0.65); }
+html.light .text-purple-100\/70 { color: rgba(88, 28, 135, 0.7); }
 html.light .text-purple-100\/75 { color: rgba(88, 28, 135, 0.75); }
 html.light .text-purple-100\/90 { color: rgba(88, 28, 135, 0.9); }
 html.light .text-purple-200\/55 { color: rgba(107, 33, 168, 0.55); }
@@ -414,6 +412,7 @@ html.light .hover\:from-emerald-300:hover { --tw-gradient-from: rgb(103, 232, 24
 html.light .hover\:text-emerald-100:hover { color: rgb(22, 78, 99); }
 html.light .hover\:text-emerald-300:hover { color: rgb(14, 116, 144); }
 html.light .hover\:text-fuchsia-200:hover { color: rgb(134, 25, 143); }
+html.light .hover\:text-fuchsia-300:hover { color: rgb(162, 28, 175); }
 html.light .hover\:text-red-300:hover { color: rgb(185, 28, 28); }
 html.light .hover\:text-red-400:hover { color: rgb(185, 28, 28); }
 html.light .hover\:text-rose-300:hover { color: rgb(190, 18, 60); }

@@ -3,6 +3,8 @@
 //   Hearing: a coin's makers put the post it comes from in its profile. The site's robots leave those links in
 //   socialInbox.js while they read coins: every new one (pumpFinder.js), Jupiter's lists, DexScreener's pairs, profiles
 //   and boosts, pump.fun's search. Visitors can add a post too.
+//   The crypto press: news sites quote posts inside their articles; pressPosts.js reads their public feeds (field w:
+//   which sites quoted it). Only posts that speak about crypto, or come from a name of the crypto world, are kept.
 //   Checking: each post is asked for at X's or Instagram's own embed service (oEmbed, free, no key). A post that was
 //   deleted, made private or can't be embedded is dropped and looked at again a day later. Of an X post its text, writer
 //   and language are kept, as X's service gives them for showing (they are what a visitor reads while the real post
@@ -19,7 +21,8 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import { registerRobot, beat, easeLevel, onMemoryShort } from "./robots";
 import { socialInbox, heardLinks } from "./socialInbox";
-import { badWords, isAdvert, isCrypto } from "./socialWords";
+import { badWords, isAdvert, isCrypto, topicsOf } from "./socialWords";
+import { readPress, pressLoad, pressSaved, pressStatus, PRESS } from "./pressPosts";
 import { parsePost, postLink, postTime, BIG_NAMES } from "../socialLinks";
 import { chainRow, chainReadAt } from "./chainCoins";
 import { checkCoins } from "./coinSafety";
@@ -32,7 +35,9 @@ import SEED from "./socialSeed.json";
 const FILE = path.join(os.tmpdir(), "createcrypto-social-v1.json");
 const JUP = "https://lite-api.jup.ag/tokens/v2";
 const DAY = 864e5;
-const MAX = { x: 8000, i: 3000 };
+// big names who also write about everything else: their posts count as crypto only when they say so
+const WIDER = new Set("elonmusk sama openai xai grok gork x jack ye kanyewest snoopdogg mrbeast garyvee realdonaldtrump potus whitehouse nayibbukele unusual_whales polymarket kalshi davidsacks47 cynthialummis gensler secgov".split(" "));
+const MAX = { x: 9000, i: 3000, press: 5000 };
 const SOL = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
 const S = (globalThis.__prSocial ||= {
@@ -88,7 +93,7 @@ function put(link, coins, extra) {
   let p = S.posts.get(link.key);
   const list = coins.filter(([, info]) => !badWords(`${info?.y || ""} ${info?.n || ""}`));
   if (!p) {
-    if (!list.length && !extra?.v) return null;
+    if (!list.length && !extra?.v && !extra?.w) return null;
     p = { key: link.key, k: link.k, id: link.id, by: link.by || "", reel: link.reel || undefined, at: postTime(link.k, link.id), f: Date.now(), h: Date.now(), n: 0, c: [], st: 0, ck: 0, ...extra };
     S.posts.set(link.key, p);
     S.stats.heard++;
@@ -97,6 +102,13 @@ function put(link, coins, extra) {
   for (const [ck, info] of list) attach(p, ck, info);
   S.dirty = true;
   return p;
+}
+/** A post quoted by a crypto news site, with the article's time */
+function pressPut(link, siteId, at) {
+  const p = S.posts.get(link.key) || put(link, [], { w: [siteId], f: Math.min(at, Date.now()) });
+  if (!p) return;
+  if (!p.w?.includes(siteId)) p.w = [...(p.w || []), siteId].slice(-4);
+  S.dirty = true;
 }
 function takeInbox() {
   for (const [key, e] of socialInbox) {
@@ -121,12 +133,15 @@ async function checkX(p) {
   }
   const j = await r.json();
   const m = /<p([^>]*)>([\s\S]*?)<\/p>/.exec(j.html || "");
-  const raw = decode((m?.[2] || "").replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, ""));
+  const raw = decode((m?.[2] || "").replace(/<br\s*\/?>/gi, "\n").replace(/([\p{L}\p{N}.,!?:;%)])<a /gu, "$1 <a ").replace(/<[^>]+>/g, "")); // (X leaves out the space before some of its links)
   p.med = /pic\.(twitter|x)\.com\/\w+/.test(raw) || undefined;
+  p.ln = /t\.co\/\w+/.test(raw) || undefined; // it carries a link, whose preview only X's own frame can draw
   p.tx = raw.replace(/(https?:\/\/)?(t\.co|pic\.(twitter|x)\.com)\/\w+/g, "").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim().slice(0, 500);
   p.lg = /lang="([a-z-]{2,7})"/i.exec(m?.[1] || "")?.[1] || undefined;
   p.nm = clean(j.author_name, 50);
   p.by = /\.com\/([A-Za-z0-9_]{1,20})/.exec(j.author_url || "")?.[1] || p.by;
+  // quoted in the press, but about something else
+  if (p.w && !p.n && !p.v && !isCrypto(p.tx) && (!BIG_NAMES.has((p.by || "").toLowerCase()) || WIDER.has((p.by || "").toLowerCase()))) return lose(p);
   keepIt(p);
 }
 async function checkI(p) {
@@ -157,6 +172,7 @@ function keepIt(p) {
   p.bad = badWords(`${p.tx || ""} ${p.nm || ""} ${p.by || ""}`) || undefined;
   p.ad = isAdvert(p.tx, p.c.slice(0, 6).map((k) => S.coins.get(k)?.y)) || undefined;
   p.cr = isCrypto(p.tx) || undefined;
+  p.tp = topicsOf(`${p.tx || ""} ${p.by || ""}`) || undefined;
   if (p.bad) S.stats.bad++;
   S.stats.checked++;
   S.dirty = true;
@@ -180,10 +196,10 @@ async function checkPosts(nx, ni) {
   for (const p of S.posts.values()) {
     if (now - (p.try || 0) < 120000) continue;
     if (!p.st || p.re) (p.k === "x" ? x : i).push(p);
-    else if (now - p.ck > 3 * DAY && (p.q || p.n > 2)) old.push(p);
+    else if (now - p.ck > 3 * DAY) old.push(p); // a post its writer deleted must go here too
   }
   // the ones people would see first: worth the most now, then the newest
-  const worth = (p) => Math.max(0, ...p.c.slice(0, 8).map((k) => S.coins.get(k)?.m || 0)) + p.n * 3000 + (p.re || p.v ? 1e12 : 0);
+  const worth = (p) => Math.max(0, ...p.c.slice(0, 8).map((k) => S.coins.get(k)?.m || 0)) + p.n * 3000 + (p.re || p.v ? 1e12 : 0) + (p.w ? (now - (p.at || p.f) < 4 * DAY ? 1e7 : 15000) : 0);
   const order = (l) => l.map((p) => [worth(p), p]).sort((a, b) => b[0] - a[0] || b[1].f - a[1].f).map((e) => e[1]);
   const jobs = [...(now > S.pausedX ? order(x).slice(0, nx) : []), ...(now > S.pausedI ? order(i).slice(0, ni) : [])];
   if (jobs.length < nx) jobs.push(...old.sort((a, b) => a.ck - b.ck).slice(0, 2));
@@ -323,7 +339,7 @@ function build() {
     const mine = p.c.filter((k) => ok.has(k)).sort((a, b) => ok.get(b).m - ok.get(a).m);
     if (mine.length) p.q = now;
     if (p.ad && !mine.length) continue; // an advert for a coin that doesn't pass
-    if (p.k === "i" && !mine.length && !p.q && p.n < 2 && !p.v) continue; // Instagram gives no text to check
+    if (p.k === "i" && !mine.length && !p.q && p.n < 2 && !p.v && !p.w) continue; // Instagram gives no text to check
     const vol = Math.max(0, ...mine.map((k) => ok.get(k).v1 ?? (ok.get(k).v24 || 0) / 24));
     let one = p.f, last = p.last || p.f, top = 0; // its first and newest coin, and the most any of them was ever worth
     for (const k of p.c) {
@@ -348,6 +364,10 @@ function build() {
       makers.set(p.by, w);
     }
   }
+  // what the crypto world talks about: the posts its news sites quote, newest first
+  const talk = (e) => e.p.k === "x" && (e.p.w || (e.name && e.p.cr) || (e.p.v && !e.p.n));
+  // for the front page, the ones of the last days, quoted by several sites or written by a big name first
+  const loud = (e) => ((e.p.w?.length || 0) + (e.name ? 1.5 : 0) + (e.p.med ? 0.5 : 0)) / (1 + Math.max(0, now - (e.p.at || e.p.f)) / DAY);
   const by = (l, f) => [...l].sort((a, b) => f(b) - f(a) || b.last - a.last);
   const lists = {};
   for (const k of ["x", "i"]) {
@@ -359,8 +379,23 @@ function build() {
       big: by(l.filter((e) => e.big), (e) => e.big),
       legends: by(l.filter((e) => e.peak >= 100000), (e) => e.peak),
       names: by(l.filter((e) => e.name), (e) => e.p.at || e.p.f),
+      crypto: by(l.filter(talk), (e) => e.p.at || e.p.f),
       day: l.filter((e) => now - e.last < DAY).length,
+      press: l.filter((e) => e.p.w).length,
     };
+  }
+  // the front page: after every two posts behind coins, one the crypto world talks about right now
+  const loudest = lists.x.crypto.filter((e) => !e.ok.length && now - (e.p.at || e.p.f) < 6 * DAY).sort((a, b) => loud(b) - loud(a)).slice(0, 400);
+  if (loudest.length) {
+    const put = new Set(loudest);
+    const rest = lists.x.hot.filter((e) => !put.has(e));
+    const mix = [];
+    for (let i = 0, j = 0; i < rest.length || j < loudest.length; ) {
+      if (i < rest.length) mix.push(rest[i++]);
+      if (i < rest.length) mix.push(rest[i++]);
+      if (j < loudest.length) mix.push(loudest[j++]);
+    }
+    lists.x.hot = mix;
   }
   S.lists = lists;
   S.makers = [...makers.values()].filter((w) => w.coins > 1 || w.best).sort((a, b) => b.coins - a.coins || (b.best?.m || 0) - (a.best?.m || 0)).slice(0, 40);
@@ -375,16 +410,17 @@ function coinView(ck) {
   const g = c.b && Date.now() - c.b < DAY && ck.startsWith("solana:") && checkedRefsOf(ck.slice(7))?.[0] == null ? null : r.priceChange?.h24;
   return { c: ck.slice(0, i), a: ck.slice(i + 1), y: c.y, n: c.n, i: c.i || "", p: c.p, m: Math.round(c.m), l: c.l ? Math.round(c.l) : null, v: c.v24 != null ? Math.round(c.v24) : null, g: g ?? null, b: c.b || null, k: c.pk > c.m * 1.05 ? Math.round(c.pk) : undefined };
 }
-const view = (e) => ({ key: e.p.key, k: e.p.k, id: e.p.id, by: e.p.by || undefined, nm: e.p.nm, tx: e.p.tx, lg: e.p.lg, med: e.p.med, reel: e.p.reel, at: e.p.at || undefined, f: e.one ?? e.p.f, l: e.last ?? e.p.f, n: e.p.n, v: e.p.v, cs: e.ok.slice(0, 3).map(coinView), more: Math.max(0, e.ok.length - 3) || undefined });
+const view = (e) => ({ key: e.p.key, k: e.p.k, id: e.p.id, by: e.p.by || undefined, nm: e.p.nm, tx: e.p.tx, lg: e.p.lg, med: e.p.med, reel: e.p.reel, at: e.p.at || undefined, f: e.one ?? e.p.f, l: e.last ?? e.p.f, n: e.p.n, v: e.p.v, w: e.p.w?.map((s) => PRESS[s]).filter(Boolean).slice(-2).join(", ") || undefined, ln: e.p.ln, cs: e.ok.slice(0, 3).map(coinView), more: Math.max(0, e.ok.length - 3) || undefined });
 
 export function socialFeed({ k = "x", sort = "hot", cat = "", q = "", from = 0, n = 24 } = {}) {
   load();
   if (!S.lists || Date.now() - S.builtAt > 60000) build();
-  let list = S.lists[k === "i" ? "i" : "x"][["hot", "new", "copied", "big", "legends", "names"].includes(sort) ? sort : "hot"];
+  let list = S.lists[k === "i" ? "i" : "x"][["hot", "new", "copied", "big", "legends", "names", "crypto"].includes(sort) ? sort : "hot"];
   if (cat === "crypto") list = list.filter((e) => e.p.cr);
   else if (cat === "memes") list = list.filter((e) => !e.p.cr);
   else if (cat === "media") list = list.filter((e) => e.p.med);
   else if (cat === "reels") list = list.filter((e) => e.p.reel);
+  else if (/^t:[a-z]$/.test(cat)) list = list.filter((e) => e.p.tp?.includes(cat[2]));
   else if (cat === "coins") list = list.filter((e) => e.ok.length);
   const s = q.trim().toLowerCase().replace(/^[$@]/, "");
   if (s) list = list.filter((e) => (e.p.tx || "").toLowerCase().includes(s) || (e.p.by || "").toLowerCase().includes(s) || (e.p.nm || "").toLowerCase().includes(s) || e.p.c.some((ck) => { const c = S.coins.get(ck); return c && ((c.y || "").toLowerCase() === s || (s.length > 2 && (c.n || "").toLowerCase().includes(s)) || ck.toLowerCase().endsWith(`:${s}`)); }));
@@ -393,9 +429,11 @@ export function socialFeed({ k = "x", sort = "hot", cat = "", q = "", from = 0, 
 export function socialSums() {
   load();
   if (!S.lists || Date.now() - S.builtAt > 60000) build();
-  const one = (k) => ({ posts: S.lists[k].new.length, day: S.lists[k].day, copied: S.lists[k].copied[0] ? { by: S.lists[k].copied[0].p.by, n: S.lists[k].copied[0].p.n, key: S.lists[k].copied[0].p.key } : null, big: S.lists[k].big[0] ? { y: S.coins.get(S.lists[k].big[0].ok[0])?.y, m: Math.round(S.lists[k].big[0].big) } : null });
+  const one = (k) => ({ posts: S.lists[k].new.length, day: S.lists[k].day, press: S.lists[k].press, copied: S.lists[k].copied[0] ? { by: S.lists[k].copied[0].p.by, n: S.lists[k].copied[0].p.n, key: S.lists[k].copied[0].p.key } : null, big: S.lists[k].big[0] ? { y: S.coins.get(S.lists[k].big[0].ok[0])?.y, m: Math.round(S.lists[k].big[0].big) } : null });
   return { x: one("x"), i: one("i"), makers: S.makers.map((w) => ({ ...w, best: w.best ? { y: w.best.y, m: Math.round(w.best.m) } : null })) };
 }
+/** Everything the Community page needs for its first moment, in one answer */
+export const socialBoot = () => ({ sums: socialSums(), x: socialFeed({ k: "x", sort: "hot", n: 24 }), i: socialFeed({ k: "i", sort: "hot", n: 24 }) });
 /** The posts one coin was made from, for its page (asked at Jupiter when the robot hasn't met the coin) */
 export async function postsOfCoin(chain, addr) {
   load();
@@ -493,6 +531,13 @@ export function reportPost(key, ip) {
   }
   return { ok: true };
 }
+/** How many of Instagram's frames opened in a visitor's browser, and how many it refused (counts only) */
+export function noteFrames({ ok, no, safari }) {
+  const f = ((S.frames ||= {})[safari ? "safari" : "other"] ||= { ok: 0, no: 0, visits: 0 });
+  f.ok += Math.min(60, Math.max(0, Math.round(Number(ok) || 0)));
+  f.no += Math.min(60, Math.max(0, Math.round(Number(no) || 0)));
+  f.visits++;
+}
 /** A browser saw that a post no longer shows: the robot asks X or Instagram itself */
 export function recheckPost(key) {
   const p = S.posts.get(String(key || ""));
@@ -511,6 +556,7 @@ function load() {
       for (const ck of p.c) S.coins.get(ck)?.ps.push(p.key);
     }
     for (const [k, t] of j.gone || []) S.gone.set(k, t);
+    pressLoad(j.press);
   } catch {}
   // links collected before the first deploy: [k, id, writer, reel, first coin (s), coins [[chain, address, ticker, best market cap, born (s)]]]
   for (const [k, id, by, reel, f, coins] of SEED.posts || []) {
@@ -523,14 +569,19 @@ function load() {
 function prune(max = MAX) {
   const now = Date.now();
   for (const k of ["x", "i"]) {
-    const l = [...S.posts.values()].filter((p) => p.k === k);
+    const all = [...S.posts.values()].filter((p) => p.k === k);
+    // posts only the press quoted: the newest ones
+    const press = all.filter((p) => p.w && !p.n && !p.v).sort((a, b) => (a.at || a.f) - (b.at || b.f));
+    for (const p of press.splice(0, Math.max(0, press.length - (max.press || 1200)))) lose(p);
+    const l = all.filter((p) => !(p.w && !p.n && !p.v));
     // h = since when it is kept here (f is when its first coin was made, which can be a year ago)
     const drop = l.filter((p) => !p.q && p.n < 3 && !p.v && now - (p.h || now) > 21 * DAY);
-    if (l.length - drop.length > max[k]) {
+    const room = max[k] - press.length;
+    if (l.length - drop.length > room) {
       const out = new Set(drop);
       const best = (p) => Math.max(0, ...p.c.slice(0, 8).map((k) => S.coins.get(k)?.pk || S.coins.get(k)?.m || 0)) + (BIG_NAMES.has((p.by || "").toLowerCase()) ? 1e6 : 0) + p.n * 5000;
       const left = l.filter((p) => !out.has(p)).map((p) => [p.q ? 1 : 0, now - (p.h || now) < DAY / 2 ? 1 : 0, best(p), p]).sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]).map((e) => e[3]);
-      drop.push(...left.slice(0, left.length - max[k]));
+      drop.push(...left.slice(0, left.length - room));
     }
     for (const p of drop) {
       lose(p);
@@ -545,7 +596,7 @@ function save() {
   S.dirty = false;
   const posts = [...S.posts.values()].map(({ try: _t, ...p }) => p);
   const coins = [...S.coins].map(([k, { ps, a, ...c }]) => [k, c]);
-  fs.promises.writeFile(FILE, JSON.stringify({ ts: Date.now(), posts, coins, gone: [...S.gone].slice(-4000) })).catch(() => {});
+  fs.promises.writeFile(FILE, JSON.stringify({ ts: Date.now(), posts, coins, gone: [...S.gone].slice(-4000), press: pressSaved() })).catch(() => {});
 }
 
 /* ---------- the robot ---------- */
@@ -560,6 +611,7 @@ async function turn() {
     if (ease < 2) jobs.push(checkPosts(ease ? 4 : 14, 1));
     if (ease < 2 && due("figures", ease ? 45000 : 20000)) jobs.push(figures());
     if (!ease && due("safety", 20000)) jobs.push(safety());
+    if (!ease) jobs.push(readPress(pressPut));
     const done = await Promise.allSettled(jobs);
     S.stats.failed += done.filter((d) => d.status === "rejected").length;
     if (Date.now() - S.builtAt > (ease ? 45000 : 15000)) build();
@@ -595,6 +647,8 @@ export function socialStatus() {
     hiddenByReports: [...S.posts.values()].filter((p) => p.hid).length,
     pausedX: Date.now() < S.pausedX || undefined,
     pausedInstagram: Date.now() < S.pausedI || undefined,
+    press: { ...pressStatus(), posts: n("x", (p) => p.w && p.st === 1), waiting: n("x", (p) => p.w && !p.st), instagram: n("i", (p) => p.w) },
+    frames: S.frames, // how often Instagram's frames open in visitors' browsers
     ...S.stats,
   };
 }

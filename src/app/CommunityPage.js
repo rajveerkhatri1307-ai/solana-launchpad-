@@ -14,6 +14,8 @@ import WorldFeed, { coinRow, moveText } from "./WorldFeed";
 import { useWorldSums, Radar, WinnersClub, MostCalled, SourceBoard, WorldTicker, WorldSide } from "./WorldBoards";
 import { SOURCES, why, times } from "./worldSources";
 import { useLiveQuotesVersion, withLiveQuote } from "./liveQuotes";
+import { loadBoot, lastSums } from "./social/store";
+import { browserEase } from "./speedWatch";
 import { lazyPart } from "./lazyPart";
 import { XMark } from "./social/xmark";
 
@@ -625,18 +627,20 @@ function Callouts({ allCoins = [], onChart }) {
 
 const SocialPage = lazyPart(
   () => import("./social/SocialPage"),
-  () => <div className="py-24 text-center text-[13px] text-purple-100/50">Loading posts…</div>
+  () => <div className="soc-first" aria-hidden="true" />
 );
+const early = () => (SocialPage.preload(), loadBoot());
 const CAT_KEY = "pr_comm_cat_v1";
 const CATS = [
   ["callouts", "Callouts", "Coins called all over the world", Megaphone, "linear-gradient(135deg, #d946ef, #7c3aed)"],
-  ["x", "X", "The posts behind the coins", XMark, "linear-gradient(135deg, #3f3f46, #000)"],
+  ["x", "X", "What crypto talks about", XMark, "linear-gradient(135deg, #3f3f46, #000)"],
   ["insta", "Instagram", "Reels and memes", Instagram, "linear-gradient(135deg, #fbbf24, #db2777 50%, #7c3aed)"],
 ];
 
 export default function CommunityPage({ allCoins = [], onChart }) {
   const [cat, setCatState] = useState("");
-  const [sums, setSums] = useState(null);
+  const [sums, setSums] = useState(lastSums);
+  const [ready, setReady] = useState({}); // the pages kept behind this one, so they open at once
   useEffect(() => {
     let id = "callouts";
     try {
@@ -648,13 +652,13 @@ export default function CommunityPage({ allCoins = [], onChart }) {
   }, []);
   useEffect(() => {
     let on = true;
+    loadBoot().then((j) => on && j?.sums && setSums(j.sums));
     const read = () =>
       document.visibilityState === "visible" &&
       fetch("/api/social?sums=1", { cache: "no-store" })
         .then((r) => (r.ok ? r.json() : null))
         .then((j) => on && j?.x && setSums(j))
         .catch(() => {});
-    read();
     const id = setInterval(read, 60_000);
     return () => {
       on = false;
@@ -667,7 +671,17 @@ export default function CommunityPage({ allCoins = [], onChart }) {
       localStorage.setItem(CAT_KEY, id);
     } catch {}
   };
-  const fresh = { x: sums?.x?.day, insta: sums?.i?.day };
+  const keep = (id) => (early(), id !== "callouts" && setReady((r) => (r[id] ? r : { ...r, [id]: true })));
+  useEffect(() => {
+    if (!cat) return undefined;
+    // the page being looked at first; the other ones are made ready once it is calm (not on phones, slow devices or saved data)
+    SocialPage.preload();
+    if (window.innerWidth < 900 || browserEase() || navigator.connection?.saveData) return undefined;
+    const idle = (fn) => (typeof requestIdleCallback === "function" ? requestIdleCallback(fn, { timeout: 3000 }) : setTimeout(fn, 300));
+    const a = setTimeout(() => idle(() => keep("insta")), cat === "callouts" ? 2500 : 4000);
+    const b = setTimeout(() => idle(() => keep("x")), cat === "callouts" ? 5000 : 6500);
+    return () => (clearTimeout(a), clearTimeout(b));
+  }, [cat]);
   return (
     <div className="space-y-3">
       <div role="tablist" aria-label="Community categories" className="comm-tabs grid grid-cols-3 gap-1.5 sm:gap-2 p-1.5 rounded-2xl border border-fuchsia-500/30 bg-[#07040d]">
@@ -679,7 +693,8 @@ export default function CommunityPage({ allCoins = [], onChart }) {
               type="button"
               role="tab"
               aria-selected={on}
-              onMouseEnter={id === "callouts" ? undefined : SocialPage.preload}
+              onMouseEnter={() => keep(id)}
+              onTouchStart={() => keep(id)}
               onClick={() => setCat(id)}
               className={`soc-cat relative overflow-hidden rounded-xl px-2 sm:px-4 py-2.5 sm:py-3 flex items-center justify-center sm:justify-start gap-2 sm:gap-3 text-left ${on ? "soc-cat-on" : "hover:bg-fuchsia-500/10"}`}
             >
@@ -689,11 +704,6 @@ export default function CommunityPage({ allCoins = [], onChart }) {
               <span className="min-w-0">
                 <span className={`flex items-center gap-1.5 font-black text-[13px] sm:text-base leading-tight ${on ? "text-white" : "text-purple-100/75"}`}>
                   {label}
-                  {fresh[id] > 0 && (
-                    <span title="In the last 24 hours" className="hidden sm:inline px-1.5 py-0.5 rounded-full text-[10px] font-black bg-fuchsia-500/20 text-fuchsia-200">
-                      {fresh[id].toLocaleString("en-US")} new
-                    </span>
-                  )}
                 </span>
                 <span className="hidden sm:block text-[11.5px] text-purple-100/50 truncate">{about}</span>
               </span>
@@ -702,7 +712,16 @@ export default function CommunityPage({ allCoins = [], onChart }) {
         })}
       </div>
       {cat === "callouts" && <Callouts allCoins={allCoins} onChart={onChart} />}
-      {(cat === "x" || cat === "insta") && <SocialPage key={cat} kind={cat === "x" ? "x" : "i"} sums={sums} onOpen={onChart} />}
+      <div className="relative">
+        {["x", "insta"].map(
+          (id) =>
+            (cat === id || ready[id]) && (
+              <div key={id} className={cat === id ? "" : "soc-behind"} aria-hidden={cat !== id} ref={(el) => el && (el.inert = cat !== id)}>
+                <SocialPage kind={id === "x" ? "x" : "i"} sums={sums} onOpen={onChart} on={cat === id} />
+              </div>
+            )
+        )}
+      </div>
     </div>
   );
 }

@@ -5,7 +5,6 @@
 import React, { useEffect, useState } from "react";
 import { Sparkles } from "lucide-react";
 import { ago } from "../WorldFeed";
-import { postLink } from "../socialLinks";
 import { XPost, InstaEmbed } from "./embeds";
 
 export default function CoinPosts({ addr, chain = "solana", sym }) {
@@ -36,7 +35,7 @@ export default function CoinPosts({ addr, chain = "solana", sym }) {
       <div className="space-y-2.5">
         {posts.slice(0, 2).map((p) => (
           <div key={p.key} className="rounded-xl overflow-hidden border border-emerald-900/50 bg-[#030806]">
-            {p.k === "x" ? <XPost post={p} /> : <InstaEmbed link={postLink(p)} />}
+            {p.k === "x" ? <XPost post={p} /> : <InstaEmbed post={p} />}
             <p className="px-3 py-1.5 text-[11px] text-emerald-200/55 border-t border-emerald-900/40">
               {p.n > 1 ? `${p.n} coins were made from this post` : `Posted ${p.at ? `${ago(p.at)} ago` : "earlier"}`}. Its writer may have nothing to do with the coin.
             </p>
