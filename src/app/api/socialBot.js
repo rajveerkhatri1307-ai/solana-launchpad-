@@ -382,6 +382,7 @@ function build() {
       crypto: by(l.filter(talk), (e) => e.p.at || e.p.f),
       day: l.filter((e) => now - e.last < DAY).length,
       press: l.filter((e) => e.p.w).length,
+      topics: l.filter(talk).reduce((o, e) => ([...(e.p.tp || "")].forEach((t) => (o[t] = (o[t] || 0) + 1)), o), {}),
     };
   }
   // the front page: after every two posts behind coins, one the crypto world talks about right now
@@ -429,7 +430,7 @@ export function socialFeed({ k = "x", sort = "hot", cat = "", q = "", from = 0, 
 export function socialSums() {
   load();
   if (!S.lists || Date.now() - S.builtAt > 60000) build();
-  const one = (k) => ({ posts: S.lists[k].new.length, day: S.lists[k].day, press: S.lists[k].press, copied: S.lists[k].copied[0] ? { by: S.lists[k].copied[0].p.by, n: S.lists[k].copied[0].p.n, key: S.lists[k].copied[0].p.key } : null, big: S.lists[k].big[0] ? { y: S.coins.get(S.lists[k].big[0].ok[0])?.y, m: Math.round(S.lists[k].big[0].big) } : null });
+  const one = (k) => ({ posts: S.lists[k].new.length, day: S.lists[k].day, press: S.lists[k].press, topics: S.lists[k].topics, copied: S.lists[k].copied[0] ? { by: S.lists[k].copied[0].p.by, n: S.lists[k].copied[0].p.n, key: S.lists[k].copied[0].p.key } : null, big: S.lists[k].big[0] ? { y: S.coins.get(S.lists[k].big[0].ok[0])?.y, m: Math.round(S.lists[k].big[0].big) } : null });
   return { x: one("x"), i: one("i"), makers: S.makers.map((w) => ({ ...w, best: w.best ? { y: w.best.y, m: Math.round(w.best.m) } : null })) };
 }
 /** Everything the Community page needs for its first moment, in one answer */

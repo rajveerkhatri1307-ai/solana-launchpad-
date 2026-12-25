@@ -435,7 +435,7 @@ export default function SocialPage({ kind, sums, onOpen, on = true }) {
       </div>
       {x && (
         <div className="flex gap-1 overflow-x-auto no-scrollbar" role="group" aria-label="What kind">
-          {(sort === "crypto" ? X_TOPICS : X_CATS).map(([id, label]) => (
+          {(sort === "crypto" ? X_TOPICS.filter(([id]) => !id || !s?.topics || s.topics[id[2]] > 0) : X_CATS).map(([id, label]) => (
             <button key={id} type="button" aria-pressed={cat === id} onClick={() => setCat(id)} className={`shrink-0 px-2.5 py-1 rounded-md text-[12px] font-black ${cat === id ? "bg-white text-black" : "text-purple-100/65 hover:text-white"}`}>
               {label}
             </button>
