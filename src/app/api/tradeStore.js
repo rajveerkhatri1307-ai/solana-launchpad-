@@ -10,6 +10,7 @@
 // the chain. Reads go through the pump.fun gate (src/pumpGate.js) with a priority.
 import { buildCandlesFromRealTrades } from "../tradeCandles";
 import { curvePda } from "./curveState";
+import { inTradeFeed } from "./feedCoins";
 
 const PF = "https://frontend-api-v3.pump.fun/trades/solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/";
 const HEAD = { Accept: "application/json", Origin: "https://pump.fun", Referer: "https://pump.fun/", "User-Agent": "Mozilla/5.0" };
@@ -202,7 +203,8 @@ export const tradeCoin = (mint) => S.coins.get(mint) || null;
 // True when the kept trades go back to the coin's birth (born: ms), so no other source can have
 // earlier history. pump.fun's feed keeps about two weeks, so an older coin never counts.
 export function hasWholeLife(c, born) {
-  if (!c?.done || c.limited || !c.trades.length || !(born > 0)) return false;
+  // (another launchpad's coin has a life before PumpSwap that this feed doesn't hold)
+  if (!c?.done || c.limited || !c.trades.length || !(born > 0) || !c.mint?.endsWith("pump")) return false;
   const first = c.trades[0].ms;
   return Date.now() - born < 10 * 86400000 && first - born < 2 * 3600000;
 }
@@ -220,7 +222,7 @@ export const ageFor = (base) => {
   return p < 0.5 ? base : p < 0.8 ? base * 2 : base * 4;
 };
 
-export const inPumpFeed = (mint) => mint.endsWith("pump") || Boolean(S.coins.get(mint)?.trades?.length);
+export const inPumpFeed = (mint) => inTradeFeed(mint) || Boolean(S.coins.get(mint)?.trades?.length);
 
 // The trades of the pool a chart shows. A coin's bonding-curve trades count for its PumpSwap pool
 // (the coin moved there at graduation); another DEX's pool isn't in pump.fun's feed, so none.

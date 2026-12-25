@@ -14,6 +14,7 @@ import { pickTradingPool } from "../pickPool";
 import { sound, doubtful, badPool } from "../feedTruth";
 import { binanceJson } from "../binance";
 import { cexCandles } from "./cexCoins";
+import { noteFeedCoin } from "./feedCoins";
 import { freshTrades, deepenTrades, storeCandles, tradeCoin, tradesFor, inPumpFeed, hasWholeLife, ageFor } from "./tradeStore";
 
 export const TF_CONFIG = {
@@ -75,7 +76,11 @@ export async function bestPool(mint) {
   let pool = "";
   try {
     const r = await fetch(`https://api.dexscreener.com/token-pairs/v1/solana/${encodeURIComponent(mint)}`, { cache: "no-store", signal: AbortSignal.timeout(6000) });
-    if (r.ok) pool = pickTradingPool(await r.json(), mint)?.pairAddress || "";
+    if (r.ok) {
+      const best = pickTradingPool(await r.json(), mint);
+      noteFeedCoin(mint, best?.dexId);
+      pool = best?.pairAddress || "";
+    }
   } catch {}
   if (!pool) {
     // DexScreener has no pool we'd chart (none listed yet, or all under $500): GeckoTerminal's top
@@ -163,6 +168,8 @@ async function otherChain({ mint, pair, tf, prio, net }) {
   return { candles, source: candles.length ? "geckoterminal" : "none", alt, pool: pair };
 }
 
+const NOT_IN_FEED = new Map(); // mint -> when pump.fun's trade feed had nothing for it
+
 // prio: "chart" when a visitor asked (GeckoTerminal gate lets it wait for a slot), "warm" for the robot
 async function compute({ mint, pair, symbol, tf, born = 0, prio = "chart", net = "", cg = "", price = 0 }) {
   const cfg = TF_CONFIG[tf];
@@ -205,13 +212,31 @@ async function compute({ mint, pair, symbol, tf, born = 0, prio = "chart", net =
   const first = await Promise.race([gtP.then((c) => ({ k: "gt", c })), pumpP.then((c) => ({ k: "pf", c }))]);
   let store = first.k === "pf" ? first.c : null;
   let gt = first.k === "gt" ? first.c : null;
-  if (!store && pumpish && first.k === "gt") store = await Promise.race([pumpP, sleep(1500)]);
+  if (!store && pumpish && first.k === "gt") store = await Promise.race([pumpP, sleep(gt?.length >= 2 ? 1500 : 6000)]); // with nothing else to show, the trades are waited for
   let pf = fromStore(store, cfg.sec);
   const finer = store ? fromStore(store, Math.min(cfg.sec, 300)) : [];
   if (gt === null) {
     // the trades already make a chart (this timeframe, or a finer one): GeckoTerminal gets 1.2 s
     // more to add its longer history; with nothing else to show it gets up to 7 s
     gt = pf.length >= 8 || finer.length >= 8 ? (await Promise.race([gtP, sleep(1200)])) || [] : (await Promise.race([gtP, sleep(7000)])) || [];
+  }
+
+  // GeckoTerminal has nothing and nobody said yet that this coin is on PumpSwap: the trade feed is asked
+  // (a coin it doesn't know is remembered for ten minutes)
+  if (!pumpish && gt.length < 2 && Date.now() - (NOT_IN_FEED.get(mint) || 0) > 600000) {
+    store = await freshTrades(mint, { prio: prio === "warm" ? "warm" : "chart", maxAgeMs: 6000 }).catch(() => null);
+    pf = fromStore(store, cfg.sec);
+    if (!store?.trades?.length) {
+      NOT_IN_FEED.set(mint, Date.now());
+      if (NOT_IN_FEED.size > 3000) NOT_IN_FEED.delete(NOT_IN_FEED.keys().next().value);
+    }
+  }
+  // GeckoTerminal has nothing (busy, or the coin is minutes old) and the newest trades don't fill one candle
+  // (a very busy coin does 100 trades in half a minute): its earlier trades are read before answering
+  if (gt.length < 2 && !pf.length && fromStore(store, 60).length < 2 && store?.trades?.length && prio !== "warm") {
+    await Promise.race([deepenTrades(mint, 4, "chart").catch(() => null), sleep(3000)]);
+    store = tradeCoin(mint) || store;
+    pf = fromStore(store, cfg.sec);
   }
 
   let candles = [];

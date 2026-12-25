@@ -24,6 +24,7 @@ import { queueChainCoins, chainVerdict, chainChecked } from "./chainSafety";
 import { noteLogos } from "./logoBot";
 import { heard } from "./worldInbox";
 import { heardLinks } from "./socialInbox";
+import { noteFeedCoin } from "./feedCoins";
 
 const DS = "https://api.dexscreener.com";
 const GT = "https://api.geckoterminal.com/api/v2";
@@ -368,6 +369,7 @@ async function resolve(k) {
     // a Solana coin's finished pump.fun curve (read on-chain) is never its market, even minutes after it filled
     const done = c.chain === "solana" && mine.some((p) => p.dexId === "pumpfun") ? (await finishedCurves([c.addr]).catch(() => new Set())).has(c.addr) : false;
     const best = pickTradingPool(mine.map((p) => ({ ...p, baseToken: { ...p.baseToken, address: c.addr } })), c.addr, c.chain, { done });
+    if (c.chain === "solana") noteFeedCoin(c.addr, best?.dexId);
     if (!best) {
       // only its finished curve is left: no market to show
       if (done) {
@@ -499,6 +501,7 @@ function prune() {
   const now = Date.now();
   for (const [k, c] of S.coins) {
     const r = c.row;
+    if (c.chain === "solana" && r) noteFeedCoin(c.addr, r.dexId);
     const dead =
       now - c.seenAt > 2 * DAY ||
       (c.resolvedAt && !c.pool && now - c.resolvedAt > 30 * 60000) ||

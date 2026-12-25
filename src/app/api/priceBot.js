@@ -21,6 +21,7 @@ import os from "os";
 import path from "path";
 import { readCurves, peekCurve, noCurve, curveReads, curveUnsellable } from "./curveState";
 import { getSolUsd } from "./solUsd";
+import { noteFeedCoin } from "./feedCoins";
 import { pickTradingPool } from "../pickPool";
 import { sound } from "../feedTruth";
 import { tradeCoin, tradesFor, hasWholeLife } from "./tradeStore";
@@ -191,6 +192,7 @@ function dexFigures(list, mint) {
   const at = Date.now();
   const p = pickTradingPool(list, mint, "solana", { done: Boolean(peekCurve(mint)?.complete) });
   if (!p || !(num(p.priceUsd) > 0)) return { at, none: true };
+  noteFeedCoin(mint, p.dexId);
   const mine = list.filter((x) => x?.baseToken?.address === mint && x.pairCreatedAt);
   const first = mine.length ? Math.min(...mine.map((x) => Number(x.pairCreatedAt))) : null;
   const opened = Number(p.pairCreatedAt || 0);

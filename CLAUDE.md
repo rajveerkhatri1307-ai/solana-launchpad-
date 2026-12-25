@@ -32,7 +32,8 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   (sparkline backfill, 50%) never wait. pump.fun's trade feed has its own gate, `src/pumpGate.js` (`chart` > `warm` >
   `line` > `back`: shares 100/60/45/30% of an adaptive limit, default 120/min, ×0.8 on a 429 (min 30), a 20th per
   second, no waiting out a pause; newest page cached 2 s, older pages 5 min); pump.fun serves only the newest 5 pages
-  (500 trades) of a coin without a login (page 6 answers 401) and keeps ~2 weeks. Hostinger's shared address gets far
+  (500 trades) of a coin without a login (page 6 answers 401) and keeps ~2 weeks. The feed also carries every other coin that trades on PumpSwap (coins of other launchpads,
+  addresses not ending in "pump"): `inTradeFeed` in `api/feedCoins.js`, learned from the pools and lists the server reads. Hostinger's shared address gets far
   less than a home connection, so every pump.fun trade reader shares `api/tradeStore.js` (charts, the trade tape in
   `/api/live-trades`, `/api/verify-prices`, `/api/pumpfun-onchain`; only the sparkline route reads pages itself), and
   re-reads stretch with the gate's load (`ageFor`, `pumpPressure`).

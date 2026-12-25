@@ -3,6 +3,7 @@
 // table gets its price recorded, including pump.fun coins DexScreener doesn't list.
 // Kept on globalThis because each API route is bundled separately.
 import { noteLogos } from "./logoBot";
+import { noteFeedCoin } from "./feedCoins";
 
 const BUF = (globalThis.__priceObs ||= new Map()); // addr -> [tSec, priceUsd, pool]
 // The same prices, kept (not drained) for the chart robot's checks: addr -> { price, at, pool }
@@ -16,6 +17,7 @@ export function observePrices(coins) {
     const p = Number(c?.priceUsd);
     // the pool travels with the price: a line only uses prices from its own pool
     if (addr && addr.length >= 32 && p > 0 && Number.isFinite(p)) {
+      noteFeedCoin(addr, c.dexId);
       BUF.set(addr, [t, p, String(c?.pairAddress || "")]);
       LATEST.delete(addr);
       LATEST.set(addr, { price: p, at: t * 1000, pool: String(c?.pairAddress || "") });

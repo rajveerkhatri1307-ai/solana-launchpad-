@@ -1211,7 +1211,7 @@ export default function CoinTable({
           // New pump.fun coins on screen with no line yet: ask again at once, and the server
           // reads their newest real trades while answering (a few seconds at most)
           const noLine = candidates
-            .filter((x) => x.addr.endsWith("pump") && !map[x.addr] && !SPARKLINE_CACHE.get(x.addr)?.pts?.length && isOnScreen(x.addr))
+            .filter((x) => x.chain === "solana" && !map[x.addr] && !SPARKLINE_CACHE.get(x.addr)?.pts?.length && isOnScreen(x.addr))
             .slice(0, 16);
           if (noLine.length && !cancelled) {
             fetch("/api/sparklines", {

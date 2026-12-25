@@ -10,6 +10,7 @@ import path from "path";
 import { last24h, combine, finish, gtTradeRows, fillHoles, DAY_SEC } from "../../sparkMath";
 import { sound, badPool } from "../../feedTruth";
 import { noteTop } from "../chartBot";
+import { noteFeedCoin, inTradeFeed } from "../feedCoins";
 import { chainSpark, noteWanted } from "../chainCoins";
 
 export const dynamic = "force-dynamic";
@@ -182,6 +183,7 @@ async function choosePools(mints) {
       }
       if (cur === best.pairAddress) {
         POOL_DEX.set(m, best.dexId || "");
+        noteFeedCoin(m, best.dexId);
         ROBOT_DIFF.delete(m);
         return;
       }
@@ -191,6 +193,7 @@ async function choosePools(mints) {
       const keep = cur && cur !== "*" && !curGone && vol(curPair) > 0 && vol(best) < vol(curPair) * 3 && !rowElsewhere;
       if (keep) {
         POOL_DEX.set(m, dexOf(cur));
+        noteFeedCoin(m, dexOf(cur));
         return;
       }
       setPool(m, best.pairAddress, best.dexId || "", cur);
@@ -204,6 +207,7 @@ async function choosePools(mints) {
 function setPool(m, pool, dexId, cur) {
   POOLS.set(m, pool);
   POOL_DEX.set(m, dexId);
+  noteFeedCoin(m, dexId);
   ROBOT_DIFF.delete(m);
   if (!cur || (cur === "*" && dexId === "pumpfun")) return;
   stats.poolMoves++;
@@ -213,7 +217,7 @@ function setPool(m, pool, dexId, cur) {
   DROP.set(m, Date.now());
   if (ASKED.has(m)) {
     if (pool !== "*") QUEUE.set(m, { addr: m, pair: pool, order: 0 });
-    if (m.endsWith("pump")) TRADE_QUEUE.set(m, 0);
+    if (inTradeFeed(m)) TRADE_QUEUE.set(m, 0);
   }
 }
 
@@ -246,7 +250,7 @@ function flagPoolChecks(mints) {
 const CATCHUP = new Map(); // addr -> last catch-up read
 async function catchUpTrades(addr) {
   const now = Date.now();
-  if (!addr.endsWith("pump") || !POOLS.has(addr) || now - (CATCHUP.get(addr) || 0) < 20000) return;
+  if (!inTradeFeed(addr) || !POOLS.has(addr) || now - (CATCHUP.get(addr) || 0) < 20000) return;
   CATCHUP.set(addr, now);
   if (CATCHUP.size > 3000) CATCHUP.delete(CATCHUP.keys().next().value);
   const rows = await pumpTrades(addr, 1).catch(() => []);
@@ -435,8 +439,10 @@ async function pumpTrades(addr, maxPages = 3, startCursor = "") {
       const time = Math.floor(Number(t?.blockTimeMs || 0) / 1000);
       const price = Number(t?.priceUsd);
       oldest = Math.min(oldest, time || Infinity);
-      // only the coin's line pool; a coin still on its curve has only curve trades
-      if (t?.venue === venue && time >= cutoff && price > 0 && Number.isFinite(price)) out.push({ t: time, c: price });
+      // only the coin's line pool: a PumpSwap pool by its address (its venue can say "unspecified"), a curve by
+      // its venue (the feed names curves by another id)
+      const own = venue === "pump_amm" && t?.pool?.address ? t.pool.address === pool : t?.venue === venue;
+      if (own && time >= cutoff && price > 0 && Number.isFinite(price)) out.push({ t: time, c: price });
     }
     if (!j) break; // refused: keep the cursor so the next pass carries on from here
     cursor = j?.cursor || "";
@@ -642,14 +648,14 @@ export async function POST(request) {
       const tr = TRADES.get(addr);
       // vis: on the visitor's screen; born: the coin's creation (ms)
       const young = Number(item?.born) > 0 && now - Number(item.born) < 3600000 && Number(item?.vis) === 1;
-      if (addr.endsWith("pump") && (!tr || now - tr.ts > (young ? YOUNG_TRADES_TTL : TRADES_TTL)) && !TRADE_QUEUE.has(addr)) TRADE_QUEUE.set(addr, now + idx);
+      if (inTradeFeed(addr) && (!tr || now - tr.ts > (young ? YOUNG_TRADES_TTL : TRADES_TTL)) && !TRADE_QUEUE.has(addr)) TRADE_QUEUE.set(addr, now + idx);
     });
 
     // New pump.fun coins with no line yet get their newest trades now (capped in time); only
     // in the browser's follow-up request (fill: true), so the first answer stays instant
     const missing = items
       .map((i) => String(i?.addr || "").trim())
-      .filter((a) => a.endsWith("pump") && isSolana(a) && !sparks[a] && !TRADES.get(a)?.pts?.length)
+      .filter((a) => inTradeFeed(a) && isSolana(a) && !sparks[a] && !TRADES.get(a)?.pts?.length)
       .slice(0, 16);
     if (missing.length && body?.fill) {
       await Promise.race([quickTrades(missing), sleep(2500)]);
@@ -768,7 +774,7 @@ globalThis.__sparkHooks = {
     const out = [];
     for (const [a, v] of ASKED) {
       if (out.length >= n) break;
-      if (isSolana(a) && a.endsWith("pump") && now - v.at < 5 * 60000 && !TRADES.get(a)?.pts?.length && !solanaLine(a)) out.push(a);
+      if (isSolana(a) && inTradeFeed(a) && now - v.at < 5 * 60000 && !TRADES.get(a)?.pts?.length && !solanaLine(a)) out.push(a);
     }
     return out;
   },

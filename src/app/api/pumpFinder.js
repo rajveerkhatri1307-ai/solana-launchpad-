@@ -88,7 +88,8 @@ async function look() {
   try {
     j = await getJson(`${JUP}/search?query=${batch.join(",")}`);
   } catch (e) {
-    for (const m of batch) S.wait.set(m, now); // asked again later
+    for (const m of batch) S.wait.set(m, now);
+    S.at.looked = now - 65000; // Jupiter is busy: asked again in 25 s
     throw e;
   }
   for (const m of batch) {
