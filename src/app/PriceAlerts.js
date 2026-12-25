@@ -36,6 +36,11 @@ async function pricesOf(alerts) {
   return out;
 }
 
+/** Asks once for browser notifications, when an alert is first set. */
+export function askPermission() {
+  if (typeof Notification !== "undefined" && Notification.permission === "default") Notification.requestPermission().catch(() => {});
+}
+
 export default function PriceAlerts({ alerts = [], onHit, onOpen }) {
   const [shown, setShown] = useState([]);
   const waiting = useRef([]);

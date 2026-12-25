@@ -178,7 +178,7 @@ function PreviewLine({ pts }) {
   );
 }
 
-export default function AnalyzerChart({ candles: rawCandles, loading, supplyMultiplier = 0, intervalSec = 60, showPanes = false, emptyText = "", storageKey = "", title = "", onAlertAt, height = 420, visibleBars = 0, onNeedOlder, overlayLines = null, overlayMarkers = null, previewLine = null }) {
+export default function AnalyzerChart({ candles: rawCandles, loading, supplyMultiplier = 0, intervalSec = 60, showPanes = false, emptyText = "", storageKey = "", title = "", onAlertAt, height = 420, visibleBars = 0, onNeedOlder, overlayLines = null, overlayMarkers = null, previewLine = null, autoShapes = null, control = null, onCandle = null, room = 0 }) {
   const [style, setStyle] = useState("candles");
   const [typeOpen, setTypeOpen] = useState(false);
   const [scaleMode, setScaleMode] = useState(0);
@@ -260,6 +260,8 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mainH]);
 
+  const candleRef = useRef(onCandle);
+  candleRef.current = onCandle;
   const hasBars = candles.length > 2;
   useEffect(() => {
     if (hasBars) markChart(); // for the speed guard: how long the visitor waited for real candles
@@ -332,6 +334,7 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
       if (bar) setReadout(bar);
     };
     all.forEach((c) => c.subscribeCrosshairMove(onMove));
+    main.subscribeClick((param) => param?.time && candleRef.current?.(Number(param.time)));
     setReady(true);
 
     const resize = () => {
@@ -672,6 +675,72 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
     setTimeout(() => setSnapMsg(""), 1800);
   };
 
+  // Empty candles kept on the right for what a page draws into the future (Chart Lab: the range ahead)
+  useEffect(() => {
+    const ts = charts.current.main?.timeScale();
+    const r = hasBars && ts?.getVisibleLogicalRange();
+    if (!r) return;
+    const want = countRef.current + (room > 0 ? room + 3 : 4);
+    if (room > 0 ? r.to < want : r.to > want + 2 && r.from < countRef.current) showRange({ from: r.from + (want - r.to), to: want });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [room, hasBars]);
+  function showRange(range) {
+    Object.values(charts.current).forEach((c) => c?.timeScale().setVisibleLogicalRange(range));
+  }
+  const fitAll = () => {
+    const n = candles.length;
+    const main = charts.current.main;
+    let w = 0;
+    try { w = main?.paneSize?.().width || 0; } catch {}
+    const span = Math.max(n + 6, Math.max(40, Math.min(160, Math.floor((w || 800) / 8))));
+    if (n > span) Object.values(charts.current).forEach((c) => c.timeScale().fitContent());
+    else showRange({ from: n + 4 - span, to: n + 4 });
+  };
+  // The page's own hand on the chart (Chart Lab's editor): the same switches as the toolbar, and the visitor's drawings
+  if (control)
+    control.current = {
+      look: () => ({ style, scale: scaleMode, on, panes }),
+      setLook: (l) => {
+        if (l.style) setStyle(l.style);
+        if (l.scale != null) setScaleMode(l.scale);
+        if (l.on) setOn((v) => ({ ...v, ...l.on }));
+        if (l.panes) setPanes((v) => ({ ...v, ...l.panes }));
+      },
+      // the times on screen (within the candles)
+      view: () => {
+        const r = charts.current.main?.timeScale().getVisibleLogicalRange();
+        const n = candles.length;
+        if (!r || !n) return null;
+        const i = (v) => candles[Math.max(0, Math.min(n - 1, Math.round(v)))].time;
+        return { from: i(r.from), to: i(r.to) };
+      },
+      last: (k) => showRange({ from: candles.length - k, to: candles.length + Math.max(2, room + 2, Math.round(k * 0.03)) }),
+      between: (t0, t1, exact) => {
+        const idx = (t) => {
+          let lo = 0, hi = candles.length - 1;
+          while (lo < hi) {
+            const m = (lo + hi + 1) >> 1;
+            if (candles[m].time <= t) lo = m;
+            else hi = m - 1;
+          }
+          return lo;
+        };
+        const a = idx(t0), b = idx(t1), pad = exact ? 0 : Math.max(3, Math.round((b - a) * 0.12));
+        showRange({ from: a - pad, to: b + pad });
+      },
+      zoom: (k) => {
+        const r = charts.current.main?.timeScale().getVisibleLogicalRange();
+        if (r) showRange({ from: r.to - (r.to - r.from) * k, to: r.to });
+      },
+      all: fitAll,
+      now: () => charts.current.main?.timeScale().scrollToRealTime(),
+      drawings: () => drawState.drawings,
+      setDrawings: drawState.setDrawings,
+      undo: drawState.undo,
+      picture: snapshot,
+      setFull,
+    };
+
   const btn = (active) => `px-2 py-1 rounded-lg text-[10px] font-bold border transition ${active ? "bg-emerald-500/15 border-emerald-400/60 text-emerald-200" : "bg-[#08130e] border-emerald-900/60 text-gray-400 hover:text-white"}`;
   const indCount = OVERLAYS.filter((o) => o.id !== "vol" && on[o.id]).length + PANES.filter((p) => panes[p.id]).length;
   const menuItem = (active) => `w-full flex items-center justify-between px-3 py-1.5 text-[11px] font-bold ${active ? "text-white" : "text-gray-400 hover:text-white"}`;
@@ -734,14 +803,7 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
         <button type="button" title="Drawing tools" onClick={() => { setDrawOpen((v) => !v); setTool("cursor"); }} className={btn(drawOpen)}>
           <PencilRuler className="w-3 h-3 inline mr-0.5" /> Draw{drawState.drawings.length ? ` · ${drawState.drawings.length}` : ""}
         </button>
-        <button type="button" title="Fit chart" onClick={() => {
-            const n = candles.length;
-            const main = charts.current.main;
-            let w = 0;
-            try { w = main?.paneSize?.().width || 0; } catch {}
-            const span = Math.max(n + 6, Math.max(40, Math.min(160, Math.floor((w || 800) / 8))));
-            Object.values(charts.current).forEach((c) => (n > span ? c.timeScale().fitContent() : c.timeScale().setVisibleLogicalRange({ from: n + 4 - span, to: n + 4 })));
-          }} className={btn(false)}>
+        <button type="button" title="Fit chart" onClick={fitAll} className={btn(false)}>
           <RotateCcw className="w-3 h-3 inline" />
         </button>
         <button type="button" title="Save chart as picture" onClick={snapshot} className={btn(!!snapMsg)}>
@@ -848,6 +910,7 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
               height={mainH}
               styleKey={`${style}|${scaleMode}`}
               onAlertAt={onAlertAt ? (p) => onAlertAt(p) : null}
+              auto={autoShapes}
             />
           )}
           {awayFromNow && candles.length > 0 && (

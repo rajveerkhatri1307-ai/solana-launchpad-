@@ -358,15 +358,25 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   (LEAR / OPENAI: $0.00006 and $0.0003 from candle to candle). `oddQuote` rows of the Solana lists take DexScreener's figures of the same pool, else Jupiter's price
   (`soundPrices` in `priceBot.js`; browser lists skip them); candles that turn round by 2.5x ten times or more (`sound`) are never drawn (big charts, small charts, history
   checks) and the pool is remembered for 6 h (`badPool`), so the coin's real trades are used.
-- `HubChartLab.js` (Chart Lab tab): search any coin (`/api/search`, plus the hub's own list), its real chart via
-  `useChartHistory` + `useLiveCandleStream` in `AnalyzerChart` (drawings kept for the visit only, key `lab:<chain>:<addr>`: a refresh starts clean), and tools computed only
-  from the candles shown: auto read (`technicalRead`), levels (swing S/R, Fibonacci, pivots), long-only backtests (EMA cross,
-  RSI, Bollinger, breakout; fee per side), a bar replay with paper trading (later real candles hidden and revealed one by one; every tool reads the replayed candles), a candle pattern scanner (what the coin really did over the next 5 candles), seasonality by hour/weekday (visitor's local time), a risk/position calculator, notes (`pr_lab_notes_v1:`, this browser only), and in `labTools.js`: Timeframes (`technicalRead` on longer timeframes aggregated from the chart's real candles: first open, highest high, lowest low, last close), Compare (vs BTC/ETH/SOL/BNB from Binance candles at the same times: move, correlation, beta) and Volume (`volumeProfile`: busiest price, 70% value area).
-  Also in `labTools.js`: Signals (`signalScan`: RSI 30/70, MACD, EMA 9/21 crosses, 20-candle breakouts, 3× volume; how often each went the signal's way
-  after 5 candles and the median move after 5/10; tap one to mark it on the chart) and Volatility (`volatilityStats`: ATR and Bollinger width now vs
-  their own percentile on the candles shown → squeeze / wild, ±1 ATR band, drawdown, streaks). Tools draw on the chart through `AnalyzerChart`'s
-  `overlayLines` / `overlayMarkers` props (levels, volume zone, risk plan, ±1 ATR, backtest buys/sells, patterns, signals, replay trades; "On chart"
-  toggle); a help line explains each tool; a stats strip sits above the chart; "/" focuses the search.
+- `HubChartLab.js` (Chart Lab tab) + `lab/`: any coin's real chart (`useLabChart.js`: `useChartHistory` + `useLiveCandleStream` + `useOlderCandles`, candles bound to coin and
+  size) that does what the visitor types or says. Drawings last for the visit only (key `lab:<chain>:<addr>`): a refresh starts clean. "/" focuses the coin search. On phones the order is
+  coin, chart, "say it" box, tools.
+  - Orders: `actions.js` is the whole list of what an order can do (`cleanActions` lets nothing else through) and the local reader `readOrder` (English, Hinglish, Hindi; `sure` = every word
+    understood, so no AI is asked). Anything else goes to `/api/lab-ai` (`api/labAi.js`, `askJson` in `api/jsonAi.js`: Gemini's small models, then Groq; never paid Claude; 40 an hour per
+    visitor, `LAB_AI_DAILY_LIMIT` 900) with `brief()` (`apply.js`: the chart in ~3,000 characters). The AI may only place things at real places of the chart (swings H1/L1…, levels, averages);
+    `realPrices` drops any price that isn't the visitor's, the chart's or round. `apply.js` turns actions into drawings; `HubChartLab.run` does them one by one (a new coin or candle size loads
+    first, the rest waits) and keeps a snapshot for Undo.
+  - "Why did it move": `why.js` (the real figures around the moment, Bitcoin in the same time) + headlines of those days (`api/news.js`, Google News) → the AI's words; no AI = the figures alone.
+  - Automatic drawings: `layers.js` (15: levels, trend lines, channel, patterns, structure, zones, gaps, divergence, day lines, sessions, volume, Fibonacci, average paid, range ahead,
+    look-alikes) as plain shapes, drawn by `autoEls` in `ChartDrawings.js` under the visitor's own (a label that can't stay beside its line is left out); "Make them mine" turns them into drawings.
+  - All sums in `engine.js`, `patterns.js`, `measure.js` (pure, no React; tested on real Binance candles). Every "worked" figure is measured beside a coin toss. `rangeAhead` is centred on
+    the price now: held 79-80% of 1,060 later stretches (ranges leaning with the past drift held 74-80%, and their middle line picked the right side only 45-47% of the time).
+  - 26 tools in five groups (`ReadTools`, `ChartTools`, `FindTools`, `LevelTools`, `TestTools`, `PlanTools`): story, quick read, candle sizes, how wild, busy prices, compare; highs & lows,
+    patterns, candles, signals, divergence, big moves, look-alikes; support & resistance, zones & gaps, day lines, sessions, average paid; strategy builder (rules without code, compared with
+    holding and with random entries), replay with practice trades, guess, range ahead, best hours; risk, notes (`pr_lab_notes_v1:`), layouts and export.
+  - `/api/lab` (`api/labBrain.js`, uses the market brain's years of daily candles): `twins` = past stretches of every big coin shaped like this one, `test` = the visitor's strategy on every
+    big coin. One job at a time, kept for the UTC day, refused while the server is very busy.
+  - `AnalyzerChart` props for it: `control` (a ref: look, setLook, view, between, last, zoom, drawings, setDrawings, picture…), `autoShapes`, `room`, `onCandle`, `overlayLines`, `overlayMarkers`.
 
 - `HubAnalyst.js` (AI Analyst tab; link `?hub=ai&ai=coins|report|vs|port|sip`, kept for the visit in `pr_ai_mode`): search box + five pages from `analyst/`. "All coins" =
   `Board.js` (every coin of the market brain: tested 8-in-10 range for a week/month/3 months, strength rank, trend; a list on phones) with `Briefing.js` ("Today's market in one minute", AI)

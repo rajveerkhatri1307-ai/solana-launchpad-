@@ -11,16 +11,19 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   MousePointer2, Slash, MoveUpRight, Minus, SeparatorVertical, Square, Ruler, Pencil, Type,
   Magnet, Eraser, Undo2, Trash2, Eye, EyeOff, ListOrdered, TrendingUp, TrendingDown, Rows2, Bell,
-  Copy, Lock, Unlock, MoveHorizontal, Layers, X,
+  Copy, Lock, Unlock, MoveHorizontal, Layers, X, MoveRight, Circle,
 } from "lucide-react";
+import { useTheme } from "./theme";
 
 export const DRAW_TOOLS = [
   { id: "cursor", label: "Cursor", icon: MousePointer2 },
   { id: "trend", label: "Trend line", icon: Slash },
   { id: "ray", label: "Ray", icon: MoveUpRight },
+  { id: "arrow", label: "Arrow", icon: MoveRight },
   { id: "hline", label: "Horizontal line", icon: Minus },
   { id: "vline", label: "Vertical line", icon: SeparatorVertical },
   { id: "rect", label: "Rectangle", icon: Square },
+  { id: "ellipse", label: "Circle", icon: Circle },
   { id: "channel", label: "Parallel channel", icon: Rows2 },
   { id: "fib", label: "Fib retracement", icon: ListOrdered },
   { id: "long", label: "Long position (risk/reward)", icon: TrendingUp },
@@ -30,15 +33,17 @@ export const DRAW_TOOLS = [
   { id: "text", label: "Text", icon: Type },
 ];
 
-const TWO_POINT = new Set(["trend", "ray", "rect", "fib", "measure", "channel", "long", "short"]);
+const TWO_POINT = new Set(["trend", "ray", "arrow", "rect", "ellipse", "fib", "measure", "channel", "long", "short"]);
+// drawings that can carry a few words of the visitor's own
+const LABELLED = new Set(["trend", "ray", "arrow", "hline", "vline", "rect", "ellipse", "channel"]);
 const NAMES = Object.fromEntries(DRAW_TOOLS.map((t) => [t.id, t.label]));
 const COLORS = ["#38bdf8", "#f59e0b", "#0ecb81", "#f6465d", "#c084fc", "#f472b6", "#e5e7eb"];
-const DEFAULT_COLOR = { trend: "#38bdf8", ray: "#38bdf8", hline: "#f59e0b", vline: "#c084fc", rect: "#38bdf8", fib: "#f59e0b", measure: "#0ecb81", brush: "#f472b6", text: "#e5e7eb", channel: "#38bdf8", long: "#0ecb81", short: "#f6465d" };
+const DEFAULT_COLOR = { arrow: "#f59e0b", ellipse: "#f59e0b", trend: "#38bdf8", ray: "#38bdf8", hline: "#f59e0b", vline: "#c084fc", rect: "#38bdf8", fib: "#f59e0b", measure: "#0ecb81", brush: "#f472b6", text: "#e5e7eb", channel: "#38bdf8", long: "#0ecb81", short: "#f6465d" };
 const FIB = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
 const STORE = "pr_draw_v1:";
 const MAX_DRAWINGS = 200;
 
-const uid = () => Math.random().toString(36).slice(2, 10);
+export const uid = () => Math.random().toString(36).slice(2, 10);
 
 function span(sec) {
   const s = Math.abs(Math.round(sec));
@@ -59,7 +64,7 @@ function distToSeg(px, py, ax, ay, bx, by) {
 
 // Long/short: [entry, target, stop] (target and stop share the right edge). Channel: [a, b, c], where
 // c sits at a's time and its price offset from a is the channel width.
-function shape(d) {
+export function shape(d) {
   if (d.pts.length !== 2) return d;
   const [a, b] = d.pts;
   if (d.type === "long" || d.type === "short") {
@@ -201,8 +206,127 @@ export function useDrawings(storageKey) {
   return { drawings, setDrawings, undo, canUndo: history.current.length > 0, pushHistory };
 }
 
+
+// Automatic drawings (Chart Lab, lab/layers.js): computed from real candles, drawn under the visitor's own and never
+// saved. Words sit on a small plate in the text colour, with a mark in the drawing's colour beside them.
+function autoEls(list, { tx, py, W, H, light }) {
+  const ink = light ? "#0f172a" : "#e7f5ee";
+  const plate = light ? "rgba(255,255,255,0.9)" : "rgba(3,8,6,0.84)";
+  const dashOf = (d) => (d === "dash" ? "7 5" : d === "dot" ? "2 4" : undefined);
+  const wide = (t, size = 10.5) => t.length * size * 0.56 + 13;
+  const under = [];
+  const lines = [];
+  const words = [];
+  const right = []; // labels at the right edge, moved apart below
+  const boxes = []; // words already placed on the chart
+  const word = (key, x, y, text, color, size = 10.5) => {
+    const w = wide(text, size);
+    return (
+      <g key={key}>
+        <rect x={x} y={y - 8} width={w} height={16} rx={4} fill={plate} />
+        <rect x={x + 3} y={y - 4} width={3} height={8} rx={1.5} fill={color} />
+        <text x={x + 9} y={y + 3.6} fontSize={size} fontWeight="600" fill={ink}>{text}</text>
+      </g>
+    );
+  };
+  const place = (key, cx, cy, text, color, above, size) => {
+    const w = wide(text, size);
+    if (cx < -w || cx > W + w) return;
+    const x = Math.max(2, Math.min(W - w - 2, cx - w / 2));
+    for (let k = 0; k < 5; k++) {
+      const y = cy + (above ? -1 : 1) * (13 + k * 17);
+      if (y < 9 || y > H - 9) break;
+      if (boxes.some((b) => x < b.x + b.w && x + w > b.x && Math.abs(y - b.y) < 16)) continue;
+      boxes.push({ x, w, y });
+      words.push(word(key, x, y, text, color, size));
+      return;
+    }
+  };
+  const path = (pts) => pts.map((q) => ({ x: tx(q.t), y: py(q.p) })).filter((q) => q.x != null && q.y != null);
+  list.forEach((s, i) => {
+    const key = `a${i}`;
+    if (s.k === "seg") {
+      const [a, b] = [path([s.a])[0], path([s.b])[0]];
+      if (!a || !b) return;
+      let x2 = b.x;
+      let y2 = b.y;
+      if (s.ext === "r" && b.x > a.x && W > b.x) {
+        x2 = W;
+        y2 = a.y + ((b.y - a.y) * (W - a.x)) / (b.x - a.x);
+      }
+      if (Math.max(a.x, x2) < 0 || Math.min(a.x, x2) > W) return;
+      lines.push(<line key={key} x1={a.x} y1={a.y} x2={x2} y2={y2} stroke={s.color} strokeWidth={s.width || 1.5} strokeDasharray={dashOf(s.dash)} strokeLinecap="round" />);
+      if (s.label && x2 > 40) right.push({ key: `${key}t`, x: Math.min(W - 4, x2), y: a.x === x2 ? y2 : a.y + ((y2 - a.y) * (Math.min(W - 4, x2) - a.x)) / (x2 - a.x), text: s.label, color: s.color });
+      if (s.midLabel) place(`${key}m`, (Math.max(0, a.x) + Math.min(W, x2)) / 2, (a.y + y2) / 2, s.midLabel, s.color, true, 10);
+    } else if (s.k === "hl") {
+      const y = py(s.p);
+      const x1 = Math.max(0, tx(s.t0) ?? 0);
+      if (y == null || y < -4 || y > H + 4 || x1 > W) return;
+      lines.push(<line key={key} x1={x1} y1={y} x2={W} y2={y} stroke={s.color} strokeWidth={s.width || 1.3} strokeDasharray={dashOf(s.dash)} />);
+      if (s.label) right.push({ key: `${key}t`, x: W - 4, y, text: s.label, color: s.color });
+    } else if (s.k === "zone") {
+      const x1 = tx(s.t0);
+      const x2 = s.t1 ? tx(s.t1) : W;
+      const y1 = py(s.hi);
+      const y2 = py(s.lo);
+      if (x1 == null || x2 == null || y1 == null || y2 == null || x2 < 0 || x1 > W) return;
+      under.push(<rect key={key} x={x1} y={y1} width={Math.max(1, x2 - x1)} height={Math.max(2, y2 - y1)} rx={2} fill={s.color} fillOpacity={s.fill || 0.12} stroke={s.color} strokeOpacity={0.45} strokeWidth={1} />);
+      if (s.label && y2 > 0 && y1 < H) right.push({ key: `${key}t`, x: W - 4, y: (Math.max(0, y1) + Math.min(H, y2)) / 2, text: s.label, color: s.color });
+      if (s.topLabel && x2 - x1 > 26) place(`${key}t`, (x1 + x2) / 2, y1, s.topLabel, s.color, true, 10);
+    } else if (s.k === "span") {
+      const x1 = tx(s.t0);
+      const x2 = tx(s.t1);
+      if (x1 == null || x2 == null || x2 < 0 || x1 > W) return;
+      under.push(<rect key={key} x={x1} y={0} width={Math.max(1, x2 - x1)} height={H} fill={s.color} fillOpacity={s.fill || 0.08} />);
+      if (s.topLabel) place(`${key}t`, (Math.max(0, x1) + Math.min(W, x2)) / 2, 0, s.topLabel, s.color, false, 10);
+    } else if (s.k === "poly") {
+      const q = path(s.pts);
+      if (q.length < 2) return;
+      lines.push(<polyline key={key} points={q.map((z) => `${z.x.toFixed(1)},${z.y.toFixed(1)}`).join(" ")} fill="none" stroke={s.color} strokeWidth={s.width || 1.6} strokeOpacity={s.opacity || 1} strokeDasharray={dashOf(s.dash)} strokeLinejoin="round" strokeLinecap="round" />);
+      if (s.dots) q.forEach((z, k) => lines.push(<circle key={`${key}d${k}`} cx={z.x} cy={z.y} r={3.5} fill={s.color} stroke={light ? "#fff" : "#030806"} strokeWidth={1.5} />));
+      const e = q.at(-1);
+      if (s.label && e.x > 30) right.push({ key: `${key}t`, x: Math.min(W - 4, e.x), y: e.y, text: s.label, color: s.color });
+    } else if (s.k === "band") {
+      const up = path(s.pts.map((z) => ({ t: z.t, p: z.hi })));
+      const lo = path(s.pts.map((z) => ({ t: z.t, p: z.lo })));
+      if (up.length < 2 || lo.length < 2) return;
+      under.push(<polygon key={key} points={[...up, ...lo.reverse()].map((z) => `${z.x.toFixed(1)},${z.y.toFixed(1)}`).join(" ")} fill={s.color} fillOpacity={s.fill || 0.1} />);
+    } else if (s.k === "tag") {
+      const x = tx(s.t);
+      const y = py(s.p);
+      if (x != null && y != null) place(key, x, y, s.text, s.color, s.above, s.big ? 11.5 : 10.5);
+    } else if (s.k === "profile") {
+      const room = Math.min(190, W * 0.24);
+      for (const [k, r] of s.rows.entries()) {
+        const y1 = py(r.hi);
+        const y2 = py(r.lo);
+        if (y1 == null || y2 == null || y2 < 0 || y1 > H || !(r.v > 0)) continue;
+        const w = (r.v / s.max) * room;
+        const b = (r.buy / r.v) * w;
+        const h = Math.max(1, y2 - y1 - 1);
+        const o = r.core ? 0.42 : 0.2;
+        under.push(<rect key={`${key}g${k}`} x={0} y={y1} width={b} height={h} fill="#0ecb81" fillOpacity={o} />);
+        under.push(<rect key={`${key}r${k}`} x={b} y={y1} width={Math.max(0, w - b)} height={h} fill="#f6465d" fillOpacity={o} />);
+      }
+    }
+  });
+  // labels at the right edge never sit on each other; one that can't stay beside its line is left out, so a name never
+  // stands at a price it doesn't belong to
+  for (const r of right) {
+    if (r.y < -12 || r.y > H + 12) continue;
+    const w = wide(r.text);
+    const x = r.x - w;
+    const y = [0, -9, 9, -17, 17].map((d) => Math.max(9, Math.min(H - 9, r.y + d))).find((v) => !boxes.some((b) => x < b.x + b.w && x + w > b.x && Math.abs(v - b.y) < 16));
+    if (y == null) continue;
+    boxes.push({ x, w, y });
+    words.push(word(r.key, x, y, r.text, r.color));
+  }
+  return [...under, ...lines, ...words];
+}
+
 // The SVG layer over the main chart. chartRef/seriesRef point at the lightweight-charts objects.
-export function DrawingLayer({ chartRef, getSeries, ready, candles, intervalSec, mult = 1, fmt, tool, setTool, magnet, hidden, state, height, styleKey = "", onAlertAt }) {
+export function DrawingLayer({ chartRef, getSeries, ready, candles, intervalSec, mult = 1, fmt, tool, setTool, magnet, hidden, state, height, styleKey = "", onAlertAt, auto = null }) {
+  const light = useTheme() === "light";
   const { drawings, setDrawings, pushHistory } = state;
   const wrap = useRef(null);
   const [tick, setTick] = useState(0);
@@ -363,7 +487,12 @@ export function DrawingLayer({ chartRef, getSeries, ready, candles, intervalSec,
         else if (d.type === "trend" && d.extend) {
           const k2 = 4000 / (Math.hypot(b.x - a.x, b.y - a.y) || 1);
           dist = distToSeg(x, y, a.x - (b.x - a.x) * k2, a.y - (b.y - a.y) * k2, a.x + (b.x - a.x) * k2, a.y + (b.y - a.y) * k2);
-        } else if (d.type === "trend") dist = distToSeg(x, y, a.x, a.y, b.x, b.y);
+        } else if (d.type === "trend" || d.type === "arrow") dist = distToSeg(x, y, a.x, a.y, b.x, b.y);
+        else if (d.type === "ellipse") {
+          const rx = Math.max(4, Math.abs(b.x - a.x) / 2), ry = Math.max(4, Math.abs(b.y - a.y) / 2);
+          const k2 = Math.hypot((x - (a.x + b.x) / 2) / rx, (y - (a.y + b.y) / 2) / ry);
+          dist = Math.abs(k2 - 1) * Math.min(rx, ry);
+        }
         else if (d.type === "ray") {
           const k2 = 4000 / (Math.hypot(b.x - a.x, b.y - a.y) || 1);
           dist = distToSeg(x, y, a.x, a.y, a.x + (b.x - a.x) * k2, a.y + (b.y - a.y) * k2);
@@ -591,7 +720,18 @@ export function DrawingLayer({ chartRef, getSeries, ready, candles, intervalSec,
         const k = 4000 / (Math.hypot(b.x - a.x, b.y - a.y) || 1);
         body = <line x1={a.x - (b.x - a.x) * k} y1={a.y - (b.y - a.y) * k} x2={a.x + (b.x - a.x) * k} y2={a.y + (b.y - a.y) * k} stroke={c} strokeWidth={sw} strokeDasharray={dashOf()} strokeLinecap="round" />;
       } else if (d.type === "trend") body = <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={c} strokeWidth={sw} strokeDasharray={dashOf()} strokeLinecap="round" />;
-      else if (d.type === "ray") {
+      else if (d.type === "arrow") {
+        const g = Math.atan2(b.y - a.y, b.x - a.x), s = 9 + sw * 1.5;
+        const wing = (z) => `${b.x - s * Math.cos(g + z)},${b.y - s * Math.sin(g + z)}`;
+        body = (
+          <>
+            <line x1={a.x} y1={a.y} x2={b.x - s * 0.7 * Math.cos(g)} y2={b.y - s * 0.7 * Math.sin(g)} stroke={c} strokeWidth={sw + 0.4} strokeDasharray={dashOf()} strokeLinecap="round" />
+            <polygon points={`${b.x},${b.y} ${wing(0.45)} ${wing(-0.45)}`} fill={c} />
+          </>
+        );
+      } else if (d.type === "ellipse") {
+        body = <ellipse cx={(a.x + b.x) / 2} cy={(a.y + b.y) / 2} rx={Math.abs(b.x - a.x) / 2} ry={Math.abs(b.y - a.y) / 2} fill={c} fillOpacity={d.fill ?? 0.1} stroke={c} strokeWidth={sw} strokeDasharray={dashOf()} />;
+      } else if (d.type === "ray") {
         const k = 4000 / (Math.hypot(b.x - a.x, b.y - a.y) || 1);
         body = <line x1={a.x} y1={a.y} x2={a.x + (b.x - a.x) * k} y2={a.y + (b.y - a.y) * k} stroke={c} strokeWidth={sw} strokeDasharray={dashOf()} strokeLinecap="round" />;
       } else if (d.type === "hline") {
@@ -702,15 +842,36 @@ export function DrawingLayer({ chartRef, getSeries, ready, candles, intervalSec,
           </>
         );
       }
+      let words = null;
+      if (d.text && LABELLED.has(d.type)) {
+        const w = d.text.length * 6.1 + 8;
+        const right = d.type === "ray" ? { x: plotW, y: b.x > a.x ? a.y + ((b.y - a.y) * (plotW - a.x)) / (b.x - a.x) : b.y } : d.type === "hline" ? { x: plotW - (f(d.pts[0].p).length * 6.6 + 16), y: a.y } : null;
+        const x = right ? right.x - w - 4 : d.type === "vline" ? a.x + 5 : (Math.min(a.x, b.x) + Math.max(a.x, b.x)) / 2 - w / 2;
+        const y = right ? right.y - 6 : d.type === "vline" ? 24 : d.type === "rect" || d.type === "ellipse" ? Math.min(a.y, b.y) - 6 : (a.y + b.y) / 2 - 8;
+        words = (
+          <g>
+            <rect x={x} y={y - 11} width={w} height={15} rx={4} fill={light ? "rgba(255,255,255,0.88)" : "rgba(3,8,6,0.8)"} />
+            <text x={x + 4} y={y} fontSize="10.5" fontWeight="600" fill={light ? "#0f172a" : "#e7f5ee"}>{d.text}</text>
+          </g>
+        );
+      }
       return (
         <g key={d.id} opacity={d.id === "__draft" ? 0.85 : 1}>
           {body}
+          {words}
           {handles}
         </g>
       );
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [drawings, draft, sel, tick, ready, hidden, plotW, height, mult, fmt, xy, styleKey]);
+  }, [drawings, draft, sel, tick, ready, hidden, plotW, height, mult, fmt, xy, styleKey, light]);
+
+  const autoShapes = useMemo(() => {
+    const ser = ready && getSeries();
+    if (!ser || !auto?.length || !plotW) return null;
+    return autoEls(auto, { tx: timeToX, py: (p) => ser.priceToCoordinate(p * multRef.current), W: plotW, H: height, light });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [auto, tick, ready, plotW, height, mult, timeToX, getSeries, styleKey, light, candles]);
 
   const selD = drawings.find((d) => d.id === sel);
   const drawing = tool !== "cursor";
@@ -739,6 +900,7 @@ export function DrawingLayer({ chartRef, getSeries, ready, candles, intervalSec,
         onPointerMove={onMove}
         onPointerUp={onUp}
       >
+        {autoShapes}
         {shapes}
       </svg>
       {selD && !drawing && (
@@ -789,7 +951,17 @@ export function DrawingLayer({ chartRef, getSeries, ready, candles, intervalSec,
               ))}
             </>
           )}
-          {selD.type === "rect" && (
+          {LABELLED.has(selD.type) && (
+            <input
+              value={selD.text || ""}
+              onChange={(e) => edit({ text: e.target.value.slice(0, 60) }, false)}
+              onBlur={() => pushHistory(drawingsRef.current)}
+              placeholder="Label…"
+              className="w-24 bg-black/50 border border-emerald-900/70 rounded px-1.5 py-0.5 text-[11px] text-white outline-none"
+              aria-label="Words on this drawing"
+            />
+          )}
+          {(selD.type === "rect" || selD.type === "ellipse") && (
             <button type="button" title="Fill" onClick={() => edit({ fill: (selD.fill ?? 0.12) >= 0.3 ? 0 : (selD.fill ?? 0.12) >= 0.12 ? 0.3 : 0.12 })} className="px-1.5 py-0.5 rounded text-[10px] font-bold text-emerald-200 border border-emerald-900/70">
               Fill {(selD.fill ?? 0.12) === 0 ? "off" : (selD.fill ?? 0.12) >= 0.3 ? "strong" : "light"}
             </button>
@@ -851,7 +1023,7 @@ export function DrawingLayer({ chartRef, getSeries, ready, candles, intervalSec,
                 <div key={d.id} className={`flex items-center gap-1 px-1 py-0.5 rounded ${d.id === sel ? "bg-emerald-500/15" : "hover:bg-white/5"}`}>
                   <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: d.color || "#38bdf8" }} />
                   <button type="button" onClick={() => { setTool("cursor"); setSel(d.id); if (d.hidden) setDrawings((prev) => prev.map((x) => (x.id === d.id ? { ...x, hidden: false } : x))); }} className={`flex-1 min-w-0 text-left text-[10px] truncate ${d.hidden ? "text-gray-500 line-through" : "text-gray-200"}`}>
-                    {NAMES[d.type]}{d.type === "text" && d.text ? `: ${d.text}` : d.type === "hline" ? ` ${f(d.pts[0].p)}` : ""}
+                    {NAMES[d.type]}{d.text ? `: ${d.text}` : d.type === "hline" ? ` ${f(d.pts[0].p)}` : ""}
                   </button>
                   <button type="button" title={d.hidden ? "Show" : "Hide"} onClick={() => setDrawings((prev) => prev.map((x) => (x.id === d.id ? { ...x, hidden: !x.hidden } : x)))} className="p-0.5 text-gray-400 hover:text-white">
                     {d.hidden ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}

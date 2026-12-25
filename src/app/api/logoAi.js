@@ -7,12 +7,12 @@
 // Real AI pictures are optional and off until the owner sets one of these on Hostinger (nothing else switches them on):
 //   CF_ACCOUNT_ID + CF_AI_TOKEN  Cloudflare Workers AI (free 10,000 "neurons" a day, about 200 pictures; stops at the limit)
 //   GEMINI_IMAGE_MODEL           a Gemini picture model on the existing GEMINI_API_KEY (Google bills these)
-import Anthropic from "@anthropic-ai/sdk";
+import { askJson, fail, GEMINI_BASE, hasJsonAi, jsonIn, mayCount } from "./jsonAi";
 import INDEX from "../logo/artIndex.json";
 import { artSet, findArt, OWN_NAMES, readWish } from "../logo/drafts";
 import { BACKS, cleanRecipe, FONTS, FRAMES, FX, STYLES, TEXT_AT, WEAR } from "../logo/vocab";
 
-const S = (globalThis.__prLogoAi ||= { ips: new Map(), day: "", asks: 0, pics: 0, picIps: new Map(), dead: new Set(), busy: new Map(), done: 0, failed: 0, last: null, lastErr: null });
+const S = (globalThis.__prLogoAi ||= { ips: new Map(), day: "", asks: 0, pics: 0, picIps: new Map(), done: 0, failed: 0, last: null, lastErr: null });
 const DAILY = Number(process.env.LOGO_AI_DAILY_LIMIT || 700);
 const PER_HOUR = 30;
 const DAILY_PICS = Number(process.env.LOGO_PICTURE_DAILY_LIMIT || 150);
@@ -25,25 +25,16 @@ const roll = () => {
   S.ips.clear();
   S.picIps.clear();
 };
-function count(map, ip, max) {
-  const now = Date.now();
-  const hits = (map.get(ip) || []).filter((t) => now - t < 3600e3);
-  if (hits.length >= max) return false;
-  hits.push(now);
-  map.set(ip, hits);
-  if (map.size > 5000) map.clear();
-  return true;
-}
 /** null when this visitor may ask, else the sentence to show. */
 export function mayAsk(ip) {
   roll();
   if (S.asks >= DAILY) return "The AI designer is resting until tomorrow. The instant designs keep working.";
-  if (!count(S.ips, ip, PER_HOUR)) return "That's a lot of designs. The AI designer needs a short break; the instant designs keep working.";
+  if (!mayCount(S.ips, ip, PER_HOUR)) return "That's a lot of designs. The AI designer needs a short break; the instant designs keep working.";
   S.asks++;
   return null;
 }
 const claudeOn = () => Boolean(process.env.ANTHROPIC_API_KEY && process.env.LOGO_CLAUDE === "1");
-export const hasTextAi = () => Boolean(process.env.GEMINI_API_KEY || process.env.GROQ_API_KEY || claudeOn());
+export const hasTextAi = () => hasJsonAi(claudeOn());
 export const pictureAi = () => (process.env.CF_ACCOUNT_ID && process.env.CF_AI_TOKEN ? "cloudflare" : process.env.GEMINI_IMAGE_MODEL && process.env.GEMINI_API_KEY ? "gemini" : null);
 
 // ---------- the brief ----------
@@ -95,84 +86,6 @@ function brief({ ask, coin, current, history }, all) {
   ].filter(Boolean).join("\n\n");
 }
 
-// ---------- the text AIs ----------
-const fail = (status, message) => Object.assign(new Error(message), { status });
-const GEMINI_BASE = process.env.GEMINI_BASE_URL || "https://generativelanguage.googleapis.com";
-const GROQ_BASE = process.env.GROQ_BASE_URL || "https://api.groq.com/openai/v1";
-
-async function gemini(model, prompt, ms) {
-  let thinking = { thinkingLevel: "low" };
-  for (;;) {
-    const res = await fetch(`${GEMINI_BASE}/v1beta/models/${model}:generateContent`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: RULES }] },
-        contents: [{ role: "user", parts: [{ text: prompt }] }],
-        generationConfig: { responseMimeType: "application/json", temperature: 1, maxOutputTokens: 9000, ...(thinking ? { thinkingConfig: thinking } : {}) },
-      }),
-      signal: AbortSignal.timeout(ms),
-      cache: "no-store",
-    });
-    const j = await res.json().catch(() => ({}));
-    if (res.ok) return (j.candidates?.[0]?.content?.parts || []).filter((p) => !p.thought).map((p) => p.text || "").join("");
-    const msg = j?.error?.message || `Gemini HTTP ${res.status}`;
-    if (res.status === 400 && thinking && /thinking|invalid argument/i.test(msg)) {
-      thinking = null;
-      continue;
-    }
-    throw fail(res.status, msg);
-  }
-}
-async function groq(model, prompt, ms) {
-  const res = await fetch(`${GROQ_BASE}/chat/completions`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${process.env.GROQ_API_KEY}` },
-    body: JSON.stringify({
-      model,
-      messages: [{ role: "system", content: RULES }, { role: "user", content: prompt }],
-      response_format: { type: "json_object" },
-      max_tokens: 3600,
-      temperature: 0.9,
-      ...(/gpt-oss/.test(model) ? { reasoning_effort: "low" } : {}),
-    }),
-    signal: AbortSignal.timeout(ms),
-    cache: "no-store",
-  });
-  const j = await res.json().catch(() => ({}));
-  if (!res.ok) throw fail(res.status, j?.error?.message || `Groq HTTP ${res.status}`);
-  return j.choices?.[0]?.message?.content || "";
-}
-async function claude(prompt, ms) {
-  const client = new Anthropic({ timeout: ms, maxRetries: 0 });
-  const msg = await client.messages.create({ model: process.env.COPILOT_MODEL || "claude-opus-5-5", max_tokens: 6000, system: RULES, messages: [{ role: "user", content: prompt }] });
-  return msg.content.filter((c) => c.type === "text").map((c) => c.text).join("");
-}
-
-function ways() {
-  const list = [];
-  if (process.env.GEMINI_API_KEY) for (const m of [...new Set(["gemini-flash-lite-latest", "gemini-3.5-flash-lite", process.env.GEMINI_MODEL, "gemini-flash-latest"].filter(Boolean))]) list.push({ id: m, by: "Gemini", all: true, run: (p, ms) => gemini(m, p, ms) });
-  // not the Copilot's favourite model first: its free daily tokens are for the chat
-  if (process.env.GROQ_API_KEY) for (const m of [...new Set(["openai/gpt-oss-20b", "llama-3.3-70b-versatile", process.env.GROQ_MODEL].filter(Boolean))]) list.push({ id: m, by: "Groq", all: false, run: (p, ms) => groq(m, p, ms) });
-  if (claudeOn()) list.push({ id: "claude", by: "Claude", all: true, run: claude });
-  const ok = list.filter((w) => !S.dead.has(w.id));
-  return [...ok.filter((w) => !(S.busy.get(w.id) > Date.now())), ...ok.filter((w) => S.busy.get(w.id) > Date.now())];
-}
-
-/** The first JSON object in a text (some models wrap it in words or a code fence). */
-function jsonIn(text) {
-  const t = String(text || "");
-  const from = t.indexOf("{");
-  if (from < 0) return null;
-  for (let to = t.lastIndexOf("}"); to > from; to = t.lastIndexOf("}", to - 1)) {
-    try {
-      return JSON.parse(t.slice(from, to + 1));
-    } catch {
-      if (t.length - to > 400) break;
-    }
-  }
-  return null;
-}
 /** A cut-off answer still holds finished logos: take every complete {"back"…} object. */
 function salvage(text) {
   const out = [];
@@ -201,43 +114,38 @@ const sayOf = (v) => String(v || "").replace(/[<>*_`#\[\]]/g, "").replace(/https
 
 /** Asks the AIs in turn until one gives at least one drawable logo. */
 export async function designLogos(req) {
-  const start = Date.now();
   const set = artSet(INDEX);
-  let lastErr = null;
-  for (const w of ways()) {
-    const left = 45000 - (Date.now() - start);
-    if (left < 4000) break;
-    try {
-      const text = await w.run(brief(req, w.all), Math.min(26000, left));
-      const j = jsonIn(text);
-      const raw = Array.isArray(j?.logos) ? j.logos : j?.back ? [j] : salvage(text);
-      const logos = raw.slice(0, 4).map((r, i) => cleanRecipe({ seed: 1 + Math.floor(Math.random() * 9000) + i, ...r, name: req.coin.name || "" }, set)).filter(Boolean);
-      if (!logos.length) throw fail(502, "no usable logo in the answer");
-      // a design that forgot the character asked for goes, as long as two good ones stay
-      const lead = req.current ? null : readWish(req.ask, INDEX).named[0]?.n?.split("-")[0];
-      if (lead) {
-        const kept = logos.filter((l) => l.items.some((x) => x.draw || x.letters || x.art?.split("-")[0] === lead));
-        if (kept.length >= 2 && kept.length < logos.length) logos.splice(0, logos.length, ...kept);
+  try {
+    const got = await askJson(
+      { system: RULES, prompt: (by) => brief(req, by !== "Groq"), claude: claudeOn(), onFail: (model, why) => (S.lastErr = { at: Date.now(), model, why }) },
+      (text) => {
+        const j = jsonIn(text);
+        const raw = Array.isArray(j?.logos) ? j.logos : j?.back ? [j] : salvage(text);
+        const logos = raw.slice(0, 4).map((r, i) => cleanRecipe({ seed: 1 + Math.floor(Math.random() * 9000) + i, ...r, name: req.coin.name || "" }, set)).filter(Boolean);
+        if (!logos.length) return null;
+        // a design that forgot the character asked for goes, as long as two good ones stay
+        const lead = req.current ? null : readWish(req.ask, INDEX).named[0]?.n?.split("-")[0];
+        if (lead) {
+          const kept = logos.filter((l) => l.items.some((x) => x.draw || x.letters || x.art?.split("-")[0] === lead));
+          if (kept.length >= 2 && kept.length < logos.length) logos.splice(0, logos.length, ...kept);
+        }
+        return { say: sayOf(j?.say), logos };
       }
-      S.done++;
-      S.last = { at: Date.now(), by: w.by, ms: Date.now() - start, logos: logos.length, drawn: logos.filter((l) => l.items.some((x) => x.draw)).length };
-      return { say: sayOf(j?.say), logos, by: w.by, ms: Date.now() - start };
-    } catch (e) {
-      lastErr = e;
-      if (e?.status === 404) S.dead.add(w.id);
-      if (e?.status === 429 || e?.status === 503 || e?.name === "TimeoutError") S.busy.set(w.id, Date.now() + 90000);
-      S.lastErr = { at: Date.now(), model: w.id, why: String(e?.message || e).replace(/key[=:]\S+/gi, "").slice(0, 140) };
-    }
+    );
+    S.done++;
+    S.last = { at: Date.now(), by: got.by, ms: got.ms, logos: got.logos.length, drawn: got.logos.filter((l) => l.items.some((x) => x.draw)).length };
+    return got;
+  } catch (e) {
+    S.failed++;
+    throw e;
   }
-  S.failed++;
-  throw lastErr || fail(503, "no AI answered");
 }
 
 // ---------- real pictures (only when the owner switched them on) ----------
 export function mayPaint(ip) {
   roll();
   if (S.pics >= DAILY_PICS) return "Today's free AI pictures are used up. They come back tomorrow; the designer keeps working.";
-  if (!count(S.picIps, ip, PICS_PER_HOUR)) return "You've made a lot of AI pictures this hour. Please try again a little later.";
+  if (!mayCount(S.picIps, ip, PICS_PER_HOUR)) return "You've made a lot of AI pictures this hour. Please try again a little later.";
   S.pics++;
   return null;
 }

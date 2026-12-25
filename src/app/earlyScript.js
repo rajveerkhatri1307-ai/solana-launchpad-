@@ -2,7 +2,7 @@
 // requests while the site's code is still downloading. earlyLink.js hands the answers to the page.
 // `files` (sectionFiles.js): the code each section needs, asked for at once when the link opens that section.
 export const earlyScript = (files = {}) => `try{(function(){
-var q=new URLSearchParams(location.search),c=q.get("coin")||"",h=q.get("chain")||"";
+var q=new URLSearchParams(location.search),c=q.get("coin")||"",h=(q.get("chain")||"").replace(/^solana$/i,"");
 var F=${JSON.stringify(files)};
 var sec=c?"coin":(q.get("trade")||q.get("hub")==="futures")?"trade":(q.get("community")||q.get("call")||q.get("hub")==="callouts")?"community":q.get("hub")?"hub":q.get("mycoin")?"mycoin":q.get("tool")?"tools":"";
 (F[sec]||[]).forEach(function(f){var l=document.createElement("link");l.rel="preload";l.as="script";l.href="/_next/static/chunks/"+f;document.head.appendChild(l)});

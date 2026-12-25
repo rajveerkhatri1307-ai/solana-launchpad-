@@ -452,6 +452,12 @@ export function brainCloses(id, days) {
   return Array.from({ length: c.n - from }, (_, i) => [c.day[from + i] * 86400, Number(c.c[from + i].toPrecision(6))]);
 }
 
+/** Every coin's daily candles (Map id → { ex, cols: { n, day, c, h, l, v } }), for Chart Lab's searches (labBrain.js). */
+export function brainHistory() {
+  S.asked = Date.now();
+  return S.h;
+}
+
 /* ---------- the robot ---------- */
 async function tick() {
   if (S.busy) return;

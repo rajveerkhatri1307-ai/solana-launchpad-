@@ -141,7 +141,7 @@ export default function HomePage() {
     window.addEventListener("popstate", onPop);
     const sp = new URLSearchParams(window.location.search);
     const mint = sp.get("coin") || "";
-    const linkChain = sp.get("chain") || "";
+    const linkChain = (sp.get("chain") || "").replace(/^solana$/i, ""); // a Solana coin needs no chain in its link
     if (mint && (linkChain || /^0x[a-fA-F0-9]{40}$/.test(mint))) {
       // A coin on another chain: its pools on every chain, keeping the linked chain's deepest
       (takeEarly(mint, "pairs") || fetch(`https://api.dexscreener.com/latest/dex/tokens/${encodeURIComponent(mint)}`).then((r) => (r.ok ? r.json() : null)))
@@ -183,7 +183,7 @@ export default function HomePage() {
     if (linkOpenedRef.current || chartCoin || allCoins.length === 0) return;
     const sp = new URLSearchParams(window.location.search);
     const id = sp.get("coin") || "";
-    if (!id || sp.get("chain") || /^0x[a-fA-F0-9]{40}$/.test(id) || /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(id)) return;
+    if (!id || (sp.get("chain") && !/^solana$/i.test(sp.get("chain"))) || /^0x[a-fA-F0-9]{40}$/.test(id) || /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(id)) return;
     const hit = allCoins.find((c) => c?.baseToken?.address === id);
     if (hit) {
       linkOpenedRef.current = true;

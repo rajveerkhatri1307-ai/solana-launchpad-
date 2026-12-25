@@ -272,53 +272,6 @@ export const CEX_RANGES = {
   "3mo": { label: "90 days", tf: "1d", bars: 90 },
   "1y": { label: "1 year", tf: "1d", bars: 365 },
 };
-const MAX_BARS = 20000;
-
-/** Older real candles from the same exchange as the chart's own, asked for when the visitor scrolls back. */
-export function useOlderCandles({ id, sym, tf, source, candles }) {
-  const [older, setOlder] = useState({ key: "", rows: [] });
-  const st = useRef({ key: "", busy: false, done: false });
-  const before = useRef([]);
-  const key = id && candles.length && (source === "binance" || source.startsWith("ex:")) ? `${id}:${tf}:${source}` : "";
-  if (st.current.key !== key) st.current = { key, busy: false, done: false };
-  const mine = older.key === key && key ? older.rows : null;
-  // the chart's own window moves on with time: a candle that drops out of it is kept
-  useEffect(() => {
-    const first = candles[0]?.time;
-    const last = mine?.at(-1)?.time;
-    if (first > last) {
-      const fell = before.current.filter((c) => c.time > last && c.time < first);
-      if (fell.length) setOlder((o) => (o.key === key ? { key, rows: [...o.rows, ...fell] } : o));
-    }
-    before.current = candles;
-  }, [candles, key]); // eslint-disable-line react-hooks/exhaustive-deps
-  const all = useMemo(() => (mine?.length && candles.length ? [...mine.filter((c) => c.time < candles[0].time), ...candles] : candles), [mine, candles]);
-  const first = all[0]?.time;
-  const total = all.length;
-  const more = () => {
-    const s = st.current;
-    if (!key || s.busy || s.done || !(first > 0) || total >= MAX_BARS) return;
-    s.busy = true;
-    const ask =
-      source === "binance"
-        ? binanceJson(`/api/v3/klines?symbol=${sym}USDT&interval=${tf}&limit=1000&endTime=${first * 1000 - 1}`).then((rows) =>
-            (Array.isArray(rows) ? rows : []).map((r) => ({ time: Math.floor(Number(r[0]) / 1000), open: Number(r[1]), high: Number(r[2]), low: Number(r[3]), close: Number(r[4]), volume: Number(r[7] || 0) }))
-          )
-        : fetch(`/api/cex-market?id=${encodeURIComponent(id)}&tf=${tf}&end=${first - 1}`)
-            .then((r) => (r.ok ? r.json() : null))
-            .then((d) => d?.candles || []);
-    ask
-      .then((rows) => {
-        const add = rows.filter((c) => c.time > 0 && c.time < first && c.close > 0).sort((a, b) => a.time - b.time);
-        if (st.current !== s) return; // another coin or candle size by now
-        if (!add.length) s.done = true;
-        else setOlder((o) => ({ key, rows: [...add, ...(o.key === key ? o.rows.filter((c) => c.time > add.at(-1).time) : [])] }));
-      })
-      .catch(() => {})
-      .finally(() => setTimeout(() => (s.busy = false), 400));
-  };
-  return [all, key ? more : undefined];
-}
 
 /* ---------- the strip of live figures ---------- */
 // How far below its all-time high the live price is (from the high's own price; CoinGecko's percentage without one)

@@ -6,7 +6,7 @@ import TokenLogo from "./TokenLogo";
 import { formatExactPrice } from "./chartHelpers";
 import { coinChain } from "./chains";
 import CoinTable from "./CoinTable";
-import { isGenuine } from "./coinQuality";
+import { isDollarCoin, isGenuine } from "./coinQuality";
 import { useCoinSearch } from "./useCoinSearch";
 import { withLiveQuote, useLiveQuotesVersion, putQuotes, keptPrice, liveQuote } from "./liveQuotes";
 import { useEverySecondPrices, computeLiveGrowthRates } from "./useEverySecondPrices";
@@ -32,12 +32,11 @@ const fmtMoney = (n) => {
 // of the coin (spotStats.js); a row missing any figure isn't shown, so the list never has a blank cell.
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 const pctTxt = (v) => fmtPct(v);
-const STABLE = /^(USD|EUR|DAI|FDUSD|TUSD|PYUSD|BUSD|USDE)/i;
 // Leave out dollar stablecoins (price pinned near $1) and wash-traded or collapsed coins
 // (24h volume over 50× the market cap, or down 95%+), which nobody should be pointed at
 const tradeable = (c) => {
   const p = num(c.priceUsd), mc = num(c.marketCap) || num(c.fdv), vol = num(c.volume?.h24), chg = Number(c.priceChange?.h24);
-  if (STABLE.test(c.baseToken?.symbol || "") || (p > 0.97 && p < 1.03 && Math.abs(chg || 0) < 1)) return false;
+  if (isDollarCoin(c) || (p > 0.97 && p < 1.03 && Math.abs(chg || 0) < 1)) return false;
   if (!(mc > 0) || vol > mc * 50) return false;
   return !(Number.isFinite(chg) && chg <= -95);
 };
@@ -223,7 +222,7 @@ export default function TradeSpot({ coins = [], onChart, watchlist = [], onToggl
       const ch = coinChain(c);
       let ok = true;
       if (!q.trim()) {
-        if (filter === "big") ok = (!ch && !STABLE.test(c.baseToken?.symbol || "")) || (ch === "solana" && isGenuine(c) && tradeable(c) && mcapOf(c) >= 1e6);
+        if (filter === "big") ok = (!ch && !isDollarCoin(c)) || (ch === "solana" && isGenuine(c) && tradeable(c) && mcapOf(c) >= 1e6);
         else ok = ch === "solana" && isGenuine(c) && tradeable(c);
       }
       if (!ok) return false;

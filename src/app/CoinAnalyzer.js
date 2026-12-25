@@ -29,7 +29,8 @@ import { setChartFocus } from "./gtPriority";
 import { coinChain, gtNetworkOf, chainLabel, explorerUrl } from "./chains";
 import { fmtPct } from "./pctFormat";
 import { useUsdInr } from "./fx";
-import { useCexMarket, useOlderCandles, CexStrip, CexBook, CexInfo, FuturesCard, CEX_RANGES } from "./CexTrade";
+import { useCexMarket, CexStrip, CexBook, CexInfo, FuturesCard, CEX_RANGES } from "./CexTrade";
+import { useOlderCandles } from "./olderCandles";
 
 // Full-screen Coin Analyzer: opens when any coin is clicked. Every figure is real:
 // candles from Binance / GeckoTerminal / pump.fun / on-chain swaps, pool stats from

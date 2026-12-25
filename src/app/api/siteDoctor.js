@@ -92,6 +92,8 @@ const OWN = [
   ["analyst", "AI Analyst: research data", { url: "/api/analyst-research?sym=BTC&id=bitcoin" }, (j) => (j && !j.error ? null : j?.error || "no answer"), 12000],
   ["options", "Options prices", { url: "/api/derive-chain?sym=BTC" }, (j) => (j && !j.error && JSON.stringify(j).length > 500 ? null : j?.error || "no options"), 8000],
   ["logoart", "Logo maker: pictures", { url: "/logo-art/lion.svg" }, (j, r) => (/<svg/.test(r.text) ? null : "the logo maker's pictures don't load"), 1500],
+  ["lab", "Chart Lab: search in every coin's history", { url: "/api/lab" }, (j) => (j && "coins" in j ? null : "no answer"), 1500],
+  ["labai", "Chart Lab: AI", { url: "/api/lab-ai" }, (j) => (!j ? "no answer" : j.on && j.failed > 5 && j.failed > j.done * 2 ? `the chart AI keeps failing (${j.lastError?.why || "no reason given"}); short orders still work` : null), 1500],
   ["logoai", "Logo maker: AI designer", { url: "/api/logo-ai" }, (j) => (!j?.library ? "no answer" : j.text && j.failed > 5 && j.failed > j.done * 2 ? `the AI designer keeps failing (${j.lastError?.why || "no reason given"}); instant designs still work` : null), 1500],
   ["tools", "Tools page", { url: "/api/tools-bot" }, (j) => (!j?.running ? "the tools robot isn't running" : j.down?.length > 4 ? `${j.down.length} tools aren't working: ${j.down.slice(0, 3).join(", ")}…` : null), 1500],
   ["wallet", "My Coins: wallet holdings", { url: `/api/wallet-tokens?owner=${TREASURY_ADDRESS}` }, (j) => (j && !j.error ? null : j?.error || "no answer"), 8000],

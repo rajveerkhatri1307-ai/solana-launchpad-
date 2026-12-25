@@ -67,4 +67,12 @@ export function fakeReason(c) {
   return null;
 }
 
+const DOLLAR = /USD|^EURC$|^EURT$|^U$|^DAI$|^GHO$|^FRAX$/i;
+/** A coin tied to a dollar or euro: its chart is a flat line, so lists of coins to analyse leave it out. */
+export function isDollarCoin(c) {
+  const p = Number(c?.priceUsd);
+  const d = c?.priceChange?.h24;
+  return DOLLAR.test(c?.baseToken?.symbol || "") || (p > 0.985 && p < 1.015 && d != null && Math.abs(d) < 0.5);
+}
+
 export const isGenuine = (c) => fakeReason(c) == null;

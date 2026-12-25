@@ -9,7 +9,7 @@ import { coinChain, chainLabel } from "../chains";
 import TokenLogo from "../TokenLogo";
 import { usd, price, Move } from "./ui";
 
-export default function CoinPicker({ coins, onPick, onClose, auto, placeholder = "Search any coin by name, ticker or address", exchangeOnly, taken }) {
+export default function CoinPicker({ coins, onPick, onClose, auto, placeholder = "Search any coin by name, ticker or address", exchangeOnly, taken, seed, slash }) {
   const [q, setQ] = useState("");
   const [at, setAt] = useState(0);
   const [open, setOpen] = useState(Boolean(auto));
@@ -21,6 +21,24 @@ export default function CoinPicker({ coins, onPick, onClose, auto, placeholder =
     if (auto) input.current?.focus({ preventScroll: true });
   }, [auto]);
   useEffect(() => setAt(0), [q]);
+  // a page can fill the box: seed = { q, n }
+  useEffect(() => {
+    if (!seed?.q) return;
+    setQ(seed.q);
+    setOpen(true);
+    box.current?.scrollIntoView({ block: "nearest" });
+  }, [seed]);
+  // "/" jumps here, as on most trading sites
+  useEffect(() => {
+    if (!slash) return undefined;
+    const go = (e) => {
+      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName) || e.target?.isContentEditable || !input.current?.offsetParent) return;
+      e.preventDefault();
+      input.current.focus();
+    };
+    window.addEventListener("keydown", go);
+    return () => window.removeEventListener("keydown", go);
+  }, [slash]);
   useEffect(() => {
     const away = (e) => {
       if (box.current?.contains(e.target)) return;

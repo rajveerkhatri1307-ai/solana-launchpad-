@@ -69,7 +69,7 @@ export function Toggle({ on, onClick, children, title }) {
 
 export function Btn({ children, onClick, title, disabled, strong }) {
   return (
-    <button type="button" title={title} aria-label={typeof children === "string" ? undefined : title} disabled={disabled} onClick={onClick} className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[12px] font-bold whitespace-nowrap transition-colors disabled:opacity-40 ${strong ? "bg-emerald-500 text-black hover:bg-emerald-400" : "border border-emerald-900/70 bg-[#040a07] text-emerald-200/80 hover:text-white hover:border-emerald-500/60"}`}>
+    <button type="button" title={title} aria-label={React.Children.toArray(children).some((x) => typeof x === "string" && x.trim()) ? undefined : title} disabled={disabled} onClick={onClick} className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[12px] font-bold whitespace-nowrap transition-colors disabled:opacity-40 ${strong ? "bg-emerald-500 text-black hover:bg-emerald-400" : "border border-emerald-900/70 bg-[#040a07] text-emerald-200/80 hover:text-white hover:border-emerald-500/60"}`}>
       {children}
     </button>
   );

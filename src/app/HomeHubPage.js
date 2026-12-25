@@ -19,7 +19,7 @@ const HubAnalyst = lazyPart(() => import("./HubAnalyst"), Opening);
 // The Pro Hub's three parts; only the open one is drawn (keeps the page light)
 const HUB_TABS = [
   { id: "market", label: "Market", icon: BarChart2, note: "Overview, chart wall, scanner, flows" },
-  { id: "lab", label: "Chart Lab", icon: FlaskConical, note: "Search any coin, analyse its chart" },
+  { id: "lab", label: "Chart Lab", icon: FlaskConical, note: "Tell the chart what to do" },
   { id: "ai", label: "AI Analyst", icon: Brain, note: "Price outlook, buy/sell plan, SIP tester" },
 ];
 const HUB_TAB_KEY = "pr_hub_tab";
@@ -141,7 +141,7 @@ export default function HomeHubPage({ allCoins = [], onChart, watchlist, alerts,
         })}
       </div>
 
-      {hubTab === "lab" && <HubChartLab coins={mergedCoins} onChart={onChart} />}
+      {hubTab === "lab" && <HubChartLab coins={mergedCoins} onChart={onChart} onAddAlert={onAddAlert} />}
 
       {hubTab === "ai" && <HubAnalyst onChart={onChart} alerts={alerts} onAddAlert={onAddAlert} onDeleteAlert={onDeleteAlert} />}
 
