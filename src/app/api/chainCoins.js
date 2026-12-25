@@ -18,7 +18,7 @@ import path from "path";
 import { chainFromGt, splitGtId, SWEEP_NETS } from "../chains";
 import { pickTradingPool } from "../pickPool";
 import { isOtherCurve } from "../curveDex";
-import { paperCap } from "../coinQuality";
+import { paperCap, fakeReason } from "../coinQuality";
 import { gateByAge, finishedCurves, peekCurve } from "./curveState";
 import { withCheckedChanges, recentQuote } from "./priceBot";
 import { queueChainCoins, chainVerdict, chainChecked } from "./chainSafety";
@@ -534,7 +534,8 @@ function build() {
     if (c.chain !== "solana") {
       if (chainChecked(c.chain)) {
         const v = chainVerdict(c.chain, c.addr);
-        if (!v) check.push({ chain: c.chain, addr: c.addr });
+        // the scanner answers one coin a call: only coins that would be shown are asked about, the busiest first
+        if (!fakeReason(r)) check.push({ chain: c.chain, addr: c.addr, p: Number(r.volume?.h24) || 0 });
         if (!v?.ok) continue;
       } else {
         // no contract check for this chain: only real depth (the browser's rule for such chains)

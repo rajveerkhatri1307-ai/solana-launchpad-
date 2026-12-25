@@ -17,11 +17,14 @@ import path from "path";
 // at least 3 days old).
 const GP = "https://api.gopluslabs.io/api/v1";
 const FILE = path.join(os.tmpdir(), "createcrypto-chain-safety-v1.json");
-const OK_TTL = 30 * 60e3;
+const OK_TTL = 3 * 3600e3; // a passing coin is asked about again after 3 h…
+const OK_KEEP = 9 * 3600e3; // …and stays passed meanwhile (what could turn it bad later, an owner in control, already fails it)
 const BAD_TTL = 6 * 3600e3;
-const WAIT_TTL = 10 * 60e3;
-const PER_MIN = 20; // GoPlus calls per rolling minute (free use)
-const BATCH = 20; // addresses per call
+const SOFT_TTL = 40 * 60e3; // "a few wallets own it": the scanner's holder list of a new coin is often from its first minutes
+const WAIT_TTL = [10 * 60e3, 20 * 60e3, 60 * 60e3, 3 * 3600e3]; // not analysed yet: asked again, less and less often
+const PER_MIN = 9; // GoPlus calls per rolling minute (free use refuses the 11th); fewer after a refusal
+// one address per call: since 2026 a free call answers only the first address it is given, so the others of a batch
+// looked "not analysed" and their coins stayed hidden
 
 // DexScreener chain id -> GoPlus chain id (EVM chain ids; Tron by name)
 const GOPLUS_ID = {
@@ -37,8 +40,10 @@ const GOPLUS_ID = {
 const g = globalThis;
 const S = (g.__ccChainSafety = g.__ccChainSafety || {
   map: new Map(), // key -> { ok, why?, wait?, at }
-  queue: new Map(), // chain -> Set(addr)
+  queue: new Map(), // key -> { chain, addr, p } (p: visitors' screens first, then the busiest coins)
+  perMin: PER_MIN,
   waiters: new Map(), // key -> [resolve]
+  retry: new Map(), // key -> not before (a passed coin the scanner gave no answer for)
   sent: [],
   pausedUntil: 0,
   busy: false,
@@ -59,7 +64,7 @@ function load() {
   try {
     const j = JSON.parse(fs.readFileSync(FILE, "utf8"));
     const now = Date.now();
-    for (const [k, v] of Object.entries(j || {})) if (v && !v.wait && now - (v.at || 0) < (v.ok ? OK_TTL : BAD_TTL)) S.map.set(k, v);
+    for (const [k, v] of Object.entries(j || {})) if (v && !v.wait && now - (v.at || 0) < (v.ok ? OK_KEEP : v.soft || /^top holders/.test(v.why || "") ? SOFT_TTL : BAD_TTL)) S.map.set(k, v);
   } catch {}
 }
 function save() {
@@ -100,7 +105,9 @@ export function chainChecked(chain) {
   return !S.supported || S.supported.has(id);
 }
 
-const fresh = (v, now = Date.now()) => v && now - (v.at || 0) < (v.wait ? WAIT_TTL : v.ok ? OK_TTL : BAD_TTL);
+const fresh = (v, now = Date.now()) => v && now - (v.at || 0) < (v.wait ? WAIT_TTL[Math.min(v.n || 0, WAIT_TTL.length - 1)] : v.ok ? OK_TTL : v.soft ? SOFT_TTL : BAD_TTL);
+// good to use: a passing verdict keeps standing while its new check is on the way
+const usable = (v, now = Date.now()) => fresh(v, now) || (v?.ok && now - (v.at || 0) < OK_KEEP);
 
 const ZERO = /^0x0{40}$/i;
 const BURN = /^0x0{36}dead$|^0x000000000000000000000000000000000000dead$|^0xdead0{36}$/i;
@@ -157,12 +164,16 @@ function judge(r) {
     if (Number(h?.is_locked) === 1 || Number(h?.is_contract) === 1 || pools.has(a) || ZERO.test(a) || BURN.test(a)) continue;
     top += Number(h?.percent) || 0;
   }
-  if (top > 0.6) return bad(`top holders own ${Math.round(top * 100)}%`);
+  if (top > 0.6) return { ...bad(`top holders own ${Math.round(top * 100)}%`), soft: true };
   return { ok: true };
 }
 
 function settle(key, v) {
-  S.map.set(key, { ...v, at: Date.now() });
+  const old = S.map.get(key);
+  // no answer for a coin that already passed: it stays passed, and is asked about again in 20 minutes
+  if (v.wait && old?.ok && Date.now() - (old.at || 0) < OK_KEEP) {
+    if (Date.now() - (old.at || 0) >= OK_TTL) S.retry.set(key, Date.now() + 20 * 60e3);
+  } else S.map.set(key, { ...v, ...(v.wait ? { n: old?.wait ? (old.n || 0) + 1 : 0 } : {}), at: Date.now() });
   const kind = v.wait ? "wait" : v.unchecked ? "unchecked" : v.ok ? "ok" : "bad";
   S.stats[kind] = (S.stats[kind] || 0) + 1;
   const w = S.waiters.get(key);
@@ -204,48 +215,70 @@ async function callGoPlus(chain, addrs) {
 async function pump() {
   if (S.busy) return;
   S.busy = true;
+  let next = 1500;
   try {
     await supportedIds();
     for (;;) {
       const now = Date.now();
       S.sent = S.sent.filter((t) => now - t < 60000);
-      if (now < S.pausedUntil || S.sent.length >= PER_MIN) break;
-      const chain = [...S.queue.keys()].find((c) => S.queue.get(c).size);
-      if (!chain) break;
-      const set = S.queue.get(chain);
-      const addrs = [...set].slice(0, BATCH);
-      addrs.forEach((a) => set.delete(a));
+      if (now < S.pausedUntil) {
+        next = S.pausedUntil - now;
+        break;
+      }
+      if (S.sent.length >= S.perMin) {
+        next = Math.max(500, S.sent[0] + 60050 - now);
+        break;
+      }
+      // evenly spaced: a burst of ten is refused, the same ten over half a minute are not
+      const gap = (S.sent.length ? S.sent[S.sent.length - 1] : 0) + 60000 / S.perMin - now;
+      if (gap > 20) await new Promise((r) => setTimeout(r, gap));
+      let key = "";
+      let top = null;
+      for (const [k, x] of S.queue)
+        if (!top || x.p > top.p) {
+          key = k;
+          top = x;
+        }
+      if (!top) break;
+      S.queue.delete(key);
+      if (!chainChecked(top.chain)) continue;
       try {
-        await callGoPlus(chain, addrs);
+        await callGoPlus(top.chain, [top.addr]);
+        S.clean = (S.clean || 0) + 1;
+        if (S.clean % 40 === 0) S.perMin = Math.min(PER_MIN, S.perMin + 1);
       } catch (e) {
         S.stats.failed++;
-        if (!/^\d/.test(String(e?.message || ""))) S.stats.lastError = String(e?.message || e).slice(0, 80);
-        // put them back for the next round (a busy or unreachable API is no verdict)
-        addrs.forEach((a) => set.add(a));
+        S.clean = 0;
+        if (/^4/.test(String(e?.message || ""))) S.perMin = Math.max(5, Math.round(S.perMin * 0.8));
+        else S.stats.lastError = String(e?.message || e).slice(0, 80);
+        S.queue.set(key, top); // a busy or unreachable API is no verdict
         S.pausedUntil = Math.max(S.pausedUntil, Date.now() + 20000);
-        break;
       }
     }
   } finally {
     S.busy = false;
-    const left = [...S.queue.values()].some((s) => s.size);
-    if (left) setTimeout(pump, Math.max(1500, S.pausedUntil - Date.now()));
+    if (S.queue.size) {
+      clearTimeout(S.timer);
+      S.timer = setTimeout(pump, next);
+    }
   }
 }
 
-/** Queue coins for a check (the robot pre-checks every coin it lists) */
+/** Queue coins for a check (the robot pre-checks every coin it lists): p = how soon, e.g. the coin's daily volume */
 export function queueChainCoins(items) {
   load();
-  let added = false;
-  for (const { chain, addr } of items || []) {
+  const now = Date.now();
+  for (const { chain, addr, p = 0 } of items || []) {
     if (!chain || !addr || chain === "solana" || !chainChecked(chain)) continue;
     const key = chainKey(chain, addr);
-    if (fresh(S.map.get(key))) continue;
-    if (!S.queue.has(chain)) S.queue.set(chain, new Set());
-    S.queue.get(chain).add(isEvm(addr) ? addr.toLowerCase() : addr);
-    added = true;
+    if (fresh(S.map.get(key), now) || (S.retry.get(key) || 0) > now) continue;
+    const was = S.queue.get(key);
+    // a coin nobody has a verdict for goes before a re-check
+    const rank = (Number(p) || 0) * (S.map.get(key)?.ok ? 0.2 : 1);
+    if (!was || rank > was.p) S.queue.set(key, { chain, addr: isEvm(addr) ? addr.toLowerCase() : addr, p: rank });
   }
-  if (added) pump();
+  if (S.queue.size > 6000) S.queue = new Map([...S.queue].sort((a, b) => b[1].p - a[1].p).slice(0, 4000));
+  if (S.queue.size) pump();
 }
 
 /** A coin's verdict right now: { ok, why } | { wait } | null (never asked) | { unchecked } (chain not covered) */
@@ -253,15 +286,15 @@ export function chainVerdict(chain, addr) {
   load();
   if (!chainChecked(chain)) return { unchecked: true };
   const v = S.map.get(chainKey(chain, addr));
-  return v && fresh(v) ? v : null;
+  return v && usable(v) ? v : null;
 }
 
 // items: [{ chain, addr }] -> { "chain:addr": verdict }. Waits up to `waitMs` for coins not checked yet.
 export async function checkChainCoins(items, waitMs = 8000) {
   load();
-  queueChainCoins(items);
+  queueChainCoins((items || []).map((x, i) => ({ ...x, p: 1e15 - i }))); // a visitor is waiting for these
   const keys = (items || []).filter((x) => x?.chain && x?.addr).map((x) => ({ ...x, key: chainKey(x.chain, x.addr) }));
-  const missing = keys.filter((x) => chainChecked(x.chain) && !fresh(S.map.get(x.key)));
+  const missing = keys.filter((x) => chainChecked(x.chain) && !usable(S.map.get(x.key)));
   if (missing.length && waitMs > 0) {
     await Promise.race([
       Promise.all(missing.map((x) => new Promise((res) => S.waiters.set(x.key, [...(S.waiters.get(x.key) || []), res])))),
@@ -273,7 +306,7 @@ export async function checkChainCoins(items, waitMs = 8000) {
     if (!chainChecked(x.chain)) out[x.key] = { unchecked: true };
     else {
       const v = S.map.get(x.key);
-      out[x.key] = v && fresh(v) ? { ok: !!v.ok, why: v.why, wait: v.wait || undefined, tax: v.tax } : { wait: true, why: "being checked" };
+      out[x.key] = v && usable(v) ? { ok: !!v.ok, why: v.why, wait: v.wait || undefined, soft: v.soft, tax: v.tax } : { wait: true, why: "being checked" };
     }
   }
   // waiters of coins never answered (GoPlus down) are resolved later or dropped here
@@ -286,7 +319,8 @@ export function chainSafetyStatus() {
   const now = Date.now();
   return {
     verdicts: S.map.size,
-    queued: [...S.queue.values()].reduce((a, s) => a + s.size, 0),
+    queued: S.queue.size,
+    perMinute: S.perMin,
     callsLastMinute: S.sent.filter((t) => now - t < 60000).length,
     paused: now < S.pausedUntil,
     supportedChains: S.supported ? S.supported.size : null,

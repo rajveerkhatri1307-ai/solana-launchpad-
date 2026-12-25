@@ -159,7 +159,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   non-transferable and >10% transfer tax hide any coin. A market cap on paper hides too: Jupiter's liquidity under 1.5% of the market cap in the first week, 0.1% later
   (`backed`; a copy "Kaspa" shown with $12.66M liquidity had $56K of real SOL beside 97% of its own coins); other chains: `paperCap` in `coinQuality.js` (row flag `paper`). A new rule in
   `decide()` raises `RULES`, so kept passing verdicts are checked again at once. Verdicts cached 30 min (ok) / 6 h (bad), unsellable re-checked after 20 min,
-  in a temp file and in the browser (`pr_safe_v1`). `page.js` hands every list `safeCoins` (`useSafeCoins`); search (`useCoinSearch`,
+  in a temp file and in the browser (`pr_safe_v2`). `page.js` hands every list `safeCoins` (`useSafeCoins`); search (`useCoinSearch`,
   table search), old local pools, King of the Hill (`?mint=` refuses, a failing paid king isn't shown), community calls (check refuses,
   board hides) and callouts use it too. Unchecked coins wait (hidden) unless the check can't be reached twice (then shown, so an outage
   never empties the site). Other chains: checked by `api/chainSafety.js` (GoPlus Security's free token-security API: its contract analysis and
@@ -167,8 +167,9 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   back / change balances / set a tax per wallet / self-destruct, a creator who made honeypots, airdrop scam, copy of a known coin, and while the owner is still in control: mintable, pausable, blacklist, adjustable tax, cooldown, sell caps, proxy; wallets
   holding >60% (contracts are pools, lockers, bridges or launchpad vaults and don't count, nor locked or burnt coins: GoPlus's holder list
   can be stale for a new coin, e.g. a flap.sh vault still shown with 84%); GoPlus's trust list passes; a chain it answers "not supported"
-  (code 2022, e.g. Ink) is `unchecked`; not analysed yet, or no pool it can test (`is_in_dex` 0) = `wait` (hidden), asked again in 10 min; 20 calls/min,
-  cached 30 min ok / 6 h bad in a temp file). `/api/coin-safety` takes `{mint, chain}` items (key `chain:address`, EVM lowercase); chains
+  (code 2022, e.g. Ink) is `unchecked`; not analysed yet, or no pool it can test (`is_in_dex` 0) = `wait` (hidden), asked again in 10 min, then less often; ONE address per call (a free call answers only the
+  first address: batches of 20 left 19 coins hidden as "not analysed"), 9 calls a minute, evenly spaced (the 11th is refused), visitors' screens first, then the busiest coins; ok = re-asked after 3 h, kept up to 9 h, also when
+  the scanner has no answer that time; "top holders" 40 min (its holder list of a new coin is often from its first minutes: ASTERMAS "100%", really 20%); other bad 6 h; temp file). `/api/coin-safety` takes `{mint, chain}` items (key `chain:address`, EVM lowercase); chains
   GoPlus doesn't cover (`unchecked`) and an unreachable check keep the old rule: $50K+ liquidity and a pool 3+ days old. A failing coin opened by link shows a red
   "Hidden from CreateCrypto" banner and its trade box is sell-only (`sellOnly`), with no Buy button.
 - Coin table figures are the sources' own (pump.fun `price_change_24h_bps`, `volume_24h_usd`,

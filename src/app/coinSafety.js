@@ -12,7 +12,7 @@ import { coinChain } from "./chains";
 // simulation: honeypots, sell taxes, owner tricks, holder concentration); the all-chains list only
 // carries coins that passed (`chainSafe`). Chains no contract check covers keep the depth rule: $50K+
 // liquidity and a pool at least 3 days old. Big exchange coins (CoinGecko) are always shown.
-const KEY = "pr_safe_v1";
+const KEY = "pr_safe_v2"; // v1 could hold "top holders" verdicts from a coin's first minutes for 6 h
 const OK_TTL = 30 * 60e3;
 const BAD_TTL = 6 * 3600e3;
 const RECHECK = 45e3; // ask again for coins whose sell check is still running
@@ -38,7 +38,7 @@ function save() {
       const o = {};
       let n = 0;
       for (const [k, v] of S.v) {
-        if (v.wait) continue; // "being checked" is never kept
+        if (v.wait || v.soft) continue; // "being checked" is never kept, nor a verdict that is asked again soon
         o[k] = { ok: v.ok, why: v.why, at: v.at, unchecked: v.unchecked || undefined };
         if (++n > 8000) break;
       }
@@ -70,7 +70,7 @@ function due(key) {
   if (!v) return true;
   const age = Date.now() - v.at;
   if (v.wait) return Date.now() - (v.asked || 0) > RECHECK;
-  if (age > (v.ok || v.unchecked ? OK_TTL : BAD_TTL)) return true;
+  if (age > (v.ok || v.unchecked || v.soft ? OK_TTL : BAD_TTL)) return true;
   return v.ok && v.sell === "pending" && Date.now() - (v.asked || 0) > RECHECK;
 }
 
@@ -93,7 +93,7 @@ async function flush() {
     if (!d?.verdicts) throw new Error("no verdicts");
     const now = Date.now();
     for (const [m, x] of Object.entries(d.verdicts))
-      S.v.set(m, { ok: !!x.ok, why: x.why, sell: x.sell, wait: x.wait || undefined, unchecked: x.unchecked || undefined, at: now, asked: now });
+      S.v.set(m, { ok: !!x.ok, why: x.why, sell: x.sell, wait: x.wait || undefined, soft: x.soft, unchecked: x.unchecked || undefined, at: now, asked: now });
     S.fails = 0;
     if (S.open) S.open = false;
     save();
