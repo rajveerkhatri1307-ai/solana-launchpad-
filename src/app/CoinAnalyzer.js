@@ -10,7 +10,7 @@ import CrossChainPanel from "./CrossChainPanel";
 import { lifiChainId, ZERO } from "./lifi";
 import {
   ArrowLeft, Star, Copy, Check, ExternalLink, ShieldCheck, ShieldAlert, Activity, Users,
-  Share2, RefreshCw, ChevronDown,
+  Share2, RefreshCw, ChevronDown, FlaskConical,
 } from "lucide-react";
 import TokenLogo from "./TokenLogo";
 import AnalyzerChart from "./AnalyzerChart";
@@ -337,7 +337,8 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
     setTf("1d");
     setEffectiveTf("1d");
     setTfOpen(false);
-    setRange("");
+    // an exchange coin opens on its last 90 days of daily candles (the "Last 90 days" period; no 1d size button)
+    setRange(!chain && addr && addr.length < 32 ? "3mo" : "");
     setIntel(null);
     setPoolStats(null);
     setQuote(null);
@@ -543,15 +544,23 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
     else copy(`${text} ${url}`, "share");
   };
 
+  // "View on Chart Lab": the Pro Hub's Chart Lab opens on this coin and candle size
+  const openLab = () => {
+    window.__prOpenLab = { coin, tf: effectiveTf, at: Date.now() };
+    try { localStorage.setItem("pr_hub_tab", "lab"); } catch {}
+    window.dispatchEvent(new CustomEvent("pr:goto", { detail: "home" }));
+    window.dispatchEvent(new CustomEvent("pr:lab"));
+  };
+
   // Exchange coins: candle sizes and periods in one row, like the Futures screen
   const sizeRow = (
     <div className="order-last w-full flex items-center gap-1 overflow-x-auto no-scrollbar">
-      {["1m", "5m", "15m", "1h", "4h", "1d"].map((id) => (
+      {["1m", "5m", "15m", "1h", "4h"].map((id) => (
         <button key={id} type="button" onClick={() => { setRange(""); setTf(id); }} className={`px-2 py-0.5 rounded-md text-[11.5px] font-black border ${tf === id ? (range ? "border-emerald-400/60 text-white" : "bg-emerald-500 text-black border-emerald-500") : "border-transparent text-emerald-200/60 hover:text-white"}`}>{id}</button>
       ))}
       <span className="mx-1 h-4 w-px bg-emerald-900 shrink-0" />
       {Object.entries(CEX_RANGES).map(([id, r]) => (
-        <button key={id} type="button" title={`Last ${r.label} in ${r.tf} candles`} onClick={() => { setRange(id); setTf(r.tf); }} className={`px-2 py-0.5 rounded-md text-[11.5px] font-black whitespace-nowrap border ${range === id ? "bg-white text-black border-white" : "border-transparent text-emerald-200/60 hover:text-white"}`}>{r.label}</button>
+        <button key={id} type="button" title={`${r.label} in ${r.tf === "1d" ? "daily" : r.tf} candles`} onClick={() => { setRange(id); setTf(r.tf); }} className={`px-2 py-0.5 rounded-md text-[11.5px] font-black whitespace-nowrap border ${range === id ? "bg-white text-black border-white" : "border-transparent text-emerald-200/60 hover:text-white"}`}>{r.label}</button>
       ))}
     </div>
   );
@@ -611,6 +620,17 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
                 <span className="text-[10px] font-mono text-emerald-400/80 flex items-center gap-1.5">
                   <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" /> Live
                 </span>
+                <button
+                  type="button"
+                  onClick={openLab}
+                  aria-label="View on Chart Lab"
+                  className="group relative inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-emerald-900/60 bg-[#040a07] text-emerald-300 hover:text-white hover:border-emerald-400 transition"
+                >
+                  <FlaskConical className="w-3.5 h-3.5" />
+                  <span className="pointer-events-none absolute right-0 top-full z-30 mt-1.5 whitespace-nowrap rounded-md border border-emerald-500/40 bg-[#06100b] px-2 py-1 text-[10.5px] font-bold text-emerald-100 opacity-0 shadow-lg transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
+                    View on Chart Lab
+                  </span>
+                </button>
               </div>
               {effectiveTf !== tf && candles.length > 0 && (
                 <div className="text-[10px] font-mono text-amber-300/80">

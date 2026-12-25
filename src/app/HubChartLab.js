@@ -103,9 +103,16 @@ const indexAt = (c, t) => {
   return lo;
 };
 
+// The coin a coin page's "View on Chart Lab" sent (kept 15 s)
+const sentToLab = () => {
+  const w = typeof window !== "undefined" ? window.__prOpenLab : null;
+  return w && w.coin && Date.now() - w.at < 15000 ? w : null;
+};
+const labTf = (tf) => (TIMEFRAMES.some((t) => t.id === tf) ? tf : "1h");
+
 export default function HubChartLab({ coins = [], onChart, onAddAlert }) {
-  const [coin, setCoin] = useState(null);
-  const [tf, setTf] = useState("1h");
+  const [coin, setCoin] = useState(() => sentToLab()?.coin || null);
+  const [tf, setTf] = useState(() => labTf(sentToLab()?.tf));
   const [tool, setTool] = useState("story");
   const [layers, setLayers] = useState(["levels"]);
   const [layersOpen, setLayersOpen] = useState(false);
@@ -139,6 +146,19 @@ export default function HubChartLab({ coins = [], onChart, onAddAlert }) {
   useEffect(() => {
     if (!coin && quick[0]) setCoin(quick[0]);
   }, [coin, quick]);
+  // a coin page's "View on Chart Lab" while the lab is already open
+  useEffect(() => {
+    const take = () => {
+      const w = sentToLab();
+      if (!w) return;
+      window.__prOpenLab = null;
+      setCoin(w.coin);
+      setTf(labTf(w.tf));
+    };
+    if (sentToLab()) window.__prOpenLab = null; // taken by the first draw
+    window.addEventListener("pr:lab", take);
+    return () => window.removeEventListener("pr:lab", take);
+  }, []);
   const lab = useLabChart(coin, tf);
   const { addr, sym, step } = lab;
   const full = lab.candles;

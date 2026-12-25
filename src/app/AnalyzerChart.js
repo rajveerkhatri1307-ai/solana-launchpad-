@@ -47,6 +47,13 @@ export function smartPrice(v) {
 // lightweight-charts shows UTC unless told otherwise
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const pad2 = (n) => String(n).padStart(2, "0");
+// Intraday charts: the library puts its day marks at 00:00 UTC (05:30 in India), so a mark that only said "17 Dec" read as
+// midnight. Each day mark also carries its clock time ("17 Dec 05:30"); hour marks stay "14:00".
+export function clockTick(time, tickType) {
+  if (tickType !== 2) return localTick(time, tickType);
+  const d = new Date(Number(time) * 1000);
+  return `${d.getDate()} ${MONTHS[d.getMonth()]} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
 export function localTick(time, tickType) {
   const d = new Date(Number(time) * 1000);
   if (tickType === 0) return String(d.getFullYear());
@@ -378,7 +385,7 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
     const { main } = charts.current;
     if (!main) return;
     const daily = intervalSec >= 86400;
-    const tv = { timeVisible: !daily, secondsVisible: intervalSec < 60, tickMarkFormatter: daily ? dayTick : localTick };
+    const tv = { timeVisible: !daily, secondsVisible: intervalSec < 60, tickMarkFormatter: daily ? dayTick : clockTick, tickMarkMaxCharacterLength: daily ? 8 : 12 };
     const bottom = [...PANES].reverse().find((p) => panes[p.id])?.id || "main";
     ["main", ...PANES.map((p) => p.id)].forEach((id) => charts.current[id]?.applyOptions({ timeScale: { ...tv, visible: id === bottom }, localization: { timeFormatter: daily ? dayTime : localTime } }));
   }, [panes, intervalSec]);

@@ -29,9 +29,16 @@ export default function HomeHubPage({ allCoins = [], onChart, watchlist, alerts,
   useEffect(() => {
     try {
       const q = new URLSearchParams(window.location.search).get("hub");
-      const saved = q || localStorage.getItem(HUB_TAB_KEY);
+      const w = window.__prOpenLab;
+      const saved = w && Date.now() - w.at < 15000 ? "lab" : q || localStorage.getItem(HUB_TAB_KEY);
       if (HUB_TABS.some((t) => t.id === saved)) setHubTabState(saved);
     } catch {}
+  }, []);
+  // "View on Chart Lab" on a coin's page
+  useEffect(() => {
+    const toLab = () => setHubTabState("lab");
+    window.addEventListener("pr:lab", toLab);
+    return () => window.removeEventListener("pr:lab", toLab);
   }, []);
   const setHubTab = (id) => {
     setHubTabState(id);

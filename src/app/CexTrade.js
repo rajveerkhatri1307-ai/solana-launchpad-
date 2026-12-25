@@ -265,12 +265,14 @@ export function useCexMarket(id, sym, live, phone = false) {
 }
 
 /* ---------- the chart's periods and older history ---------- */
+// Periods read "Last 24h", "Last 7 days"… so they are never taken for candle sizes (1m-4h); the two longest use
+// daily candles, the only place a 1-day candle is shown (there is no 1d candle-size button)
 export const CEX_RANGES = {
-  "1d": { label: "24h", tf: "15m", bars: 96 },
-  "7d": { label: "7 days", tf: "1h", bars: 168 },
-  "1mo": { label: "30 days", tf: "4h", bars: 180 },
-  "3mo": { label: "90 days", tf: "1d", bars: 90 },
-  "1y": { label: "1 year", tf: "1d", bars: 365 },
+  "1d": { label: "Last 24h", tf: "15m", bars: 96 },
+  "7d": { label: "Last 7 days", tf: "1h", bars: 168 },
+  "1mo": { label: "Last 30 days", tf: "4h", bars: 180 },
+  "3mo": { label: "Last 90 days", tf: "1d", bars: 90 },
+  "1y": { label: "Last year", tf: "1d", bars: 365 },
 };
 
 /* ---------- the strip of live figures ---------- */
