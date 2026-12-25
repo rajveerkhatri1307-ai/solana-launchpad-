@@ -2,7 +2,7 @@
 
 import { UpiButton } from "./BuyWithUpi";
 import CopyText from "./CopyText";
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import LiveCoinPreview from "./LiveCoinPreview";
 import { getTreasuryPubkey as getSiteTreasury } from "./treasury";
 import { throneMemoIx } from "./KingSpotlight";
@@ -53,14 +53,6 @@ const LogoMaker = lazyPart(
 // Solana account costs of a curve launch (coin, metadata, curve accounts), measured on mainnet
 const ACCOUNT_COSTS_SOL = 0.016;
 
-const LOGO_THEMES = [
-  { id: "emerald", label: "Emerald", c1: "#10b981", c2: "#042f2e", ring: "#6ee7b7", text: "#ecfdf5", badge: "💎" },
-  { id: "rocket", label: "3D Rocket", c1: "#6366f1", c2: "#1e1b4b", ring: "#a5b4fc", text: "#ffffff", badge: "🚀" },
-  { id: "fire", label: "Fire", c1: "#f97316", c2: "#7f1d1d", ring: "#fdba74", text: "#fff7ed", badge: "🔥" },
-  { id: "gold", label: "Royal Gold", c1: "#eab308", c2: "#422006", ring: "#fde047", text: "#fefce8", badge: "👑" },
-  { id: "cyber", label: "Cyber Neon", c1: "#ec4899", c2: "#3b0764", ring: "#f472b6", text: "#fdf2f8", badge: "⚡" },
-  { id: "ocean", label: "Ocean", c1: "#06b6d4", c2: "#083344", ring: "#67e8f9", text: "#ecfeff", badge: "🌊" },
-];
 
 // Your treasury wallet (Hostinger NEXT_PUBLIC_TREASURY_WALLET, with the real wallet as backup), so
 // the 1% allocation and fee are never skipped.
@@ -68,34 +60,8 @@ function getTreasuryPubkey() {
   return getSiteTreasury();
 }
 
-function buildThemedLogoDataUrl(symbol = "SPL", name = "Token", themeId = "emerald") {
-  const theme = LOGO_THEMES.find((t) => t.id === themeId) || LOGO_THEMES[0];
-  const label = (symbol || name || "SPL").replace(/[^a-zA-Z0-9]/g, "").slice(0, 4).toUpperCase() || "SPL";
-  const xmlNs = "http://" + ["www", "w3", "org"].join(".") + "/2000/svg";
-
-  const svg = `<svg xmlns="${xmlNs}" width="256" height="256" viewBox="0 0 256 256">
-    <defs>
-      <radialGradient id="bg" cx="30%" cy="25%" r="80%">
-        <stop offset="0%" stop-color="${theme.c1}"/>
-        <stop offset="100%" stop-color="${theme.c2}"/>
-      </radialGradient>
-      <linearGradient id="gloss" x1="0%" y1="0%" x2="0%" y2="100%">
-        <stop offset="0%" stop-color="rgba(255,255,255,0.35)"/>
-        <stop offset="100%" stop-color="rgba(255,255,255,0)"/>
-      </linearGradient>
-    </defs>
-    <rect width="256" height="256" rx="52" fill="url(#bg)"/>
-    <ellipse cx="128" cy="56" rx="92" ry="40" fill="url(#gloss)"/>
-    <circle cx="128" cy="128" r="106" fill="none" stroke="${theme.ring}" stroke-opacity="0.45" stroke-width="5"/>
-    <text x="50%" y="43%" dominant-baseline="middle" text-anchor="middle" font-size="48">${theme.badge}</text>
-    <text x="50%" y="71%" dominant-baseline="middle" text-anchor="middle" fill="${theme.text}" font-family="Arial, sans-serif" font-weight="900" font-size="${label.length > 3 ? 44 : 54}">${label}</text>
-  </svg>`;
-
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-}
-
-// Built-in logo styles are drawn as SVG; wallets and trading apps want a picture file, so the
-// launch turns the style into a 512px PNG before uploading it.
+// An uploaded SVG logo is a drawing, not a picture file; wallets and trading apps want a picture
+// (an SVG data link was being dropped), so the launch turns it into a 512px PNG before uploading it.
 async function svgToPngDataUrl(svgUrl) {
   const img = new Image();
   img.src = svgUrl;
@@ -130,7 +96,6 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
   const [firstBuyUsd, setFirstBuyUsd] = useState(MIN_FIRST_BUY_USD);
   const [curve, setCurve] = useState(null); // /api/curve: launch config + live SOL price
   const [kingOfHill, setKingOfHill] = useState(false);
-  const [logoTheme, setLogoTheme] = useState("emerald");
   const [uploadedLogo, setUploadedLogo] = useState("");
   const [uploadedName, setUploadedName] = useState("");
   const [logoMaker, setLogoMaker] = useState(openLogo);
@@ -139,7 +104,6 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
     const t = setTimeout(() => LogoMaker.preload(), 1500);
     return () => clearTimeout(t);
   }, []);
-  const [imageUrl, setImageUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
@@ -149,13 +113,9 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
 
   const fileInputRef = useRef(null);
 
-  const themedPreviewUrl = useMemo(
-    () => buildThemedLogoDataUrl(symbol || "SPL", name || "Token", logoTheme),
-    [symbol, name, logoTheme]
-  );
-
-  const effectiveLogo = uploadedLogo || imageUrl.trim() || themedPreviewUrl;
-  const activeTheme = LOGO_THEMES.find((t) => t.id === logoTheme) || LOGO_THEMES[0];
+  // The coin's logo: an uploaded image or one made with the AI logo maker (no built-in styles)
+  const effectiveLogo = uploadedLogo;
+  const pickPhoto = () => fileInputRef.current?.click();
 
   useEffect(() => {
     fetch("/api/curve", { cache: "no-store" })
@@ -185,7 +145,6 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
       if (typeof reader.result === "string") {
         setUploadedLogo(reader.result);
         setUploadedName(file.name || "");
-        setImageUrl("");
         setErrorMsg("");
       }
     };
@@ -193,7 +152,7 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
     e.target.value = ""; // the same file can be picked again after removing it
   };
 
-  // Remove the uploaded photo: the logo styles and link box come back
+  // Remove the logo: the two choices (make with AI, upload image) come back
   const removePhoto = () => {
     setUploadedLogo("");
     setUploadedName("");
@@ -208,6 +167,10 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
     const cleanSym = symbol.trim().toUpperCase();
     if (!cleanName || !cleanSym) {
       setErrorMsg("Enter both a token name and ticker symbol.");
+      return;
+    }
+    if (!effectiveLogo) {
+      setErrorMsg("Add your coin's logo first: make one with AI or upload an image.");
       return;
     }
 
@@ -235,7 +198,7 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
       let logoForUpload = effectiveLogo;
       if (/^data:image\/svg/i.test(logoForUpload)) {
         logoForUpload = await svgToPngDataUrl(logoForUpload).catch(() => "");
-        if (!logoForUpload) throw new Error("Couldn't prepare the logo. Please upload a photo instead.");
+        if (!logoForUpload) throw new Error("Couldn't read this logo. Please upload a PNG or JPG instead.");
       }
       const metaRes = await fetch("/api/token-metadata", {
         method: "POST",
@@ -402,7 +365,6 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
           onUse={(png, title) => {
             setUploadedLogo(png);
             setUploadedName(title);
-            setImageUrl("");
             setErrorMsg("");
             setLogoMaker(false);
           }}
@@ -446,8 +408,6 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
                 logo={effectiveLogo}
                 name={name.trim()}
                 symbol={symbol.trim()}
-                accent={activeTheme.c1}
-                ring={activeTheme.ring}
                 startMcap={START_MCAP_USD}
                 gradMcap={GRADUATION_MCAP_USD}
               />
@@ -505,8 +465,7 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
                   logo={effectiveLogo}
                   name={name.trim()}
                   symbol={symbol.trim()}
-                  accent={activeTheme.c1}
-                  ring={activeTheme.ring}
+                  onPick={pickPhoto}
                   startMcap={START_MCAP_USD}
                   gradMcap={GRADUATION_MCAP_USD}
                   firstBuyTokens={estTokens}
@@ -594,8 +553,8 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
               </div>
             </div>
 
-            {/* Logo, last: upload a photo, or pick a style / paste a link. Once a photo is
-                uploaded only the photo and a remove button show; removing it brings the options back. */}
+            {/* Logo, last: two choices, make one with AI or upload an image. Once there is a logo only
+                the logo and a remove button show; removing it brings the two choices back. */}
             <div className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-3 space-y-2.5">
               <input
                 ref={fileInputRef}
@@ -635,60 +594,34 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
                 </div>
               ) : (
                 <>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[10px] font-bold uppercase text-emerald-200/75">
-                      Logo <span className="text-emerald-200/40 font-normal normal-case">(PNG, JPG or animated GIF)</span>
-                    </span>
+                  <div className="text-[10px] font-bold uppercase text-emerald-200/75">
+                    Logo * <span className="text-emerald-200/40 font-normal normal-case">(PNG, JPG or animated GIF, up to 3MB)</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 font-bold text-[10px]"
+                      onClick={() => setLogoMaker(true)}
+                      className="flex flex-col items-center justify-center gap-1.5 rounded-xl border border-emerald-500/40 bg-gradient-to-br from-emerald-500/15 to-fuchsia-500/15 px-2 py-3 text-center hover:border-emerald-400 transition"
                     >
-                      <Upload className="w-3 h-3" />
-                      <span>Upload Photo</span>
+                      <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-gradient-to-br from-emerald-500 to-fuchsia-500">
+                        <Wand2 className="w-4 h-4 text-black" />
+                      </span>
+                      <span className="text-[12px] font-black text-white">
+                        Make with AI <span className="ml-0.5 rounded bg-emerald-500 px-1 py-px text-[9px] font-black text-black align-middle">FREE</span>
+                      </span>
+                      <span className="text-[10px] leading-tight text-emerald-200/65">Describe it in English or Hindi</span>
                     </button>
-                  </div>
-                  <button type="button" onClick={() => setLogoMaker(true)} className="group w-full flex items-center gap-3 rounded-xl border border-emerald-500/40 bg-gradient-to-r from-emerald-500/15 to-fuchsia-500/15 px-3 py-2.5 text-left hover:border-emerald-400 transition">
-                    <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-emerald-500 to-fuchsia-500"><Wand2 className="w-4 h-4 text-black" /></span>
-                    <span className="min-w-0">
-                      <span className="block text-[12px] font-black text-white">Design my logo with AI <span className="ml-1 rounded bg-emerald-500 px-1 py-px text-[9px] font-black text-black align-middle">FREE</span></span>
-                      <span className="block text-[10px] text-emerald-200/70">Describe it in English or Hindi, get finished logos in a second, change anything by chat.</span>
-                    </span>
-                  </button>
-                  <div className="space-y-2 min-w-0">
-                    <div className="flex flex-wrap gap-1.5">
-                      {LOGO_THEMES.map((t) => {
-                        const active = !uploadedLogo && !imageUrl.trim() && logoTheme === t.id;
-                        return (
-                          <button
-                            key={t.id}
-                            type="button"
-                            onClick={() => {
-                              setUploadedLogo("");
-                              setImageUrl("");
-                              setLogoTheme(t.id);
-                            }}
-                            className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold border transition ${
-                              active
-                                ? "bg-emerald-500 text-black border-emerald-400"
-                                : "bg-[#08130e] text-emerald-200/80 border-emerald-900/70 hover:text-white"
-                            }`}
-                          >
-                            <span>{t.badge}</span>
-                            <span>{t.label}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                    <input
-                      value={imageUrl}
-                      onChange={(e) => {
-                        setImageUrl(e.target.value);
-                        if (e.target.value.trim()) setUploadedLogo("");
-                      }}
-                      placeholder="Or paste custom logo image URL (https://...)"
-                      className="w-full bg-[#08130e] border border-emerald-900/60 focus:border-emerald-400 rounded-lg px-2.5 py-1 text-[11px] text-white outline-none"
-                    />
+                    <button
+                      type="button"
+                      onClick={pickPhoto}
+                      className="flex flex-col items-center justify-center gap-1.5 rounded-xl border border-emerald-900/70 bg-[#08130e] px-2 py-3 text-center hover:border-emerald-400 transition"
+                    >
+                      <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-emerald-500/40 bg-emerald-500/15">
+                        <Upload className="w-4 h-4 text-emerald-300" />
+                      </span>
+                      <span className="text-[12px] font-black text-white">Upload image</span>
+                      <span className="text-[10px] leading-tight text-emerald-200/65">From your phone or computer</span>
+                    </button>
                   </div>
                 </>
               )}

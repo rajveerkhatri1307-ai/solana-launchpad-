@@ -2,7 +2,9 @@
 
 // Live, animated preview of the coin being launched: the logo floats, tilts and catches the light
 // while rings and sparks orbit it. Animations move only transform/opacity (see globals.css).
+// With no logo yet the coin is blank and says "Upload image" (a tap opens the picker when onPick is given).
 import React from "react";
+import { ImagePlus } from "lucide-react";
 
 const SPARKS = [
   { left: "12%", top: "62%", delay: "0s" },
@@ -12,7 +14,7 @@ const SPARKS = [
   { left: "50%", top: "86%", delay: "2.1s" },
 ];
 
-export default function LiveCoinPreview({ logo, name, symbol, accent = "#10b981", ring = "#6ee7b7", startMcap, gradMcap, firstBuyTokens }) {
+export default function LiveCoinPreview({ logo, name, symbol, accent = "#10b981", ring = "#6ee7b7", startMcap, gradMcap, firstBuyTokens, onPick }) {
   const ticker = (symbol || "TICKER").toUpperCase().slice(0, 10);
   return (
     <div className="relative overflow-hidden rounded-2xl border border-emerald-500/30 bg-gradient-to-b from-[#0b1f17] to-[#040a07] p-4">
@@ -40,9 +42,17 @@ export default function LiveCoinPreview({ logo, name, symbol, accent = "#10b981"
               // eslint-disable-next-line @next/next/no-img-element
               <img src={logo} alt="" className="h-full w-full object-cover" />
             ) : (
-              <div className="h-full w-full" style={{ background: accent }} />
+              <button
+                type="button"
+                onClick={onPick}
+                disabled={!onPick}
+                className="flex h-full w-full flex-col items-center justify-center gap-1.5 rounded-[28%] border-2 border-dashed border-emerald-400/40 bg-[#06100b] text-emerald-200/80 hover:text-white disabled:cursor-default"
+              >
+                <ImagePlus className="h-7 w-7" />
+                <span className="text-[11px] font-black">Upload image</span>
+              </button>
             )}
-            <span aria-hidden="true" className="lc-shine absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-white/45 to-transparent" />
+            {logo ? <span aria-hidden="true" className="lc-shine pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-white/45 to-transparent" /> : null}
           </div>
         </div>
         {SPARKS.map((s, i) => (

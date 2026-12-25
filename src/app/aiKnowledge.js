@@ -70,7 +70,7 @@ export function getCopilotReply(rawInput, { solPrice = 0 } = {}) {
   }
   if (/(launch|create|mint|make (a |my )?(coin|token)|start|guide|steps?|kaise banaye|banana)/.test(low)) {
     return A(
-      "**Launch in 3 steps:**\n1. Connect Phantom or Solflare (mainnet) with ~0.06 SOL\n2. Press **Launch**, add a logo (upload one, or tap **Design my logo with AI**: free, describe it in English or Hindi), name, ticker and your first buy (min $1)\n3. Approve one transaction (~0.045 SOL). Your coin is live and tradable on its bonding curve right away",
+      "**Launch in 3 steps:**\n1. Connect Phantom or Solflare (mainnet) with ~0.06 SOL\n2. Press **Launch**, add a logo (tap **Make with AI**: free, describe it in English or Hindi; or **Upload image**), name, ticker and your first buy (min $1)\n3. Approve one transaction (~0.045 SOL). Your coin is live and tradable on its bonding curve right away",
       [{ section: "create", label: "Launch a Coin" }, { section: "portfolio", label: "My Coins" }]
     );
   }
