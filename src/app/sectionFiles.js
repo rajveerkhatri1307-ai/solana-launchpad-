@@ -12,6 +12,8 @@ const SECTIONS = {
   social: "./social/SocialPage", // the X and Instagram categories of Community
   mycoin: "./CreatedCoinsPage",
   tools: "./ToolsTab",
+  launchpad: "./home/Launchpad", // Home's own pages (?home=launchpad, ?home=start)
+  start: "./home/StartHere",
 };
 
 export function sectionFiles() {

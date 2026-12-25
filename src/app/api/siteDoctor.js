@@ -62,6 +62,7 @@ function chart(min, maxAgeSec) {
 // ---- the site's own pages and feeds: [id, name, request, check of the answer, "slow" from (ms)] ----
 const OWN = [
   ["home", "Home page opens", { url: "/" }, (j, r) => (/CreateCrypto/.test(r.text) ? null : "the page looks wrong"), 1500],
+  ["homemood", "Home: market today (Fear & Greed)", { url: "/api/hub-data?k=mood" }, (j) => (j?.mood?.days?.length ? null : "no Fear & Greed figure"), 3000],
   ["first", "Coin table: first screen", { url: "/api/first-screen" }, coinList(10), 800],
   ["exact", "Coin table: pump.fun coins", { url: "/api/pumpfun-exact" }, (j) => coinList(20)(j) || (keepSample(j), null), 3000],
   ["live", "Coin table: gainers and new coins", { url: "/api/pumpfun-live" }, coinList(20), 4000],

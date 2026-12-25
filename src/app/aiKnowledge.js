@@ -46,7 +46,7 @@ export function getCopilotReply(rawInput, { solPrice = 0 } = {}) {
   }
   if (/(cost|price|how much|fee|sol (do|will)|budget|kitna)/.test(low)) {
     return A(
-      `**Launching a coin:** a first buy of at least **$1** in SOL (your own tokens) + **0.01 SOL** launch fee + ~0.016 SOL Solana rent ≈ **0.045 SOL**${usd(0.045)} total. No separate pool step: the coin trades on its bonding curve straight away.\nKeep about **0.06 SOL** in your wallet. Optional: King of the Hill +1 SOL at launch (or 1 SOL later from the King of the Hill banner on the Market page or Pro Hub).`,
+      `**Launching a coin:** a first buy of at least **$1** in SOL (your own tokens) + **0.01 SOL** launch fee + ~0.016 SOL Solana rent ≈ **0.045 SOL**${usd(0.045)} total. No separate pool step: the coin trades on its bonding curve straight away.\nKeep about **0.06 SOL** in your wallet. Optional: King of the Hill +1 SOL at launch (or 1 SOL later from the King of the Hill banner on the Home page, Markets page or Pro Hub).`,
       [{ section: "create", label: "Launch a Coin" }]
     );
   }

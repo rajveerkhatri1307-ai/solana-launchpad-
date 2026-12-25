@@ -345,6 +345,25 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 - Anything that depends on the browser's saved wallet (e.g. `WalletMultiButton`) renders after mount, or the page
   fails hydration.
 
+## Home
+
+- Section "market" (menu "Home") has four pages (`home/HomeTabs.js` `HOME_PAGES`, link `?home=markets|launchpad|start`, not saved: a new visit and
+  the menu's Home open the first one), with one coin search for any coin on any chain (`useCoinSearch`, "/" focuses it).
+  - Home (`home/Overview.js`, part of the first download, so keep it light: no chart library, no Solana SDK, no `curveSettings.js`): what
+    CreateCrypto does, the market today (`/api/hub-data?k=world,mood`, BTC/ETH/SOL from `/api/cex-live` with ₹), `KingSpotlight`, four boards
+    (top gainers, hot this hour, just launched, big coins; membership re-picked every 15 s, prices live through `useEverySecondPrices` +
+    `useCoinCheck` for Solana coins and `/api/cex-live` every 4 s for exchange coins; "See all" opens Markets on that tab via `filterReq`), coins
+    up 500%+ (`/api/world-calls?sums=1` club), top news (`/api/social?k=n`), every section as tiles and how a launch works. Data shared per URL
+    by `useFeed` (`home/kit.js`, which also holds the links into Trade / Pro Hub / Community tabs). It calls `markRows()` for the speed guard.
+  - Markets = `MarketTerminal` as before (the old `HeroBanner` is no longer drawn).
+  - Launchpad (`home/Launchpad.js`, `lazyPart`): launch status (`/api/curve`), cost and creator-earnings arithmetic on typed figures, who owns
+    the coins, every coin launched here (`/api/curve?all=1`), King of the Hill (`/api/king-throne`), creator tools, the fixed rules.
+  - Start here (`home/StartHere.js`, `lazyPart`): five beginner steps (wallet, money in: UPI when `UPI_ON`, find, trade, track), what
+    everything costs (our fee 0% unless `NEXT_PUBLIC_LIFI_FEE` / `NEXT_PUBLIC_DERIVE_FEE_PCT` are on; partners' own fees in the note), staying
+    safe, India tax basics (with "check with your CA"), FAQ, `ContactEmail`. Keep its fee table in step with the code.
+- The launch figures live in `curveFacts.js` (plain numbers, re-exported by `curveSettings.js`), so pages that only show them don't load
+  Meteora's SDK.
+
 ## Pro Hub
 
 - `HomeHubPage.js`: ticker and King banner, then three tabs (`HUB_TABS`: Market, Chart Lab, AI Analyst; saved as `pr_hub_tab`, link `?hub=`), only the open one drawn.
@@ -552,7 +571,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 
 ## King of the Hill
 
-- `KingSpotlight.js` (Market page and Pro Hub). A claim is a 1 SOL payment to the treasury with the memo
+- `KingSpotlight.js` (Home page, Markets page and Pro Hub). A claim is a 1 SOL payment to the treasury with the memo
   `pumproyal-throne:<mint>` (also added to the launch transaction when "King of the Hill" is ticked).
   `/api/king-throne` reads claims from the treasury's on-chain history, queues them 24h each and returns the current
   king for every visitor; `?mint=` checks a coin is real before paying. With no paid claim the banner shows the top

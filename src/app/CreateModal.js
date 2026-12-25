@@ -8,6 +8,7 @@ import { getTreasuryPubkey as getSiteTreasury } from "./treasury";
 import { throneMemoIx } from "./KingSpotlight";
 import { lazyPart } from "./lazyPart";
 import { restDecor } from "./speedWatch";
+import { ACCOUNT_COSTS_SOL } from "./curveFacts"; // Solana account costs of a launch, measured on mainnet
 import {
   X,
   Check,
@@ -50,8 +51,6 @@ const LogoMaker = lazyPart(
   () => <div className="fixed inset-0 z-[95] bg-black/85 flex items-center justify-center text-sm text-emerald-200/80">Opening the logo maker…</div>
 );
 
-// Solana account costs of a curve launch (coin, metadata, curve accounts), measured on mainnet
-const ACCOUNT_COSTS_SOL = 0.016;
 
 
 // Your treasury wallet (Hostinger NEXT_PUBLIC_TREASURY_WALLET, with the real wallet as backup), so

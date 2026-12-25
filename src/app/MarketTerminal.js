@@ -74,8 +74,13 @@ export default function MarketTerminal({
   onToggleWatch,
   onMoreCoins,
   discovery = null,
+  filterReq = null,
 }) {
-  const [filter, setFilter] = useState("trending");
+  const [filter, setFilter] = useState(() => filterReq?.id || "trending");
+  // Home's boards open the table on their own tab ("See all")
+  useEffect(() => {
+    if (filterReq?.id) setFilter(filterReq.id);
+  }, [filterReq]);
   // One chain or all of them (Trending, New and Movers; saved in this browser)
   const [chainSel, setChainSel] = useState("all");
   useEffect(() => {

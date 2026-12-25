@@ -11,6 +11,7 @@ html.light .bg-\[\#030806\]\/90 { background-color: rgba(250, 253, 253, 0.9); }
 html.light .bg-\[\#040a07\] { background-color: rgb(249, 252, 253); }
 html.light .bg-\[\#040a07\]\/80 { background-color: rgba(249, 252, 253, 0.8); }
 html.light .bg-\[\#040a07\]\/95 { background-color: rgba(249, 252, 253, 0.95); }
+html.light .bg-\[\#040b07\] { background-color: rgb(248, 252, 253); }
 html.light .bg-\[\#050b08\] { background-color: rgb(248, 251, 252); }
 html.light .bg-\[\#050d09\] { background-color: rgb(247, 251, 252); }
 html.light .bg-\[\#050d0a\] { background-color: rgb(247, 251, 252); }
@@ -28,11 +29,13 @@ html.light .bg-\[\#07150f\] { background-color: rgb(243, 249, 250); }
 html.light .bg-\[\#08130e\] { background-color: rgb(244, 249, 250); }
 html.light .bg-\[\#08130e\]\/80 { background-color: rgba(244, 249, 250, 0.8); }
 html.light .bg-\[\#0a0514\] { background-color: rgb(246, 244, 251); }
+html.light .bg-\[\#0a0611\] { background-color: rgb(247, 245, 251); }
 html.light .bg-\[\#0a1711\] { background-color: rgb(241, 248, 249); }
 html.light .bg-\[\#0b0614\] { background-color: rgb(246, 244, 251); }
 html.light .bg-\[\#0c0716\] { background-color: rgb(245, 242, 250); }
 html.light .bg-\[\#0c0716\]\/85 { background-color: rgba(245, 242, 250, 0.85); }
 html.light .bg-\[\#0c1a12\] { background-color: rgb(239, 246, 248); }
+html.light .bg-\[\#0d0707\] { background-color: rgb(251, 247, 247); }
 html.light .bg-\[\#120a20\] { background-color: rgb(241, 237, 248); }
 html.light .bg-\[\#120a20\]\/60 { background-color: rgba(241, 237, 248, 0.6); }
 html.light .bg-\[\#120a20\]\/70 { background-color: rgba(241, 237, 248, 0.7); }
@@ -53,9 +56,11 @@ html.light .bg-emerald-100\/60 { background-color: rgba(207, 250, 254, 0.6); }
 html.light .bg-emerald-200\/25 { background-color: rgba(165, 243, 252, 0.25); }
 html.light .bg-emerald-200\/35 { background-color: rgba(165, 243, 252, 0.35); }
 html.light .bg-emerald-400 { background-color: rgb(34, 211, 238); }
+html.light .bg-emerald-400\/15 { background-color: rgba(34, 211, 238, 0.15); }
 html.light .bg-emerald-400\/25 { background-color: rgba(34, 211, 238, 0.25); }
 html.light .bg-emerald-400\/30 { background-color: rgba(34, 211, 238, 0.3); }
 html.light .bg-emerald-400\/60 { background-color: rgba(34, 211, 238, 0.6); }
+html.light .bg-emerald-400\/90 { background-color: rgba(34, 211, 238, 0.9); }
 html.light .bg-emerald-500 { background-color: rgb(6, 182, 212); }
 html.light .bg-emerald-500\/10 { background-color: rgba(6, 182, 212, 0.1); }
 html.light .bg-emerald-500\/12 { background-color: rgba(6, 182, 212, 0.12); }
@@ -66,6 +71,7 @@ html.light .bg-emerald-500\/5 { background-color: rgba(6, 182, 212, 0.05); }
 html.light .bg-emerald-500\/50 { background-color: rgba(6, 182, 212, 0.5); }
 html.light .bg-emerald-500\/70 { background-color: rgba(6, 182, 212, 0.7); }
 html.light .bg-emerald-500\/80 { background-color: rgba(6, 182, 212, 0.8); }
+html.light .bg-emerald-500\/\[0\.04\] { background-color: rgba(6, 182, 212, 0.04); }
 html.light .bg-emerald-500\/\[0\.05\] { background-color: rgba(6, 182, 212, 0.05); }
 html.light .bg-emerald-500\/\[0\.06\] { background-color: rgba(6, 182, 212, 0.06); }
 html.light .bg-emerald-500\/\[0\.07\] { background-color: rgba(6, 182, 212, 0.07); }
@@ -123,6 +129,7 @@ html.light .border-emerald-700\/50 { border-color: rgba(103, 232, 249, 0.5); }
 html.light .border-emerald-700\/60 { border-color: rgba(103, 232, 249, 0.6); }
 html.light .border-emerald-700\/70 { border-color: rgba(103, 232, 249, 0.7); }
 html.light .border-emerald-800 { border-color: rgb(165, 243, 252); }
+html.light .border-emerald-800\/50 { border-color: rgba(165, 243, 252, 0.5); }
 html.light .border-emerald-800\/60 { border-color: rgba(165, 243, 252, 0.6); }
 html.light .border-emerald-800\/70 { border-color: rgba(165, 243, 252, 0.7); }
 html.light .border-emerald-800\/80 { border-color: rgba(165, 243, 252, 0.8); }
@@ -139,9 +146,12 @@ html.light .border-emerald-950\/60 { border-color: rgba(207, 250, 254, 0.6); }
 html.light .border-emerald-950\/80 { border-color: rgba(207, 250, 254, 0.8); }
 html.light .border-lime-400\/30 { border-color: rgba(34, 211, 238, 0.3); }
 html.light .border-lime-400\/40 { border-color: rgba(34, 211, 238, 0.4); }
+html.light .border-purple-900\/40 { border-color: rgba(233, 213, 255, 0.4); }
 html.light .border-purple-900\/45 { border-color: rgba(233, 213, 255, 0.45); }
+html.light .border-purple-900\/50 { border-color: rgba(233, 213, 255, 0.5); }
 html.light .border-purple-900\/55 { border-color: rgba(233, 213, 255, 0.55); }
 html.light .border-purple-900\/60 { border-color: rgba(233, 213, 255, 0.6); }
+html.light .border-red-900\/40 { border-color: rgba(254, 202, 202, 0.4); }
 html.light .border-red-900\/60 { border-color: rgba(254, 202, 202, 0.6); }
 html.light .border-t-emerald-400 { border-top-color: rgb(34, 211, 238); }
 html.light .border-teal-400\/30 { border-color: rgba(34, 211, 238, 0.3); }
@@ -164,8 +174,10 @@ html.light .fill-white { fill: rgb(15, 23, 42); }
 html.light .fill-yellow-400 { fill: rgb(161, 98, 7); }
 html.light .from-\[\#050d0a\] { --tw-gradient-from: rgb(247, 251, 252) var(--tw-gradient-from-position); --tw-gradient-to: rgba(247, 251, 252, 0) var(--tw-gradient-to-position); --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to); }
 html.light .from-\[\#061810\] { --tw-gradient-from: rgb(242, 249, 250) var(--tw-gradient-from-position); --tw-gradient-to: rgba(242, 249, 250, 0) var(--tw-gradient-to-position); --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to); }
+html.light .from-\[\#07130d\] { --tw-gradient-from: rgb(244, 250, 251) var(--tw-gradient-from-position); --tw-gradient-to: rgba(244, 250, 251, 0) var(--tw-gradient-to-position); --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to); }
 html.light .from-\[\#07140e\] { --tw-gradient-from: rgb(243, 249, 251) var(--tw-gradient-from-position); --tw-gradient-to: rgba(243, 249, 251, 0) var(--tw-gradient-to-position); --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to); }
 html.light .from-\[\#08130e\] { --tw-gradient-from: rgb(244, 249, 250) var(--tw-gradient-from-position); --tw-gradient-to: rgba(244, 249, 250, 0) var(--tw-gradient-to-position); --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to); }
+html.light .from-\[\#08170f\] { --tw-gradient-from: rgb(242, 248, 250) var(--tw-gradient-from-position); --tw-gradient-to: rgba(242, 248, 250, 0) var(--tw-gradient-to-position); --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to); }
 html.light .from-\[\#0a1c14\] { --tw-gradient-from: rgb(238, 247, 249) var(--tw-gradient-from-position); --tw-gradient-to: rgba(238, 247, 249, 0) var(--tw-gradient-to-position); --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to); }
 html.light .from-\[\#0a1f15\] { --tw-gradient-from: rgb(237, 246, 248) var(--tw-gradient-from-position); --tw-gradient-to: rgba(237, 246, 248, 0) var(--tw-gradient-to-position); --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to); }
 html.light .from-\[\#0b1f17\] { --tw-gradient-from: rgb(237, 246, 248) var(--tw-gradient-from-position); --tw-gradient-to: rgba(237, 246, 248, 0) var(--tw-gradient-to-position); --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to); }
@@ -194,6 +206,7 @@ html.light .ring-white { --tw-ring-color: rgb(15, 23, 42); }
 html.light .ring-white\/70 { --tw-ring-color: rgba(15, 23, 42, 0.84); }
 html.light .ring-white\/80 { --tw-ring-color: rgba(15, 23, 42, 0.96); }
 html.light .shadow-\[0_0_18px_rgba\(16\,185\,129\,0\.18\)\] { box-shadow: 0 0 18px rgba(16,157,185,0.18); }
+html.light .shadow-\[0_0_22px_rgba\(52\,211\,153\,0\.4\)\] { box-shadow: 0 0 22px rgba(52,185,211,0.4); }
 html.light .shadow-\[0_0_22px_rgba\(52\,211\,153\,0\.45\)\] { box-shadow: 0 0 22px rgba(52,185,211,0.45); }
 html.light .shadow-\[0_0_60px_rgba\(16\,185\,129\,0\.18\)\] { box-shadow: 0 0 60px rgba(16,157,185,0.18); }
 html.light .shadow-black\/50 { --tw-shadow-color: rgba(15, 23, 42, 0.275); --tw-shadow: var(--tw-shadow-colored); }
@@ -299,6 +312,7 @@ html.light .text-red-200 { color: rgb(153, 27, 27); }
 html.light .text-red-300 { color: rgb(185, 28, 28); }
 html.light .text-red-400 { color: rgb(185, 28, 28); }
 html.light .text-red-400\/70 { color: rgba(185, 28, 28, 0.7); }
+html.light .text-red-50\/60 { color: rgba(127, 29, 29, 0.6); }
 html.light .text-rose-300 { color: rgb(190, 18, 60); }
 html.light .text-sky-100 { color: rgb(12, 74, 110); }
 html.light .text-sky-100\/90 { color: rgba(12, 74, 110, 0.9); }
@@ -327,6 +341,7 @@ html.light .text-yellow-100\/60 { color: rgba(113, 63, 18, 0.6); }
 html.light .text-yellow-100\/80 { color: rgba(113, 63, 18, 0.8); }
 html.light .text-yellow-100\/90 { color: rgba(113, 63, 18, 0.9); }
 html.light .text-yellow-200 { color: rgb(133, 77, 14); }
+html.light .text-yellow-200\/80 { color: rgba(133, 77, 14, 0.8); }
 html.light .text-yellow-200\/90 { color: rgba(133, 77, 14, 0.9); }
 html.light .text-yellow-300 { color: rgb(161, 98, 7); }
 html.light .text-yellow-300\/80 { color: rgba(161, 98, 7, 0.8); }
@@ -339,6 +354,8 @@ html.light .text-zinc-300 { color: rgb(71, 85, 105); }
 html.light .text-zinc-400 { color: rgb(100, 116, 139); }
 html.light .to-\[\#030806\] { --tw-gradient-to: rgb(250, 253, 253) var(--tw-gradient-to-position); }
 html.light .to-\[\#040a07\] { --tw-gradient-to: rgb(249, 252, 253) var(--tw-gradient-to-position); }
+html.light .to-\[\#050b08\] { --tw-gradient-to: rgb(248, 251, 252) var(--tw-gradient-to-position); }
+html.light .to-\[\#050c08\] { --tw-gradient-to: rgb(248, 251, 252) var(--tw-gradient-to-position); }
 html.light .to-\[\#050d0a\] { --tw-gradient-to: rgb(247, 251, 252) var(--tw-gradient-to-position); }
 html.light .to-\[\#061810\] { --tw-gradient-to: rgb(242, 249, 250) var(--tw-gradient-to-position); }
 html.light .to-\[\#08130e\] { --tw-gradient-to: rgb(244, 249, 250) var(--tw-gradient-to-position); }
@@ -352,6 +369,7 @@ html.light .to-emerald-950 { --tw-gradient-to: rgb(236, 254, 255) var(--tw-gradi
 html.light .to-emerald-950\/80 { --tw-gradient-to: rgba(236, 254, 255, 0.8) var(--tw-gradient-to-position); }
 html.light .to-teal-300 { --tw-gradient-to: rgb(103, 232, 249) var(--tw-gradient-to-position); }
 html.light .to-teal-400 { --tw-gradient-to: rgb(34, 211, 238) var(--tw-gradient-to-position); }
+html.light .via-\[\#06100b\] { --tw-gradient-to: rgba(245, 250, 251, 0) var(--tw-gradient-to-position); --tw-gradient-stops: var(--tw-gradient-from), rgb(245, 250, 251) var(--tw-gradient-via-position), var(--tw-gradient-to); }
 html.light .via-\[\#07120d\] { --tw-gradient-to: rgba(244, 250, 251, 0) var(--tw-gradient-to-position); --tw-gradient-stops: var(--tw-gradient-from), rgb(244, 250, 251) var(--tw-gradient-via-position), var(--tw-gradient-to); }
 html.light .via-\[\#08130e\] { --tw-gradient-to: rgba(244, 249, 250, 0) var(--tw-gradient-to-position); --tw-gradient-stops: var(--tw-gradient-from), rgb(244, 249, 250) var(--tw-gradient-via-position), var(--tw-gradient-to); }
 html.light .via-\[\#0b261a\] { --tw-gradient-to: rgba(234, 245, 247, 0) var(--tw-gradient-to-position); --tw-gradient-stops: var(--tw-gradient-from), rgb(234, 245, 247) var(--tw-gradient-via-position), var(--tw-gradient-to); }
@@ -369,16 +387,20 @@ html.light .via-white\/70 { --tw-gradient-to: rgba(15, 23, 42, 0) var(--tw-gradi
 html.light .disabled\:hover\:border-emerald-900\/60:disabled:hover { border-color: rgba(165, 243, 252, 0.6); }
 html.light .focus-visible\:ring-emerald-300:focus-visible { --tw-ring-color: rgb(103, 232, 249); }
 html.light .focus-within\:border-emerald-400:focus-within { border-color: rgb(34, 211, 238); }
+html.light .focus-within\:border-emerald-400\/70:focus-within { border-color: rgba(34, 211, 238, 0.7); }
 html.light .focus-within\:border-emerald-500:focus-within { border-color: rgb(6, 182, 212); }
 html.light .focus-within\:border-emerald-500\/60:focus-within { border-color: rgba(6, 182, 212, 0.6); }
 html.light .focus-within\:border-emerald-500\/70:focus-within { border-color: rgba(6, 182, 212, 0.7); }
 html.light .focus\:border-emerald-400:focus { border-color: rgb(34, 211, 238); }
+html.light .focus\:border-emerald-400\/70:focus { border-color: rgba(34, 211, 238, 0.7); }
 html.light .focus\:border-emerald-500:focus { border-color: rgb(6, 182, 212); }
 html.light .group:hover .group-hover\:text-emerald-300 { color: rgb(14, 116, 144); }
 html.light .hover\:\!text-red-300:hover { color: rgb(185, 28, 28) !important; }
 html.light .hover\:\!text-red-400:hover { color: rgb(185, 28, 28) !important; }
+html.light .hover\:bg-\[\#08150f\]:hover { background-color: rgb(242, 249, 250); }
 html.light .hover\:bg-\[\#0a1812\]:hover { background-color: rgb(241, 248, 249); }
 html.light .hover\:bg-\[\#0b1a13\]:hover { background-color: rgb(239, 247, 248); }
+html.light .hover\:bg-emerald-300:hover { background-color: rgb(103, 232, 249); }
 html.light .hover\:bg-emerald-400:hover { background-color: rgb(34, 211, 238); }
 html.light .hover\:bg-emerald-500:hover { background-color: rgb(6, 182, 212); }
 html.light .hover\:bg-emerald-500\/10:hover { background-color: rgba(6, 182, 212, 0.1); }
@@ -389,6 +411,7 @@ html.light .hover\:bg-emerald-500\/30:hover { background-color: rgba(6, 182, 212
 html.light .hover\:bg-emerald-500\/5:hover { background-color: rgba(6, 182, 212, 0.05); }
 html.light .hover\:bg-emerald-500\/\[0\.04\]:hover { background-color: rgba(6, 182, 212, 0.04); }
 html.light .hover\:bg-emerald-500\/\[0\.06\]:hover { background-color: rgba(6, 182, 212, 0.06); }
+html.light .hover\:bg-emerald-500\/\[0\.08\]:hover { background-color: rgba(6, 182, 212, 0.08); }
 html.light .hover\:bg-emerald-900\/20:hover { background-color: rgba(236, 254, 255, 0.2); }
 html.light .hover\:bg-emerald-950:hover { background-color: rgb(236, 254, 255); }
 html.light .hover\:bg-emerald-950\/30:hover { background-color: rgba(236, 254, 255, 0.3); }
@@ -415,6 +438,7 @@ html.light .hover\:border-emerald-600\/70:hover { border-color: rgba(8, 145, 178
 html.light .hover\:border-emerald-700:hover { border-color: rgb(103, 232, 249); }
 html.light .hover\:from-emerald-300:hover { --tw-gradient-from: rgb(103, 232, 249) var(--tw-gradient-from-position); --tw-gradient-to: rgba(103, 232, 249, 0) var(--tw-gradient-to-position); --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to); }
 html.light .hover\:text-emerald-100:hover { color: rgb(22, 78, 99); }
+html.light .hover\:text-emerald-200:hover { color: rgb(21, 94, 117); }
 html.light .hover\:text-emerald-300:hover { color: rgb(14, 116, 144); }
 html.light .hover\:text-fuchsia-200:hover { color: rgb(134, 25, 143); }
 html.light .hover\:text-red-300:hover { color: rgb(185, 28, 28); }

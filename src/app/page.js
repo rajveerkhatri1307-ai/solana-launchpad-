@@ -12,7 +12,8 @@ import LiveTicker from "./LiveTicker";
 import { withLiveQuote, useLiveQuotesVersion } from "./liveQuotes";
 import { useCoinCheck } from "./priceVerifier";
 import { startSpeedWatch, markTap } from "./speedWatch";
-import HeroBanner from "./HeroBanner";
+import HomeTabs, { HOME_PAGES } from "./home/HomeTabs";
+import HomeOverview from "./home/Overview";
 import MarketTerminal from "./MarketTerminal";
 import ComplianceFooter from "./ComplianceFooter";
 import MobileBottomNav from "./MobileBottomNav";
@@ -37,6 +38,8 @@ const CreatedCoinsPage = lazyPart(() => import("./CreatedCoinsPage"), SectionLoa
 const CreateModal = lazyPart(() => import("./CreateModal"), WindowLoading);
 const PriceAlerts = lazyPart(() => import("./PriceAlerts"));
 const TradeCards = lazyPart(() => import("./TradeCards"));
+const HomeLaunchpad = lazyPart(() => import("./home/Launchpad"), SectionLoading);
+const HomeStart = lazyPart(() => import("./home/StartHere"), SectionLoading);
 if (typeof window !== "undefined" && /[?&]coin=/.test(window.location.search)) CoinAnalyzer.preload();
 
 const COIN_SNAP_KEY = "pr_coins_snap_v1";
@@ -91,6 +94,21 @@ function keepKnownChanges(prev, c) {
 export default function HomePage() {
   const [allCoins, setAllCoins] = useState([]);
   const [section, setSection] = useState("market");
+  // Home's own pages (?home=markets|launchpad|start); the overview is the first one
+  const [homePage, setHomePage] = useState("home");
+  const [filterReq, setFilterReq] = useState(null);
+  const goHome = useCallback((p, filter) => {
+    const id = HOME_PAGES.some((x) => x.id === p) ? p : "home";
+    setHomePage(id);
+    if (filter) setFilterReq({ id: filter, n: Date.now() });
+    try {
+      const u = new URL(window.location.href);
+      if (id === "home") u.searchParams.delete("home");
+      else u.searchParams.set("home", id);
+      window.history.replaceState(window.history.state, "", u.pathname + u.search + u.hash);
+    } catch {}
+    window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+  }, []);
   const [watchlist, setWatchlist] = useState([]);
   const [alerts, setAlerts] = useState([]);
   // A trade still being confirmed or a limit order waiting (of this or an earlier visit): the trade robot's cards watch them
@@ -124,7 +142,7 @@ export default function HomePage() {
     }
   }, []);
 
-  useEffect(() => preloadIdle([CoinAnalyzer, LaunchCopilot, HomeHubPage, TradePage, CommunityPage, CreateModal, CreatedCoinsPage, ToolsTab, { preload: loadBoot }]), []);
+  useEffect(() => preloadIdle([CoinAnalyzer, LaunchCopilot, HomeHubPage, TradePage, CommunityPage, CreateModal, CreatedCoinsPage, ToolsTab, HomeLaunchpad, HomeStart, { preload: loadBoot }]), []);
 
   // Speed guard: eases the page on a device that can't keep up (speedWatch.js)
   useEffect(() => startSpeedWatch(), []);
@@ -240,6 +258,7 @@ export default function HomePage() {
   // A link to a coin's own page (?mycoin=<mint>) opens My Coins
   useEffect(() => {
     const qs = new URLSearchParams(window.location.search);
+    if (HOME_PAGES.some((x) => x.id === qs.get("home"))) setHomePage(qs.get("home"));
     if (qs.get("mycoin")) setSection("portfolio");
     else if (qs.get("trade") || qs.get("hub") === "futures") setSection("trade");
     // Callouts moved from the Pro Hub to their own Community page; old ?hub=callouts links land there
@@ -253,8 +272,10 @@ export default function HomePage() {
   // The menu's section again while it is open: the section goes back to its own start (Tools: from a tool to the list)
   const go = useCallback((s) => {
     if (s === section) window.dispatchEvent(new CustomEvent("pr:section", { detail: s }));
+    // the menu's Home always opens Home's first page
+    if (s === "market") goHome("home");
     setSection(s);
-  }, [section]);
+  }, [section, goHome]);
 
   // The Copilot's buttons: a section, or one exact tool of the Tools page
   const goTo = useCallback((s, tool) => {
@@ -517,11 +538,25 @@ export default function HomePage() {
       </div>
 
       <main className="max-w-[1880px] w-full mx-auto px-3 sm:px-4 py-3 flex-1">
-        {section === "market" && (
-          <HeroBanner onOpenCreate={() => setShowCreate(true)} />
+        {section === "market" && <HomeTabs page={homePage} onPage={goHome} coins={safeCoins} onChart={setChartCoin} />}
+
+        {section === "market" && homePage === "home" && (
+          <HomeOverview
+            allCoins={safeCoins}
+            onChart={setChartCoin}
+            onOpenCreate={() => setShowCreate(true)}
+            onOpenLogo={() => setShowCreate("logo")}
+            onPage={goHome}
+          />
         )}
 
-        {section === "market" && (
+        {section === "market" && homePage === "launchpad" && (
+          <HomeLaunchpad onOpenCreate={() => setShowCreate(true)} onOpenLogo={() => setShowCreate("logo")} onChart={setChartCoin} />
+        )}
+
+        {section === "market" && homePage === "start" && <HomeStart />}
+
+        {section === "market" && homePage === "markets" && (
           <MarketTerminal
             allCoins={safeCoins}
             loading={loading}
@@ -532,6 +567,7 @@ export default function HomePage() {
             onToggleWatch={toggleWatch}
             onMoreCoins={applyCoinBatch}
             discovery={discovery}
+            filterReq={filterReq}
           />
         )}
 

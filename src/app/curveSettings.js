@@ -22,18 +22,15 @@ import {
   buildCurveWithMarketCap,
 } from "@meteora-ag/dynamic-bonding-curve-sdk";
 
-export const DBC_PROGRAM_ID = "dbcij3LWUppWqq96dh6gJWwBifmcGfLSB5D4DuSMaqN";
-export const CURVE_SUPPLY = 1_000_000_000;
-export const CURVE_DECIMALS = 6;
-export const START_MCAP_USD = 1560;
-export const GRADUATION_MCAP_USD = 5000;
-export const TREASURY_SHARE_PCT = 5;
-export const CREATOR_SHARE_PCT = 5;
-export const TRADE_FEE_PCT = 1;
-export const CREATOR_FEE_SPLIT_PCT = 50;
-export const LAUNCH_FEE_SOL = 0.01;
-export const GRADUATION_FEE_PCT = 1;
-export const MIN_FIRST_BUY_USD = 1;
+// The figures live in curveFacts.js (no SDK), so pages that only show them don't download Meteora's SDK
+import {
+  DBC_PROGRAM_ID, CURVE_SUPPLY, CURVE_DECIMALS, START_MCAP_USD, GRADUATION_MCAP_USD, TREASURY_SHARE_PCT, CREATOR_SHARE_PCT,
+  TRADE_FEE_PCT, CREATOR_FEE_SPLIT_PCT, LAUNCH_FEE_SOL, GRADUATION_FEE_PCT, MIN_FIRST_BUY_USD,
+} from "./curveFacts";
+export {
+  DBC_PROGRAM_ID, CURVE_SUPPLY, CURVE_DECIMALS, START_MCAP_USD, GRADUATION_MCAP_USD, TREASURY_SHARE_PCT, CREATOR_SHARE_PCT,
+  TRADE_FEE_PCT, CREATOR_FEE_SPLIT_PCT, LAUNCH_FEE_SOL, GRADUATION_FEE_PCT, MIN_FIRST_BUY_USD,
+};
 
 export function buildCurveParams(solUsd) {
   if (!(solUsd > 0)) throw new Error("Live SOL price unavailable");
