@@ -48,6 +48,9 @@ export async function register() {
     // First screen robot: the coin table's first rows ready in one answer for every new visitor
     const { startFirstScreen } = await import("./app/api/firstScreen");
     startFirstScreen();
+    // Tools robot: tries every tool on the Tools page all day with real coins and wallets
+    const { startToolsBot } = await import("./app/api/toolsBot");
+    startToolsBot();
     // Site doctor: checks every page, chart, price feed and data source, restarts stopped robots
     const { startSiteDoctor } = await import("./app/api/siteDoctor");
     startSiteDoctor();

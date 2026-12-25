@@ -21,7 +21,11 @@ import {
   sendAll,
   readMetadata,
   formatRaw,
+  coinInfo,
+  coinPairs,
+  ownPools,
 } from "./solanaTools";
+import { siteJson } from "./siteJson";
 
 const enc = new TextEncoder();
 const u32 = (n) => {
@@ -42,14 +46,36 @@ const opt = (bytes) => (bytes ? [1, ...bytes] : [0]);
 
 // ---------- 28. Update metadata (name / ticker / logo / links) ----------
 
-export async function currentMetadataJson(uri) {
+export async function currentMetadataJson(uri, mint = "") {
   if (!uri) return null;
   try {
-    const r = await fetch(uri);
-    return r.ok ? await r.json() : null;
-  } catch {
-    return null;
-  }
+    const r = await fetch(uri.replace(/^ipfs:\/\//, "https://ipfs.io/ipfs/"), { signal: AbortSignal.timeout(7000) });
+    if (r.ok) return await r.json();
+  } catch {}
+  // many hosts refuse other websites' browsers: the site's server reads it instead
+  return mint ? siteJson(`/api/tool-data?kind=meta&mint=${mint}`).then((d) => d.json || null, () => null) : null;
+}
+
+// The instruction that changes a coin's name, ticker and details link (UpdateMetadataAccountV2)
+export function metadataUpdateIx(meta, owner, { name, symbol, uri }) {
+  // { data: Some(DataV2), updateAuthority: None, primarySaleHappened: None, isMutable: None }
+  const dataV2 = [
+    ...borshStr(name),
+    ...borshStr(symbol),
+    ...borshStr(uri),
+    ...u16(meta.sellerFeeBps || 0),
+    ...opt(meta.creators),
+    ...opt(meta.collection),
+    ...opt(meta.uses),
+  ];
+  return new TransactionInstruction({
+    programId: METADATA_PROGRAM_ID,
+    keys: [
+      { pubkey: meta.pda, isSigner: false, isWritable: true },
+      { pubkey: owner, isSigner: true, isWritable: false },
+    ],
+    data: Uint8Array.from([15, 1, ...dataV2, 0, 0, 0]),
+  });
 }
 
 export async function updateMetadata(connection, wallet, mintStr, fields, onStatus) {
@@ -66,7 +92,7 @@ export async function updateMetadata(connection, wallet, mintStr, fields, onStat
   if (enc.encode(symbol).length > 10) throw new Error("Ticker can be at most 10 characters.");
 
   onStatus?.("Uploading new metadata to IPFS...");
-  const old = (await currentMetadataJson(meta.uri)) || {};
+  const old = (await currentMetadataJson(meta.uri, m.mint.toBase58())) || {};
   const res = await fetch("/api/token-metadata", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -84,24 +110,7 @@ export async function updateMetadata(connection, wallet, mintStr, fields, onStat
   if (!res.ok || !j.uri) throw new Error(j.error || "Metadata upload failed.");
   if (enc.encode(j.uri).length > 200) throw new Error("Metadata link is too long.");
 
-  // UpdateMetadataAccountV2 { data: Some(DataV2), updateAuthority: None, primarySaleHappened: None, isMutable: None }
-  const dataV2 = [
-    ...borshStr(name),
-    ...borshStr(symbol),
-    ...borshStr(j.uri),
-    ...u16(meta.sellerFeeBps || 0),
-    ...opt(meta.creators),
-    ...opt(meta.collection),
-    ...opt(meta.uses),
-  ];
-  const ix = new TransactionInstruction({
-    programId: METADATA_PROGRAM_ID,
-    keys: [
-      { pubkey: meta.pda, isSigner: false, isWritable: true },
-      { pubkey: owner, isSigner: true, isWritable: false },
-    ],
-    data: Uint8Array.from([15, 1, ...dataV2, 0, 0, 0]),
-  });
+  const ix = metadataUpdateIx(meta, owner, { name, symbol, uri: j.uri });
   const [sig] = await sendAll(connection, wallet, [newTx(ix)], onStatus);
   return { sig, text: `Metadata updated: ${name} ($${symbol}). Wallets and explorers may take a few minutes to refresh.` };
 }
@@ -132,43 +141,16 @@ async function tokenAccounts(connection, owner) {
   });
 }
 
-// DexScreener batch prices (30 mints per request). Returns mint -> { priceUsd, symbol, liquidityUsd }
-export async function dexPrices(mints) {
-  const out = {};
-  const uniq = [...new Set(mints.filter(Boolean))];
-  for (let i = 0; i < uniq.length; i += 30) {
-    const chunk = uniq.slice(i, i + 30);
-    try {
-      const r = await fetch(`https://api.dexscreener.com/tokens/v1/solana/${chunk.join(",")}`);
-      const pairs = r.ok ? await r.json() : [];
-      for (const p of Array.isArray(pairs) ? pairs : []) {
-        const mint = p.baseToken?.address;
-        const liq = Number(p.liquidity?.usd || 0);
-        if (!mint || (out[mint] && out[mint].liquidityUsd >= liq)) continue;
-        out[mint] = {
-          priceUsd: Number(p.priceUsd || 0),
-          symbol: p.baseToken?.symbol,
-          name: p.baseToken?.name,
-          liquidityUsd: liq,
-          marketCap: Number(p.marketCap || p.fdv || 0),
-          pair: p,
-        };
-      }
-    } catch {}
-  }
-  return out;
-}
-
 // ---------- 29. Dust sweeper (burn tiny balances + close accounts for rent) ----------
 
 export async function listDust(connection, walletStr) {
   const owner = toPubkey(walletStr, "wallet address");
   const accs = (await tokenAccounts(connection, owner)).filter((a) => a.raw > 0n && !a.frozen && !a.native);
-  const prices = await dexPrices(accs.map((a) => a.mint));
+  const prices = await coinInfo(accs.map((a) => a.mint));
   return accs
     .map((a) => {
       const p = prices[a.mint];
-      return { ...a, symbol: p?.symbol || a.mint.slice(0, 4) + "...", valueUsd: p ? a.ui * p.priceUsd : null };
+      return { ...a, symbol: p?.symbol || a.mint.slice(0, 4) + "...", valueUsd: p?.priceUsd > 0 ? a.ui * p.priceUsd : null };
     })
     .sort((a, b) => (a.valueUsd ?? -1) - (b.valueUsd ?? -1));
 }
@@ -223,7 +205,7 @@ export async function unwrapSol(connection, wallet, onStatus) {
 export async function listApprovals(connection, walletStr) {
   const owner = toPubkey(walletStr, "wallet address");
   const accs = (await tokenAccounts(connection, owner)).filter((a) => a.delegate);
-  const prices = await dexPrices(accs.map((a) => a.mint));
+  const prices = await coinInfo(accs.map((a) => a.mint));
   return accs.map((a) => ({ ...a, symbol: prices[a.mint]?.symbol || a.mint.slice(0, 4) + "..." }));
 }
 
@@ -274,7 +256,7 @@ export async function inspectTx(connection, sigStr) {
     map.set(k, row);
   }
   const tokenChanges = [...map.values()].map((r) => ({ ...r, delta: r.post - r.pre })).filter((r) => r.delta !== 0);
-  const prices = await dexPrices(tokenChanges.map((t) => t.mint));
+  const prices = await coinInfo(tokenChanges.map((t) => t.mint));
   tokenChanges.forEach((t) => (t.symbol = prices[t.mint]?.symbol || (t.mint === NATIVE_MINT.toBase58() ? "wSOL" : t.mint.slice(0, 4) + "...")));
   const programs = [...new Set(tx.transaction.message.instructions.map((ix) => ix.program || keyStr(ix.programId)).filter(Boolean))];
   return {
@@ -293,21 +275,18 @@ export async function inspectTx(connection, sigStr) {
 // ---------- 33. All pools for a token ----------
 
 export async function allPools(mintStr) {
-  const mint = toPubkey(mintStr, "token mint (CA)").toBase58();
-  const r = await fetch(`https://api.dexscreener.com/token-pairs/v1/solana/${mint}`);
-  const pairs = r.ok ? await r.json().catch(() => []) : [];
-  return (Array.isArray(pairs) ? pairs : [])
+  const pairs = await coinPairs(mintStr);
+  return pairs
     .map((p) => ({
       dex: p.dexId,
       pair: p.pairAddress,
       quote: p.quoteToken?.symbol,
       priceUsd: Number(p.priceUsd || 0),
-      liquidityUsd: Number(p.liquidity?.usd || 0),
+      liquidityUsd: p.liquidity?.usd == null ? null : Number(p.liquidity.usd), // a bonding curve reports none
       volume24: Number(p.volume?.h24 || 0),
       createdAt: p.pairCreatedAt || null,
-      url: p.url,
     }))
-    .sort((a, b) => b.liquidityUsd - a.liquidityUsd);
+    .sort((a, b) => (b.liquidityUsd || 0) - (a.liquidityUsd || 0) || b.volume24 - a.volume24);
 }
 
 // ---------- 34. Dev wallet finder ----------
@@ -362,7 +341,7 @@ export async function bulkCheck(connection, text) {
   if (!mints.length) throw new Error("Paste at least one token CA.");
   if (mints.length > 25) throw new Error("Check up to 25 tokens at a time.");
   const keys = mints.map((s) => toPubkey(s, "token mint (CA)"));
-  const [infos, prices] = await Promise.all([connection.getMultipleAccountsInfo(keys), dexPrices(mints)]);
+  const [infos, prices] = await Promise.all([connection.getMultipleAccountsInfo(keys), coinInfo(mints)]);
   return keys.map((k, i) => {
     const acc = infos[i];
     const mint = k.toBase58();
@@ -388,14 +367,19 @@ export async function bulkCheck(connection, text) {
 export async function launchChecklist(connection, mintStr) {
   const m = await getMintMeta(connection, mintStr);
   const meta = await readMetadata(connection, m.mint).catch(() => null);
-  const [json, prices, largest] = await Promise.all([
-    meta ? currentMetadataJson(meta.uri) : null,
-    dexPrices([m.mint.toBase58()]),
+  const mint = m.mint.toBase58();
+  const [json, infos, pairs, largest] = await Promise.all([
+    meta ? currentMetadataJson(meta.uri, mint) : null,
+    coinInfo([mint]).catch(() => ({})),
+    coinPairs(mint).catch(() => null), // null = couldn't be read
     connection.getTokenLargestAccounts(m.mint).catch(() => null),
   ]);
-  const p = prices[m.mint.toBase58()];
-  const info = p?.pair?.info || {};
-  const holders = (largest?.value || []).filter((a) => Number(a.amount) > 0).length;
+  const { main, own } = ownPools(pairs, mint);
+  const p = infos[mint]?.priceUsd > 0 ? infos[mint] : null;
+  const info = own.find((x) => (x.info?.websites || []).length || (x.info?.socials || []).length)?.info || main?.info || {};
+  const live = Boolean(main || p) || (pairs ? false : null);
+  const liq = p?.liquidityUsd ?? (main?.liquidity?.usd != null ? Number(main.liquidity.usd) : null);
+  const holders = infos[mint]?.holders ?? (largest?.value || []).filter((a) => Number(a.amount) > 0).length;
   const fix = (n) => `use tool ${n}`;
   return [
     {
@@ -406,9 +390,9 @@ export async function launchChecklist(connection, mintStr) {
     { label: "Mint authority revoked", ok: !m.mintAuthority, detail: m.mintAuthority ? fix(1) : "Supply is fixed" },
     { label: "Freeze authority revoked", ok: !m.freezeAuthority, detail: m.freezeAuthority ? fix(2) + " (needed for pools)" : "Holders can't be frozen" },
     { label: "Metadata locked", ok: meta ? !meta.isMutable : false, detail: meta?.isMutable ? `Do this last, once name and logo are final: ${fix(3)}` : "Name and logo locked" },
-    { label: "Trading pool live", ok: Boolean(p), detail: p ? `${p.pair.dexId} pool, $${Math.round(p.liquidityUsd).toLocaleString("en-US")} liquidity` : "No pool yet (curve coins trade on their bonding curve until graduation)" },
-    { label: "Liquidity over $1k", ok: p ? p.liquidityUsd >= 1000 : false, detail: p ? `$${Math.round(p.liquidityUsd).toLocaleString("en-US")}` : "No pool yet" },
+    { label: "Trading now", ok: live, detail: live ? `${main?.dexId || "On Jupiter"}${liq != null ? `, $${Math.round(liq).toLocaleString("en-US")} liquidity` : ""}` : live === null ? "Couldn't read its pools right now" : "No pool yet (curve coins trade on their bonding curve until graduation)" },
+    { label: "Liquidity over $1k", ok: liq != null ? liq >= 1000 : live ? null : live, detail: liq != null ? `$${Math.round(liq).toLocaleString("en-US")}` : live ? "On its bonding curve: no pool figure yet" : "No pool yet" },
     { label: "Website or socials on DexScreener", ok: Boolean((info.websites || []).length || (info.socials || []).length), detail: (info.socials || []).length || (info.websites || []).length ? "Profile links found" : "Claim your token's DexScreener profile and add links" },
-    { label: "More than 5 holders", ok: holders > 5, detail: largest ? `${holders >= 20 ? "20+" : holders} holders found` : "Holder data unavailable" },
+    { label: "More than 5 holders", ok: holders > 5 || (largest || infos[mint]?.holders != null ? holders > 5 : null), detail: infos[mint]?.holders != null ? `${holders.toLocaleString("en-US")} holders` : largest ? `${holders >= 20 ? "20+" : holders} holders found` : "Holder data unavailable" },
   ];
 }

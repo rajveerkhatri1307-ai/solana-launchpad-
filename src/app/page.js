@@ -230,7 +230,22 @@ export default function HomePage() {
     // Callouts moved from the Pro Hub to their own Community page; old ?hub=callouts links land there
     else if (qs.get("community") || qs.get("hub") === "callouts" || qs.get("call")) setSection("community");
     else if (qs.get("hub")) setSection("home");
+    else if (qs.get("tool")) setSection("tools");
   }, []);
+
+  // The menu's section again while it is open: the section goes back to its own start (Tools: from a tool to the list)
+  const go = useCallback((s) => {
+    if (s === section) window.dispatchEvent(new CustomEvent("pr:section", { detail: s }));
+    setSection(s);
+  }, [section]);
+
+  // The Copilot's buttons: a section, or one exact tool of the Tools page
+  const goTo = useCallback((s, tool) => {
+    closeAnalyzer();
+    if (tool) window.history.pushState({ tool }, "", `${window.location.pathname}?tool=${tool}`);
+    if (tool && section === "tools") window.dispatchEvent(new CustomEvent("pr:tool", { detail: { n: tool } }));
+    setSection(s);
+  }, [closeAnalyzer, section]);
 
   // "My wallet" on a trade's success screen: close the coin page and open My Coins
   useEffect(() => {
@@ -488,7 +503,7 @@ export default function HomePage() {
     <div className="min-h-screen w-full overflow-x-hidden bg-transparent text-white flex flex-col justify-between pb-16 md:pb-0">
       <div>
         <LiveTicker coins={hotCoins} onSelectCoin={setChartCoin} />
-        <Navbar section={section} setSection={setSection} onOpenCreate={() => setShowCreate(true)} />
+        <Navbar section={section} setSection={go} onOpenCreate={() => setShowCreate(true)} />
       </div>
 
       <main className="max-w-[1880px] w-full mx-auto px-3 sm:px-4 py-3 flex-1">
@@ -522,14 +537,14 @@ export default function HomePage() {
 
         {section === "trade" && <TradePage allCoins={safeCoins} onChart={setChartCoin} watchlist={watchlist} onToggleWatch={toggleWatch} />}
 
-        {(section === "tools" || section === "calculators") && <ToolsTab initialCat={section === "calculators" ? "sims" : "onchain"} />}
+        {(section === "tools" || section === "calculators") && <ToolsTab key={section} start={section === "calculators" ? "sims" : ""} />}
         {(section === "portfolio" || section === "pool") && (
           <CreatedCoinsPage onOpenCreate={() => setShowCreate(true)} onChart={setChartCoin} />
         )}
       </main>
 
       <ComplianceFooter />
-      <MobileBottomNav section={section} setSection={setSection} onOpenCreate={() => setShowCreate(true)} />
+      <MobileBottomNav section={section} setSection={go} onOpenCreate={() => setShowCreate(true)} />
       {showCreate && (
         <CreateModal
           onClose={() => setShowCreate(false)}
@@ -555,7 +570,7 @@ export default function HomePage() {
         onAddAlert={addAlert}
         onDeleteAlert={deleteAlert}
       />
-      <LaunchCopilot onOpenCreate={() => setShowCreate(true)} onNavigate={setSection} onOpenChart={setChartCoin} section={section} allCoins={safeCoins} focusCoin={chartCoin} />
+      <LaunchCopilot onOpenCreate={() => setShowCreate(true)} onNavigate={goTo} onOpenChart={setChartCoin} section={section} allCoins={safeCoins} focusCoin={chartCoin} />
     </div>
   );
 }

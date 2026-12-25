@@ -352,6 +352,7 @@ function askOnce(door, url, { method, text, timeoutMs, headers }) {
 }
 
 /** Asks this same server for one of its own pages, the way a visitor would (site doctor, first screen, tools robot). */
+globalThis.__prAskSelf = (...a) => askSelf(...a); // for code shared with the browser (tools/siteJson.js)
 export async function askSelf(url, { method = "GET", body = null, timeoutMs = 20000, headers = {} } = {}) {
   if (!S.address) findServer();
   const text = body == null ? null : typeof body === "string" ? body : JSON.stringify(body);

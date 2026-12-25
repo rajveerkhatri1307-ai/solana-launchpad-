@@ -105,8 +105,14 @@ const fresh = (v, now = Date.now()) => v && now - (v.at || 0) < (v.wait ? WAIT_T
 const ZERO = /^0x0{40}$/i;
 const BURN = /^0x0{36}dead$|^0x000000000000000000000000000000000000dead$|^0xdead0{36}$/i;
 
-// One GoPlus answer -> verdict
+// One GoPlus answer -> verdict, with the taxes its test buy and sell paid (`tax`, shares of the trade)
 export function decide(r) {
+  const v = judge(r);
+  const n = (k) => (r?.[k] === "" || r?.[k] == null || !Number.isFinite(Number(r[k])) ? null : Number(r[k]));
+  const [buy, sell] = [n("buy_tax"), n("sell_tax")];
+  return buy == null && sell == null ? v : { ...v, tax: { buy, sell } };
+}
+function judge(r) {
   if (!r || typeof r !== "object" || !Object.keys(r).length) return { wait: true, why: "not analysed yet" };
   const f = (k) => String(r[k] ?? "") === "1";
   const n = (k) => (r[k] === "" || r[k] == null || !Number.isFinite(Number(r[k])) ? null : Number(r[k]));
@@ -267,7 +273,7 @@ export async function checkChainCoins(items, waitMs = 8000) {
     if (!chainChecked(x.chain)) out[x.key] = { unchecked: true };
     else {
       const v = S.map.get(x.key);
-      out[x.key] = v && fresh(v) ? { ok: !!v.ok, why: v.why, wait: v.wait || undefined } : { wait: true, why: "being checked" };
+      out[x.key] = v && fresh(v) ? { ok: !!v.ok, why: v.why, wait: v.wait || undefined, tax: v.tax } : { wait: true, why: "being checked" };
     }
   }
   // waiters of coins never answered (GoPlus down) are resolved later or dropped here

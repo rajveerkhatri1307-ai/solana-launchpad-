@@ -7,6 +7,7 @@ import { getSolUsd } from "../solUsd";
 import { rugReport } from "../../tools/solanaTools";
 import { worldFeed, worldSums } from "../worldCalls";
 import { SOURCES, why } from "../../worldSources";
+import { CATS, TOOLS, TOOL, findTools } from "../../tools/catalog";
 import { cleanCandles, technicalRead, keyLevels } from "../../analyzerMath";
 import { PublicKey } from "@solana/web3.js";
 
@@ -97,8 +98,10 @@ Creating a coin ("Start a New Coin" / Launch button) — every coin launches on 
 
 King of the Hill: pin any Solana token to the #1 banner for 24 hours for **1 SOL** with "Claim Throne" on the Market page or Pro Hub (or +1 SOL as a launch option). The payment is verified on Solana and every visitor sees the crown; if the throne is taken, the claim queues and starts when the current one ends.
 
-Tools tab (pay once, every tool unlocked for the paying wallet on every device): **0.015 SOL for 6 months** or **0.02 SOL for 1 year**. The pass is verified from the on-chain payment. 101 tools (shown as 100+) in nine groups; non-paying visitors can preview them all:
-Groups: creator actions, scan & audit, calculators, launch kit, advanced, pro utilities, wallet, market intel, calculators & utilities. Call tools_catalog for the full numbered list before naming specific tools.
+Tools tab (pay once, every tool unlocked for the paying wallet on every device): **0.015 SOL for 6 months** or **0.02 SOL for 1 year**. The pass is verified from the on-chain payment. 118 tools in six groups (Check a coin, For coin creators, Wallet, Market, Calculators, Solana network); anyone can look through them and see each one's latest real result, a pass opens them.
+Each tool has its own page and link (?tool=<number>). Newest: Coin X-ray (one-tap full report), Honeypot Test on any network, Real or Fake Coin, Top Traders of a Coin, Price on Every Exchange, India Premium, Crypto SIP Back-test, What If It Had Its Market Cap, Futures Profit & Liquidation, Funding Rate Scanner, New Listing Radar, Network Fees (all chains), Is My Ticker Free, Best Time to Launch, Logo & Banner Fitter, AI Launch Writer, India Tax Report.
+The search bar on the Tools page finds a tool by words, or takes any coin address, wallet or transaction and offers the tools that fit it. A robot tries every tool all day with real coins and shows when each one last worked.
+Call tools_catalog before naming a specific tool (give query to find the right one), and use navigate with tool to open it for the user.
 Every tool that sends a transaction test-runs it on Solana first, so a failing action never charges the user.
 
 Why people choose CreateCrypto (state these honestly; never invent competitor prices or statistics):
@@ -130,15 +133,12 @@ Never put anything after that line.
 - Don't make up features, fees, numbers or links. If you're not sure, say so or check with a tool.
 - Help with anything else (general crypto, Solana dev, writing, or everyday questions) the way a capable assistant would, while keeping CreateCrypto front of mind where it's relevant.`;
 
-const TOOLS_CATALOG = `- Creator actions (1-8): revoke mint authority, revoke freeze authority, make metadata immutable, token burner, mint more supply, token airdropper (up to 500 wallets), SOL multi-sender, SOL rent reclaimer.
-- Scan & audit (9-14): full rug-check report scored /100, top holders & whales, holder snapshot CSV, live market analyzer, wallet scanner, share-links kit.
-- Calculators (15-21): market-cap multiplier/target, liquidity-to-mcap health, initial LP & market-cap simulator, price impact, airdrop cost, supply allocation, total launch budget.
-- Launch kit (22-27): 3D logo studio, X launch post, Telegram pinned post, token fact sheet, DexScreener/social bio, vanity wallet generator (runs in the browser; keys never leave it).
-- Advanced (28-39): update name/ticker/logo/links, dust sweeper, wrap/unwrap SOL, token approval revoker, transaction inspector, all-pools finder, dev wallet finder, bulk token checker (25 at once), trade profit calculator, burn impact calculator, unit converter, live launch checklist.
-- Pro utilities (40-47): holder distribution, early buyers / bundle scanner, multi-wallet balance checker, network & priority fee monitor, token metadata viewer, on-chain message (memo), QR code maker, address identifier.
-- Wallet (48-65): portfolio value, send tokens, send SOL with a note, transaction history, network fee spend, wallet age, token balance lookup, stake accounts, transfer token authority, freeze/thaw a holder, rent calculator, address list validator, sign a message, verify a signed message, compare two wallets, SOL in/out, token transfers, export holdings CSV.
-- Market intel (66-83): most boosted coins, newest pools, multi-token price check, pool inspector, buy/sell pressure, liquidity health, compare two coins, recent trades, volume spike check, coin links & socials, any crypto lookup, SOL market, top-250 gainers and losers, volume by DEX, coin age & first pool, burned supply check, pump.fun curve progress.
-- Calculators & utilities (84-101): percent change, market cap to price, position size, average entry (DCA), break-even move, compound growth, slippage minimum received, LP share value, impermanent loss, vesting planner, India crypto tax, SOL to INR, base58/hex, slot to time, transaction status, account inspector, explorer links, epoch progress.`;
+// The tools as the page lists them (tools/catalog.js): all titles by group, or the best matches for a few words
+function toolsCatalog(query) {
+  const hits = String(query || "").trim() ? findTools(query).slice(0, 6) : [];
+  if (hits.length) return { tools: hits.map((t) => ({ number: t.n, name: t.t, what: t.d })) };
+  return { tools: CATS.map((c) => `${c.name}: ${TOOLS.filter((t) => t.cat === c.id).map((t) => `${t.n} ${t.t}`).join(", ")}`).join("\n") };
+}
 
 const SECTIONS = ["market", "trade", "home", "community", "tools", "calculators", "portfolio", "create"];
 
@@ -188,12 +188,13 @@ const FN_TOOLS = [
   {
     name: "navigate",
     description:
-      "Show the user a button that takes them to a part of CreateCrypto. section: market (Home coin table), home (Pro Hub), tools (Tools tab), calculators (Simulators tab inside Tools), portfolio (My Coins), create (opens the create-coin form).",
+      "Show the user a button that takes them to a part of CreateCrypto. section: market (Home coin table), home (Pro Hub), tools (Tools page; add `tool` with a number from tools_catalog to open that exact tool), calculators (Simulators inside Tools), portfolio (My Coins), create (opens the create-coin form).",
     input_schema: {
       type: "object",
       properties: {
         section: { type: "string", enum: SECTIONS },
         label: { type: "string", description: "Short button text, e.g. 'Open My Coins'" },
+        tool: { type: "integer", description: "With section tools: the tool's number from tools_catalog" },
       },
       required: ["section", "label"],
       additionalProperties: false,
@@ -236,8 +237,8 @@ FN_TOOLS.push({
 });
 FN_TOOLS.push({
   name: "tools_catalog",
-  description: "The full numbered list of the 101 tools in CreateCrypto's Tools tab, by group.",
-  input_schema: { type: "object", properties: {}, additionalProperties: false },
+  description: "The numbered tools on CreateCrypto's Tools page: with `query` (a few English words, e.g. 'who holds a coin') the best matches with what they do, without it the whole list by group.",
+  input_schema: { type: "object", properties: { query: { type: "string", description: "What the user wants to do, in a few English words" } }, additionalProperties: false },
 });
 FN_TOOLS.push({
   name: "read_webpage",
@@ -780,10 +781,11 @@ async function runTool(name, input, send) {
   }
   if (name === "navigate") {
     if (!SECTIONS.includes(input?.section)) return { error: "Unknown section" };
-    send({ t: "a", section: input.section, label: String(input.label || "Open").slice(0, 40) });
+    const tool = input.section === "tools" && TOOL.has(Number(input.tool)) ? Number(input.tool) : undefined;
+    send({ t: "a", section: input.section, label: String(input.label || "Open").slice(0, 40), tool });
     return { shown: true };
   }
-  if (name === "tools_catalog") return { tools: TOOLS_CATALOG };
+  if (name === "tools_catalog") return toolsCatalog(input?.query);
   if (name === "world_callouts") return worldForChat(input?.chain);
   if (name === "analyze_chart") return analyzeChart(input);
   if (name === "wallet_holdings") return walletHoldings(input?.address);

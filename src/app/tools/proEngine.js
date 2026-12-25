@@ -162,19 +162,21 @@ const pct = (arr, p) => {
 
 export async function networkStatus(connection) {
   const [perf, epoch, fees, height] = await Promise.all([
-    connection.getRecentPerformanceSamples(10).catch(() => []),
+    connection.getRecentPerformanceSamples(10).catch(() => null),
     connection.getEpochInfo().catch(() => null),
     // Fees paid by transactions touching busy trading programs (network-wide minimum is usually 0)
     connection
       .getRecentPrioritizationFees({
         lockedWritableAccounts: [new PublicKey("JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4"), new PublicKey("pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA")],
       })
-      .catch(() => []),
+      .catch(() => null),
     connection.getBlockHeight().catch(() => null),
   ]);
-  const tps = perf.length ? perf.reduce((s, x) => s + x.numTransactions / x.samplePeriodSecs, 0) / perf.length : null;
-  const slotTime = perf.length ? perf.reduce((s, x) => s + x.samplePeriodSecs / Math.max(1, x.numSlots), 0) / perf.length : null;
-  const nonZero = fees.map((f) => f.prioritizationFee).filter((f) => f > 0);
+  if (!perf && !epoch && !fees) throw new Error("Solana's servers are busy right now. Try again in a few seconds.");
+  const tps = perf?.length ? perf.reduce((s, x) => s + x.numTransactions / x.samplePeriodSecs, 0) / perf.length : null;
+  const slotTime = perf?.length ? perf.reduce((s, x) => s + x.samplePeriodSecs / Math.max(1, x.numSlots), 0) / perf.length : null;
+  let known = Boolean(fees); // a fee that couldn't be read is never shown as "the minimum"
+  const nonZero = (fees || []).map((f) => f.prioritizationFee).filter((f) => f > 0);
   let low = pct(nonZero, 25);
   let med = pct(nonZero, 50);
   let high = pct(nonZero, 75);
@@ -196,6 +198,7 @@ export async function networkStatus(connection) {
       low = Math.round(Number(lv.low) || 0);
       med = Math.round(Number(lv.medium) || 0);
       high = Math.round(Number(lv.high) || 0);
+      known = true;
       source = "Helius estimate from recent DEX transactions";
     }
   } catch {}
@@ -208,7 +211,7 @@ export async function networkStatus(connection) {
     epoch: epoch?.epoch ?? null,
     epochPct: epoch ? (epoch.slotIndex / epoch.slotsInEpoch) * 100 : null,
     epochHoursLeft: epoch && slotTime ? ((epoch.slotsInEpoch - epoch.slotIndex) * slotTime) / 3600 : null,
-    fees: { low, med, high, lowSol: feeFor(low), medSol: feeFor(med), highSol: feeFor(high), sample: fees.length, source },
+    fees: known ? { low, med, high, lowSol: feeFor(low), medSol: feeFor(med), highSol: feeFor(high), sample: fees?.length || 0, source } : null,
   };
 }
 
@@ -228,7 +231,7 @@ function parseCreators(bytes) {
 export async function metadataView(connection, mintStr) {
   const m = await getMintMeta(connection, mintStr);
   const meta = await readMetadata(connection, m.mint);
-  const json = meta ? await currentMetadataJson(meta.uri) : null;
+  const json = meta ? await currentMetadataJson(meta.uri, m.mint.toBase58()) : null;
   return {
     mint: m.mint.toBase58(),
     program: m.is2022 ? "Token-2022" : "SPL Token",

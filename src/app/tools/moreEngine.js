@@ -13,7 +13,9 @@ import {
   createThawAccountInstruction,
 } from "@solana/spl-token";
 import bs58 from "bs58";
-import { toPubkey, parseAmount, getMintMeta, needWallet, sendAll, newTx, walletHoldings } from "./solanaTools";
+import { isOtherCurve } from "../curveDex";
+import { toPubkey, parseAmount, getMintMeta, needWallet, sendAll, newTx, walletHoldings, coinPairs, ownPools, coinInfo } from "./solanaTools";
+import { siteJson } from "./siteJson";
 
 const MEMO_PROGRAM = new PublicKey("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr");
 const PUMP_PROGRAM = new PublicKey("6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P");
@@ -39,16 +41,9 @@ async function fetchTxs(connection, sigs) {
 // ---------- DexScreener ----------
 
 export async function dexPairs(mintStr) {
-  const mint = toPubkey(mintStr, "token mint (CA)").toBase58();
-  const j = await getJson(`https://api.dexscreener.com/token-pairs/v1/solana/${mint}`);
-  const pairs = (Array.isArray(j) ? j : []).filter((p) => p?.chainId === "solana");
+  const pairs = await coinPairs(mintStr);
   pairs.sort((a, b) => num(b.volume?.h24 || 0) - num(a.volume?.h24 || 0));
   return pairs;
-}
-
-function mainPair(pairs) {
-  if (!pairs.length) throw new Error("No trading pool found for this token.");
-  return pairs[0];
 }
 
 // 66
@@ -56,26 +51,24 @@ export async function trendingTokens() {
   const j = await getJson("https://api.dexscreener.com/token-boosts/top/v1");
   const sol = (Array.isArray(j) ? j : []).filter((t) => t.chainId === "solana").slice(0, 25);
   if (!sol.length) return [];
-  const mints = sol.map((t) => t.tokenAddress);
-  const pairs = await getJson(`https://api.dexscreener.com/tokens/v1/solana/${mints.slice(0, 30).join(",")}`).catch(() => []);
-  const best = new Map();
-  for (const p of Array.isArray(pairs) ? pairs : []) {
-    const m = p?.baseToken?.address;
-    if (m && (!best.has(m) || num(p.volume?.h24 || 0) > num(best.get(m).volume?.h24 || 0))) best.set(m, p);
-  }
+  const info = await coinInfo(sol.map((t) => t.tokenAddress));
   return sol
     .map((t) => {
-      const p = best.get(t.tokenAddress);
-      return p
-        ? { mint: t.tokenAddress, symbol: p.baseToken?.symbol, name: p.baseToken?.name, price: num(p.priceUsd), change24: p.priceChange?.h24 ?? null, volume24: num(p.volume?.h24 || 0), mcap: num(p.marketCap || p.fdv || 0) }
-        : null;
+      const p = info[t.tokenAddress];
+      return p?.priceUsd > 0 ? { mint: t.tokenAddress, symbol: p.symbol, name: p.name, price: p.priceUsd, change24: p.change24, volume24: p.volume24, mcap: p.marketCap, boosts: num(t.totalAmount) || null } : null;
     })
     .filter(Boolean);
 }
 
 // 67
+const NEW_POOLS = "https://api.geckoterminal.com/api/v2/networks/solana/new_pools?page=1";
 export async function newPools() {
-  const j = await getJson("https://api.geckoterminal.com/api/v2/networks/solana/new_pools?page=1", { headers: { Accept: "application/json" } });
+  // the site's server reads the list once for everyone; the visitor's own connection is the backup
+  const mine = await siteJson("/api/tool-data?kind=new", { ms: 12000 }).catch(() => null);
+  if (mine?.rows?.length) return mine.rows;
+  return newPoolRows(await getJson(NEW_POOLS, { headers: { Accept: "application/json" } }));
+}
+export function newPoolRows(j) {
   return (j?.data || []).slice(0, 25).map((p) => {
     const a = p.attributes || {};
     return {
@@ -84,6 +77,7 @@ export async function newPools() {
       dex: p.relationships?.dex?.data?.id || "",
       createdAt: a.pool_created_at,
       price: num(a.base_token_price_usd || 0),
+      curve: /^pump-fun$/i.test(p.relationships?.dex?.data?.id || "") || isOtherCurve(p.relationships?.dex?.data?.id), // a launch curve: its "reserve" isn't liquidity
       liquidity: a.reserve_in_usd == null ? null : num(a.reserve_in_usd),
       volume24: num(a.volume_usd?.h24 || 0),
       tx24: (num(a.transactions?.h24?.buys || 0) + num(a.transactions?.h24?.sells || 0)) || 0,
@@ -97,15 +91,10 @@ export async function priceCheck(text) {
   if (!mints.length) throw new Error("Paste at least one token CA.");
   if (mints.length > 30) throw new Error("Up to 30 tokens at a time.");
   mints.forEach((m) => toPubkey(m, "token mint (CA)"));
-  const pairs = await getJson(`https://api.dexscreener.com/tokens/v1/solana/${mints.join(",")}`);
-  const best = new Map();
-  for (const p of Array.isArray(pairs) ? pairs : []) {
-    const m = p?.baseToken?.address;
-    if (m && (!best.has(m) || num(p.volume?.h24 || 0) > num(best.get(m).volume?.h24 || 0))) best.set(m, p);
-  }
+  const info = await coinInfo(mints);
   return mints.map((m) => {
-    const p = best.get(m);
-    return { mint: m, symbol: p?.baseToken?.symbol || "", price: p ? num(p.priceUsd) : null, change24: p?.priceChange?.h24 ?? null, mcap: p ? num(p.marketCap || p.fdv || 0) : null };
+    const p = info[m];
+    return { mint: m, symbol: p?.symbol || "", price: p?.priceUsd > 0 ? p.priceUsd : null, change24: p?.change24 ?? null, mcap: p?.marketCap ?? null };
   });
 }
 
@@ -120,9 +109,12 @@ export async function poolInspect(pairStr) {
 
 // 70, 71, 74, 75, 80, 81 all read the coin's pools
 export async function tokenPools(mintStr) {
-  const pairs = await dexPairs(mintStr);
-  const p = mainPair(pairs);
-  return { pairs, main: p };
+  const mint = toPubkey(mintStr, "token mint (CA)").toBase58();
+  const all = await dexPairs(mint);
+  // the pool the site prices the coin from (pickPool.js): its busiest one, never a finished launch curve
+  const { main, own } = ownPools(all, mint);
+  if (!main) throw new Error("No trading pool found for this coin.");
+  return { pairs: own, main };
 }
 
 // 72
@@ -138,7 +130,7 @@ export async function recentTrades(mintStr) {
     return await gtTrades(main);
   } catch {
     // GeckoTerminal busy for this browser: the site's own trade feed for the same pool
-    const r = await getJson(`/api/live-trades?n=30&mint=${encodeURIComponent(main.baseToken?.address || "")}&pool=${encodeURIComponent(main.pairAddress)}`);
+    const r = await siteJson(`/api/live-trades?n=30&mint=${encodeURIComponent(main.baseToken?.address || "")}&pool=${encodeURIComponent(main.pairAddress)}`);
     const rows = (r?.trades || []).slice(0, 30).map((t) => ({ time: t.time ? t.time * 1000 : null, side: t.side, usd: num(t.usd || 0), price: num(t.price || 0), wallet: t.wallet || t.owner || "", tx: t.sig }));
     if (!rows.length) throw new Error("No recent trades found right now. Try again in a minute.");
     return rows;
@@ -163,6 +155,24 @@ async function gtTrades(main) {
 export async function bigCoinLookup(q) {
   const s = String(q || "").trim();
   if (!s) throw new Error("Type a coin name or ticker.");
+  // the site's own exchange list first (a price seen on real exchanges within the last minutes)
+  const mine = await siteJson(`/api/cex-coins?q=${encodeURIComponent(s)}`, { ms: 9000 }).catch(() => null);
+  const rows = (mine?.coins || []).slice(0, 5).map((c, i) => ({
+    id: c.cgId || c.baseToken?.address || String(i),
+    name: c.baseToken?.name,
+    symbol: c.baseToken?.symbol,
+    current_price: num(c.priceUsd),
+    market_cap: c.marketCap ? num(c.marketCap) : null,
+    market_cap_rank: null,
+    volume24: c.volume?.h24 ?? null,
+    ath: c.cex?.ath ?? null,
+    athPct: c.cex?.athPct ?? null,
+    on: c.cex?.on || [],
+    price_change_percentage_1h_in_currency: c.priceChange?.h1 ?? null,
+    price_change_percentage_24h_in_currency: c.priceChange?.h24 ?? null,
+    price_change_percentage_7d_in_currency: null,
+  }));
+  if (rows.length) return rows;
   try {
     const j = await getJson(`https://api.coingecko.com/api/v3/search?query=${encodeURIComponent(s)}`);
     const ids = (j?.coins || []).slice(0, 5).map((c) => c.id);
@@ -172,7 +182,7 @@ export async function bigCoinLookup(q) {
   } catch (e) {
     if (e.message === "No coin found.") throw e;
     // CoinGecko busy for this browser: the site's cached CoinGecko top-250 list
-    const d = await getJson("/api/big-coins");
+    const d = await siteJson("/api/big-coins");
     const q = s.toLowerCase();
     const hits = (d?.coins || []).filter((c) => [c.cgId, c.baseToken?.name, c.baseToken?.symbol].some((x) => String(x || "").toLowerCase() === q || String(x || "").toLowerCase().includes(q)));
     if (!hits.length) throw new Error("CoinGecko is busy and this coin isn't in the top 250. Try again in a minute.");
@@ -206,7 +216,7 @@ export async function solMarket() {
 
 // 78, 79
 export async function bigMovers() {
-  const d = await getJson("/api/big-coins");
+  const d = await siteJson("/api/big-coins");
   const coins = (d?.coins || []).filter((c) => Number.isFinite(c?.priceChange?.h24));
   const rows = coins.map((c) => ({ name: c.baseToken?.name, symbol: c.baseToken?.symbol, price: num(c.priceUsd), change24: c.priceChange.h24, mcap: num(c.marketCap || 0) }));
   return {
@@ -255,18 +265,14 @@ export async function curveProgress(connection, mintStr) {
 // 48
 export async function portfolio(connection, walletStr, solPrice) {
   const h = await walletHoldings(connection, walletStr);
-  const mints = h.tokens.map((t) => t.mint).slice(0, 90);
-  const prices = new Map();
-  for (let i = 0; i < mints.length; i += 30) {
-    const pairs = await getJson(`https://api.dexscreener.com/tokens/v1/solana/${mints.slice(i, i + 30).join(",")}`).catch(() => []);
-    for (const p of Array.isArray(pairs) ? pairs : []) {
-      const m = p?.baseToken?.address;
-      if (m && (!prices.has(m) || num(p.liquidity?.usd || 0) > prices.get(m).liq)) prices.set(m, { price: num(p.priceUsd), liq: num(p.liquidity?.usd || 0), symbol: p.baseToken?.symbol });
-    }
-  }
+  const info = await coinInfo(h.tokens.map((t) => t.mint).slice(0, 400));
   const rows = h.tokens.map((t) => {
-    const p = prices.get(t.mint);
-    return { mint: t.mint, symbol: p?.symbol || "", amount: num(t.amount), price: p ? p.price : null, value: p ? p.price * num(t.amount) : null };
+    const p = info[t.mint];
+    const price = p?.priceUsd > 0 ? p.priceUsd : null;
+    const amount = num(t.amount);
+    // more than the coin's whole pool holds can't be sold at this price: its value is what a buyer could never pay
+    const thin = price != null && p.liquidityUsd != null && price * amount > p.liquidityUsd;
+    return { mint: t.mint, symbol: p?.symbol || "", name: p?.name || "", icon: p?.icon || "", amount, price, change24: p?.change24 ?? null, value: price != null ? price * amount : null, thin };
   });
   rows.sort((a, b) => (b.value || 0) - (a.value || 0));
   const tokensValue = rows.reduce((s, r) => s + (r.value || 0), 0);
@@ -536,19 +542,17 @@ export async function epochInfo(connection) {
   return { epoch: e.epoch, pct: (e.slotIndex / e.slotsInEpoch) * 100, slotsLeft: left, etaSec: left / slotsPerSec, blockHeight: e.blockHeight, slot: e.absoluteSlot };
 }
 
-// 95: INR value of SOL (CoinGecko)
+// 95: SOL in rupees: its live exchange price times the day's USD -> INR bank rate (CoinGecko when that fails)
 export async function solInr() {
   try {
-    const j = await getJson("https://api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=inr,usd");
-    const inr = num(j?.solana?.inr), usd = num(j?.solana?.usd);
-    if (inr > 0 && usd > 0) return { inr, usd, source: "CoinGecko" };
+    const [sol, fx] = await Promise.all([solMarket(), getJson("https://open.er-api.com/v6/latest/USD")]);
+    const rate = num(fx?.rates?.INR);
+    if (sol?.price > 0 && rate > 0) return { inr: sol.price * rate, usd: sol.price, rate, source: `${sol.source} × USD/INR ${rate.toFixed(2)}` };
   } catch {}
-  // CoinGecko busy: Binance's SOL/USDT price times the day's USD -> INR exchange rate
-  const sol = await solMarket();
-  const fx = await getJson("https://open.er-api.com/v6/latest/USD");
-  const rate = num(fx?.rates?.INR);
-  if (!(rate > 0)) throw new Error("Exchange-rate sources are busy. Try again in a minute.");
-  return { inr: sol.price * rate, usd: sol.price, source: `${sol.source} + USD/INR ${rate.toFixed(2)}` };
+  const j = await getJson("https://api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=inr,usd");
+  const inr = num(j?.solana?.inr), usd = num(j?.solana?.usd);
+  if (!(inr > 0) || !(usd > 0)) throw new Error("Exchange-rate sources are busy. Try again in a minute.");
+  return { inr, usd, rate: inr / usd, source: "CoinGecko" };
 }
 
 export function hexToBase58(hex) {

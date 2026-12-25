@@ -216,6 +216,26 @@ async function readExchange(ex) {
 // exchange has just started trading: told to the world callout robot. The pairs seen are kept in a file, so a
 // deploy never makes an old pair look new; more than 12 "new" ones at once is a list that came back changed.
 const PAIRS_FILE = path.join(os.tmpdir(), "createcrypto-exchange-pairs-v1.json");
+const LISTED_FILE = path.join(os.tmpdir(), "createcrypto-new-listings-v1.json");
+const LISTED_DAYS = 45;
+// The listings heard so far: { id, ex, pair, t, usd: the coin's price at that moment }
+function newListings() {
+  if (!S.listed) {
+    S.listed = [];
+    try {
+      const j = JSON.parse(fs.readFileSync(LISTED_FILE, "utf8"));
+      if (Array.isArray(j)) S.listed = j;
+    } catch {}
+  }
+  return S.listed;
+}
+function noteListing(ex, r, id, now) {
+  const l = newListings();
+  if (l.some((x) => x.id === id && x.ex === ex)) return;
+  l.unshift({ id, ex, pair: r.pair, t: now, usd: S.pairs.get(id)?.[ex]?.price || pairOf(id)?.price || S.cg.get(id)?.price || null });
+  S.listed = l.filter((x) => now - x.t < LISTED_DAYS * 86400000).slice(0, 600);
+  fs.promises.writeFile(LISTED_FILE, JSON.stringify(S.listed)).catch(() => {});
+}
 function hearNewPairs(ex, list, ids, now) {
   if (!S.seenPairs) {
     S.seenPairs = {};
@@ -228,7 +248,17 @@ function hearNewPairs(ex, list, ids, now) {
   const seen = (S.seenPairs[ex] ||= { since: now, p: new Set() });
   const fresh = list.filter((r) => (USD.has(r.quote) || r.quote === "INR") && !seen.p.has(r.pair));
   if (!fresh.length) return;
-  if (!first && now - seen.since > 12 * 3600000 && fresh.length <= 12) for (const r of fresh) if (ids.get(r.pair)) heard("list", "", ids.get(r.pair), { on: ex, t: now });
+  if (!first && now - seen.since > 12 * 3600000 && fresh.length <= 12) {
+    // a second pair of a coin it already trades (BTC/USDC next to BTC/USDT) isn't a listing
+    const had = new Set([...ids].filter(([pair]) => seen.p.has(pair)).map(([, id]) => id));
+    for (const r of fresh) {
+      const id = ids.get(r.pair);
+      if (!id || had.has(id)) continue;
+      had.add(id);
+      heard("list", "", id, { on: ex, t: now });
+      noteListing(ex, r, id, now);
+    }
+  }
   for (const r of fresh) seen.p.add(r.pair);
   clearTimeout(S.pairsT);
   S.pairsT = setTimeout(() => fs.promises.writeFile(PAIRS_FILE, JSON.stringify(Object.fromEntries(Object.entries(S.seenPairs).map(([k, v]) => [k, { since: v.since, p: [...v.p] }])))).catch(() => {}), 20000);
@@ -499,6 +529,30 @@ export function indiaPrices() {
     for (const ex of ["coindcx", "wazirx"]) if (p[ex]?.inr > 0) out.push({ id, sym: c.sym, name: c.name, image: c.image, ex, inr: p[ex].inr, usd: main.price, vol: p[ex].vol, mcap: c.mcap });
   }
   return { rows: out, usdtInr: { coindcx: S.ex.coindcx?.inr || null, wazirx: S.ex.wazirx?.inr || null } };
+}
+
+/** Coins exchanges started trading lately, with the real move since, and the youngest coins on the exchanges. */
+export function cexNew() {
+  const now = Date.now();
+  const face = (id) => {
+    const r = S.byId.get(id);
+    return r ? { id, sym: r.baseToken.symbol, name: r.baseToken.name, image: r.info.imageUrl, price: r.priceUsd, h24: r.priceChange.h24, mcap: r.marketCap, vol: r.volume.h24, on: r.cex.on } : null;
+  };
+  const listed = newListings()
+    .filter((x) => now - x.t < LISTED_DAYS * 86400000)
+    .map((x) => {
+      const f = face(x.id);
+      return f && { ...f, ex: EXCHANGES[x.ex]?.name || x.ex, t: x.t, then: x.usd, since: x.usd > 0 && f.price > 0 ? r2((f.price / x.usd - 1) * 100) : null };
+    })
+    .filter(Boolean);
+  const young = S.rows
+    .filter((r) => r.createdAt && now - r.createdAt < 120 * 86400000 && r.cex.on.length)
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .slice(0, 60)
+    .map((r) => ({ ...face(r.cgId), born: r.createdAt, first: Boolean(r.firstTrade) }));
+  // how long each exchange's list has been followed: before that, a new pair can't be told from an old one
+  const followed = Object.entries(S.seenPairs || {}).map(([ex, v]) => ({ ex: EXCHANGES[ex]?.name || ex, since: v.since }));
+  return { listed, young, followed };
 }
 
 /* ---------- the robot ---------- */

@@ -14,6 +14,9 @@ import {
   createSetAuthorityInstruction,
   createMintToCheckedInstruction,
 } from "@solana/spl-token";
+import { pickTradingPool } from "../pickPool";
+import { siteJson } from "./siteJson";
+import { ACCOUNT_RENT } from "./calc";
 
 export const METADATA_PROGRAM_ID = new PublicKey("metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s");
 const PRIORITY = [
@@ -96,6 +99,30 @@ async function confirmLoop(connection, sig, raw, lastValidBlockHeight, label) {
  * Signs (one wallet approval when possible) and sends transactions in order, re-sending each
  * until confirmed. Each tx is test-run first, so a failing one never reaches the network.
  */
+/** SOL locked in every newly opened coin account, at Solana's rate right now. */
+let rentJob = null;
+export function accountRent(connection) {
+  rentJob ||= connection
+    .getMinimumBalanceForRentExemption(165)
+    .then((l) => (l > 0 ? l / LAMPORTS_PER_SOL : ACCOUNT_RENT))
+    .catch(() => {
+      rentJob = null;
+      return ACCOUNT_RENT;
+    });
+  return rentJob;
+}
+
+// What a failed test run means, in words (the program's own message when it isn't one of the usual reasons)
+function whyFailed(err, logs) {
+  const t = `${JSON.stringify(err)} ${logs}`;
+  if (/InvalidAccountForFee|AccountNotFound|InsufficientFundsForFee/.test(t)) return "this wallet has no SOL to pay the network fee.";
+  if (/InsufficientFundsForRent/.test(t)) return "Solana doesn't let a wallet hold less than about 0.0004 SOL. Send a new wallet more than that, and leave more than that in yours.";
+  if (/insufficient lamports/i.test(t)) return "this wallet doesn't hold enough SOL for it.";
+  if (/insufficient funds|"Custom":1\}/i.test(t)) return "this wallet doesn't hold enough for it.";
+  if (/account is frozen|"Custom":17\}/i.test(t)) return "that account is frozen by the coin's creator.";
+  return logs || JSON.stringify(err);
+}
+
 export async function sendAll(connection, wallet, txs, onStatus = () => {}) {
   const payer = needWallet(wallet);
   const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash("confirmed");
@@ -105,10 +132,16 @@ export async function sendAll(connection, wallet, txs, onStatus = () => {}) {
   });
 
   for (let i = 0; i < txs.length; i++) {
-    const sim = await connection.simulateTransaction(txs[i]).catch(() => null);
-    if (sim?.value?.err) {
+    let sim = await connection.simulateTransaction(txs[i]).catch(() => null);
+    if (!sim || sim.value?.err === "BlockhashNotFound") {
+      await sleep(1200);
+      sim = await connection.simulateTransaction(txs[i]).catch(() => null);
+    }
+    // never signed blind: burning or revoking can't be undone
+    if (!sim?.value) throw new Error("Solana didn't answer the test run, so nothing was sent. Please try again in a minute.");
+    if (sim.value.err) {
       const logs = (sim.value.logs || []).filter((l) => /error|failed|insufficient/i.test(l)).slice(-2).join(" | ");
-      throw new Error(`Test run failed${txs.length > 1 ? ` for transaction ${i + 1}` : ""}, so nothing was sent: ${logs || JSON.stringify(sim.value.err)}`);
+      throw new Error(`Test run failed${txs.length > 1 ? ` for transaction ${i + 1}` : ""}, so nothing was sent: ${whyFailed(sim.value.err, logs)}`);
     }
   }
 
@@ -358,6 +391,14 @@ export async function walletHoldings(connection, walletStr) {
   return { sol: lamports / LAMPORTS_PER_SOL, totalAccounts: all.length, emptyCount, tokens };
 }
 
+// Pools, lockers and launch curves are owned by programs: their addresses can't be a person's wallet
+const isProgramOwner = (o) => {
+  try {
+    return Boolean(o) && !PublicKey.isOnCurve(new PublicKey(o).toBytes());
+  } catch {
+    return false;
+  }
+};
 export async function topHolders(connection, m) {
   let largest;
   try {
@@ -368,7 +409,7 @@ export async function topHolders(connection, m) {
     const r = await fetch(`/api/analyzer?mint=${m.mint.toBase58()}`).then((x) => (x.ok ? x.json() : null)).catch(() => null);
     const rows = r?.holders || r?.safety?.holders;
     if (!Array.isArray(rows) || !rows.length) throw e;
-    return rows.slice(0, 20).map((h) => ({ account: h.account || "", owner: h.owner || "", amount: Number(h.amount) || 0, pct: Number(h.pct) || 0 }));
+    return rows.slice(0, 20).map((h) => ({ account: h.account || "", owner: h.owner || "", amount: Number(h.amount) || 0, pct: Number(h.pct) || 0, program: isProgramOwner(h.owner) }));
   }
   const total = Number(m.supplyRaw) || 1;
   const accounts = (largest.value || []).slice(0, 20);
@@ -379,11 +420,51 @@ export async function topHolders(connection, m) {
     owner: infos.value?.[i]?.data?.parsed?.info?.owner || "",
     amount: Number(a.amount) / 10 ** m.decimals,
     pct: (Number(a.amount) / total) * 100,
+    program: isProgramOwner(infos.value?.[i]?.data?.parsed?.info?.owner),
   }));
+}
+
+const MAX_HOLDERS = 60000; // a full list bigger than this would freeze a phone (JUP: 834,000 holders, a 500 MB answer)
+const MAX_LIST_BYTES = 60e6;
+const tooManyHolders = (n) => `This coin has ${n ? n.toLocaleString("en-US") : "too many"} holders${n ? "" : " to list here"}. A full list works for coins with up to about ${MAX_HOLDERS.toLocaleString("en-US")}. See its biggest ones with Top Holders & Whales.`;
+/** How many wallets hold a coin (Jupiter's index), null when it isn't known. */
+export async function holderCount(mint) {
+  try {
+    const r = await fetch(`https://lite-api.jup.ag/tokens/v2/search?query=${mint}`, { cache: "no-store", signal: AbortSignal.timeout(6000) });
+    const t = ((await r.json()) || []).find((x) => x?.id === mint);
+    return Number(t?.holderCount) > 0 ? Number(t.holderCount) : null;
+  } catch {
+    return null;
+  }
+}
+// A JSON answer read up to `max` bytes: a longer one is dropped instead of freezing the page
+async function jsonUpTo(res, max, why) {
+  if (!res.body?.getReader) return res.json().catch(() => null);
+  const reader = res.body.getReader();
+  const text = new TextDecoder();
+  const parts = [];
+  let n = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    n += value.length;
+    if (n > max) {
+      reader.cancel().catch(() => {});
+      throw new Error(why);
+    }
+    parts.push(text.decode(value, { stream: true }));
+  }
+  try {
+    return JSON.parse(parts.join("") + text.decode());
+  } catch {
+    return null;
+  }
 }
 
 export async function holderSnapshot(connection, mintStr) {
   const m = await getMintMeta(connection, mintStr);
+  const count = await holderCount(m.mint.toBase58());
+  if (count > MAX_HOLDERS) throw new Error(tooManyHolders(count));
   const filters = [{ memcmp: { offset: 0, bytes: m.mint.toBase58() } }];
   if (!m.is2022) filters.unshift({ dataSize: 165 });
   // Only the owner (bytes 32-63) and amount (64-71) of each token account: big coins have
@@ -400,7 +481,7 @@ export async function holderSnapshot(connection, mintStr) {
       params: [m.programId.toBase58(), { encoding: "base64", commitment: "confirmed", dataSlice: { offset: 32, length: 40 }, filters }],
     }),
   });
-  const json = await res.json().catch(() => null);
+  const json = await jsonUpTo(res, MAX_LIST_BYTES, tooManyHolders(count));
   if (!res.ok || !json || json.error) throw new Error(json?.error?.message || `The Solana server refused the holder list (HTTP ${res.status}). Try again in a minute.`);
   const accs = json.result || [];
   const byOwner = new Map();
@@ -428,34 +509,125 @@ export async function holderSnapshot(connection, mintStr) {
   return { meta: m, rows };
 }
 
+// Every pool of a coin on DexScreener. Throws when it can't be read, so a busy source is never shown as "no pool".
+export async function coinPairs(mintStr) {
+  const mint = toPubkey(mintStr, "token mint (CA)").toBase58();
+  for (const url of [`https://api.dexscreener.com/token-pairs/v1/solana/${mint}`, `https://api.dexscreener.com/latest/dex/tokens/${mint}`]) {
+    try {
+      const r = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(9000) });
+      if (!r.ok) continue;
+      const j = await r.json();
+      return (Array.isArray(j) ? j : j?.pairs || []).filter((p) => p?.chainId === "solana");
+    } catch {}
+  }
+  throw new Error("DexScreener is busy right now. Try again in a minute.");
+}
+
+// The coin's own pools (it is the coin being priced), its busiest one first
+export function ownPools(pairs, mint) {
+  const own = (pairs || []).filter((p) => p.baseToken?.address === mint && Number(p.priceUsd) > 0);
+  const main = pickTradingPool(own, mint) || [...own].sort((a, b) => Number(b.volume?.h24 || 0) - Number(a.volume?.h24 || 0))[0] || null;
+  return { main, own };
+}
+
+// Price, market cap, liquidity, holders and 24h figures of many coins at once: Jupiter's (every pool of the coin
+// together, 100 coins a call), DexScreener's busiest pool for the ones Jupiter can't price. A figure nobody has is null.
+export async function coinInfo(mints) {
+  const out = {};
+  const list = [...new Set((mints || []).filter(Boolean))];
+  const n = (v) => (v == null || !Number.isFinite(Number(v)) ? null : Number(v));
+  const parts = [];
+  for (let i = 0; i < list.length; i += 100) parts.push(list.slice(i, i + 100));
+  await Promise.all(
+    parts.map(async (part) => {
+      const r = await fetch(`https://lite-api.jup.ag/tokens/v2/search?query=${part.join(",")}`, { cache: "no-store", signal: AbortSignal.timeout(9000) }).catch(() => null);
+      const j = r?.ok ? await r.json().catch(() => null) : null;
+      for (const t of Array.isArray(j) ? j : []) {
+        const d = t.stats24h || {};
+        out[t.id] = {
+          symbol: t.symbol || "",
+          name: t.name || "",
+          icon: t.icon || "",
+          priceUsd: n(t.usdPrice),
+          marketCap: n(t.mcap) ?? n(t.fdv),
+          liquidityUsd: n(t.liquidity),
+          change24: n(d.priceChange),
+          volume24: d.buyVolume != null || d.sellVolume != null ? (n(d.buyVolume) || 0) + (n(d.sellVolume) || 0) : null,
+          organic24: d.buyOrganicVolume != null || d.sellOrganicVolume != null ? (n(d.buyOrganicVolume) || 0) + (n(d.sellOrganicVolume) || 0) : null,
+          traders24: n(d.numTraders),
+          buys24: n(d.numBuys),
+          sells24: n(d.numSells),
+          holders: n(t.holderCount),
+          dev: t.dev || "",
+          verified: Boolean(t.isVerified),
+          createdAt: Date.parse(t.firstPool?.createdAt || t.createdAt || "") || null,
+          source: "Jupiter",
+        };
+      }
+    })
+  );
+  const rest = list.filter((m) => !(out[m]?.priceUsd > 0));
+  const groups = [];
+  for (let i = 0; i < rest.length && i < 60; i += 10) groups.push(rest.slice(i, i + 10));
+  await Promise.all(
+    groups.map(async (part) => {
+      const r = await fetch(`https://api.dexscreener.com/latest/dex/tokens/${part.join(",")}`, { cache: "no-store", signal: AbortSignal.timeout(9000) }).catch(() => null);
+      const pairs = ((r?.ok ? await r.json().catch(() => null) : null)?.pairs || []).filter((p) => p?.chainId === "solana");
+      for (const m of part) {
+        const { main: p } = ownPools(pairs, m);
+        if (!p) continue;
+        out[m] = {
+          ...(out[m] || {}),
+          symbol: out[m]?.symbol || p.baseToken?.symbol || "",
+          name: out[m]?.name || p.baseToken?.name || "",
+          icon: out[m]?.icon || p.info?.imageUrl || "",
+          priceUsd: n(p.priceUsd),
+          marketCap: n(p.marketCap) ?? n(p.fdv),
+          liquidityUsd: n(p.liquidity?.usd),
+          change24: n(p.priceChange?.h24),
+          volume24: n(p.volume?.h24),
+          buys24: n(p.txns?.h24?.buys),
+          sells24: n(p.txns?.h24?.sells),
+          createdAt: p.pairCreatedAt || out[m]?.createdAt || null,
+          source: "DexScreener",
+        };
+      }
+    })
+  );
+  return out;
+}
+
+// The coin's figures now: its pools (DexScreener) with the site's own verified quote on top (the price robot's:
+// on-chain for a coin on its bonding curve), so a tool shows the same price as the coin's page. null = no market.
 export async function marketInfo(mintStr) {
   const mint = toPubkey(mintStr, "token mint (CA)").toBase58();
-  const res = await fetch(`https://api.dexscreener.com/latest/dex/tokens/${mint}`);
-  const pairs = ((await res.json().catch(() => null))?.pairs || []).filter((p) => p.chainId === "solana");
-  if (!pairs.length) return null;
-  // Only pools where this coin is the base token describe its price and market cap, and a pool whose
-  // price is far from the others' (e.g. a mispriced coin-vs-coin pool) is skipped.
-  const own = pairs.filter((x) => x.baseToken?.address === mint && Number(x.priceUsd) > 0);
-  const prices = own.map((x) => Number(x.priceUsd)).sort((a, b) => a - b);
-  const mid = prices.length ? prices[Math.floor(prices.length / 2)] : 0;
-  const sane = own.filter((x) => { const r = Number(x.priceUsd) / mid; return r > 0.5 && r < 2; });
-  const pick = (sane.length ? sane : own.length ? own : pairs).slice();
-  pick.sort((a, b) => Number(b.liquidity?.usd || 0) - Number(a.liquidity?.usd || 0));
-  const p = pick[0];
+  const [pairs, q] = await Promise.all([
+    coinPairs(mint).catch((e) => e),
+    siteJson(`/api/quote?mint=${mint}`, { ms: 9000 }).then((d) => d?.quote || null, () => null),
+  ]);
+  if (pairs instanceof Error && !q) throw pairs;
+  const { main: p, own } = ownPools(pairs instanceof Error ? [] : pairs, mint);
+  if (!p && !q) return null;
+  const sure = q?.price > 0 && ["verified", "exact"].includes(q.status);
+  const pick = (a, b) => (sure && a != null ? Number(a) : b != null ? Number(b) : a != null ? Number(a) : null);
+  const born = [Number(q?.born) || 0, ...own.map((x) => Number(x.pairCreatedAt) || 0)].filter((t) => t > 0);
   return {
-    pools: pairs.length,
-    dex: p.dexId,
-    pair: p.pairAddress,
-    priceUsd: Number(p.priceUsd || 0),
-    liquidityUsd: Number(p.liquidity?.usd || 0),
-    marketCap: Number(p.marketCap || p.fdv || 0),
-    volume24: Number(p.volume?.h24 || 0),
-    change24: p.priceChange?.h24,
-    buys24: p.txns?.h24?.buys ?? null,
-    sells24: p.txns?.h24?.sells ?? null,
-    createdAt: p.pairCreatedAt || null,
-    name: p.baseToken?.name,
-    symbol: p.baseToken?.symbol,
+    pools: own.length,
+    dex: q?.onCurve ? "pump.fun curve" : p?.dexId || "",
+    pair: q?.pool || p?.pairAddress || "",
+    onCurve: Boolean(q?.onCurve),
+    checked: sure,
+    priceUsd: pick(q?.price, p?.priceUsd) || 0,
+    liquidityUsd: pick(q?.liq, p?.liquidity?.usd) || 0,
+    marketCap: pick(q?.mcap, p?.marketCap || p?.fdv) || 0,
+    volume24: pick(q?.vol, p?.volume?.h24) || 0,
+    change24: pick(q?.pc?.h24, p?.priceChange?.h24),
+    change1: pick(q?.pc?.h1, p?.priceChange?.h1),
+    buys24: p?.txns?.h24?.buys ?? null,
+    sells24: p?.txns?.h24?.sells ?? null,
+    createdAt: born.length ? Math.min(...born) : null,
+    name: p?.baseToken?.name || "",
+    symbol: p?.baseToken?.symbol || "",
   };
 }
 
@@ -464,7 +636,7 @@ export async function rugReport(connection, mintStr) {
   const [holders, meta, market] = await Promise.all([
     topHolders(connection, m).catch(() => []),
     readMetadata(connection, m.mint).catch(() => null),
-    marketInfo(mintStr).catch(() => null),
+    marketInfo(mintStr).catch(() => undefined), // undefined: couldn't be read (never shown as "no pool")
   ]);
   // Exclude accounts owned by programs/pools (off-curve owners) from "whale" concentration
   const isWallet = (o) => {
@@ -481,12 +653,16 @@ export async function rugReport(connection, mintStr) {
     { label: "Freeze authority revoked", ok: !m.freezeAuthority, detail: m.freezeAuthority ? "Creator can freeze holders' tokens" : "Nobody can freeze your tokens" },
     { label: "Metadata immutable", ok: meta ? !meta.isMutable : null, detail: meta ? (meta.isMutable ? "Name/logo can still be changed" : "Name/logo locked") : "No metadata found" },
     { label: "Top-10 wallets under 30%", ok: walletHolders.length ? top10Pct < 30 : null, detail: walletHolders.length ? `Top-10 wallets hold ${top10Pct.toFixed(1)}% (pools excluded)` : "Holder data unavailable" },
-    { label: "Liquidity over $5k", ok: market ? market.liquidityUsd >= 5000 : false, detail: market ? `$${Math.round(market.liquidityUsd).toLocaleString("en-US")} in the main pool` : "No trading pool found" },
+    {
+      label: "Liquidity over $5k",
+      ok: market ? market.liquidityUsd >= 5000 : market === undefined ? null : false,
+      detail: market ? `$${Math.round(market.liquidityUsd).toLocaleString("en-US")} ${market.onCurve ? "in its bonding curve" : "in the main pool"}` : market === undefined ? "Couldn't read its pools right now" : "No trading pool found",
+    },
     { label: "Standard SPL token", ok: !m.is2022 || null, detail: m.is2022 ? "Token-2022: check its extensions (transfer fees, hooks)" : "Classic SPL token" },
   ];
   const scored = checks.filter((c) => c.ok !== null);
   const score = Math.round((scored.filter((c) => c.ok).length / (scored.length || 1)) * 100);
-  return { meta: m, metadata: meta, market, holders, walletHolders, top10Pct, checks, score };
+  return { meta: m, metadata: meta, market: market || null, holders, walletHolders, top10Pct, checks, score };
 }
 
 export function toCsv(rows) {

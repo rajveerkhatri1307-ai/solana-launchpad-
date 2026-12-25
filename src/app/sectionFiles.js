@@ -10,6 +10,7 @@ const SECTIONS = {
   trade: "./TradePage",
   community: "./CommunityPage",
   mycoin: "./CreatedCoinsPage",
+  tools: "./ToolsTab",
 };
 
 export function sectionFiles() {

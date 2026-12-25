@@ -1,31 +1,38 @@
 "use client";
 
+// The Tools pass: one small payment opens every tool for a wallet on all its devices. The pass is the payment
+// itself: /api/tools-pass looks for it on Solana, so nothing is stored about the visitor.
 import React, { useCallback, useEffect, useState } from "react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
+import { useWalletModal } from "@solana/wallet-adapter-react-ui";
 import { SystemProgram, Transaction, TransactionInstruction, PublicKey, LAMPORTS_PER_SOL } from "@solana/web3.js";
-import { Lock, Unlock, Sparkles, Clock, Loader2 } from "lucide-react";
+import { CheckCircle2, Clock, Loader2, Lock, Unlock } from "lucide-react";
 import { getTreasuryPubkey } from "./treasury";
 import { sendAll } from "./tools/solanaTools";
-import { TOOL_LABEL } from "./tools/toolCount";
+import { TOOL_COUNT } from "./tools/toolCount";
+import { useSolPrice } from "./tools/ui";
+import { useUsdInr } from "./fx";
 
-const PLANS = [
-  { id: "6m", label: "6 Months Pass", sol: 0.015, days: 180, badge: "" },
-  { id: "1y", label: "1 Year Pass", sol: 0.02, days: 365, badge: "BEST VALUE" },
+export const PLANS = [
+  { id: "6m", label: "6 months", sol: 0.015, days: 180, badge: "" },
+  { id: "1y", label: "1 year", sol: 0.02, days: 365, badge: "BEST VALUE" },
 ];
 const MEMO_PROGRAM = new PublicKey("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr");
 
-export default function ToolsGate({ children, nav = null }) {
+/** The connected wallet's pass: { addr, info (null = no pass), checking, paying, status, error, planId, setPlanId, plan, unlock() } */
+export function usePass() {
   const { connection } = useConnection();
   const wallet = useWallet();
-  const [selectedPlan, setSelectedPlan] = useState("1y");
-  const [passInfo, setPassInfo] = useState(null);
+  const { setVisible } = useWalletModal();
+  const [planId, setPlanId] = useState("1y");
+  const [info, setInfo] = useState(null);
   const [checking, setChecking] = useState(false);
   const [paying, setPaying] = useState(false);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
 
   const addr = wallet.publicKey ? wallet.publicKey.toString() : "";
-  const activePlan = PLANS.find((p) => p.id === selectedPlan) || PLANS[1];
+  const plan = PLANS.find((p) => p.id === planId) || PLANS[1];
 
   // The pass is checked against real payments on Solana (works on every device)
   const checkPass = useCallback(
@@ -35,7 +42,7 @@ export default function ToolsGate({ children, nav = null }) {
       const res = await fetch(`/api/tools-pass?${qs}`, { cache: "no-store" }).catch(() => null);
       const j = res ? await res.json().catch(() => null) : null;
       if (j?.active) {
-        setPassInfo(j);
+        setInfo(j);
         return j;
       }
       if (!res || res.status >= 500) throw new Error("check-failed");
@@ -45,7 +52,7 @@ export default function ToolsGate({ children, nav = null }) {
   );
 
   useEffect(() => {
-    setPassInfo(null);
+    setInfo(null);
     setError("");
     if (!addr) return;
     let cancelled = false;
@@ -67,10 +74,10 @@ export default function ToolsGate({ children, nav = null }) {
     };
   }, [addr, checkPass]);
 
-  const unlockTools = async () => {
+  const unlock = async () => {
     setError("");
     if (!wallet.publicKey) {
-      setError("Connect your Solana wallet first, then unlock the tools.");
+      setVisible(true);
       return;
     }
     setPaying(true);
@@ -79,12 +86,12 @@ export default function ToolsGate({ children, nav = null }) {
         SystemProgram.transfer({
           fromPubkey: wallet.publicKey,
           toPubkey: getTreasuryPubkey(),
-          lamports: Math.round(activePlan.sol * LAMPORTS_PER_SOL),
+          lamports: Math.round(plan.sol * LAMPORTS_PER_SOL),
         }),
         new TransactionInstruction({
           programId: MEMO_PROGRAM,
           keys: [{ pubkey: wallet.publicKey, isSigner: true, isWritable: false }],
-          data: new TextEncoder().encode(`CreateCrypto tools pass ${activePlan.id}`),
+          data: new TextEncoder().encode(`CreateCrypto tools pass ${plan.id}`),
         })
       );
       const [sig] = await sendAll(connection, wallet, [tx], setStatus);
@@ -102,98 +109,62 @@ export default function ToolsGate({ children, nav = null }) {
     }
   };
 
-  if (passInfo) {
-    const expiryDate = new Date(passInfo.expiresAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
-    return (
-      <div className="space-y-3">
-        <div className="bg-emerald-500/15 border border-emerald-500/40 rounded-xl px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <span className="inline-flex items-center gap-1.5 text-emerald-300 font-black">
-            <Unlock className="w-3.5 h-3.5 text-emerald-400" /> {passInfo.plan} Active ({TOOL_LABEL} Pro Tools Unlocked)
-          </span>
-          <span className="inline-flex items-center gap-1 text-[11px] text-emerald-200/80 font-bold">
-            <Clock className="w-3 h-3 text-emerald-400" /> Valid until {expiryDate}
-          </span>
-        </div>
-        {nav}
-        {children}
-      </div>
-    );
-  }
+  return { addr, info, checking, paying, status, error, planId, setPlanId, plan, unlock };
+}
 
+export function PassChip({ pass }) {
+  if (!pass.info) return null;
+  const until = new Date(pass.info.expiresAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
   return (
-    <div className="space-y-4">
-      <div className="bg-gradient-to-r from-[#0a1f15] via-[#08130e] to-[#050d0a] border border-emerald-500/50 rounded-2xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-xl">
-        <div className="space-y-1.5">
-          <span className="inline-flex items-center gap-1 bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 font-black text-[10px] px-2 py-0.5 rounded-md">
-            <Sparkles className="w-3 h-3" /> CREATOR PRO SUITE ({TOOL_LABEL} TOOLS)
-          </span>
-          <h2 className="font-black text-base text-white flex items-center gap-1.5">
-            <Lock className="w-4 h-4 text-emerald-400" /> Unlock {TOOL_LABEL} Pro Solana Creator Tools
-          </h2>
-          <p className="text-xs text-emerald-100/75 max-w-xl">
-            Revoke authorities, lock metadata, burn, airdrop, multi-send SOL, reclaim rent, export holder snapshots, run full rug-check
-            reports and more. One payment unlocks everything for your wallet on every device.
-          </p>
-          {checking && (
-            <p className="text-[11px] text-emerald-300 inline-flex items-center gap-1">
-              <Loader2 className="w-3 h-3 animate-spin" /> Checking your wallet for an active pass...
-            </p>
-          )}
-          {error && <p className="text-[11px] text-red-300 font-bold">{error}</p>}
-          {status && <p className="text-[11px] text-emerald-300 font-bold">{status}</p>}
-        </div>
+    <span className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-black text-emerald-300" title={pass.info.plan}>
+      <Unlock className="w-3.5 h-3.5" /> Pass active <span className="font-bold text-emerald-200/70 inline-flex items-center gap-1"><Clock className="w-3 h-3" /> until {until}</span>
+    </span>
+  );
+}
 
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
-          <div className="grid grid-cols-2 gap-1.5">
-            {PLANS.map((p) => {
-              const active = selectedPlan === p.id;
-              return (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => setSelectedPlan(p.id)}
-                  className={`px-3 py-2 rounded-xl border text-left transition ${
-                    active ? "bg-emerald-500/20 border-emerald-400 text-white" : "bg-[#040a07] border-emerald-900/70 text-emerald-200/70 hover:text-white"
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="text-[10px] font-bold">{p.label}</span>
-                    {p.badge && <span className="text-[8px] font-black bg-yellow-400 text-black px-1.5 rounded">{p.badge}</span>}
-                  </div>
-                  <p className="font-black text-xs text-emerald-400 mt-0.5">{p.sol} SOL</p>
-                </button>
-              );
-            })}
-          </div>
+// ~₹ value of a SOL amount at the live SOL price and the day's rupee rate ("" until both are known)
+const rupees = (sol, solUsd, rate) => (solUsd > 0 && rate > 0 ? `about ₹${Math.round(sol * solUsd * rate).toLocaleString("en-IN")}` : "");
 
-          <button
-            type="button"
-            onClick={unlockTools}
-            disabled={paying || checking}
-            className="inline-flex items-center justify-center gap-1.5 bg-emerald-500 hover:bg-emerald-400 text-black font-black text-xs px-4 py-3 rounded-xl shadow-lg shadow-emerald-500/25 disabled:opacity-50 transition"
-          >
-            <Unlock className="w-4 h-4" />
-            {paying ? "Confirming..." : `Unlock All Tools (${activePlan.sol} SOL)`}
-          </button>
-        </div>
+/** What a visitor without a pass sees: the two plans and one button. */
+export function PassCard({ pass, wide = false }) {
+  const solUsd = useSolPrice();
+  const rate = useUsdInr();
+  const { addr, checking, paying, status, error, planId, setPlanId, plan, unlock } = pass;
+  return (
+    <div className={`rounded-2xl border border-emerald-500/50 bg-gradient-to-br from-[#0a1f15] via-[#08130e] to-[#050d0a] p-4 ${wide ? "lg:flex lg:items-center lg:justify-between lg:gap-6" : ""}`}>
+      <div className={wide ? "lg:max-w-xl" : ""}>
+        <p className="flex items-center gap-2 text-base font-black text-white">
+          <Lock className="w-4 h-4 text-emerald-400 shrink-0" /> One pass opens all {TOOL_COUNT} tools
+        </p>
+        <p className="mt-1 text-[13px] leading-snug text-emerald-100/75">Pay once from your wallet. The pass works on every device that wallet connects to, and nothing renews by itself.</p>
+        {!wide && (
+          <ul className="mt-2 space-y-1 text-[13px] text-emerald-100/80">
+            {["Every tool, also the ones added later", "Your wallet signs, nobody else can", "Tested first: a failing action is never sent"].map((x) => (
+              <li key={x} className="flex items-start gap-1.5">
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" /> {x}
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
-
-      {nav}
-      <div className="relative rounded-2xl overflow-hidden">
-        <div className="pointer-events-none select-none opacity-65" aria-hidden="true">{children}</div>
-        <div
-          onClick={unlockTools}
-          className="absolute inset-0 bg-gradient-to-t from-[#040a07] via-[#040a07]/45 to-transparent flex items-end justify-center pb-8 cursor-pointer"
-        >
-          <div className="bg-[#08130e] border border-emerald-500/60 rounded-2xl px-5 py-3.5 text-center shadow-2xl space-y-1">
-            <p className="font-black text-xs text-white flex items-center justify-center gap-1.5">
-              <Lock className="w-3.5 h-3.5 text-emerald-400" /> Preview Mode
-            </p>
-            <p className="text-[11px] text-emerald-200/80">
-              Tap to unlock all {TOOL_LABEL} tools with the <b>{activePlan.label} ({activePlan.sol} SOL)</b>
-            </p>
-          </div>
+      <div className={`mt-3 space-y-2 ${wide ? "lg:mt-0 lg:w-[380px] lg:shrink-0" : ""}`}>
+        <div className="grid grid-cols-2 gap-2">
+          {PLANS.map((p) => (
+            <button key={p.id} type="button" onClick={() => setPlanId(p.id)} aria-pressed={planId === p.id} className={`rounded-xl border px-3 py-2 text-left ${planId === p.id ? "border-emerald-400 bg-emerald-500/20" : "border-emerald-900/70 bg-[#040a07] hover:border-emerald-600/70"}`}>
+              <span className="flex items-center justify-between gap-1 text-xs font-bold text-emerald-200/80">
+                {p.label} {p.badge && <span className="rounded bg-yellow-400 px-1.5 text-[9px] font-black text-black">{p.badge}</span>}
+              </span>
+              <span className="block text-sm font-black text-white">{p.sol} SOL</span>
+              <span className="block text-[11px] text-emerald-200/55">{rupees(p.sol, solUsd, rate) || " "}</span>
+            </button>
+          ))}
         </div>
+        <button type="button" onClick={unlock} disabled={paying || checking} className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 px-4 py-3 text-sm font-black text-black disabled:opacity-60">
+          {paying || checking ? <Loader2 className="w-4 h-4 animate-spin" /> : <Unlock className="w-4 h-4" />}
+          {paying ? "Confirming..." : checking ? "Looking for your pass..." : addr ? `Open all tools for ${plan.sol} SOL` : "Connect wallet to open the tools"}
+        </button>
+        {status && <p className="text-xs font-bold text-emerald-300">{status}</p>}
+        {error && <p className="text-xs font-bold text-red-300">{error}</p>}
       </div>
     </div>
   );

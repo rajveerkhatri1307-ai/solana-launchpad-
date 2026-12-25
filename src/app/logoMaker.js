@@ -10,7 +10,7 @@ const PALETTES = [
 let paletteCursor = 0;
 
 export function generateTickerLogo(symbol, onReady) {
-  const cleanSym = (symbol.trim() || "ROY").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6) || "ROY";
+  const cleanSym = (symbol.trim() || "COIN").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6) || "COIN";
   const p = PALETTES[paletteCursor % PALETTES.length];
   paletteCursor += 1;
 

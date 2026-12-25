@@ -88,6 +88,7 @@ const OWN = [
   ["deriv", "Pro Hub: futures data", { url: "/api/derivatives" }, (j) => (j && !j.error && Object.keys(j).length > 1 ? null : j?.error || "no answer"), 6000],
   ["analyst", "AI Analyst: research data", { url: "/api/analyst-research?sym=BTC" }, (j) => (j && !j.error ? null : j?.error || "no answer"), 12000],
   ["options", "Options prices", { url: "/api/derive-chain?sym=BTC" }, (j) => (j && !j.error && JSON.stringify(j).length > 500 ? null : j?.error || "no options"), 8000],
+  ["tools", "Tools page", { url: "/api/tools-bot" }, (j) => (!j?.running ? "the tools robot isn't running" : j.down?.length > 4 ? `${j.down.length} tools aren't working: ${j.down.slice(0, 3).join(", ")}…` : null), 1500],
   ["wallet", "My Coins: wallet holdings", { url: `/api/wallet-tokens?owner=${TREASURY_ADDRESS}` }, (j) => (j && !j.error ? null : j?.error || "no answer"), 8000],
 ];
 

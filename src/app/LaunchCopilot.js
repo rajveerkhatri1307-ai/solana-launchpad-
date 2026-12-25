@@ -428,7 +428,7 @@ export default function LaunchCopilot({ onOpenCreate, onNavigate, onOpenChart, s
       onOpenCreate?.();
       setOpen(false);
     } else {
-      onNavigate?.(a.section);
+      onNavigate?.(a.section, a.tool);
       if (typeof window !== "undefined" && window.innerWidth < 640) setOpen(false);
     }
   };
@@ -514,7 +514,7 @@ export default function LaunchCopilot({ onOpenCreate, onNavigate, onOpenChart, s
           else if (ev.t === "c") patch((m) => (m.coins = [...(m.coins || []).filter((x) => !ev.coins.some((y) => y.pairAddress === x.pairAddress)), ...ev.coins].slice(-6)));
           else if (ev.t === "nl") patch((m) => (m.noLinks = true));
           else if (ev.t === "w") patch((m) => (m.sources = [...(m.sources || []), ...ev.sources].slice(0, 6)));
-          else if (ev.t === "a") patch((m) => (m.actions = [...(m.actions || []).filter((x) => x.section !== ev.section), { section: ev.section, label: ev.label }]));
+          else if (ev.t === "a") patch((m) => (m.actions = [...(m.actions || []).filter((x) => x.section !== ev.section || x.tool !== ev.tool), { section: ev.section, label: ev.label, tool: ev.tool }]));
           else if (ev.t === "e") {
             // Live AI failed: say so and offer a one-tap retry (offline canned answers would be confusing)
             const retry = `\n>> ${q.length > 70 ? q.slice(0, 67) + "..." : q}`;

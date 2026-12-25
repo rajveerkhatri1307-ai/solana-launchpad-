@@ -1,120 +1,108 @@
 "use client";
 
 import React, { useState } from "react";
-import { Droplets, PieChart, Activity, DollarSign, Fuel } from "lucide-react";
-import McapHealthTools from "../McapHealthTools";
-import { ToolCard, Field, useSolPrice, usd } from "./ui";
-
-const num = (v, d = 0) => (Number.isFinite(Number(v)) && String(v).trim() !== "" ? Number(v) : d);
-const tiny = (n) => (n > 0 && n < 0.01 ? "$" + n.toPrecision(4) : usd(n, 4));
-
-// Bonding-curve launch (see curveSettings.js): 0.01 SOL launch fee + ~0.016 SOL rent + first buy (min $1)
-const COIN_SOL = { fee: 0.01, rent: 0.016 };
+import { ToolCard, ToolLink, Field, Box, Row, Two, Bar, Stats, Note, useSolPrice, usd, fmt, price, num, capText, useAccountRent, solText } from "./ui";
+import { capTarget, liquidityShare, startPrice, priceImpact, airdropCost, supplySplit, launchBudget } from "./calc";
 
 export default function PlannerTools() {
-  const liveSol = useSolPrice();
-  const [solOverride, setSolOverride] = useState("");
-  const solPrice = num(solOverride, liveSol);
+  const live = useSolPrice();
+  const [f, setF] = useState({});
+  const v = (k, d) => f[k] ?? d;
+  const F = (k, label, d, more = {}) => <Field label={label} inputMode="decimal" value={v(k, d)} onChange={(e) => setF((p) => ({ ...p, [k]: e.target.value }))} {...more} />;
+  const sol = num(v("sol", ""), live);
+  const SolPrice = () => F("sol", `SOL price ($)${live ? `, now ${usd(live)}` : ""}`, "", { placeholder: live ? String(live) : "loading..." });
 
-  const [lpSol, setLpSol] = useState("10");
-  const [lpPct, setLpPct] = useState("80");
-  const [supply, setSupply] = useState("1000000000");
-  const [poolUsd, setPoolUsd] = useState("15000");
-  const [buyUsd, setBuyUsd] = useState("1000");
-  const [dropCount, setDropCount] = useState("250");
-  const [firstBuy, setFirstBuy] = useState("1");
-
-  // 17. LP simulator
-  const sup = Math.max(1, num(supply, 1e9));
-  const lpTokens = (sup * Math.min(100, Math.max(0, num(lpPct, 80)))) / 100;
-  const startPrice = lpTokens > 0 ? (num(lpSol) * solPrice) / lpTokens : 0;
-  const startMcap = startPrice * sup;
-
-  // 18. Constant-product price impact: price moves by ((x + dx) / x)^2 where x is the SOL side
-  const quote = Math.max(1, num(poolUsd, 15000) / 2);
-  const buy = Math.max(0, num(buyUsd));
-  const impact = (Math.pow((quote + buy) / quote, 2) - 1) * 100;
-  const tokensShare = (buy / (quote + buy)) * 50; // % of the pool's token side received
-
-  // 19. Airdrop budget: worst case every recipient needs a new token account
-  const recipients = Math.max(1, Math.round(num(dropCount, 1)));
-  const txCount = Math.ceil(recipients / 5);
-  const dropSol = recipients * 0.00203928 + txCount * (0.000005 + 0.00003);
-
-  // 21. Launch budget
-  const coinSol = COIN_SOL.fee + COIN_SOL.rent;
-  const poolSol = solPrice > 0 ? Math.max(1, num(firstBuy, 1)) / solPrice : 0;
-  const totalSol = coinSol + poolSol;
+  const t = capTarget({ start: num(v("a", "20000")), target: num(v("b", "2000000")), bagPct: num(v("c", "0.1")), supply: num(v("d", "1000000000")) });
+  const ratio = liquidityShare({ liquidity: num(v("lq", "15000")), mcap: num(v("mc", "120000")) });
+  const s = startPrice({ sol: num(v("ps", "10")), solPrice: sol, pct: num(v("pp", "80")), supply: num(v("pt", "1000000000")) });
+  const i = priceImpact({ liquidity: num(v("il", "15000")), buy: num(v("ib", "1000")) });
+  const rent = useAccountRent();
+  const drop = airdropCost(num(v("w", "250"), 1), rent);
+  const part = Math.min(100, Math.max(0, num(v("sp", "80"))));
+  const split = supplySplit({ supply: num(v("ss", "1000000000")), pct: part });
+  const b = launchBudget({ firstBuyUsd: Math.max(1, num(v("fb", "1"), 1)), solPrice: sol });
 
   return (
-    <div className="space-y-3 text-xs">
-      <div className="bg-[#08130e] border border-emerald-900/60 rounded-xl p-3 flex flex-wrap items-center gap-2">
-        <span className="text-emerald-200/70">SOL price:</span>
-        <b className="text-white">{liveSol ? usd(liveSol) : "loading..."}</b>
-        <span className="text-emerald-200/50">(live)</span>
-        <input
-          value={solOverride}
-          onChange={(e) => setSolOverride(e.target.value)}
-          placeholder="Try another price ($)"
-          inputMode="decimal"
-          className="ml-auto w-40 bg-[#040a07] border border-emerald-900/70 rounded-lg px-2 py-1 text-white outline-none"
-        />
-      </div>
+    <>
+      <ToolCard n={15}>
+        <Two>
+          {F("a", "Market cap now ($)", "20000")}
+          {F("b", "Target market cap ($)", "2000000")}
+          {F("c", "Your share of the supply (%)", "0.1")}
+          {F("d", "Total supply", "1000000000")}
+        </Two>
+        <Stats items={[["Has to grow", Number.isFinite(t.x) ? `${fmt(t.x, 1)}x` : "—", "text-emerald-400"], ["Price there", price(t.price)], ["Your bag there", usd(t.bag, 0), "text-yellow-300"]]} />
+        <Note>
+          What the figures mean, not a forecast. To compare with a real coin's size, use <ToolLink n={109}>What If It Had Its Market Cap</ToolLink>.
+        </Note>
+      </ToolCard>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-        <McapHealthTools />
+      <ToolCard n={16}>
+        <Two>
+          {F("lq", "Pool liquidity ($)", "15000")}
+          {F("mc", "Market cap ($)", "120000")}
+        </Two>
+        <Stats items={[["Liquidity / market cap", Number.isFinite(ratio) ? `${fmt(ratio, 1)}%` : "—", ratio >= 20 ? "text-emerald-400" : ratio >= 8 ? "text-yellow-300" : "text-red-400"]]} />
+        <p className="text-sm text-white font-bold">{!Number.isFinite(ratio) ? "" : ratio >= 20 ? "Deep: big trades move the price little." : ratio >= 8 ? "Normal for a young coin." : "Thin: one big sale can crash the price."}</p>
+        <Note>
+          Check a real coin with <ToolLink n={71}>Liquidity Health</ToolLink>.
+        </Note>
+      </ToolCard>
 
-        <ToolCard n={17} icon={Droplets} title="Initial LP & Market Cap Simulator" desc="Starting price and market cap from the SOL and tokens you put in the pool.">
-          <div className="grid grid-cols-3 gap-1.5">
-            <Field label="SOL in pool" inputMode="decimal" value={lpSol} onChange={(e) => setLpSol(e.target.value)} />
-            <Field label="% of supply" inputMode="decimal" value={lpPct} onChange={(e) => setLpPct(e.target.value)} />
-            <Field label="Total supply" inputMode="numeric" value={supply} onChange={(e) => setSupply(e.target.value)} />
-          </div>
-          <div className="bg-[#040a07] rounded-lg p-2 text-[11px] space-y-0.5">
-            <p>Start price: <b className="text-emerald-400">{solPrice ? tiny(startPrice) : "—"}</b></p>
-            <p>Starting market cap: <b className="text-white">{solPrice ? usd(startMcap, 0) : "—"}</b></p>
-          </div>
-        </ToolCard>
+      <ToolCard n={17}>
+        <Two>
+          {F("ps", "SOL in the pool", "10")}
+          {F("pp", "Share of supply in the pool (%)", "80")}
+          {F("pt", "Total supply", "1000000000")}
+          {SolPrice()}
+        </Two>
+        <Stats items={[["First price", price(s.price), "text-yellow-300"], ["First market cap", capText(s.cap) || "—"], ["Coins in the pool", fmt(s.inPool, 0)]]} />
+        <Note>For your own pool elsewhere. Coins launched on CreateCrypto start on a bonding curve and need no SOL for a pool.</Note>
+      </ToolCard>
 
-        <ToolCard n={18} icon={Activity} iconCls="text-yellow-400" title="Price Impact Calculator" desc="How far one buy moves the price in a constant-product pool (Meteora, Raydium, PumpSwap).">
-          <div className="grid grid-cols-2 gap-1.5">
-            <Field label="Total pool liquidity ($)" inputMode="decimal" value={poolUsd} onChange={(e) => setPoolUsd(e.target.value)} />
-            <Field label="Buy size ($)" inputMode="decimal" value={buyUsd} onChange={(e) => setBuyUsd(e.target.value)} />
-          </div>
-          <div className="bg-[#040a07] rounded-lg p-2 text-[11px] space-y-0.5">
-            <p>Price moves up: <b className={impact > 10 ? "text-red-400" : "text-emerald-400"}>+{impact.toFixed(2)}%</b></p>
-            <p className="text-emerald-200/60">The buyer takes {tokensShare.toFixed(2)}% of the pool's tokens (before fees).</p>
-          </div>
-        </ToolCard>
+      <ToolCard n={18}>
+        <Two>
+          {F("il", "Pool liquidity, both sides ($)", "15000")}
+          {F("ib", "Buy size ($)", "1000")}
+        </Two>
+        <Stats items={[["Price moves up", `+${fmt(i.pct, 2)}%`, i.pct > 10 ? "text-red-400" : "text-emerald-400"], ["You pay above today's price", `${fmt(i.paid, 2)}%`], ["You take of the pool's coins", `${fmt(i.share, 2)}%`]]} />
+        <Note>Before fees, for pools that hold both sides evenly (Raydium, PumpSwap, Meteora dynamic pools).</Note>
+      </ToolCard>
 
-        <ToolCard n={19} icon={Fuel} title="Airdrop Cost Planner" desc="SOL needed to airdrop with tool 6, assuming every wallet needs a new token account.">
-          <Field label="Recipient wallets" inputMode="numeric" value={dropCount} onChange={(e) => setDropCount(e.target.value)} />
-          <div className="bg-[#040a07] rounded-lg p-2 text-[11px]">
-            <p>Up to <b className="text-yellow-300">{dropSol.toFixed(4)} SOL</b>{solPrice ? ` (${usd(dropSol * solPrice)})` : ""} in {txCount} transactions</p>
-            <p className="text-emerald-200/60">Wallets that already hold the token cost almost nothing.</p>
-          </div>
-        </ToolCard>
+      <ToolCard n={19}>
+        <Two>
+          {F("w", "Wallets to pay", "250", { inputMode: "numeric" })}
+          {SolPrice()}
+        </Two>
+        <Stats items={[["At most", `${drop.sol.toFixed(4)} SOL`, "text-yellow-300"], sol > 0 && ["In dollars", usd(drop.sol * sol)], ["Transactions", drop.txs]]} />
+        <Note>
+          If every wallet needs a new account for your coin ({solText(rent)} each, read from Solana now). Wallets that already hold it cost almost nothing. Then send it with the <ToolLink n={6}>Token Airdropper</ToolLink>.
+        </Note>
+      </ToolCard>
 
-        <ToolCard n={20} icon={PieChart} title="Supply Allocation Planner" desc="How your supply splits between the pool and your wallet.">
-          <div className="bg-[#040a07] rounded-lg p-2 text-[11px] space-y-1">
-            <p>• Liquidity pool: <b className="text-emerald-400">{lpTokens.toLocaleString("en-US")} ({num(lpPct, 80)}%)</b></p>
-            <p>• Your wallet / marketing: <b className="text-white">{(sup - lpTokens).toLocaleString("en-US")} ({Math.max(0, 100 - num(lpPct, 80))}%)</b></p>
-          </div>
-          <p className="text-[10px] text-emerald-200/50">Uses the supply and % from tool 17.</p>
-        </ToolCard>
+      <ToolCard n={20}>
+        <Two>
+          {F("ss", "Total supply", "1000000000")}
+          {F("sp", "In the pool (%)", "80")}
+        </Two>
+        <Box tall>
+          <Row k="Pool" v={`${fmt(split.pool, 0)} coins`} cls="text-emerald-400" />
+          <Bar pct={part} />
+          <Row k="Your wallet" v={`${fmt(split.mine, 0)} coins (${fmt(100 - part, 2)}%)`} />
+        </Box>
+        <Note>
+          Buyers look at how much the creator keeps: above about 10% worries most of them. Locking a team share over time helps, plan it with the <ToolLink n={93}>Vesting Planner</ToolLink>.
+        </Note>
+      </ToolCard>
 
-        <ToolCard n={21} icon={DollarSign} title="Total Launch Budget" desc="SOL to launch a coin on CreateCrypto's bonding curve.">
-          <div className="flex flex-wrap gap-3 text-[11px]">
-            <label className="inline-flex items-center gap-1">First buy $<input className="w-16 bg-black/40 border border-white/10 rounded px-1" value={firstBuy} onChange={(e) => setFirstBuy(e.target.value)} /> (min $1)</label>
-          </div>
-          <div className="bg-[#040a07] rounded-lg p-2 text-[11px] space-y-0.5">
-            <p>• Launch fee + Solana rent: <b className="text-white">~{coinSol.toFixed(4)} SOL</b></p>
-            <p>• Your first buy: <b className="text-white">{solPrice ? `~${poolSol.toFixed(4)} SOL` : "waiting for SOL price"}</b></p>
-            <p>• Total: <b className="text-yellow-300">~{totalSol.toFixed(4)} SOL</b>{solPrice ? ` (${usd(totalSol * solPrice)})` : ""}</p>
-            <p className="text-emerald-200/60">Keep ~0.01 SOL extra for network fees.</p>
-          </div>
-        </ToolCard>
-      </div>
-    </div>
+      <ToolCard n={21}>
+        <Two>
+          {F("fb", "Your first buy ($, at least 1)", "1")}
+          {SolPrice()}
+        </Two>
+        <Stats items={[["Launch fee and rent", `about ${b.fixed.toFixed(3)} SOL`], ["Your first buy", Number.isFinite(b.buy) ? `${b.buy.toFixed(4)} SOL` : "—"], ["In total", Number.isFinite(b.total) ? `about ${b.total.toFixed(4)} SOL` : "—", "text-yellow-300"], sol > 0 && ["In dollars", usd(b.total * sol)]]} />
+        <Note>Keep about 0.01 SOL extra for network fees. The first buy is yours: you get coins for it.</Note>
+      </ToolCard>
+    </>
   );
 }
