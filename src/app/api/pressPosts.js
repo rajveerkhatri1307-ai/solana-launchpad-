@@ -1,12 +1,14 @@
 // The press reader of the post robot (socialBot.js): crypto news sites quote real posts from X and Instagram inside their
 // articles. This reads the sites' own public feeds (RSS, made for reading by programs) and hands the links of the quoted
-// posts to the robot, which asks X or Instagram for each one like for any other post. Only the link and the site that
-// quoted it are kept, never a word of an article.
+// posts to the robot, which asks X or Instagram for each one like for any other post. For the X page only the link and the
+// site that quoted it are kept; each page read is also handed to the news robot (newsPosts.js), which keeps the headline
+// and the feed's own short summary for the Community page's News category (no second request to the site).
 //   Newest page of every feed: every 8 min. Older pages (only where the site's robots.txt allows them): every 6 hours, one
 //   page a turn, back to articles 48 hours old (the X page shows posts of the last 48 hours only). A site that refuses is left
 //   alone for an hour, longer each time.
 import { easeLevel } from "./robots";
 import { parsePost } from "../socialLinks";
+import { noteFeed } from "./newsPosts";
 
 const FEEDS = [
   { id: "protos", name: "Protos", url: "https://protos.com/feed/", back: 260 },
@@ -86,6 +88,9 @@ export async function readPress(hear) {
     }
     const l = linksOf(xml);
     for (const e of l) hear(e.post, f.id, e.at);
+    try {
+      noteFeed(f.id, f.name, xml);
+    } catch {}
     // an older page whose articles are past 48 hours ends this sweep
     const oldest = Math.min(...[...xml.matchAll(/<pubDate>([^<]+)</gi)].map((m) => Date.parse(m[1]) || now));
     if (page > 1 && now - oldest > FRESH) s.done = true;

@@ -53,6 +53,9 @@ export async function register() {
     // Bluesky robot: open Bluesky posts about crypto, futures, gold and commodities of the last 48 hours
     const { startBlueskyBot } = await import("./app/api/blueskyPosts");
     startBlueskyBot();
+    // News & forums robot: crypto and markets news headlines, Hacker News and Lemmy threads of the last 48 hours
+    const { startNewsBot } = await import("./app/api/newsPosts");
+    startNewsBot();
     // pump.fun coin finder: its living coins that no trending list carries
     const { startPumpFinder } = await import("./app/api/pumpFinder");
     startPumpFinder();

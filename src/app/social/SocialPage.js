@@ -8,7 +8,7 @@
 //   Both pages are kept ready behind the Community page (CommunityPage.js), so opening them takes no time.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ContactEmail from "../ContactEmail";
-import { Bitcoin, Crown, Flame, Heart, Layers, MessageCircle, Plus, Rocket, Search, Smartphone, Sparkles, Star, TrendingUp, Trophy, X } from "lucide-react";
+import { Bitcoin, Crown, Flame, Heart, Layers, MessageCircle, Newspaper, Plus, Rocket, Search, Smartphone, Sparkles, Star, TrendingUp, Trophy, X } from "lucide-react";
 import { useWidth } from "../vizKit";
 import { useCoinCheck } from "../priceVerifier";
 import { useLiveQuotesVersion } from "../liveQuotes";
@@ -93,6 +93,28 @@ const B_CATS = [
   ["t:h", "Hacks & scams"],
   ["t:i", "India"],
   ["media", "Pictures & video"],
+];
+// News: crypto, gold and commodities news headlines and open forum threads (Hacker News, Lemmy) of the last 48 hours (api/newsPosts.js)
+const N_SORTS = [
+  ["hot", "Top stories", Flame, "The stories most sites are telling and the busiest forum threads, newest first when it's close"],
+  ["new", "Latest", Sparkles, "The newest headlines and threads first"],
+  ["talk", "Most discussed", MessageCircle, "Forum threads with the most comments, and stories told by several sites"],
+];
+const N_CATS = [
+  ["", "Everything"],
+  ["news", "News"],
+  ["forums", "Forums"],
+  ["memes", "Meme coins"],
+  ["gold", "Gold & commodities"],
+  ["futures", "Futures"],
+  ["t:b", "Bitcoin"],
+  ["t:e", "Ethereum"],
+  ["t:s", "Solana"],
+  ["t:x", "XRP"],
+  ["t:d", "DeFi & stablecoins"],
+  ["t:r", "Law & ETFs"],
+  ["t:h", "Hacks & scams"],
+  ["t:i", "India"],
 ];
 const count = (n) => Number(n || 0).toLocaleString("en-US");
 
@@ -182,6 +204,7 @@ function usePosts(on, k, sort, cat, q) {
 const tall = (it) => {
   const p = it.post;
   const coin = p.cs?.length ? 110 : 0;
+  if (p.k === "n") return 120 + Math.ceil((p.tt || "").length / 34) * 22 + Math.min(5, Math.ceil((p.tx || "").length / 44)) * 21 + (p.im ? 175 : 0) + (p.co ? 26 : 0) + (p.cm ? 44 : 0);
   if (p.k === "b") {
     const img = p.im?.length ? (p.im.length === 1 ? 300 * Math.min(1.25, Math.max(0.45, p.im[0][3] || 0.6)) : p.im.length > 2 ? 300 : 150) : 0;
     return 150 + Math.min(12, Math.ceil((p.tx || "").length / 42)) * 21 + img + (p.vd ? 300 * Math.min(1.25, Math.max(0.45, p.vd.r || 0.56)) : 0) + (p.ex ? (p.ex.i ? 230 : 90) : 0) + (p.qt ? 110 : 0);
@@ -280,7 +303,10 @@ function Makers({ makers, onPick, row, flow }) {
 export default function SocialPage({ kind, sums, onOpen, on = true }) {
   const x = kind === "x";
   const b = kind === "b";
-  const wordy = x || b; // pages of posts with words (X, Bluesky), not reels
+  const nw = kind === "n";
+  const wordy = x || b || nw; // pages of posts with words (X, Bluesky, News), not reels
+  const SORTS = nw ? N_SORTS : b ? B_SORTS : x ? X_SORTS : I_SORTS;
+  const title = nw ? "Crypto news & forums" : b ? "Crypto on Bluesky" : x ? "Crypto on X" : "Crypto on Instagram";
   const [sort, setSort] = useState("hot");
   const [cat, setCat] = useState("");
   const [text, setText] = useState("");
@@ -298,7 +324,7 @@ export default function SocialPage({ kind, sums, onOpen, on = true }) {
     return () => clearTimeout(t);
   }, [text]);
   const posts = usePosts(on, kind, sort, cat, q);
-  useEffect(() => (on ? warmLists((b ? B_SORTS : x ? X_SORTS : I_SORTS).map(([id]) => queryOf(kind, id))) : undefined), [on, x, b, kind]);
+  useEffect(() => (on ? warmLists(SORTS.map(([id]) => queryOf(kind, id))) : undefined), [on, SORTS, kind]);
   const hide = useCallback((key) => {
     setHidden((h) => {
       const n = new Set(h).add(key);
@@ -352,7 +378,11 @@ export default function SocialPage({ kind, sums, onOpen, on = true }) {
 
   const s = sums?.[kind];
   const pill = (on) => `shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-black whitespace-nowrap border ${on ? "bg-fuchsia-500 border-fuchsia-400 text-black" : "bg-[#120a20]/70 border-purple-900/60 text-purple-100/75 hover:text-white"}`;
-  const facts = b ? [
+  const facts = nw ? [
+    ["stories and threads from the last 48 hours", count(s?.posts)],
+    s?.day ? ["in the last 24 hours", count(s.day)] : null,
+    s?.sources ? ["sources", count(s.sources)] : null,
+  ].filter(Boolean) : b ? [
     ["posts from the last 48 hours", count(s?.posts)],
     s?.day ? ["in the last 24 hours", count(s.day)] : null,
     s?.writers ? ["writers", count(s.writers)] : null,
@@ -376,8 +406,8 @@ export default function SocialPage({ kind, sums, onOpen, on = true }) {
           <div className="relative flex flex-wrap items-center gap-x-4 gap-y-2.5">
             <div className="min-w-0 flex-1 basis-[280px]">
               <h1 className="flex items-center gap-2 font-black text-lg sm:text-xl text-white">
-                {b ? <BskyMark className="w-6 h-6 shrink-0 text-[#1185fe]" /> : x ? <XMark className="w-5 h-5 shrink-0" /> : <InstaMark className="w-7 h-7" />}
-                <span className="comm-title">{b ? "Crypto on Bluesky" : x ? "Crypto on X" : "Crypto on Instagram"}</span>
+                {nw ? <Newspaper className="w-6 h-6 shrink-0 text-orange-400" /> : b ? <BskyMark className="w-6 h-6 shrink-0 text-[#1185fe]" /> : x ? <XMark className="w-5 h-5 shrink-0" /> : <InstaMark className="w-7 h-7" />}
+                <span className="comm-title">{title}</span>
               </h1>
               {s && (
                 <p className="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-[12px] text-purple-100/60">
@@ -393,7 +423,7 @@ export default function SocialPage({ kind, sums, onOpen, on = true }) {
               <button type="button" onClick={() => setSwipe({ items, at: 0 })} disabled={!items.length} className="max-sm:flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg text-[12.5px] font-black bg-fuchsia-500 text-black disabled:opacity-50">
                 <Smartphone className="w-4 h-4" /> Swipe mode
               </button>
-              {!b && <button type="button" onClick={() => setAdding((v) => !v)} aria-expanded={adding} className="max-sm:flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg text-[12.5px] font-black bg-[#120a20]/80 border border-fuchsia-500/30 text-fuchsia-100/90 hover:text-white">
+              {!b && !nw && <button type="button" onClick={() => setAdding((v) => !v)} aria-expanded={adding} className="max-sm:flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg text-[12.5px] font-black bg-[#120a20]/80 border border-fuchsia-500/30 text-fuchsia-100/90 hover:text-white">
                 <Plus className="w-4 h-4" /> Add {x ? "a post" : "a reel"}
               </button>}
             </div>
@@ -401,11 +431,11 @@ export default function SocialPage({ kind, sums, onOpen, on = true }) {
         </div>
       </section>
 
-      {adding && !b && <AddPost kind={kind} onClose={() => setAdding(false)} onDone={() => (setSort("new"), setCat(""), posts.reload())} />}
+      {adding && !b && !nw && <AddPost kind={kind} onClose={() => setAdding(false)} onDone={() => (setSort("new"), setCat(""), posts.reload())} />}
 
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex gap-1.5 overflow-x-auto no-scrollbar min-w-0 max-w-full" role="tablist" aria-label={wordy ? "Which posts" : "What to show"}>
-          {(b ? B_SORTS : x ? X_SORTS : I_SORTS).map(([id, label, Icon, about]) => (
+          {SORTS.map(([id, label, Icon, about]) => (
             <button key={id} type="button" role="tab" aria-selected={sort === id} title={about} onClick={() => (sort === id ? posts.reload() : (setSort(id), setCat("")))} className={pill(sort === id)}>
               <Icon className="w-3.5 h-3.5" /> {label}
             </button>
@@ -413,7 +443,7 @@ export default function SocialPage({ kind, sums, onOpen, on = true }) {
         </div>
         <label className="relative flex-1 min-w-[190px] max-w-sm ml-auto max-sm:max-w-none">
           <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-purple-100/45" />
-          <input value={text} onChange={(e) => setText(e.target.value)} placeholder={b ? "Search words or a writer" : x ? "Search words, a person or a coin" : "Search a coin"} aria-label="Search" className="w-full bg-[#07040d] border border-purple-900/60 focus:border-fuchsia-400 rounded-lg pl-8 pr-8 py-2 text-[13px] text-white outline-none" />
+          <input value={text} onChange={(e) => setText(e.target.value)} placeholder={nw ? "Search headlines or a site" : b ? "Search words or a writer" : x ? "Search words, a person or a coin" : "Search a coin"} aria-label="Search" className="w-full bg-[#07040d] border border-purple-900/60 focus:border-fuchsia-400 rounded-lg pl-8 pr-8 py-2 text-[13px] text-white outline-none" />
           {text && (
             <button type="button" onClick={() => setText("")} aria-label="Clear" className="absolute right-2 top-1/2 -translate-y-1/2 text-purple-100/50 hover:text-white">
               <X className="w-4 h-4" />
@@ -422,12 +452,12 @@ export default function SocialPage({ kind, sums, onOpen, on = true }) {
         </label>
       </div>
       <div className="flex gap-1 overflow-x-auto no-scrollbar" role="group" aria-label="What kind">
-        {(b ? B_CATS.filter(([id]) => !id.startsWith("t:") || !s?.topics || s.topics[id[2]] > 0) : !x ? I_CATS : sort === "crypto" ? X_TOPICS.filter(([id]) => !id || !s?.topics || s.topics[id[2]] > 0) : X_CATS).map(([id, label]) => (
+        {(nw || b ? (nw ? N_CATS : B_CATS).filter(([id]) => !id.startsWith("t:") || !s?.topics || s.topics[id[2]] > 0) : !x ? I_CATS : sort === "crypto" ? X_TOPICS.filter(([id]) => !id || !s?.topics || s.topics[id[2]] > 0) : X_CATS).map(([id, label]) => (
           <button key={id} type="button" aria-pressed={cat === id} onClick={() => setCat(id)} className={`shrink-0 px-2.5 py-1 rounded-md text-[12px] font-black ${cat === id ? "bg-white text-black" : "text-purple-100/65 hover:text-white"}`}>
             {label}
           </button>
         ))}
-        {posts.ready && posts.all > 0 && <span className="ml-auto shrink-0 self-center pl-3 text-[11.5px] text-purple-100/45">{count(posts.all)} posts</span>}
+        {posts.ready && posts.all > 0 && <span className="ml-auto shrink-0 self-center pl-3 text-[11.5px] text-purple-100/45">{count(posts.all)} {nw ? "items" : "posts"}</span>}
       </div>
       {x && !wide && n > 1 && !q && <Makers makers={sums?.makers} row onPick={(by) => setText(`@${by}`)} />}
 
@@ -473,13 +503,13 @@ export default function SocialPage({ kind, sums, onOpen, on = true }) {
       </div>
 
       <p className="text-[11.5px] text-purple-100/45 leading-snug">
-        Posts belong to the people who made them. 
-        CreateCrypto doesn&apos;t write, pick or pay for them. {b ? "A post is never advice to buy anything" : "A post behind a coin is not advice to buy it"}: most meme coins lose nearly everything. CreateCrypto is not connected with {b ? "Bluesky" : x ? "X" : "Instagram"}.
+        {nw ? "Headlines and summaries belong to the sites that published them, forum posts to the people who wrote them. " : "Posts belong to the people who made them. "}
+        CreateCrypto doesn&apos;t write, pick or pay for them. {b || nw ? "Nothing here is advice to buy anything" : "A post behind a coin is not advice to buy it"}: most meme coins lose nearly everything. CreateCrypto is not connected with {nw ? "these news sites, Hacker News or Lemmy" : b ? "Bluesky" : x ? "X" : "Instagram"}.
         {" "}To report a post or ask for one to be taken down, use its flag button or write to{" "}
         <ContactEmail label="" className="align-middle text-purple-100/70" />
       </p>
 
-      {swipe && <SwipeView items={swipe.items} start={swipe.at} title={b ? "Crypto on Bluesky" : x ? "Crypto on X" : "Crypto on Instagram"} onClose={() => setSwipe(null)} onMore={loadMore} onOpen={open} onHide={hide} />}
+      {swipe && <SwipeView items={swipe.items} start={swipe.at} title={title} onClose={() => setSwipe(null)} onMore={loadMore} onOpen={open} onHide={hide} />}
     </div>
     </PaneOn.Provider>
   );

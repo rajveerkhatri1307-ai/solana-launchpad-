@@ -3,7 +3,7 @@
 // One card of the Community page's X and Instagram categories: the coins made from the post (only those that pass the
 // site's scam check, with the same live price as everywhere else), the real post, and what a visitor can do with it.
 import React, { memo, useState } from "react";
-import { Flag, Heart, MessageCircle, Repeat2, Sparkles } from "lucide-react";
+import { ArrowBigUp, Flag, Heart, MessageCircle, Newspaper, Repeat2, Sparkles } from "lucide-react";
 import TokenLogo from "../TokenLogo";
 import { fmtPct, pctTitle } from "../pctFormat";
 import { withLiveQuote } from "../liveQuotes";
@@ -12,6 +12,7 @@ import { ageText } from "../worldSources";
 import { chainName } from "../chains";
 import { XPost, InstaEmbed } from "./embeds";
 import { BskyPost } from "./BskyPost";
+import { NewsPost } from "./NewsPost";
 
 /** The coin with the site's live price, market cap and 24h change */
 export function liveCoin(c) {
@@ -92,7 +93,9 @@ export const PostCard = memo(function PostCard({ post, onOpen, onHide, onGone, a
           )}
         </div>
       )}
-      {post.k === "b" ? (
+      {post.k === "n" ? (
+        <NewsPost post={post} />
+      ) : post.k === "b" ? (
         <BskyPost post={post} active={active} onView={onView ? () => onView(post.key) : undefined} />
       ) : post.k === "x" ? (
         <XPost post={post} active={active} onGone={onGone} warm={warm} />
@@ -100,7 +103,35 @@ export const PostCard = memo(function PostCard({ post, onOpen, onHide, onGone, a
         <InstaEmbed post={post} active={active} warm={warm} onOpen={onView ? () => onView(post.key) : undefined} />
       )}
       <div className="flex items-center gap-1 px-3 py-1.5 border-t border-purple-500/15 text-[11.5px] text-purple-100/55">
-        {post.k === "b" ? (
+        {post.k === "n" ? (
+          post.src === "news" ? (
+            <span className="min-w-0 flex items-center gap-1.5 truncate">
+              <Newspaper className="w-3.5 h-3.5 text-orange-300 shrink-0" />
+              <span className="truncate">
+                {post.co?.length ? (
+                  <>
+                    Told by <b className="text-white/80">{post.co.length + 1} sites</b>
+                  </>
+                ) : (
+                  <>
+                    From <b className="text-white/80">{post.site}</b>
+                  </>
+                )}
+                <span className="text-purple-100/35"> · {ago(post.at)} ago</span>
+              </span>
+            </span>
+          ) : (
+            <span className="min-w-0 flex items-center gap-3 truncate" title="The forum's own counts">
+              <span className="inline-flex items-center gap-1">
+                <ArrowBigUp className="w-4 h-4 text-orange-400" /> <b className="text-white/80">{count(post.sc)}</b>
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <MessageCircle className="w-3.5 h-3.5 text-sky-300" /> <b className="text-white/80">{count(post.cm)}</b>
+              </span>
+              <span className="text-purple-100/35">{ago(post.at)} ago</span>
+            </span>
+          )
+        ) : post.k === "b" ? (
           <span className="min-w-0 flex items-center gap-3 truncate" title="Bluesky's own counts">
             <span className="inline-flex items-center gap-1">
               <Heart className="w-3.5 h-3.5 text-pink-400" /> <b className="text-white/80">{count(post.lk)}</b>

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Megaphone, Trophy, Users, Bell, BellOff, UserPlus, UserCheck, Send, Flame, Radio, X, Activity, Target, Star, Globe2, Rocket, TrendingUp } from "lucide-react";
+import { Megaphone, Trophy, Users, Bell, BellOff, UserPlus, UserCheck, Send, Flame, Radio, X, Activity, Target, Star, Globe2, Rocket, TrendingUp, Newspaper } from "lucide-react";
 import { PublicKey, SystemProgram, Transaction, TransactionInstruction } from "@solana/web3.js";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { useWalletModal } from "@solana/wallet-adapter-react-ui";
@@ -639,8 +639,9 @@ const CATS = [
   ["x", "X", "What crypto talks about", XMark, "linear-gradient(135deg, #3f3f46, #000)"],
   ["insta", "Instagram", "Reels and memes", InstaIcon, ""],
   ["bsky", "Bluesky", "Open crypto talk", BskyMark, "linear-gradient(135deg, #1185fe, #0a4fc2)"],
+  ["news", "News", "News and open forums", Newspaper, "linear-gradient(135deg, #ff8a3d, #c2410c)"],
 ];
-const KIND = { x: "x", insta: "i", bsky: "b" };
+const KIND = { x: "x", insta: "i", bsky: "b", news: "n" };
 
 export default function CommunityPage({ allCoins = [], onChart }) {
   const [cat, setCatState] = useState("");
@@ -696,11 +697,12 @@ export default function CommunityPage({ allCoins = [], onChart }) {
     const a = setTimeout(() => idle(() => keep("insta")), cat === "callouts" ? 1500 : 2500);
     const b = setTimeout(() => idle(() => keep("x")), cat === "callouts" ? 3000 : 4000);
     const c = setTimeout(() => idle(() => keep("bsky")), cat === "callouts" ? 4500 : 5500);
-    return () => (clearTimeout(a), clearTimeout(b), clearTimeout(c));
+    const d = setTimeout(() => idle(() => keep("news")), cat === "callouts" ? 6000 : 7000);
+    return () => (clearTimeout(a), clearTimeout(b), clearTimeout(c), clearTimeout(d));
   }, [cat]);
   return (
     <div className="space-y-3">
-      <div role="tablist" aria-label="Community categories" className="comm-tabs grid grid-cols-4 gap-1.5 sm:gap-2 p-1.5 rounded-2xl border border-fuchsia-500/30 bg-[#07040d]">
+      <div role="tablist" aria-label="Community categories" className="comm-tabs grid grid-cols-5 gap-1 sm:gap-2 p-1.5 rounded-2xl border border-fuchsia-500/30 bg-[#07040d]">
         {CATS.map(([id, label, about, Icon, tone]) => {
           const on = cat === id;
           return (
@@ -721,7 +723,7 @@ export default function CommunityPage({ allCoins = [], onChart }) {
                 <span className={`flex items-center justify-center sm:justify-start gap-1.5 font-black text-[11.5px] sm:text-base leading-tight ${on ? "text-white" : "text-purple-100/75"}`}>
                   {label}
                 </span>
-                <span className="hidden sm:block text-[11.5px] text-purple-100/50 truncate">{about}</span>
+                <span className="hidden lg:block text-[11.5px] text-purple-100/50 truncate">{about}</span>
               </span>
             </button>
           );
@@ -729,7 +731,7 @@ export default function CommunityPage({ allCoins = [], onChart }) {
       </div>
       {cat === "callouts" && <Callouts allCoins={allCoins} onChart={onChart} />}
       <div className="relative">
-        {["x", "insta", "bsky"].map(
+        {["x", "insta", "bsky", "news"].map(
           (id) =>
             (cat === id || ready[id]) && (
               <div key={id} className={cat === id ? "" : "soc-behind"} aria-hidden={cat !== id} ref={(el) => el && (el.inert = cat !== id)}>
