@@ -14,7 +14,8 @@ export function splitFollow(text) {
         sug.push(...t.replace(/^>+\s*/, "").split("|").map((x) => x.trim()).filter((x) => x.length > 2 && x.length < 120));
         return false;
       }
-      return true;
+      // a point that only says a figure is missing tells the reader nothing
+      return !(t.length < 150 && /\b(not|no|isn't|wasn't|aren't)\b[^.]{0,60}\b(supplied|specified|provided|given|present|included|available|in (the )?brief)\b|\bomitted\b|\bn\/a\b/i.test(t));
     })
     .join("\n")
     .trim();

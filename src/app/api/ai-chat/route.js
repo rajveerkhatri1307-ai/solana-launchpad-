@@ -919,8 +919,8 @@ export async function POST(req) {
             ANALYST_LANG[analysisLang];
         }
         const only = analysis ? { system: ANALYST_SYSTEM, web: analysisFollowUp } : null;
-        // Hindi takes about three times the tokens: the model with the bigger free limit writes it
-        const order = only && (analysisLang === "hi" || /[\u0900-\u097f]/.test(last.content || "")) ? [...chain].sort((a, b) => (a.id === "groq") - (b.id === "groq")) : chain;
+        // Hindi takes about three times the tokens, and Groq's models answer Hinglish in English: Gemini writes both
+        const order = only && (analysisLang !== "en" || /[\u0900-\u097f]/.test(last.content || "")) ? [...chain].sort((a, b) => (a.id === "groq") - (b.id === "groq")) : chain;
         for (const p of order) {
           raw({ t: "p", v: p.label, b: 8 });
           if (!wantLinks) raw({ t: "nl" });

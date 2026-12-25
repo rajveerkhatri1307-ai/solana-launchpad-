@@ -749,6 +749,8 @@ const first0 = (a, fmt) => (a.buyZones[0] ? fmt(a.buyZones[0].lo) : "n/a");
 
 // Compact brief for the AI writer: only the computed figures, so it can't invent any
 // The extra free sources, written out for the AI (each line only when its source answered)
+// A move in words: a bare "6.6%" was read as a fall by the AI, "up 6.6%" can't be
+const ud = (x, d = 1) => (x == null || !Number.isFinite(x) ? "n/a" : `${x > 0 ? "up" : x < 0 ? "down" : "unchanged"} ${Math.abs(x).toFixed(d)}%`);
 function xrLines(x, f, fmt) {
   if (!x) return "";
   const day = (t) => (t ? new Date(t).toISOString().slice(0, 10) : "n/a");
@@ -765,8 +767,8 @@ function xrLines(x, f, fmt) {
         (o.dvol ? ` DVOL implied volatility ${f(o.dvol.now)} (a month ago ${f(o.dvol.monthAgo)}; 1-year range ${f(o.dvol.yearLow)}-${f(o.dvol.yearHigh)}, higher than ${o.dvol.pctile}% of the past year's days), i.e. options price a typical daily move of about ${f(o.dvol.now / Math.sqrt(365), 2)}%.` : "")
     );
   if (x.coinbase) out.push(`Coinbase premium: ${x.coinbase.premiumPct >= 0 ? "+" : ""}${f(x.coinbase.premiumPct, 4)}% (Coinbase USD ${fmt(x.coinbase.coinbaseUsd)} vs Binance ${fmt(x.coinbase.binanceUsdt)} × USDT ${f(x.coinbase.usdtUsd, 4)}); positive = US buyers paying more.`);
-  if (x.chain) out.push(`On-chain (DefiLlama, ${x.chain.name} network): ${usd(x.chain.tvlUsd)} locked in DeFi (${f(x.chain.tvlChange7d)}% in 7 days, ${f(x.chain.tvlChange30d)}% in 30 days); fees paid ${usd(x.chain.fees24hUsd)} in 24h, ${usd(x.chain.fees30dUsd)} in 30 days; DEX volume ${usd(x.chain.dexVol24hUsd)} in 24h (30 days vs the 30 before: ${f(x.chain.dexVolChange30d)}%).`);
-  if (x.stables) out.push(`Stablecoins (whole market, DefiLlama): ${usd(x.stables.totalUsd)} in circulation, ${f(x.stables.change7d, 2)}% in 7 days, ${f(x.stables.change30d, 2)}% in 30 days (growing supply = more money ready to buy crypto).`);
+  if (x.chain) out.push(`On-chain (DefiLlama, ${x.chain.name} network): ${usd(x.chain.tvlUsd)} locked in DeFi (${ud(x.chain.tvlChange7d)} in 7 days, ${ud(x.chain.tvlChange30d)} in 30 days); fees paid ${usd(x.chain.fees24hUsd)} in 24h, ${usd(x.chain.fees30dUsd)} in 30 days; DEX volume ${usd(x.chain.dexVol24hUsd)} in 24h (30 days vs the 30 before: ${f(x.chain.dexVolChange30d)}%).`);
+  if (x.stables) out.push(`Stablecoins (whole market, DefiLlama): ${usd(x.stables.totalUsd)} in circulation, ${ud(x.stables.change7d, 2)} in 7 days, ${ud(x.stables.change30d, 2)} in 30 days (growing supply = more money ready to buy crypto).`);
   if (x.polymarket?.length) out.push(`Polymarket bettors (real-money odds, not a forecast): ${x.polymarket.map((m) => `"${m.question}" ${f(m.yesPct, 0)}% yes (${usd(m.volumeUsd)} traded, ends ${day(m.end)})`).join("; ")}.`);
   return out.join("\n");
 }
@@ -781,10 +783,10 @@ export function brief(a, name, fmt, outlook = "") {
       )
       .join("\n") || "none found";
   const sig = a.signals;
-  const st = (x, k) => (x ? `${k} later: ${x.n} cases with data, higher ${f(x.up, 0)}% of the time, median ${f(x.median)}%` : `${k} later: n/a`);
-  const fw = (k, x) => (x ? `${k}: ${x.n} cases, rose ${f(x.up, 0)}% of the time, median ${f(x.median)}%, range p10 ${f(x.p10)}% to p90 ${f(x.p90)}%` : `${k}: n/a`);
+  const st = (x, k) => (x ? `${k} later: ${x.n} cases with data, higher ${f(x.up, 0)}% of the time, middle case ${ud(x.median)}` : `${k} later: n/a`);
+  const fw = (k, x) => (x ? `${k}: ${x.n} cases, rose ${f(x.up, 0)}% of the time, middle case ${ud(x.median)}, 8 in 10 between ${ud(x.p10)} and ${ud(x.p90)}` : `${k}: n/a`);
   const lines = [
-    `Coin: ${name} (${a.sym} on ${a.exName}). Price ${fmt(a.price)}, 24h ${f(a.chg24, 2)}%, 24h volume ${usd(a.vol24)}.`,
+    `Coin: ${name} (${a.sym} on ${a.exName}). Price ${fmt(a.price)}, ${ud(a.chg24, 2)} in 24h, 24h volume ${usd(a.vol24)}.`,
     `Data read: ${a.stats.daily} daily candles since ${new Date(a.stats.since * 1000).toISOString().slice(0, 10)}, ${a.stats.weekly} weekly, ${a.stats.h4} 4h, ${a.stats.h1} 1h, ${a.stats.book} order-book levels, ${a.stats.trades} latest trades.`,
     outlook,
     `Computed bias: ${a.bias} (research score ${f(a.score, 2)} on -1..1, confidence ${a.confidence}%).`,
@@ -805,7 +807,7 @@ export function brief(a, name, fmt, outlook = "") {
     a.analogs
       ? `Similar past setups (RSI ${f(a.analogs.now.rsi)}, ${f(a.analogs.now.dist)}% from 200D average, ${f(a.analogs.now.ret30)}% over 30 days)${a.analogs.widened ? " [tolerance widened]" : ""}: ${a.analogs.count} matches. ${fw("Next 7 days", a.analogs.d7)}. ${fw("Next 30 days", a.analogs.d30)}. ${fw("Next 90 days", a.analogs.d90)}.`
       : "Similar past setups: not enough history.",
-    a.season ? `${monthName(a.season.month)} in past years: rose in ${f(a.season.up, 0)}% of ${a.season.years} years, median ${f(a.season.median)}%.` : "",
+    a.season ? `${monthName(a.season.month)} in past years: rose in ${f(a.season.up, 0)}% of ${a.season.years} years, middle case ${ud(a.season.median)}.` : "",
     a.flow.taker24h != null ? `Aggressive buyers' share of volume: last 24h ${f(a.flow.taker24h)}%, 7 days ${f(a.flow.taker7d)}%, 30 days ${f(a.flow.taker30d)}% (50% = balanced).` : "",
     a.book ? `Order book: bids ${usd(a.book.bid2)} vs asks ${usd(a.book.ask2)} within 2%; bids ${usd(a.book.bid5)} vs asks ${usd(a.book.ask5)} within 5%. Biggest bid walls: ${a.book.bidWalls.map((w) => `${fmt(w.price)} ${usd(w.usd)}`).join(", ")}. Biggest ask walls: ${a.book.askWalls.map((w) => `${fmt(w.price)} ${usd(w.usd)}`).join(", ")}.` : "",
     a.whales ? `Large trades (top 2%, ≥ ${usd(a.whales.cut)}) in the last ${f(a.whales.spanMin, 1)} minutes: ${a.whales.count}, bought ${usd(a.whales.buyUsd)} vs sold ${usd(a.whales.sellUsd)}.` : "",
@@ -813,7 +815,7 @@ export function brief(a, name, fmt, outlook = "") {
       ? `Signal history on this coin: 50D/200D now in a ${sig.trendNow === "golden" ? "golden-cross (50D above 200D)" : "death-cross (50D below 200D)"} state. After golden crosses (${sig.golden.count}, last ${sig.golden.lastT ? new Date(sig.golden.lastT * 1000).toISOString().slice(0, 10) : "never"}): ${st(sig.golden.d30, "30 days")}; ${st(sig.golden.d90, "90 days")}. After death crosses (${sig.death.count}, last ${sig.death.lastT ? new Date(sig.death.lastT * 1000).toISOString().slice(0, 10) : "never"}): ${st(sig.death.d30, "30 days")}; ${st(sig.death.d90, "90 days")}. Weekly RSI now ${f(sig.weeklyRsiNow)}. After weekly RSI fell to 30 or less (${sig.weeklyRsiLow.count} times): ${st(sig.weeklyRsiLow.w12, "12 weeks")}; ${st(sig.weeklyRsiLow.w52, "52 weeks")}. After weekly RSI reached 70+ (${sig.weeklyRsiHigh.count} times): ${st(sig.weeklyRsiHigh.w12, "12 weeks")}; ${st(sig.weeklyRsiHigh.w52, "52 weeks")}.${sig.under200w ? ` Price is ${sig.under200w.now ? "below" : "above"} its 200-week average; after past drops below it (${sig.under200w.n}): ${st(sig.under200w.stats, "52 weeks")}.` : ""}`
       : "",
     a.rel
-      ? `Versus Bitcoin: 7 days ${f(a.rel.d7?.coin)}% vs BTC ${f(a.rel.d7?.btc)}%; 30 days ${f(a.rel.d30?.coin)}% vs ${f(a.rel.d30?.btc)}%; 90 days ${f(a.rel.d90?.coin)}% vs ${f(a.rel.d90?.btc)}%. 90-day correlation with BTC ${f(a.rel.corr90, 2)}, beta ${f(a.rel.beta90, 2)} (beta 1.5 = moves ~1.5x BTC's daily moves).`
+      ? `Versus Bitcoin: ${[["7 days", a.rel.d7], ["30 days", a.rel.d30], ["90 days", a.rel.d90]].filter(([, r]) => r).map(([k, r]) => `${k}: ${a.sym.replace(/USDT$/, "")} ${ud(r.coin)}, Bitcoin ${ud(r.btc)} (${a.sym.replace(/USDT$/, "")} did ${r.coin >= r.btc ? "better" : "worse"})`).join("; ")}. 90-day correlation with BTC ${f(a.rel.corr90, 2)}, beta ${f(a.rel.beta90, 2)} (beta 1.5 = moves ~1.5x BTC's daily moves).`
       : "",
     a.deriv
       ? `Binance futures (${a.deriv.symbol}): funding now ${f(a.deriv.fundingNow, 4)}% per 8h (${f(a.deriv.fundingYear, 1)}% a year), 7-day average ${f(a.deriv.funding7d, 4)}%, 30-day ${f(a.deriv.funding30d, 4)}% (positive ${f(a.deriv.fundingPositive, 0)}% of the time; positive = longs pay shorts). Open interest ${usd(a.deriv.oiUsd)}, ${f(a.deriv.oi7d)}% in 7 days, ${f(a.deriv.oi30d)}% in 30 days. Binance's top traders (by position) are ${f(a.deriv.topLongNow)}% long now vs ${f(a.deriv.topLong7d)}% 7 days ago and ${f(a.deriv.topLong30d)}% 30 days ago; all accounts ${f(a.deriv.allLongNow)}% long (7 days ago ${f(a.deriv.allLong7d)}%). Taker buy/sell ratio, 7-day average ${f(a.deriv.takerRatio7d, 2)} (above 1 = buyers more aggressive).`
