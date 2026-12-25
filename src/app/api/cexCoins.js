@@ -382,6 +382,11 @@ export function cexMovers(n = 60) {
 export const cexRow = (id) => S.byId.get(String(id || "").toLowerCase()) || null;
 export const cexTop = () => ({ coins: S.rows.filter((r) => !r.cexMore), ts: S.pageAt[1] || 0 });
 export const cexAll = () => S.rows;
+/** CoinGecko's own facts of a coin that its row doesn't carry: the day of its all-time high, today's range, supply. */
+export function cexFacts(id) {
+  const c = S.cg.get(id);
+  return c ? { athAt: c.athAt || null, athUsd: c.athUsd || null, high: c.high, low: c.low, rank: c.rank, supply: c.supply, max: c.max } : null;
+}
 export function cexSearch(q, n = 40) {
   const k = String(q || "").trim().toLowerCase().replace(/^\$/, "");
   if (!k) return [];

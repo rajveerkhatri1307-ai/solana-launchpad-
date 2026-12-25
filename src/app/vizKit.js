@@ -48,7 +48,7 @@ export const compact = (v) => {
 };
 const day = (t) => new Date(t).toLocaleDateString([], { day: "numeric", month: "short", year: "2-digit" });
 
-function Numbers({ head, rows }) {
+export function Numbers({ head, rows }) {
   const [open, setOpen] = useState(false);
   return (
     <div>

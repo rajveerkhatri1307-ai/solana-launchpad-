@@ -15,20 +15,13 @@ import os from "node:os";
 import path from "node:path";
 import { registerRobot, beat, easeLevel } from "./robots";
 import { cexAll, cexRow } from "./cexCoins";
+import { json, num, r2, whole, sum } from "./hubJson";
+import { MORE, feeValue } from "./hubMore";
 
 const FILE = path.join(os.tmpdir(), "createcrypto-hub-v1.json");
 const TICK_MS = 20000;
 const S = (globalThis.__prHub ||= { on: false, busy: false, data: {}, tried: {}, err: {}, hist: [], asked: 0, savedAt: 0 });
-
-const num = (v) => (v == null || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
-const r2 = (v) => (v == null || !Number.isFinite(v) ? null : Number(v.toFixed(2)));
-const whole = (v) => (v == null || !Number.isFinite(v) ? null : Math.round(v));
-async function json(url, headers = {}, ms = 25000) {
-  const r = await fetch(url, { cache: "no-store", headers: { Accept: "application/json", "User-Agent": "Mozilla/5.0 (compatible; createcrypto/1.0)", ...headers }, signal: AbortSignal.timeout(ms) });
-  if (!r.ok) throw new Error(`answered ${r.status}`);
-  return r.json();
-}
-const sum = (o) => Object.values(o || {}).reduce((s, v) => s + (Number(v) || 0), 0);
+S.askedK ||= {};
 
 /* ---------- the whole market ---------- */
 // copies of another coin (wrapped, staked, bridged): their value is the original's, counted once
@@ -217,7 +210,7 @@ async function apps() {
   for (const p of j.protocols) {
     if (/physical tcg/i.test(p.category || "") || !(num(p.total30d) > 0)) continue;
     const key = p.parentProtocol || p.name;
-    const g = by.get(key) || { name: "", d1: 0, d7: 0, d30: 0, was7: 0, best: 0, kind: "" };
+    const g = by.get(key) || { key, name: "", d1: 0, d7: 0, d30: 0, was7: 0, best: 0, kind: "" };
     g.d1 += num(p.total24h) || 0;
     g.d7 += num(p.total7d) || 0;
     g.d30 += num(p.total30d) || 0;
@@ -233,7 +226,7 @@ async function apps() {
     .filter((g) => g.d7 > 0)
     .sort((a, b) => b.d7 - a.d7)
     .slice(0, 40)
-    .map((g) => ({ name: g.name, kind: g.kind, d1: whole(g.d1), d7: whole(g.d7), d30: whole(g.d30), chg: g.was7 > 1000 ? r2((g.d7 / g.was7 - 1) * 100) : null }));
+    .map((g) => ({ name: g.name, key: g.key, kind: g.kind, d1: whole(g.d1), d7: whole(g.d7), d30: whole(g.d30), chg: g.was7 > 1000 ? r2((g.d7 / g.was7 - 1) * 100) : null }));
   return { rows };
 }
 async function stables() {
@@ -341,11 +334,12 @@ const KINDS = {
   stables: [stables, 60 * 60000, 48 * 3600000],
   chains: [chains, 60 * 60000, 48 * 3600000],
   apps: [apps, 90 * 60000, 48 * 3600000],
+  ...MORE, // Bitcoin's network, options, world markets, DeFi… (hubMore.js)
 };
 async function read(kind) {
   S.tried[kind] = Date.now();
   try {
-    const v = await KINDS[kind][0]();
+    const v = await KINDS[kind][0](S.data);
     S.data[kind] = { at: Date.now(), ...v };
     delete S.err[kind];
     return true;
@@ -366,8 +360,10 @@ async function tick() {
     const now = Date.now();
     const seen = now - S.asked < 15 * 60000; // someone has the Pro Hub open
     const ease = easeLevel();
-    for (const [kind, [, every]] of Object.entries(KINDS)) {
-      const wait = S.err[kind] ? Math.min(every, 90000) : every * (seen ? 1 : 3) * (1 + ease);
+    for (const [kind, [, every, , idle]] of Object.entries(KINDS)) {
+      const looked = idle == null ? seen : now - (S.askedK[kind] || 0) < 15 * 60000;
+      if (!looked && idle === 0) continue; // only read while someone looks at it
+      const wait = S.err[kind] ? Math.min(every, 90000 * (looked ? 1 : 6)) : every * (looked ? 1 : idle ?? 3) * (1 + ease);
       if (now - (S.tried[kind] || 0) < wait) continue;
       // the big DefiLlama answers are read one per turn, never while the server is short of breath
       if (ease >= 2 && kind !== "world") continue;
@@ -403,7 +399,7 @@ function start(again) {
   setTimeout(tick, 9000).unref?.();
 }
 export function startHubData() {
-  registerRobot({ id: "hub", name: "Market desk robot", job: "Keeps Pro Hub's market-wide figures ready: totals, themes, money by chain, real earners, stablecoins, betting odds", everyMs: TICK_MS, restart: () => start(true) });
+  registerRobot({ id: "hub", name: "Market desk robot", job: "Keeps Pro Hub's market-wide figures ready: totals, themes, money by chain, real earners, stablecoins, betting odds, Bitcoin's network, options, world markets", everyMs: TICK_MS, restart: () => start(true) });
   start(false);
 }
 
@@ -412,6 +408,11 @@ export async function hubData(kinds) {
   S.asked = Date.now();
   if (!S.on) start(false);
   const want = kinds.filter((k) => KINDS[k]);
+  for (const k of want) {
+    S.askedK[k] = Date.now();
+    // an old answer is shown at once while the new one is read
+    if (S.data[k] && Date.now() - S.data[k].at > KINDS[k][1] && Date.now() - (S.tried[k] || 0) > Math.min(KINDS[k][1], 90000)) readOnce(k);
+  }
   const missing = want.filter((k) => !S.data[k]);
   if (missing.length) await Promise.race([Promise.all(missing.map(readOnce)), new Promise((r) => setTimeout(r, 6000))]);
   const out = {};
@@ -421,7 +422,7 @@ export async function hubData(kinds) {
       out[k] = { error: S.err[k] ? "This source isn't answering right now." : "Still loading.", at: d?.at || null };
       continue;
     }
-    out[k] = k === "themes" ? { ...d, rows: d.rows.map((r) => ({ ...r, top: r.top.map(face).filter(Boolean) })) } : k === "world" ? { ...d, hist: thin(S.hist, 200) } : d;
+    out[k] = k === "themes" ? { ...d, rows: d.rows.map((r) => ({ ...r, top: r.top.map(face).filter(Boolean) })) } : k === "world" ? { ...d, hist: thin(S.hist, 200) } : k === "defi" ? { ...d, cg: undefined, value: feeValue(d.cg, S.data.apps?.rows) } : d;
   }
   return out;
 }

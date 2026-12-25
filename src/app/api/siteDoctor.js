@@ -88,6 +88,7 @@ const OWN = [
   ["social", "Posts and reels behind coins", { url: "/api/social?status=1" }, (j) => (!j?.running ? "the robot isn't running" : j.x?.shown > 0 || j.turns < 60 ? null : "no posts"), 1500],
   ["deriv", "Pro Hub: futures data", { url: "/api/derivatives" }, (j) => (j && !j.error && Object.keys(j).length > 1 ? null : j?.error || "no answer"), 6000],
   ["hub", "Pro Hub: market desk", { url: "/api/hub-data?k=world,themes,chains,stables,odds" }, (j) => (!(j?.world?.mcap > 0) ? "no market totals" : ["themes", "chains", "stables", "odds"].filter((k) => !j?.[k]?.rows?.length && !j?.[k]?.total).length > 1 ? "two or more of its sources are missing" : null), 7000],
+  ["stats", "Pro Hub: market statistics", { url: "/api/hub-stats?k=health,btc" }, (j) => (!(j?.health?.coins > 50) ? j?.health?.error || "no market health" : !(j?.btc?.c?.length > 5000) ? "no Bitcoin history" : null), 6000],
   ["brain", "Pro Hub: market brain", { url: "/api/market-brain?status=1" }, (j) => (!j?.running ? "the robot isn't running" : j.coins >= 60 && !j.outlooks ? "no outlooks" : null), 1500],
   ["outlook", "AI Analyst: price outlook", { url: "/api/market-brain?id=bitcoin" }, (j) => (j?.horizons?.length >= 6 && j.close > 0 ? null : j?.error || "no ranges for Bitcoin"), 3000],
   ["analyst", "AI Analyst: research data", { url: "/api/analyst-research?sym=BTC&id=bitcoin" }, (j) => (j && !j.error ? null : j?.error || "no answer"), 12000],
@@ -133,6 +134,9 @@ const OUT = [
   ["lighter", "Lighter", "Futures", async () => ((await getJson("https://mainnet.zklighter.elliot.ai/api/v1/orderBooks"))?.order_books || []).length > 0 || "no markets"],
   ["derive", "Derive", "Options orders", async () => Boolean((await getJson("https://api.derive.xyz/v3/public/get_time", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }))?.result) || "no answer"],
   ["lifi", "LI.FI", "real BTC, ETH and other-chain trades", async () => ((await getJson("https://li.quest/v1/chains"))?.chains || []).length > 5 || "no chains"],
+  ["deribit", "Deribit", "Pro Hub options figures", async () => Number((await getJson("https://www.deribit.com/api/v2/public/get_index_price?index_name=btc_usd"))?.result?.index_price) > 0 || "no price"],
+  ["mempool", "mempool.space", "Pro Hub Bitcoin network", async () => Number(await getJson("https://mempool.space/api/blocks/tip/height")) > 900000 || "no block height"],
+  ["llama", "DefiLlama", "Pro Hub money in apps, digital dollars, hacks", async () => ((await getJson("https://stablecoins.llama.fi/stablecoins?includePrices=false"))?.peggedAssets || []).length > 20 || "no answer"],
   ["goplus", "GoPlus", "honeypot check on other blockchains", async () => {
     const s = chainSafetyStatus();
     return Number(s.supportedChains) > 0 || "no answer";

@@ -452,11 +452,22 @@ export function brainCloses(id, days) {
   return Array.from({ length: c.n - from }, (_, i) => [c.day[from + i] * 86400, Number(c.c[from + i].toPrecision(6))]);
 }
 
+/** One coin's daily candles: [day, high, low, close, dollars traded]. */
+export function brainCandles(id, days) {
+  const c = S.h.get(id)?.cols;
+  if (!c) return null;
+  const from = Math.max(0, c.n - days);
+  const g = (v) => Number(v.toPrecision(6));
+  return Array.from({ length: c.n - from }, (_, i) => [c.day[from + i], g(c.h[from + i]), g(c.l[from + i]), g(c.c[from + i]), Math.round(c.v[from + i])]);
+}
+
 /** Every coin's daily candles (Map id → { ex, cols: { n, day, c, h, l, v } }), for Chart Lab's searches (labBrain.js). */
-export function brainHistory() {
-  S.asked = Date.now();
+export function brainHistory(quiet) {
+  if (!quiet) S.asked = Date.now();
   return S.h;
 }
+/** The board's rows as they stand (api/marketStats.js). */
+export const brainRows = () => S.rows;
 
 /* ---------- the robot ---------- */
 async function tick() {

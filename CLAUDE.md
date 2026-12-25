@@ -340,8 +340,19 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 ## Pro Hub
 
 - `HomeHubPage.js`: ticker and King banner, then three tabs (`HUB_TABS`: Market, Chart Lab, AI Analyst; saved as `pr_hub_tab`, link `?hub=`), only the open one drawn.
-- Market tab = `hub/HubMarket.js`: nine pages (link `?desk=`, kept for the visit in `pr_hub_desk`), each its own `lazyPart`, only the open one drawn; a rail on wide screens,
-  sticky chips on phones. `Overview` (six totals, the day in plain sentences, each written only when its figure is there, big coins as tiles, movers), `ChartsDesk` =
+- Market tab = `hub/HubMarket.js`: nineteen pages in groups (link `?desk=`, `&f=<card>` opens one card; kept for the visit in `pr_hub_desk`), each its own `lazyPart`, only the open one drawn; a
+  grouped rail on wide screens, sticky chips on phones; "Find a feature" (`/` or Ctrl+K) searches every page and card (`findCards`).
+  The 146 cards of Market health, Rare today, Strength, Levels, Bitcoin cycle, Seasons, Options, World markets, Solana and the second halves of Futures, Money flow and
+  India live in `hub/cards/` (`catalog.js` = the list: id, page, name, plain note, search words; every card has a line there). `Cards.js`: a card mounts and asks for data
+  only near the screen, has its own error boundary, a share link and a pin (`pr_hub_pins_v1`, `usePins`); `MyDesk.js` = the pinned cards in the visitor's order.
+  `cards/kit.js`: `useKind` (one shared poll per data kind), `useBtc` (Bitcoin's daily close since 18 Aug 2010: Blockchain.com's `api/btcEarly.json` to Aug 2017, then
+  Binance), `useCloses` (any big coin), `Columns` (upright bars), `Dots` (scatter with names that don't collide), `Track`. Figures from candles: `api/marketStats.js`
+  ("stats" robot, `/api/hub-stats?k=health,coins,months,season,pairs,btc`, state `globalThis.__prStats`; packs remade daily or when 10% more coins are read).
+  Other figures: `api/hubMore.js` (22 more kinds for `/api/hub-data`: chain, holders, fx, events, markets, gold, hours, funding, fundpast, bets, liq, venues, options,
+  tvl, defi, yields, dollars, dexpast, perps, hacks, mood, solnet; mempool.space, Blockchain.com (often 503: kept 12 h), Frankfurter, Forex Factory's week, OKX, Deribit,
+  Hyperliquid, Lighter, DefiLlama, alternative.me, CoinGecko). Kinds with idle factor 0 are read only while someone looks. Every card names its source and how many
+  years or cases it rests on; past patterns are never shown as promises.
+  Older pages: `Overview` (six totals, the day in plain sentences, each written only when its figure is there, big coins as tiles, movers), `ChartsDesk` =
   `ChartWall` (1-9 live charts; every chart has a pencil → `CoinPicker` search of any coin, its own timeframe, move/enlarge/remove, one linked crosshair (`makeBus` in
   `GridChart.js`), presets; saved without prices in `pr_hub_grid_v1`) + `Compare.js` (up to 6 coins from 0% at the same moment, or against one of them; a coin keeps its
   colour `slot`; basket `useBasket`, `pr_hub_cmp_v1`; and which big coins move together), `Scanner` (12 filters over every scam-checked DEX coin, any chain; a coin lacking a

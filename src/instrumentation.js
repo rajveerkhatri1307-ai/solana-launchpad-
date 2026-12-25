@@ -60,6 +60,9 @@ export async function register() {
     // Market brain robot: years of daily candles of the biggest coins, their trends and price outlook
     const { startMarketBrain } = await import("./app/api/marketBrain");
     startMarketBrain();
+    // Market statistics robot: market health, records, strength, levels and seasons from those candles
+    const { startMarketStats } = await import("./app/api/marketStats");
+    startMarketStats();
     // Tools robot: tries every tool on the Tools page all day with real coins and wallets
     const { startToolsBot } = await import("./app/api/toolsBot");
     startToolsBot();
