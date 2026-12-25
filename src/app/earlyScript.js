@@ -5,11 +5,11 @@ export const earlyScript = (files = {}) => `try{(function(){
 var q=new URLSearchParams(location.search),c=q.get("coin")||"",h=(q.get("chain")||"").replace(/^solana$/i,"");
 var F=${JSON.stringify(files)};
 var sec=c?"coin":(q.get("trade")||q.get("hub")==="futures")?"trade":(q.get("community")||q.get("call")||q.get("hub")==="callouts")?"community":q.get("hub")?"hub":q.get("mycoin")?"mycoin":q.get("tool")?"tools":"";
-(F[sec]||[]).forEach(function(f){var l=document.createElement("link");l.rel="preload";l.as="script";l.href="/_next/static/chunks/"+f;document.head.appendChild(l)});
+var P=function(s){(F[s]||[]).forEach(function(f){var l=document.createElement("link");l.rel="preload";l.as="script";l.href="/_next/static/chunks/"+f;document.head.appendChild(l)})};P(sec);
 if(!sec&&location.pathname==="/"){var L="?l=1";try{if(localStorage.getItem("pr_coins_snap_v1"))L=""}catch(x){}
 window.__prHome=fetch("/api/first-screen"+L).then(function(r){return r.ok?r.json():null}).catch(function(){return null})}
 if(sec==="community"){var cc=q.get("ccat");try{cc=cc||localStorage.getItem("pr_comm_cat_v1")}catch(x){}
-if(cc==="x"||cc==="insta")window.__prSocial=fetch("/api/social?boot=1").then(function(r){return r.ok?r.json():null}).catch(function(){return null});
+if(cc==="x"||cc==="insta"){P("social");window.__prSocial=fetch("/api/social?boot=1").then(function(r){return r.ok?r.json():null}).catch(function(){return null})}
 if(cc==="insta"){var pc=document.createElement("link");pc.rel="preconnect";pc.href="https://www.instagram.com";document.head.appendChild(pc)}}
 if(!c)return;
 var e=window.__prEarly={coin:c,chain:h,t:Date.now()};

@@ -9,6 +9,7 @@ const SECTIONS = {
   hub: "./HomeHubPage",
   trade: "./TradePage",
   community: "./CommunityPage",
+  social: "./social/SocialPage", // the X and Instagram categories of Community
   mycoin: "./CreatedCoinsPage",
   tools: "./ToolsTab",
 };
@@ -18,7 +19,7 @@ export function sectionFiles() {
     const list = JSON.parse(fs.readFileSync(path.join(process.cwd(), ".next", "react-loadable-manifest.json"), "utf8"));
     const out = {};
     for (const [name, file] of Object.entries(SECTIONS)) {
-      const key = Object.keys(list).find((k) => k.endsWith(`app/page.js -> ${file}`));
+      const key = Object.keys(list).find((k) => k.endsWith(`app/${name === "social" ? "CommunityPage" : "page"}.js -> ${file}`));
       const files = (key && list[key]?.files) || [];
       const js = files.filter((f) => /^static\/chunks\/[\w./-]+\.js$/.test(f));
       if (js.length) out[name] = js.map((f) => f.slice("static/chunks/".length));

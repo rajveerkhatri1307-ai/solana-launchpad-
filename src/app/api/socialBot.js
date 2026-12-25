@@ -552,6 +552,7 @@ function load() {
     const j = JSON.parse(fs.readFileSync(FILE, "utf8"));
     for (const [k, c] of j.coins || []) S.coins.set(k, { t: 0, ...c, ps: [] });
     for (const p of j.posts || []) {
+      if (p.k === "x" && p.tx && !p.tp) p.tp = topicsOf(`${p.tx} ${p.by || ""}`) || undefined;
       S.posts.set(p.key, p);
       for (const ck of p.c) S.coins.get(ck)?.ps.push(p.key);
     }
