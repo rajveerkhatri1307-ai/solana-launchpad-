@@ -8,6 +8,7 @@ import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from "
 import {
   Rocket, Wand2, ArrowLeftRight, ShieldCheck, Zap, Crown, Flame, Sparkles, BarChart3, CandlestickChart, Layers, LayoutGrid,
   FlaskConical, Brain, Users, Wrench, Wallet, Newspaper, Trophy, ChevronRight, Lock, Gauge, Globe2, IndianRupee, Radar, Bell,
+  ArrowDownToLine, Network, Bitcoin, MessageCircle,
 } from "lucide-react";
 import TokenLogo from "../TokenLogo";
 import KingSpotlight from "../KingSpotlight";
@@ -186,25 +187,6 @@ function Tile({ icon: Icon, label, value, sub, tone = "" }) {
 
 const upTone = (v) => (v == null ? "" : v >= 0 ? "text-emerald-400" : "text-red-400");
 
-function Explore({ icon: Icon, title, text, onClick, badge }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="group text-left rounded-2xl border border-emerald-900/60 bg-[#06100b] hover:border-emerald-500/50 hover:bg-[#08150f] p-3 transition-colors min-w-0"
-    >
-      <span className="flex items-center gap-2">
-        <span className="inline-flex items-center justify-center w-8 h-8 rounded-xl bg-emerald-500/10 border border-emerald-500/25 shrink-0">
-          <Icon className="w-4 h-4 text-emerald-300" />
-        </span>
-        <span className="font-black text-white text-[13.5px] leading-tight flex-1 min-w-0">{title}</span>
-        {badge && <span className="shrink-0 text-[9.5px] font-black px-1.5 py-0.5 rounded-md bg-emerald-400/15 text-emerald-300">{badge}</span>}
-      </span>
-      <span className="block mt-1.5 text-[11.5px] leading-snug text-emerald-100/55">{text}</span>
-    </button>
-  );
-}
-
 // a callout's coin as the coin page wants it (the coin list's own row when the site lists it)
 function callCoin(c, byAddr) {
   const own = byAddr.get(c.a) || byAddr.get(String(c.a || "").toLowerCase());
@@ -219,6 +201,90 @@ function callCoin(c, byAddr) {
     volume: { h24: c.v },
     priceChange: {},
   };
+}
+
+// "Happening now": five live figures from Pro Hub's Radar (one shared read every 20 s, after the first screen)
+const rupeeTiny = (usdV, rate) => {
+  if (!(usdV >= 0) || !(rate > 0)) return null;
+  const x = usdV * rate;
+  return x < 0.01 ? "under ₹0.01" : `₹${x.toLocaleString("en-IN", { maximumFractionDigits: x < 1 ? 3 : 2 })}`;
+};
+function Happening({ open, byAddr, rate }) {
+  const r = useFeed("/api/radar?k=sol,fees,btcq,lighter", 20000, 3500);
+  const sol = r?.sol?.d;
+  const fees = r?.fees?.d;
+  const q = r?.btcq?.d;
+  const lt = r?.lighter?.d;
+  const coin = (x) => callCoin({ ...x, c: "solana" }, byAddr);
+  const items = [];
+  const buy = sol?.buys?.[0];
+  if (buy) items.push({ k: "buy", icon: Flame, label: "Biggest buy · 15 min", value: money(buy.usd), sub: `${buy.y} · ${ago(buy.ms)}`, c: buy, go: () => open(coin(buy)) });
+  const inflow = sol?.inflow?.[0];
+  if (inflow) items.push({ k: "in", icon: ArrowDownToLine, label: "Money flowing in", value: `+${money(inflow.net)}`, sub: `${inflow.y} · ${inflow.n} trades`, c: inflow, go: () => open(coin(inflow)) });
+  const cheap = fees?.rows?.[0];
+  const ethFee = fees?.rows?.find((x) => x.name === "Ethereum");
+  if (cheap) items.push({ k: "fee", icon: Network, label: "Cheapest network now", value: cheap.name, sub: `${rupeeTiny(cheap.send, rate) || money(cheap.send)} to send${ethFee ? ` · Ethereum ${rupeeTiny(ethFee.send, rate) || money(ethFee.send)}` : ""}`, go: () => openHub("radar") });
+  if (q?.next?.[0]) items.push({ k: "btc", icon: Bitcoin, label: "Bitcoin's next block", value: `${q.next[0].fee} sat/vB`, sub: `${q.count.toLocaleString("en-US")} payments waiting`, go: () => openHub("radar") });
+  const bet = lt?.top?.[0];
+  if (bet) items.push({ k: "fut", icon: CandlestickChart, label: "Biggest futures bet", value: `${bet.s} ${money(bet.oi)}`, sub: `${money(lt.oi)} open on Lighter`, go: () => openTrade("futures") });
+  if (!items.length) return null;
+  return (
+    <section className="rounded-2xl border border-emerald-900/60 bg-[#06100b] p-2.5 sm:p-3">
+      <header className="flex items-center gap-2 mb-2 px-0.5">
+        <span className="relative inline-flex w-2 h-2">
+          <span className="absolute inset-0 rounded-full bg-emerald-400 animate-ping opacity-60" />
+          <span className="relative w-2 h-2 rounded-full bg-emerald-400" />
+        </span>
+        <span className="font-black text-white text-[14px] flex-1">Happening now</span>
+        <button type="button" onClick={() => openHub("radar")} className="inline-flex items-center gap-0.5 text-[11px] font-black text-emerald-300 hover:text-emerald-200">
+          Open Radar <ChevronRight className="w-3.5 h-3.5" />
+        </button>
+      </header>
+      <div className="flex sm:grid sm:grid-cols-3 lg:grid-cols-5 gap-2 overflow-x-auto no-scrollbar snap-x">
+        {items.map((x) => (
+          <button key={x.k} type="button" onClick={x.go} className="snap-start shrink-0 w-[62%] sm:w-auto text-left rounded-xl border border-emerald-900/50 bg-[#050d0a] hover:border-emerald-500/50 px-3 py-2.5 min-w-0">
+            <span className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wide text-emerald-200/45 truncate">
+              <x.icon className="w-3.5 h-3.5 text-emerald-300/80 shrink-0" /> {x.label}
+            </span>
+            <span className="flex items-center gap-1.5 mt-1 min-w-0">
+              {x.c && <TokenLogo src={x.c.i} mint={x.c.a} symbol={x.c.y} sizeClass="w-5 h-5 shrink-0" />}
+              <span className="font-black text-[16px] leading-none text-white truncate">{x.value}</span>
+            </span>
+            <span className="block mt-1 text-[11px] font-bold text-emerald-200/55 truncate">{x.sub}</span>
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+// "Everything on CreateCrypto": the site's parts in four groups
+function Group({ icon: Icon, title, children }) {
+  return (
+    <div className="rounded-2xl border border-emerald-900/60 bg-[#06100b] p-2.5 min-w-0">
+      <p className="flex items-center gap-1.5 px-1 pb-1.5 text-[10.5px] font-black uppercase tracking-wide text-emerald-200/50">
+        <Icon className="w-3.5 h-3.5 text-emerald-300/80" /> {title}
+      </p>
+      <div className="space-y-1">{children}</div>
+    </div>
+  );
+}
+function Item({ icon: Icon, title, text, onClick, badge }) {
+  return (
+    <button type="button" onClick={onClick} className="group w-full flex items-start gap-2.5 rounded-xl px-2 py-2 text-left hover:bg-emerald-500/[0.07] transition-colors">
+      <span className="inline-flex items-center justify-center w-8 h-8 rounded-xl bg-emerald-500/10 border border-emerald-500/25 shrink-0 group-hover:border-emerald-400/60">
+        <Icon className="w-4 h-4 text-emerald-300" />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="flex items-center gap-1.5">
+          <span className="font-black text-white text-[13px] leading-tight">{title}</span>
+          {badge && <span className="shrink-0 text-[9px] font-black px-1.5 py-0.5 rounded-md bg-emerald-400/15 text-emerald-300">{badge}</span>}
+        </span>
+        <span className="block mt-0.5 text-[11.5px] leading-snug text-emerald-100/55">{text}</span>
+      </span>
+      <ChevronRight className="w-4 h-4 mt-2 text-emerald-200/25 group-hover:text-emerald-300 shrink-0" />
+    </button>
+  );
 }
 
 // One feature of the showcase: a glowing icon, the name, one line, a real figure and the way in
@@ -404,7 +470,7 @@ export default function HomeOverview({ allCoins = [], onChart, onOpenCreate, onO
 
   // callouts and headlines (after the coins)
   const sums = useFeed("/api/world-calls?sums=1", 60000, 2500);
-  const club = useMemo(() => (sums?.club || []).filter((c) => c.x >= 6).sort((a, b) => b.x - a.x).slice(0, 6), [sums]);
+  const club = useMemo(() => (sums?.club || []).filter((c) => c.x >= 6).sort((a, b) => b.x - a.x).slice(0, 10), [sums]);
   const news = useFeed("/api/social?k=n&sort=hot&n=6", 180000, 3500)?.posts || [];
 
   return (
@@ -489,6 +555,8 @@ export default function HomeOverview({ allCoins = [], onChart, onOpenCreate, onO
       </section>
 
       <KingSpotlight allCoins={kingCoins} onChart={onChart} />
+
+      <Happening open={open} byAddr={byAddr} rate={rate} />
 
       {/* ---------- why CreateCrypto: the main features, each with a real figure ---------- */}
       <section aria-label="What you can do here">
@@ -590,7 +658,7 @@ export default function HomeOverview({ allCoins = [], onChart, onOpenCreate, onO
       </div>
 
       {/* ---------- callouts and headlines ---------- */}
-      <div className="grid gap-2.5 lg:grid-cols-[1.1fr_1fr]">
+      <div className="grid gap-2.5 lg:grid-cols-[1.1fr_1fr] lg:items-start">
         <section className="rounded-2xl border border-purple-900/50 bg-[#0a0611] p-3 min-w-0">
           <header className="flex items-center gap-2 mb-2">
             <Trophy className="w-4 h-4 text-fuchsia-300" />
@@ -601,12 +669,12 @@ export default function HomeOverview({ allCoins = [], onChart, onOpenCreate, onO
           </header>
           {club.length ? (
             <div className="grid sm:grid-cols-2 gap-1.5">
-              {club.map((c) => (
+              {club.map((c, i) => (
                 <button
                   key={`${c.c}:${c.a}`}
                   type="button"
                   onClick={() => open(callCoin(c, byAddr))}
-                  className="flex items-center gap-2.5 rounded-xl border border-purple-900/40 bg-purple-500/[0.04] hover:border-fuchsia-500/50 px-2.5 py-2 text-left min-w-0"
+                  className={`${i >= 6 ? "hidden sm:flex" : "flex"} items-center gap-2.5 rounded-xl border border-purple-900/40 bg-purple-500/[0.04] hover:border-fuchsia-500/50 px-2.5 py-2 text-left min-w-0`}
                 >
                   <TokenLogo src={c.i} mint={c.a} symbol={c.y} sizeClass="w-9 h-9 rounded-xl text-[10px] shrink-0" />
                   <span className="min-w-0 flex-1">
@@ -661,19 +729,31 @@ export default function HomeOverview({ allCoins = [], onChart, onOpenCreate, onO
         <h2 className="flex items-center gap-2 px-1 mb-2 text-[13px] font-black uppercase tracking-wide text-emerald-200/60">
           <LayoutGrid className="w-4 h-4 text-emerald-300" /> Everything on CreateCrypto
         </h2>
-        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2">
-          <Explore icon={ArrowLeftRight} title="Spot" badge="0% fee" text="Buy and sell Solana coins with no fee from us, and big coins on other chains." onClick={() => openTrade("spot")} />
-          <Explore icon={CandlestickChart} title="Futures" badge="0% fee" text="Crypto, gold, oil, forex and stocks with leverage on Lighter." onClick={() => openTrade("futures")} />
-          <Explore icon={Layers} title="Options" text="Bitcoin, Ethereum, Solana, gold and stock options on Derive." onClick={() => openTrade("options")} />
-          <Explore icon={BarChart3} title="Pro Hub" text="Market health, money flow, cycles, futures data and more." onClick={() => openHub("market")} />
-          <Explore icon={FlaskConical} title="Chart Lab" text="Any coin's real chart that draws what you type or say." onClick={() => openHub("lab")} />
-          <Explore icon={Brain} title="AI Analyst" text="Tested price ranges, buy and sell zones, compare coins, SIP test." onClick={() => openHub("ai")} />
-          <Explore icon={Users} title="Community" text="Callouts from all over the world, X, Instagram, Bluesky and news." onClick={() => openCommunity("callouts")} />
-          <Explore icon={Wrench} title="Tools" text="Wallet checks, calculators, coin safety and free simulators." onClick={() => openSection("tools")} />
-          <Explore icon={Wallet} title="My Coins" text="Your portfolio in ₹ and $, profit and loss, your launched coins." onClick={() => openSection("portfolio")} />
-          <Explore icon={Rocket} title="Launch a coin" text="Your own coin on a Meteora curve in about a minute." onClick={onOpenCreate} />
-          <Explore icon={Wand2} title="AI logo maker" badge="Free" text="Describe it in English or Hindi and get four logos." onClick={onOpenLogo} />
-          <Explore icon={Bell} title="Price alerts" text="Set an alert on any coin's page; we tell you when it hits." onClick={() => onPage?.("markets", "watchlist")} />
+        <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+          <Group icon={ArrowLeftRight} title="Trade">
+            <Item icon={ArrowLeftRight} title="Spot" badge="0% fee" text="Buy and sell Solana coins with no fee from us, and big coins on other chains." onClick={() => openTrade("spot")} />
+            <Item icon={CandlestickChart} title="Futures" badge="0% fee" text="Crypto, gold, oil, forex and stocks with leverage on Lighter. No ETH needed." onClick={() => openTrade("futures")} />
+            <Item icon={Layers} title="Options" text="Bitcoin, Ethereum, Solana, gold and stock options on Derive." onClick={() => openTrade("options")} />
+            <Item icon={Bell} title="Price alerts" text="Set an alert on any coin's page; we tell you when it hits." onClick={() => onPage?.("markets", "watchlist")} />
+          </Group>
+          <Group icon={BarChart3} title="Research">
+            <Item icon={BarChart3} title="Pro Hub" text="Market health, money flow, cycles, futures data: 146 cards." onClick={() => openHub("market")} />
+            <Item icon={Radar} title="Radar" badge="New" text="Big trades, money flow, order books and network fees, right now." onClick={() => openHub("radar")} />
+            <Item icon={FlaskConical} title="Chart Lab" text="Any coin's real chart that draws what you type or say." onClick={() => openHub("lab")} />
+            <Item icon={Brain} title="AI Analyst" text="Tested price ranges, buy and sell zones, compare coins, SIP test." onClick={() => openHub("ai")} />
+          </Group>
+          <Group icon={Users} title="People and help">
+            <Item icon={Users} title="Callouts" text="Coins called all over the world, with live profit on ₹1,000." onClick={() => openCommunity("callouts")} />
+            <Item icon={Newspaper} title="X, Instagram, Bluesky, news" text="Real crypto posts and stories of the last 48 hours, with Buy on every coin." onClick={() => openCommunity("x")} />
+            <Item icon={MessageCircle} title="AI Copilot" badge="Ctrl+J" text="Ask anything in English, Hindi or Hinglish; it checks coins live." onClick={() => window.dispatchEvent(new CustomEvent("pr:copilot", { detail: {} }))} />
+            <Item icon={Wrench} title="Tools" text="Wallet checks, calculators, coin safety and free simulators." onClick={() => openSection("tools")} />
+          </Group>
+          <Group icon={Rocket} title="Build and keep">
+            <Item icon={Rocket} title="Launch a coin" text="Your own coin on a Meteora curve in about a minute." onClick={onOpenCreate} />
+            <Item icon={Wand2} title="AI logo maker" badge="Free" text="Describe it in English or Hindi and get four logos." onClick={onOpenLogo} />
+            <Item icon={Wallet} title="My Coins" text="Your portfolio in ₹ and $, profit and loss, your launched coins." onClick={() => openSection("portfolio")} />
+            <Item icon={ShieldCheck} title="Scam check" text="Every coin shown passed a sell test and a honeypot check first." onClick={() => onPage?.("markets", "trending")} />
+          </Group>
         </div>
       </section>
 

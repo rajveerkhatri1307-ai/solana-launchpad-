@@ -354,8 +354,9 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
     CreateCrypto does, the market today (`/api/hub-data?k=world,mood`, BTC/ETH/SOL from `/api/cex-live` with ₹), `KingSpotlight`, four boards
     (top gainers, hot this hour, just launched, big coins; membership re-picked every 15 s, prices live through `useEverySecondPrices` +
     `useCoinCheck` for Solana coins and `/api/cex-live` every 4 s for exchange coins; "See all" opens Markets on that tab via `filterReq`), coins
-    up 500%+ (`/api/world-calls?sums=1` club), "Why people use CreateCrypto" (five feature cards with a real figure each; the big one lists the three
-    biggest real 24h gains right now), top news (`/api/social?k=n`), every section as tiles and how a launch works. Data shared per URL
+    up 500%+ (`/api/world-calls?sums=1` club, up to 10, 6 on phones), "Happening now" (`Happening`: five live figures from Pro Hub's Radar, `/api/radar?k=sol,fees,btcq,lighter`
+    every 20 s after the first screen: biggest buy, money flowing in, cheapest network, Bitcoin's next block, biggest futures bet), "Why people use CreateCrypto" (five feature cards with a real figure each; the big one lists the three
+    biggest real 24h gains right now), top news (`/api/social?k=n`), every section in four groups (Trade, Research, People and help, Build and keep; `Group`/`Item`) and how a launch works. Data shared per URL
     by `useFeed` (`home/kit.js`, which also holds the links into Trade / Pro Hub / Community tabs). It calls `markRows()` for the speed guard.
   - Markets = `MarketTerminal` as before (the old `HeroBanner` is no longer drawn).
   - Launchpad (`home/Launchpad.js`, `lazyPart`): launch status (`/api/curve`), cost and creator-earnings arithmetic on typed figures, who owns
