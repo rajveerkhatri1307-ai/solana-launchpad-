@@ -2,6 +2,7 @@
 
 import React from "react";
 import { ShieldCheck, Zap } from "lucide-react";
+import ContactEmail from "./ContactEmail";
 
 export default function ComplianceFooter() {
   return (
@@ -15,8 +16,9 @@ export default function ComplianceFooter() {
           Non-custodial: coins are created and traded from your own wallet (trades routed by Jupiter and LI.FI); we never hold your funds.
         </p>
       </div>
-      <div className="max-w-7xl mx-auto mt-3 text-center md:text-right text-[10px] text-emerald-200/35">
-        Charts powered by TradingView Lightweight Charts™ · Copyright © TradingView, Inc.
+      <div className="max-w-7xl mx-auto mt-3 flex flex-col md:flex-row items-center justify-between gap-2 text-[10px] text-emerald-200/35">
+        <ContactEmail className="text-[11px] text-emerald-200/60" label="Contact & reports" />
+        <span className="text-center md:text-right">Charts powered by TradingView Lightweight Charts™ · Copyright © TradingView, Inc.</span>
       </div>
     </footer>
   );

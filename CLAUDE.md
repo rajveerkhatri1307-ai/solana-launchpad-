@@ -660,7 +660,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   no key; its search answers 403 without a login, its feeds don't): ~20 crypto/markets feeds (`FEEDS`), each one's newest page in turn (~every 2 min), read back to 48 h every
   30 min. Kept: no replies, no label on the post or writer (adult, spam, `!no-unauthenticated`), English/Hindi, `isMarket` on its words or shared article, no `badWords`; a writer's
   same words (numbers aside) once, `WRITER` 4 posts per writer per list. Bluesky's developer guidelines: reports (3 visitors hide a post, 2 hidden = the writer is blocked),
-  deletions (every post asked for again about every 10 min with `getPosts`, gone = dropped), a public contact email on the site. Drawn by `social/BskyPost.js` (pictures and
+  deletions (every post asked for again about every 10 min with `getPosts`, gone = dropped), a public contact email (`ContactEmail.js`, the owner's Gmail by their choice: in the footer of every page and Community's note, text with a copy button, never a link; the Copilot gives it when asked). Drawn by `social/BskyPost.js` (pictures and
   videos from cdn.bsky.app / video.bsky.app, HLS plays where the browser plays it natively; a shared article shows its title, never a link). Reddit can't be added: Reddit closed
   new Data API requests on 31 Oct 2026 and ends public access in March 2027 except paid partners.
 - Press reader (`api/pressPosts.js`, part of the post robot): X posts that crypto news sites quote, found in their public RSS feeds (23 sites, newest page every 8 min (Crypto Adventure's one big page every 30), one page every 9 s or more,

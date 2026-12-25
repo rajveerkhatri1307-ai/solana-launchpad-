@@ -7,6 +7,7 @@
 //   Every card is complete the moment the page opens (embeds.js); nothing on it leads out of the site.
 //   Both pages are kept ready behind the Community page (CommunityPage.js), so opening them takes no time.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import ContactEmail from "../ContactEmail";
 import { Bitcoin, Crown, Flame, Heart, Layers, MessageCircle, Plus, Rocket, Search, Smartphone, Sparkles, Star, TrendingUp, Trophy, X } from "lucide-react";
 import { useWidth } from "../vizKit";
 import { useCoinCheck } from "../priceVerifier";
@@ -474,6 +475,8 @@ export default function SocialPage({ kind, sums, onOpen, on = true }) {
       <p className="text-[11.5px] text-purple-100/45 leading-snug">
         Posts belong to the people who made them. 
         CreateCrypto doesn&apos;t write, pick or pay for them. {b ? "A post is never advice to buy anything" : "A post behind a coin is not advice to buy it"}: most meme coins lose nearly everything. CreateCrypto is not connected with {b ? "Bluesky" : x ? "X" : "Instagram"}.
+        {" "}To report a post or ask for one to be taken down, use its flag button or write to{" "}
+        <ContactEmail label="" className="align-middle text-purple-100/70" />
       </p>
 
       {swipe && <SwipeView items={swipe.items} start={swipe.at} title={b ? "Crypto on Bluesky" : x ? "Crypto on X" : "Crypto on Instagram"} onClose={() => setSwipe(null)} onMore={loadMore} onOpen={open} onHide={hide} />}
