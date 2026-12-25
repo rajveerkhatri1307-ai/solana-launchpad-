@@ -31,6 +31,9 @@ const FEEDS = [
   { id: "coinedition", name: "Coin Edition", url: "https://coinedition.com/feed/", back: 1 },
   { id: "thenewscrypto", name: "TheNewsCrypto", url: "https://thenewscrypto.com/feed/", back: 1 },
   { id: "cryptodaily", name: "Crypto Daily", url: "https://cryptodaily.co.uk/feed", back: 1 },
+  { id: "financemagnates", name: "Finance Magnates", url: "https://www.financemagnates.com/feed/", back: 1 }, // forex, gold and crypto
+  { id: "cryptoeconomy", name: "Crypto Economy", url: "https://crypto-economy.com/feed/", back: 1 },
+  { id: "cryptoadventure", name: "Crypto Adventure", url: "https://cryptoadventure.com/feed/", back: 1, every: 30 * 60000 }, // one big page (~550 articles)
 ];
 export const PRESS = Object.fromEntries(FEEDS.map((f) => [f.id, f.name]));
 const FRONT = 8 * 60000;
@@ -60,7 +63,7 @@ export async function readPress(hear) {
   if (easeLevel() || now - P.at < 9000) return;
   const open = FEEDS.filter((f) => now > site(f.id).until);
   // the newest page of a site first, else the next older page of the site read longest ago
-  let f = open.filter((x) => now - site(x.id).front > FRONT).sort((a, b) => site(a.id).front - site(b.id).front)[0];
+  let f = open.filter((x) => now - site(x.id).front > (x.every || FRONT)).sort((a, b) => site(a.id).front - site(b.id).front)[0];
   let page = 1;
   if (!f) {
     f = open.filter((x) => !site(x.id).done && site(x.id).page <= x.back).sort((a, b) => (site(a.id).last || 0) - (site(b.id).last || 0))[0];

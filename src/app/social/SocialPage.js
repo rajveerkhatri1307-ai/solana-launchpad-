@@ -160,9 +160,10 @@ const tall = (it) => {
   const coin = p.cs?.length ? 110 : 0;
   return p.k === "i" ? 104 + 330 * shapeOf(p) + coin : 190 + coin + Math.min(14, Math.ceil((p.tx || "").length / 42)) * 21 + (p.med ? 300 : 0);
 };
-function columns(items, n) {
+// start: how far down each column already is (the side column starts under its board)
+function columns(items, n, start) {
   const cols = Array.from({ length: n }, () => []);
-  const h = new Array(n).fill(0);
+  const h = start ? [...start] : new Array(n).fill(0);
   for (const it of items) {
     let c = 0;
     for (let i = 1; i < n; i++) if (h[i] < h[c] - 1) c = i;
@@ -217,11 +218,11 @@ function AddPost({ kind, onDone, onClose }) {
   );
 }
 
-function Makers({ makers, onPick, row }) {
+function Makers({ makers, onPick, row, flow }) {
   if (!makers?.length) return null;
   const list = makers.slice(0, row ? 14 : 15);
   return (
-    <aside className={row ? "" : "comm-side sticky top-24 max-h-[calc(100vh-7rem)] overflow-y-auto no-scrollbar rounded-2xl border border-fuchsia-500/25 bg-[#07040d] p-3"}>
+    <aside className={row ? "" : `comm-side ${flow ? "" : "sticky top-24 max-h-[calc(100vh-7rem)] overflow-y-auto no-scrollbar"} rounded-2xl border border-fuchsia-500/25 bg-[#07040d] p-3`}>
       <h3 className="flex items-center gap-1.5 font-black text-white text-[14px]">
         <Crown className="w-4 h-4 text-amber-300" /> Whose posts become coins
       </h3>
@@ -309,7 +310,11 @@ export default function SocialPage({ kind, sums, onOpen, on = true }) {
   const wide = width >= 1180 && x;
   const room = wide ? width - 312 : width;
   const n = Math.max(1, Math.min(x ? 3 : 5, Math.floor((room + 12) / (x ? 330 : 318))));
-  const cols = useMemo(() => columns(items, n), [items, n]);
+  // on a wide screen the side column carries the board, then more posts under it (no empty space beside the feed)
+  const boardH = wide && sums?.makers?.length ? 64 + Math.min(15, sums.makers.length) * 50 : 0;
+  const all = useMemo(() => columns(items, wide ? n + 1 : n, wide ? [...new Array(n).fill(0), boardH] : null), [items, n, wide, boardH]);
+  const cols = wide ? all.slice(0, n) : all;
+  const side = wide ? all[n] : NONE;
   // the coins on the first cards get the site's live price check
   const mints = useMemo(() => items.flatMap((i) => (i.post?.cs?.[0]?.c === "solana" ? [i.post.cs[0].a] : [])).slice(0, 30), [items]);
   useCoinCheck(on ? mints : NONE, 20000);
@@ -424,8 +429,11 @@ export default function SocialPage({ kind, sums, onOpen, on = true }) {
           )}
         </div>
         {wide && (
-          <div className="w-[300px] shrink-0 self-stretch">
-            <Makers makers={sums?.makers} onPick={(by) => setText(`@${by}`)} />
+          <div className="w-[300px] shrink-0 space-y-3 min-w-0">
+            <Makers makers={sums?.makers} flow onPick={(by) => setText(`@${by}`)} />
+            {side.map((it) => (
+              <PostCard key={it.key} post={it.post} onOpen={open} onHide={hide} onGone={gone} onView={view} />
+            ))}
           </div>
         )}
       </div>

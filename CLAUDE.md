@@ -649,12 +649,13 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   text, writer, language; 404/403 = dropped, asked again after a day) or Instagram's (`graph.facebook.com/v25.0/instagram_oembed`, no token, 1,000 an hour). Instagram's terms allow it for
   embedding only: keep nothing but "it can be shown", never captions, names or likes. `socialWords.js` hides slurs, sexual and "free money" posts; an advert shows only while its coin passes.
   A coin is named only when it passes the scam check, `isGenuine` and was read in the last 45 min. The X page shows only posts of the last 48 hours (post time from its id,
-  `isFresh`) about crypto, futures, gold or commodities (`isMarket` in `socialWords.js`, `p.mk`), the same writer's same words once (`dupKey`); older posts stay for coin pages.
+  `isFresh`) about crypto, futures, gold or commodities (`isMarket` in `socialWords.js`, `p.mk`), the same writer's same words once (`dupKey`); older posts stay for coin pages. On wide screens the side column holds
+  the "Whose posts become coins" board, then more posts under it (`columns` with a start height), so no space stays empty.
   Lists: hot (every third post = crypto news), crypto (`sort=crypto`, topics
   `cat=t:b|e|s|x|m|d|r|h|i|g|f` from `topicsOf`), winners ("Up 500%+": coins up 500%+ by their checked gain, `gainOf`), new, copied, big, legends (`pk` = pump.fun's ATH or two readings), names
   (`BIG_NAMES` in `socialLinks.js`); filters `cat=memes|gold|futures|media|coins`. 9,000 X + 3,000 Instagram + 5,000 press posts at most, each checked again after 3 days; `api/socialSeed.json` = links of the first day (numbers only). Reports: 3 visitors hide a post.
   `/api/social` (`k`, `sort`, `cat`, `q`, `from`, `n`; `sums=1`; `boot=1` = the first screen of both pages; `coin=&chain=`; `status=1`; POST `add` / `report` / `gone` / `frames`).
-- Press reader (`api/pressPosts.js`, part of the post robot): X posts that crypto news sites quote, found in their public RSS feeds (20 sites, newest page every 8 min, one page every 9 s or more,
+- Press reader (`api/pressPosts.js`, part of the post robot): X posts that crypto news sites quote, found in their public RSS feeds (23 sites, newest page every 8 min (Crypto Adventure's one big page every 30), one page every 9 s or more,
   older pages every 6 h back to 48-hour-old articles, only what their robots.txt allows; `w` = who quoted it); a quoted X post over 48 hours old is never asked for; kept only when the
   post itself is about crypto (`isCrypto`; `WIDER` = big names who write about everything). Feeds that only carry summaries (Cointelegraph, Decrypt, CoinDesk…) hold no post links.
 - pump.fun coin finder (`api/pumpFinder.js`, every 5 s; state `globalThis.__prPumpFinder`): one page of pump.fun's coin search every 20 s (`socialTerms.js`, 562 words x 150 coins, ~9 h a round)
