@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Search, Wallet, ShieldAlert, Zap, ArrowDownToLine, ArrowUpFromLine, X, Check, Loader2, LogOut, Star, Copy, ChevronDown, Calculator, Minus, Plus, ArrowUp, ArrowDown } from "lucide-react";
+import { Search, Wallet, ShieldAlert, Zap, ArrowDownToLine, ArrowUpFromLine, X, Check, Loader2, LogOut, Star, Copy, ChevronDown, Calculator, Minus, Plus, ArrowUp, ArrowDown, LayoutGrid, Clock, Info, ShieldCheck } from "lucide-react";
 import AnalyzerChart from "./AnalyzerChart";
 import { formatExactPrice } from "./chartHelpers";
 import { evmWallets, evmConnect, ensureChain, evmBalance } from "./lifi";
@@ -509,10 +509,267 @@ function MarketPicker({ markets, cur, onPick, favs, toggleFav, onClose, rate }) 
   );
 }
 
+// The first screen of Futures, laid out like Spot: four highlight cards, categories, sorts and search over every
+// Lighter market (live from the shared market_stats stream), with Long / Short on each row. A market opens the
+// trading screen; "All markets" there comes back here.
+const BOARD_SORTS = [["vol", "Most traded"], ["up", "Gainers"], ["down", "Losers"], ["oi", "Open interest"], ["funding", "Funding"]];
+const BOARD_MAX = 30; // each category shows its top 30 (favourites: all); any other market is found by search
+const fundTxt = (f) => (f == null || !Number.isFinite(f) ? "—" : `${f >= 0 ? "+" : ""}${f.toFixed(4)}%`);
+function FuturesBoard({ markets, favs, toggleFav, rate, onOpen, err, positions, marketsById, value, upnl, connected }) {
+  const [q, setQ] = useState("");
+  const [group, setGroup] = useState("all");
+  const [sort, setSort] = useState("vol");
+  const [how, setHow] = useState(false);
+  const priced = useMemo(() => markets.filter((m) => (m.mark || m.last) > 0), [markets]);
+  const maxLev = priced.reduce((t, m) => Math.max(t, m.maxLev || 0), 0);
+  // highlight cards: markets with real trading ($100K+ in 24h), so a quiet market's big move doesn't lead
+  const cards = useMemo(() => {
+    let up = null, down = null, vol = null, fund = null;
+    for (const m of priced) {
+      if (!(m.vol >= 1e5)) continue;
+      if (m.change != null && (!up || m.change > up.change)) up = m;
+      if (m.change != null && (!down || m.change < down.change)) down = m;
+      if (!vol || m.vol > vol.vol) vol = m;
+      if (m.funding != null && (!fund || Math.abs(m.funding) > Math.abs(fund.funding))) fund = m;
+    }
+    return [
+      up && { id: "up", label: "Top gainer 24h", Icon: ArrowUp, m: up, stat: pct(up.change), cls: up.change >= 0 ? "text-emerald-400" : "text-red-400" },
+      down && { id: "down", label: "Top loser 24h", Icon: ArrowDown, m: down, stat: pct(down.change), cls: down.change >= 0 ? "text-emerald-400" : "text-red-400" },
+      vol && { id: "vol", label: "Most traded 24h", Icon: Zap, m: vol, stat: usd(vol.vol, 0), cls: "text-white" },
+      fund && { id: "fund", label: "Biggest funding / 1h", Icon: Clock, m: fund, stat: fundTxt(fund.funding), cls: fund.funding >= 0 ? "text-emerald-300" : "text-red-300" },
+    ].filter(Boolean);
+  }, [priced]);
+  const list = useMemo(() => {
+    const t = q.trim().toLowerCase();
+    let l = priced.filter((m) => (group === "all" ? true : group === "fav" ? favs.includes(m.sym) : m.group === group));
+    if (t) l = l.filter((m) => m.sym.toLowerCase().includes(t) || (m.name || "").toLowerCase().includes(t));
+    const k = { vol: (m) => -m.vol, up: (m) => -(m.change ?? -1e9), down: (m) => m.change ?? 1e9, oi: (m) => -m.oi, funding: (m) => -Math.abs(m.funding ?? 0) }[sort];
+    const sorted = [...l].sort((a, b) => k(a) - k(b));
+    return t || group === "fav" ? sorted : sorted.slice(0, BOARD_MAX);
+  }, [priced, q, group, sort, favs]);
+  const Btns = ({ m, small }) => (
+    <span className="flex gap-1 justify-end shrink-0">
+      <button type="button" onClick={() => onOpen(m.sym, "long")} className={`${small ? "px-2.5 py-1 text-[11.5px]" : "px-3 py-1.5 text-[12px]"} rounded-lg font-black text-white`} style={{ background: LONG }}>
+        Long
+      </button>
+      <button type="button" onClick={() => onOpen(m.sym, "short")} className={`${small ? "px-2.5 py-1 text-[11.5px]" : "px-3 py-1.5 text-[12px]"} rounded-lg font-black text-white`} style={{ background: SHORT }}>
+        Short
+      </button>
+    </span>
+  );
+  return (
+    <div className="space-y-3">
+      {cards.length > 0 && (
+        <div className="flex md:grid md:grid-cols-4 gap-2 overflow-x-auto no-scrollbar snap-x -mx-1 px-1">
+          {cards.map(({ id, label, Icon, m, stat, cls }) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => onOpen(m.sym)}
+              className="snap-start shrink-0 w-[240px] md:w-auto text-left bg-[#08130e] hover:bg-[#0b1a13] border border-emerald-900/70 hover:border-emerald-500/50 rounded-2xl p-3 transition-colors"
+            >
+              <span className="flex items-center gap-1.5 text-[10.5px] font-black uppercase tracking-wide text-emerald-200/50">
+                <Icon className="w-3.5 h-3.5 text-emerald-300" /> {label}
+              </span>
+              <span className="mt-2 flex items-center gap-2.5">
+                <LtLogo sym={m.sym} group={m.group} size={36} />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[14px] font-black text-white truncate">{m.sym}-USD</span>
+                  <span className="block text-[11.5px] font-mono text-emerald-100/60 truncate">{px(m.mark || m.last)}</span>
+                </span>
+                <span className={`shrink-0 text-[14px] font-black font-mono ${cls}`}>{stat}</span>
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {connected && (
+        <div className="rounded-2xl border border-emerald-900/70 bg-[#08130e] p-3 flex flex-wrap items-center gap-x-6 gap-y-2">
+          <span className="text-[11px] font-black uppercase tracking-wide text-emerald-200/50">Your futures</span>
+          <Stat label="Current value" value={rate > 0 ? inr(value, rate) : usd(value)} sub={rate > 0 ? usd(value) : ""} />
+          <Stat label="Unrealised P&L" value={signedUsd(upnl)} cls={upnl >= 0 ? "text-emerald-400" : "text-red-400"} />
+          <div className="flex flex-wrap gap-1.5">
+            {positions.length ? (
+              positions.map((p) => {
+                const mk = marketsById[p.marketId];
+                if (!mk) return null;
+                return (
+                  <button key={p.marketId} type="button" onClick={() => onOpen(mk.sym)} className="flex items-center gap-1.5 rounded-lg border border-emerald-900/70 bg-black/30 px-2 py-1 text-[11.5px] font-black text-white hover:border-emerald-500/50">
+                    <span className="w-1 h-4 rounded" style={{ background: p.size > 0 ? LONG : SHORT }} />
+                    {mk.sym} {p.size > 0 ? "Long" : "Short"}
+                    <span className={`font-mono ${p.upnl >= 0 ? "text-emerald-400" : "text-red-400"}`}>{signedUsd(p.upnl)}</span>
+                  </button>
+                );
+              })
+            ) : (
+              <span className="text-[11.5px] text-emerald-200/50">No open positions</span>
+            )}
+          </div>
+        </div>
+      )}
+
+      <div className="rounded-2xl border border-emerald-900/70 bg-[#08130e] px-3 py-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11.5px] font-bold text-emerald-100/70">
+        <span className="inline-flex items-center gap-1.5"><ShieldCheck className="w-3.5 h-3.5 text-emerald-300" /> 0% trading fees on Lighter, none from us</span>
+        <span className="inline-flex items-center gap-1.5"><Wallet className="w-3.5 h-3.5 text-emerald-300" /> Your wallet, your money</span>
+        {maxLev > 0 && <span className="inline-flex items-center gap-1.5"><Zap className="w-3.5 h-3.5 text-yellow-300" /> Up to {maxLev}× leverage</span>}
+        <span className="inline-flex items-center gap-1.5"><Clock className="w-3.5 h-3.5 text-emerald-300" /> Funding paid every hour</span>
+        <button type="button" onClick={() => setHow(!how)} className="ml-auto inline-flex items-center gap-1 text-emerald-300 hover:text-emerald-200">
+          <Info className="w-3.5 h-3.5" /> How it works <ChevronDown className={`w-3.5 h-3.5 transition-transform ${how ? "rotate-180" : ""}`} />
+        </button>
+        {how && (
+          <ol className="w-full grid sm:grid-cols-2 lg:grid-cols-4 gap-2 pt-2 pb-1 text-[12px] font-normal text-emerald-100/70">
+            {[
+              ["Connect a wallet", "MetaMask, Rabby, Trust Wallet or any Ethereum wallet. On a phone, WalletConnect opens your wallet app."],
+              ["Add USDC", `Send at least ${MIN_DEPOSIT} USDC on Base or Arbitrum from your exchange to your own Lighter deposit address. No ETH needed.`],
+              ["Enable trading", "One free signature makes a trading key that stays in this browser. It can only send money back to you."],
+              ["Long or Short", "Long if you think the price will rise, Short if it will fall. Set your leverage and a stop-loss, then review and confirm."],
+            ].map(([t, d], i) => (
+              <li key={t} className="rounded-xl border border-emerald-900/50 bg-black/20 p-2.5">
+                <span className="flex items-center gap-1.5 font-black text-white">
+                  <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-emerald-400 text-black text-[11px]">{i + 1}</span>
+                  {t}
+                </span>
+                <span className="block mt-1 leading-snug">{d}</span>
+              </li>
+            ))}
+          </ol>
+        )}
+      </div>
+
+      <div className="bg-[#08130e] border border-emerald-900/70 rounded-2xl p-3 flex flex-col md:flex-row md:items-center gap-2">
+        <div className="flex gap-1 overflow-x-auto no-scrollbar">
+          {[["all", "All"], ["fav", "★ Favourites"], ...LT_GROUPS.map((g) => [g.id, g.label])].map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setGroup(id)}
+              className={`shrink-0 px-3 py-1.5 rounded-lg text-[12px] font-black whitespace-nowrap ${group === id ? "bg-emerald-500 text-black" : "bg-emerald-500/10 text-emerald-200/80 hover:text-white"}`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <div className="md:ml-auto flex items-center gap-2 bg-black/40 border border-emerald-900/70 rounded-xl px-3 py-2 md:w-[260px]">
+          <Search className="w-4 h-4 text-emerald-300/60" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search BTC, gold, NVDA, EURUSD…" aria-label="Search markets" className="flex-1 min-w-0 bg-transparent outline-none text-sm text-white placeholder:text-emerald-200/35" />
+          {q && (
+            <button type="button" onClick={() => setQ("")} aria-label="Clear" className="text-emerald-200/50 hover:text-white">
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+      </div>
+      <div className="flex gap-1.5 overflow-x-auto no-scrollbar px-1">
+        {BOARD_SORTS.map(([id, label]) => (
+          <button key={id} type="button" onClick={() => setSort(id)} className={`shrink-0 px-2 py-0.5 rounded-md text-[12px] font-bold whitespace-nowrap ${sort === id ? "text-white underline underline-offset-4 decoration-emerald-400" : "text-emerald-200/55 hover:text-white"}`}>
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {err && <p className="text-[12px] text-yellow-300">{err}</p>}
+      {!priced.length && !err && (
+        <div className="space-y-1.5">
+          {[0, 1, 2, 3, 4, 5].map((i) => (
+            <div key={i} className="h-12 rounded-xl bg-emerald-500/[0.04] animate-pulse" />
+          ))}
+        </div>
+      )}
+
+      {/* wide screens: a table like the Spot list */}
+      {priced.length > 0 && (
+        <div className="hidden md:block rounded-2xl border border-emerald-900/70 bg-[#06100b] overflow-x-auto">
+          <table className="w-full min-w-[860px] text-[12.5px]">
+            <thead>
+              <tr className="text-left text-[10.5px] uppercase tracking-wide text-emerald-200/45 border-b border-emerald-900/60">
+                <th className="py-2.5 pl-3 w-8" />
+                <th className="py-2.5 font-black">Market</th>
+                <th className="py-2.5 font-black text-right">Price</th>
+                <th className="py-2.5 font-black text-right">Change 24h</th>
+                <th className="py-2.5 font-black text-right">Volume 24h</th>
+                <th className="py-2.5 font-black text-right">Open interest</th>
+                <th className="py-2.5 font-black text-right">Funding / 1h</th>
+                <th className="py-2.5 font-black text-right">Leverage</th>
+                <th className="py-2.5 pr-3 font-black text-right">Trade</th>
+              </tr>
+            </thead>
+            <tbody>
+              {list.map((m) => (
+                <tr key={m.id} className="border-b border-emerald-900/30 last:border-0 hover:bg-emerald-500/[0.04]">
+                  <td className="py-2 pl-3">
+                    <button type="button" onClick={() => toggleFav(m.sym)} aria-label="Favourite">
+                      <Star className={`w-4 h-4 ${favs.includes(m.sym) ? "fill-yellow-400 text-yellow-400" : "text-emerald-200/30"}`} />
+                    </button>
+                  </td>
+                  <td className="py-2">
+                    <button type="button" onClick={() => onOpen(m.sym)} className="flex items-center gap-2.5 text-left min-w-0">
+                      <LtLogo sym={m.sym} group={m.group} size={28} />
+                      <span className="min-w-0">
+                        <span className="block font-black text-white">{m.sym}-USD</span>
+                        <span className="block text-[11px] text-emerald-200/45 truncate max-w-[220px]">{m.name || LT_GROUPS.find((g) => g.id === m.group)?.label}</span>
+                      </span>
+                    </button>
+                  </td>
+                  <td className="py-2 text-right">
+                    <span className="block font-mono font-black text-white">{px(m.mark || m.last)}</span>
+                    {rate > 0 && <span className="block font-mono text-[10.5px] text-emerald-200/40">{inr(m.mark || m.last, rate, 2)}</span>}
+                  </td>
+                  <td className={`py-2 text-right font-mono font-black ${(m.change ?? 0) >= 0 ? "text-emerald-400" : "text-red-400"}`}>{pct(m.change)}</td>
+                  <td className="py-2 text-right font-mono text-emerald-100/75">{usd(m.vol, 0)}</td>
+                  <td className="py-2 text-right font-mono text-emerald-100/75">{usd(m.oi, 0)}</td>
+                  <td className={`py-2 text-right font-mono ${(m.funding ?? 0) >= 0 ? "text-emerald-300" : "text-red-300"}`}>{fundTxt(m.funding)}</td>
+                  <td className="py-2 text-right">
+                    <span className="text-[11px] font-black text-emerald-300 bg-emerald-500/10 rounded px-1.5 py-0.5">{m.maxLev}×</span>
+                  </td>
+                  <td className="py-2 pr-3">
+                    <Btns m={m} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {/* phones: one card per market */}
+      {priced.length > 0 && (
+        <div className="md:hidden rounded-2xl border border-emerald-900/70 bg-[#06100b] divide-y divide-emerald-900/40">
+          {list.map((m) => (
+            <div key={m.id} className="flex items-center gap-2 px-2.5 py-2">
+              <button type="button" onClick={() => toggleFav(m.sym)} aria-label="Favourite" className="shrink-0">
+                <Star className={`w-3.5 h-3.5 ${favs.includes(m.sym) ? "fill-yellow-400 text-yellow-400" : "text-emerald-200/30"}`} />
+              </button>
+              <button type="button" onClick={() => onOpen(m.sym)} className="flex-1 flex items-center gap-2 min-w-0 text-left">
+                <LtLogo sym={m.sym} group={m.group} size={26} />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[13px] font-black text-white truncate">
+                    {m.sym} <span className="text-[9.5px] font-black text-emerald-300 bg-emerald-500/10 rounded px-1">{m.maxLev}×</span>
+                  </span>
+                  <span className="block text-[10.5px] font-mono text-emerald-200/45 truncate">Vol {usd(m.vol, 0)}</span>
+                </span>
+                <span className="text-right shrink-0">
+                  <span className="block text-[12.5px] font-mono font-black text-white">{px(m.mark || m.last)}</span>
+                  <span className={`block text-[11px] font-mono font-black ${(m.change ?? 0) >= 0 ? "text-emerald-400" : "text-red-400"}`}>{pct(m.change)}</span>
+                </span>
+              </button>
+              <Btns m={m} small />
+            </div>
+          ))}
+        </div>
+      )}
+      {priced.length > 0 && !list.length && <p className="p-6 text-center text-sm text-emerald-200/50">No market matches.</p>}
+      {!q.trim() && group !== "fav" && list.length >= BOARD_MAX && <p className="text-center text-[11.5px] text-emerald-200/50">Top {BOARD_MAX} in this group. Search above for any other market.</p>}
+    </div>
+  );
+}
+
 export default function LighterFutures() {
   const { list: markets, err: mErr } = useLtMarkets();
   const [sym, setSym] = useState("BTC");
   const [pick, setPick] = useState(false);
+  // "board" = the market list (first screen, like Spot), "trade" = one market's trading screen
+  const [view, setView] = useState("board");
   const [res, setRes] = useState("15m");
   const [bookTab, setBookTab] = useState("book");
   const [bookStep, setBookStep] = useState(0);
@@ -587,9 +844,11 @@ export default function LighterFutures() {
   const [depOwn, setDepOwn] = useState(false); // show "send from this wallet" (needs a little ETH) under the exchange route
 
   const m = useMemo(() => markets.find((x) => x.sym === sym) || null, [markets, sym]);
-  const { candles, loading, loadOlder } = useLtCandles(m, res);
-  const book = useLtBook(m?.id);
-  const trades = useLtTrades(m?.id);
+  // the chart, book and trades of the open market are followed only on the trading screen (Lighter's REST limit is 60 a minute)
+  const onScreen = view === "trade" ? m : null;
+  const { candles, loading, loadOlder } = useLtCandles(onScreen, res);
+  const book = useLtBook(onScreen?.id);
+  const trades = useLtTrades(onScreen?.id);
   const levels = useMemo(() => bookLevels(book, bookView === "both" ? 13 : 26, bookStep), [book, bookStep, bookView]);
   const bestAsk = levels.asks[0]?.px || m?.ask || 0;
   const bestBid = levels.bids[0]?.px || m?.bid || 0;
@@ -625,11 +884,19 @@ export default function LighterFutures() {
       if (!w?.market || Date.now() - w.at > 60000 || !markets.some((x) => x.sym === w.market)) return;
       window.__prOpenTrade = null;
       openMarket(w.market);
+      setView("trade");
     };
     want();
     window.addEventListener("pr:trade", want);
     return () => window.removeEventListener("pr:trade", want);
   }, [markets.length > 0]); // eslint-disable-line react-hooks/exhaustive-deps
+  // from the market list: open the market's trading screen, already on Long or Short
+  const openFromBoard = (s, sd) => {
+    openMarket(s);
+    if (sd === "long" || sd === "short") setSide(sd);
+    setView("trade");
+    window.scrollTo({ top: 0, behavior: "instant" });
+  };
   const closeTab = (s) => {
     const next = openTabs.filter((x) => x !== s);
     if (!next.length) next.push("BTC");
@@ -1623,11 +1890,29 @@ export default function LighterFutures() {
       </div>
   );
 
+  if (view === "board")
+    return (
+      <FuturesBoard
+        markets={markets}
+        favs={favs}
+        toggleFav={toggleFav}
+        rate={rate}
+        onOpen={openFromBoard}
+        err={mErr}
+        positions={positions}
+        marketsById={marketsById}
+        value={value}
+        upnl={upnl}
+        connected={Boolean(wallet && acct)}
+      />
+    );
+
   return (
     <div className="space-y-2 pb-2">
       {/* open markets as tabs */}
       <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
-        <button type="button" onClick={() => setPick(true)} className="shrink-0 flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-500 text-black text-[12px] font-black"><Search className="w-3.5 h-3.5" /> Markets</button>
+        <button type="button" onClick={() => setView("board")} className="shrink-0 flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-500 text-black text-[12px] font-black"><LayoutGrid className="w-3.5 h-3.5" /> All markets</button>
+        <button type="button" onClick={() => setPick(true)} aria-label="Search markets" title="Search markets" className="shrink-0 w-7 h-7 rounded-lg flex items-center justify-center text-emerald-200/70 hover:text-white hover:bg-white/10"><Search className="w-4 h-4" /></button>
         {openTabs.map((s) => {
           const t = markets.find((x) => x.sym === s);
           return (

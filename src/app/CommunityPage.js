@@ -735,7 +735,7 @@ export default function CommunityPage({ allCoins = [], onChart }) {
           (id) =>
             (cat === id || ready[id]) && (
               <div key={id} className={cat === id ? "" : "soc-behind"} aria-hidden={cat !== id} ref={(el) => el && (el.inert = cat !== id)}>
-                <SocialPage kind={KIND[id]} sums={sums} onOpen={onChart} on={cat === id} />
+                <SocialPage kind={KIND[id]} sums={sums} onOpen={onChart} on={cat === id} coins={allCoins} />
               </div>
             )
         )}

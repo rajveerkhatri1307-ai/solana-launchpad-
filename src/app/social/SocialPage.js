@@ -14,6 +14,7 @@ import { useCoinCheck } from "../priceVerifier";
 import { useLiveQuotesVersion } from "../liveQuotes";
 import { coinRow, usd } from "../WorldFeed";
 import { PostCard } from "./PostCard";
+import { useMentionFinder } from "./mentions";
 import SwipeView from "./SwipeView";
 import { PaneOn } from "./embeds";
 import { useInstaShut, askInstaAgain, shapeOf } from "./frames";
@@ -300,7 +301,7 @@ function Makers({ makers, onPick, row, flow }) {
   );
 }
 
-export default function SocialPage({ kind, sums, onOpen, on = true }) {
+export default function SocialPage({ kind, sums, onOpen, on = true, coins = NONE }) {
   const x = kind === "x";
   const b = kind === "b";
   const nw = kind === "n";
@@ -375,6 +376,9 @@ export default function SocialPage({ kind, sums, onOpen, on = true }) {
   const mints = useMemo(() => items.flatMap((i) => (i.post?.cs?.[0]?.c === "solana" ? [i.post.cs[0].a] : [])).slice(0, 30), [items]);
   useCoinCheck(on ? mints : NONE, 20000);
   const open = useCallback((c, side) => onOpen(coinRow(c, side)), [onOpen]);
+  // a coin named in a post's words is already one of the site's own rows
+  const find = useMentionFinder(on ? coins : NONE);
+  const openNamed = useCallback((c, side) => onOpen(side ? { ...c, tradeSide: side } : c), [onOpen]);
 
   const s = sums?.[kind];
   const pill = (on) => `shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-black whitespace-nowrap border ${on ? "bg-fuchsia-500 border-fuchsia-400 text-black" : "bg-[#120a20]/70 border-purple-900/60 text-purple-100/75 hover:text-white"}`;
@@ -481,7 +485,7 @@ export default function SocialPage({ kind, sums, onOpen, on = true }) {
             {cols.map((list, i) => (
               <div key={i} className="space-y-3 min-w-0">
                 {list.map((it, k) => (
-                  <PostCard key={it.key} post={it.post} onOpen={open} onHide={hide} onGone={gone} warm={k < (wordy ? 1 : 2)} onView={view} />
+                  <PostCard key={it.key} post={it.post} onOpen={open} onHide={hide} onGone={gone} warm={k < (wordy ? 1 : 2)} onView={view} find={find} onCoin={openNamed} />
                 ))}
               </div>
             ))}
@@ -496,7 +500,7 @@ export default function SocialPage({ kind, sums, onOpen, on = true }) {
           <div className="w-[300px] shrink-0 space-y-3 min-w-0">
             {x && <Makers makers={sums?.makers} flow onPick={(by) => setText(`@${by}`)} />}
             {side.map((it) => (
-              <PostCard key={it.key} post={it.post} onOpen={open} onHide={hide} onGone={gone} onView={view} />
+              <PostCard key={it.key} post={it.post} onOpen={open} onHide={hide} onGone={gone} onView={view} find={find} onCoin={openNamed} />
             ))}
           </div>
         )}

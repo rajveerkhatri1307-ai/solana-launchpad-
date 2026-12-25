@@ -505,6 +505,11 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 ## Futures (Lighter)
 
 - Trade → Futures = Lighter only (Hyperliquid's screen, `HubFutures.js`/`hyperliquid.js`, was removed; its builder-fee env vars are unused).
+- First screen = the market list like Spot (`FuturesBoard` in `LighterFutures.js`, `view` "board"; not saved, a new visit starts there): four cards
+  (top gainer / loser 24h and most traded among markets with $100K+ volume, biggest funding), the visitor's positions when connected, a trust line with
+  "How it works", categories (All, Favourites, `LT_GROUPS`), sorts, search, top 30 per category (any other by search), Long / Short on every row. A row
+  opens the trading screen (`openFromBoard`, Long/Short preset); its "All markets" button comes back. The chart, book and trades streams run only on the
+  trading screen. A coin page's "Open futures" link still goes straight to that market's trading screen.
 - `LighterFutures.js` + `lighter.js`: perpetuals on Lighter (zk-rollup on Ethereum, API `mainnet.zklighter.elliot.ai`, CORS open) from the visitor's own
   EVM wallet. **Free**: Lighter Standard accounts pay 0% maker / 0% taker and the site adds NO fee (every order's integrator fields are 0; the owner
   asked to keep Lighter free for now). Market orders on Standard accounts wait ~300 ms (Lighter's rule; shown in the box).
@@ -714,6 +719,10 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
     visitor's frame (`noteShape`, looks only). 3 refusals and no success, or `embed.js` refused = `useInstaShut`: our own pictures (`Poster.js`) and a line with "Try again".
   - Thousands of crypto reels would need Meta's Business Discovery API (the owner's own professional account and token); web pages and coin profiles hold very few.
   - `SwipeView.js` = one at a time over the whole screen (a portal on `body`). `CoinPosts.js` = the post behind a coin on its page. `InstaMark.js` = Instagram's current app icon.
+  - Every X, Bluesky and News card ends with "Mentioned" + Buy for each coin its words name (`social/mentions.js`: cashtags of any listed coin, big coins by
+    capital ticker or full name; only the site's own scam-checked rows, never a dollar coin; a shared cashtag goes to the exchange coin, else the most
+    liquid; at most 3, coins already shown on the card left out). Callout boards (feed, people's calls, 500%+ club, Most called, Best calls, Signals) each
+    have a Buy button too.
 - Callouts (`CommunityPage.js`, section "community", top menu "Community", phone bar "Social"; `?community=1`, old `?hub=callouts` links and
   `?call=<mint>` land there, `?ctab=` picks a tab, saved as `pr_comm_tab_v1`). A call is the caller's own transaction, a Memo
   `createcrypto-call:v1:<mint>|<note>` plus a 0-lamport self-transfer carrying the read-only key `CALLS_REF` (no payment). `/api/calls` + `api/callsStore.js`

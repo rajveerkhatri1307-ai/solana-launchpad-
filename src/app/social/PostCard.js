@@ -2,7 +2,7 @@
 
 // One card of the Community page's X and Instagram categories: the coins made from the post (only those that pass the
 // site's scam check, with the same live price as everywhere else), the real post, and what a visitor can do with it.
-import React, { memo, useState } from "react";
+import React, { memo, useMemo, useState } from "react";
 import { ArrowBigUp, Flag, Heart, MessageCircle, Newspaper, Repeat2, Sparkles } from "lucide-react";
 import TokenLogo from "../TokenLogo";
 import { fmtPct, pctTitle } from "../pctFormat";
@@ -13,6 +13,7 @@ import { chainName } from "../chains";
 import { XPost, InstaEmbed } from "./embeds";
 import { BskyPost } from "./BskyPost";
 import { NewsPost } from "./NewsPost";
+import { MentionStrip } from "./mentions";
 
 /** The coin with the site's live price, market cap and 24h change */
 export function liveCoin(c) {
@@ -67,7 +68,9 @@ const Tool = ({ onClick, label, children }) => (
   </button>
 );
 
-export const PostCard = memo(function PostCard({ post, onOpen, onHide, onGone, active, plain, warm, onView }) {
+// the words of a post a coin can be named in (Instagram keeps none: its posts carry only the coins made from them)
+const wordsOf = (p) => (p.k === "n" ? `${p.tt || ""}\n${p.tx || ""}` : p.k === "x" || p.k === "b" ? p.tx || "" : "");
+export const PostCard = memo(function PostCard({ post, onOpen, onHide, onGone, active, plain, warm, onView, find, onCoin }) {
   const [all, setAll] = useState(false);
   const [flag, setFlag] = useState(0);
   const report = () => {
@@ -80,6 +83,7 @@ export const PostCard = memo(function PostCard({ post, onOpen, onHide, onGone, a
     return onHide?.(post.key);
   };
   const cs = post.cs || [];
+  const named = useMemo(() => (find && onCoin ? find(wordsOf(post), (post.cs || []).map((c) => c.a), 3) : []), [find, onCoin, post]);
   return (
     <article className={`soc-card relative min-w-0 rounded-2xl overflow-hidden border border-purple-500/25 bg-[#0b0614] ${plain ? "" : "soc-in"}`}>
       {cs.length > 0 && (
@@ -102,6 +106,7 @@ export const PostCard = memo(function PostCard({ post, onOpen, onHide, onGone, a
       ) : (
         <InstaEmbed post={post} active={active} warm={warm} onOpen={onView ? () => onView(post.key) : undefined} />
       )}
+      <MentionStrip coins={named} onCoin={onCoin} />
       <div className="flex items-center gap-1 px-3 py-1.5 border-t border-purple-500/15 text-[11.5px] text-purple-100/55">
         {post.k === "n" ? (
           post.src === "news" ? (
