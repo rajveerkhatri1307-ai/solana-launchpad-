@@ -871,10 +871,14 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   ERC-20 approvals (an approval left open by a trade that didn't go through is remembered in `pr_xapprovals_v1`, re-checked on-chain
   on load and offered for cancelling: approve 0), delivery tracked by `/v1/status` (`pr_xtrades_v1`). LI.FI takes 0.25%; a site fee needs
   `NEXT_PUBLIC_LIFI_INTEGRATOR` + `NEXT_PUBLIC_LIFI_FEE` (integrator registered on portal.li.fi with a fee wallet).
-- My Coins starts with My portfolio (`WalletHoldings.js`, CoinDCX-style: total value in ₹/$ with today's change, Invested / Unrealised P&L / Realised P&L /
-  Futures account cards, an allocation bar, tabs Holdings (search, sort by value/P&L/24h/name, table on md+ with Asset, Holdings, Price·24h, Avg buy,
-  Invested, Current value, P&L, Buy/Sell; cards on phones), Futures (the Lighter account of the EVM wallet this browser used on Trade → Futures:
-  `pr_lt_addr_v1`, read-only public data) and History; eye button hides amounts (`pr_hide_bal_v1`); P&L = average-cost `ledger` of the visitor's own
+- My Coins starts with My portfolio (`WalletHoldings.js`, CoinDCX-style: total value in ₹/$ (spot + Futures + Options) with today's change, three account cards
+  Spot / Futures / Options (tap = that tab), Invested / Unrealised P&L / Realised P&L / Futures + options P&L, an allocation bar, tabs Holdings (search, sort by
+  value/P&L/24h/name, table on md+ with Asset, Holdings, Price·24h, Avg buy, Invested, Current value, P&L, Buy/Sell; cards on phones), Futures (the Lighter account
+  of the EVM wallet this browser used on Trade → Futures: `pr_lt_addr_v1`, read-only public data; table on md+ with size, entry, mark, value, margin, liq. price,
+  P&L and ROE as the Futures screen counts margin), Options (the Derive account of the wallet used on Trade → Options: `pr_dv_addr_v1` + `pr_dv_key_v1:*`; that it
+  exists is public, its positions are read with this browser's options key (`portfolios`, can't withdraw, never a new signature): account value, USDC cash,
+  P&L, each option in words with avg price, mark, value, P&L against its cost and days to expiry) and History; it shows without a Solana wallet when a Futures or
+  Options account is known; eye button hides amounts (`pr_hide_bal_v1`); P&L = average-cost `ledger` of the visitor's own
   market trades that saved `solUsd` (sells book realised P&L; `saveTrade` keeps 300): every token the connected Solana wallet holds (`/api/wallet-tokens?owner=`, read
   through `withRpc`, both token programs, cached 10 s; the browser's connection is the backup), priced by Jupiter `tokens/v2/search`
   (max 400 coins; coins Jupiter can't price yet: a coin launched here from `/api/curve` × SOL/USD, else DexScreener's most-liquid pool), plus the trades made on this site (`pr_trades_v1:<wallet>`, `pr_xtrades_v1`). Coins sold to zero aren't listed.

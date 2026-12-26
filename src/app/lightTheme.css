@@ -149,6 +149,7 @@ html.light .border-emerald-900\/80 { border-color: rgba(165, 243, 252, 0.8); }
 html.light .border-emerald-950 { border-color: rgb(207, 250, 254); }
 html.light .border-emerald-950\/60 { border-color: rgba(207, 250, 254, 0.6); }
 html.light .border-emerald-950\/80 { border-color: rgba(207, 250, 254, 0.8); }
+html.light .border-l-emerald-400 { border-left-color: rgb(34, 211, 238); }
 html.light .border-lime-400\/30 { border-color: rgba(34, 211, 238, 0.3); }
 html.light .border-lime-400\/40 { border-color: rgba(34, 211, 238, 0.4); }
 html.light .border-purple-900\/40 { border-color: rgba(233, 213, 255, 0.4); }
@@ -446,6 +447,7 @@ html.light .hover\:border-emerald-500\/40:hover { border-color: rgba(6, 182, 212
 html.light .hover\:border-emerald-500\/50:hover { border-color: rgba(6, 182, 212, 0.5); }
 html.light .hover\:border-emerald-500\/60:hover { border-color: rgba(6, 182, 212, 0.6); }
 html.light .hover\:border-emerald-600:hover { border-color: rgb(8, 145, 178); }
+html.light .hover\:border-emerald-600\/60:hover { border-color: rgba(8, 145, 178, 0.6); }
 html.light .hover\:border-emerald-600\/70:hover { border-color: rgba(8, 145, 178, 0.7); }
 html.light .hover\:border-emerald-700:hover { border-color: rgb(103, 232, 249); }
 html.light .hover\:from-emerald-300:hover { --tw-gradient-from: rgb(103, 232, 249) var(--tw-gradient-from-position); --tw-gradient-to: rgba(103, 232, 249, 0) var(--tw-gradient-to-position); --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to); }

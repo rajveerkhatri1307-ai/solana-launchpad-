@@ -57,6 +57,14 @@ function Modal({ title, onClose, children }) {
 export default function OptionsTrade({ sym, pick, onClearPick, spot }) {
   const [wallets, setWallets] = useState([]);
   const [wallet, setWallet] = useState(null); // { name, provider, user }
+  // remember the wallet's public address so My Coins → My portfolio can show this options account too
+  useEffect(() => {
+    if (!wallet?.user) return;
+    try {
+      const seen = JSON.parse(localStorage.getItem("pr_dv_addr_v1") || "[]").filter((a) => a !== wallet.user);
+      localStorage.setItem("pr_dv_addr_v1", JSON.stringify([wallet.user, ...seen].slice(0, 3)));
+    } catch {}
+  }, [wallet?.user]);
   const [managerId, setManagerId] = useState(null);
   const [group, setGroup] = useState([]);
   const [ids, setIds] = useState(null); // public subaccount ids
