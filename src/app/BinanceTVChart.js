@@ -5,7 +5,7 @@ import React, { useEffect, useRef } from "react";
 // Binance's own chart for a big exchange coin: TradingView's chart of the Binance spot pair
 // (e.g. BINANCE:BTCUSDT), the same candles binance.com shows. Loaded from TradingView's
 // official embed script; nothing here is computed by CreateCrypto.
-const TV_INTERVAL = { "15s": "1", "30s": "1", "1m": "1", "5m": "5", "15m": "15", "1h": "60", "4h": "240", "1d": "D" };
+const TV_INTERVAL = { "1s": "1", "5s": "1", "15s": "1", "30s": "1", "1m": "1", "5m": "5", "15m": "15", "1h": "60", "4h": "240", "1d": "D" };
 
 export default function BinanceTVChart({ pair, tf = "1d", height = 560 }) {
   const box = useRef(null);

@@ -268,15 +268,22 @@ export function useCexMarket(id, sym, live, phone = false) {
 }
 
 /* ---------- the chart's periods and older history ---------- */
-// Periods read "Last 24h", "Last 7 days"… so they are never taken for candle sizes (1m-4h); the two longest use
-// daily candles, the only place a 1-day candle is shown (there is no 1d candle-size button)
+// Every button is a stretch of time: the chart shows exactly the last 1 minute, 5 minutes… 1 year, filled with candles
+// small enough to draw it (1-second candles for 1 min, 5-minute ones for 4 hours, daily ones for 90 days and a year).
+// `sec` = second candles, which only Binance gives here (other coins start at 1 hour).
 export const CEX_RANGES = {
-  "1d": { label: "Last 24h", tf: "15m", bars: 96 },
-  "7d": { label: "Last 7 days", tf: "1h", bars: 168 },
-  "1mo": { label: "Last 30 days", tf: "4h", bars: 180 },
-  "3mo": { label: "Last 90 days", tf: "1d", bars: 90 },
-  "1y": { label: "Last year", tf: "1d", bars: 365 },
+  "1min": { label: "1 min", tf: "1s", secs: 60, sec: true },
+  "5min": { label: "5 min", tf: "5s", secs: 300, sec: true },
+  "15min": { label: "15 min", tf: "15s", secs: 900, sec: true },
+  "1hr": { label: "1 hour", tf: "1m", secs: 3600 },
+  "4hr": { label: "4 hours", tf: "5m", secs: 14400 },
+  "1d": { label: "24 hours", tf: "15m", secs: 86400 },
+  "7d": { label: "7 days", tf: "1h", secs: 7 * 86400 },
+  "1mo": { label: "30 days", tf: "4h", secs: 30 * 86400 },
+  "3mo": { label: "90 days", tf: "1d", secs: 90 * 86400 },
+  "1y": { label: "1 year", tf: "1d", secs: 365 * 86400 },
 };
+export const CANDLE_WORDS = { "1s": "1-sec", "5s": "5-sec", "15s": "15-sec", "30s": "30-sec", "1m": "1-min", "5m": "5-min", "15m": "15-min", "1h": "1-hour", "4h": "4-hour", "1d": "daily" };
 
 /* ---------- the strip of live figures ---------- */
 // How far below its all-time high the live price is (from the high's own price; CoinGecko's percentage without one)

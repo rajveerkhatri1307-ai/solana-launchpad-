@@ -30,7 +30,7 @@ import { setChartFocus } from "./gtPriority";
 import { coinChain, gtNetworkOf, chainLabel, explorerUrl } from "./chains";
 import { fmtPct } from "./pctFormat";
 import { useUsdInr } from "./fx";
-import { useCexMarket, CexStrip, CexBook, CexInfo, FuturesCard, CEX_RANGES } from "./CexTrade";
+import { useCexMarket, CexStrip, CexBook, CexInfo, FuturesCard, CEX_RANGES, CANDLE_WORDS } from "./CexTrade";
 import { useOlderCandles } from "./olderCandles";
 import { moneyShort } from "./currency";
 
@@ -547,16 +547,26 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
     window.dispatchEvent(new CustomEvent("pr:lab"));
   };
 
-  // Exchange coins: candle sizes and periods in one row, like the Futures screen
+  // Exchange coins: every button is a stretch of time (the last 1 minute … 1 year), drawn with candles small enough to
+  // fill it; the candle size in use is written at the end of the row. Second candles come only from Binance.
+  const secsOk = chartSource === "binance" || ["binance", "bn"].includes(coin?.cex?.live || "");
   const sizeRow = (
     <div className="order-last w-full flex items-center gap-1 overflow-x-auto no-scrollbar">
-      {["1m", "5m", "15m", "1h", "4h"].map((id) => (
-        <button key={id} type="button" onClick={() => { setRange(""); setTf(id); }} className={`px-2 py-0.5 rounded-md text-[11.5px] font-black border ${tf === id ? (range ? "border-emerald-400/60 text-white" : "bg-emerald-500 text-black border-emerald-500") : "border-transparent text-emerald-200/60 hover:text-white"}`}>{id}</button>
-      ))}
-      <span className="mx-1 h-4 w-px bg-emerald-900 shrink-0" />
-      {Object.entries(CEX_RANGES).map(([id, r]) => (
-        <button key={id} type="button" title={`${r.label} in ${r.tf === "1d" ? "daily" : r.tf} candles`} onClick={() => { setRange(id); setTf(r.tf); }} className={`px-2 py-0.5 rounded-md text-[11.5px] font-black whitespace-nowrap border ${range === id ? "bg-white text-black border-white" : "border-transparent text-emerald-200/60 hover:text-white"}`}>{r.label}</button>
-      ))}
+      {Object.entries(CEX_RANGES)
+        .filter(([id, r]) => !r.sec || secsOk || range === id)
+        .map(([id, r]) => (
+          <button key={id} type="button" aria-pressed={range === id} title={`The last ${r.label}, in ${CANDLE_WORDS[r.tf] || r.tf} candles`} onClick={() => {
+            // another candle size: the old candles go at once, so the chart is never fitted to them for the new period
+            if (r.tf !== tf) {
+              setCandles([]);
+              setLoadingChart(true);
+              setEffectiveTf(r.tf);
+            }
+            setRange(id);
+            setTf(r.tf);
+          }} className={`px-1.5 py-0.5 rounded-md text-[11.5px] font-black whitespace-nowrap border ${range === id ? "bg-emerald-500 text-black border-emerald-500" : "border-transparent text-emerald-200/60 hover:text-white"}`}>{r.label}</button>
+        ))}
+      {candles.length > 0 && <span className="ml-auto pl-2 shrink-0 text-[10.5px] font-bold text-emerald-200/45 whitespace-nowrap">{CANDLE_WORDS[effectiveTf] || effectiveTf} candles</span>}
     </div>
   );
 
@@ -578,7 +588,7 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
                     <>
                       <div className="fixed inset-0 z-20" onClick={() => setTfOpen(false)} />
                       <div className="absolute left-0 mt-1.5 w-44 z-30 bg-[#06100b] border border-emerald-500/50 rounded-xl shadow-2xl py-1 max-h-80 overflow-y-auto">
-                        {[...TIMEFRAMES].reverse().map((t) => (
+                        {TIMEFRAMES.filter((t) => !t.short).reverse().map((t) => (
                           <button
                             key={t.id}
                             type="button"
@@ -631,7 +641,9 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
                 <div className="text-[10px] font-mono text-amber-300/80">
                   {chartSource === "coingecko"
                     ? `CoinGecko gives ${tfLabel(effectiveTf)} candles for this range. Showing its real ${tfLabel(effectiveTf)} candles.`
-                    : `Not enough ${tfLabel(tf)} history yet. Showing real ${tfLabel(effectiveTf)} candles.`}
+                    : /^\d+s$/.test(tf) && effectiveTf === "1m"
+                      ? "No second-by-second candles came for this coin here. Showing its real 1-minute candles."
+                      : `Not enough ${tfLabel(tf)} history yet. Showing real ${tfLabel(effectiveTf)} candles.`}
                 </div>
               )}
               {chartSource === "binance" && chartView === "binance" ? (
@@ -641,7 +653,7 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
                   if (!(target > 0)) return;
                   if (typeof Notification !== "undefined" && Notification.permission === "default") Notification.requestPermission().catch(() => {});
                   onAddAlert({ id: `${addr}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, addr, chain: chain || "", img: coin?.info?.imageUrl || "", symbol: sym, target, direction: target >= price ? "above" : "below", triggered: false });
-                } : undefined} storageKey={`${chain || "solana"}:${addr}`} key={`${addr}:${range}`} candles={allCandles} onNeedOlder={needOlder} visibleBars={range ? CEX_RANGES[range].bars : 0} height={cexId ? (phone ? 340 : 540) : 420} loading={loadingChart} previewLine={previewLine} supplyMultiplier={supplyMultiplier} intervalSec={TF_SECONDS[effectiveTf] || 60} emptyText={isSolana ? "" : otherChain ? (gtNet ? "No real candles for this pool yet. They load on the next refresh (20s)." : "Charts for this chain are not available yet.") : "Waiting for real candles from Binance or CoinGecko. They load on the next refresh (20s)."} />
+                } : undefined} storageKey={`${chain || "solana"}:${addr}`} key={`${addr}:${range}`} candles={allCandles} onNeedOlder={needOlder} visibleSecs={range ? CEX_RANGES[range].secs : 0} height={cexId ? (phone ? 340 : 540) : 420} loading={loadingChart} previewLine={previewLine} supplyMultiplier={supplyMultiplier} intervalSec={TF_SECONDS[effectiveTf] || 60} emptyText={isSolana ? "" : otherChain ? (gtNet ? "No real candles for this pool yet. They load on the next refresh (20s)." : "Charts for this chain are not available yet.") : "Waiting for real candles from Binance or CoinGecko. They load on the next refresh (20s)."} />
               )}
             </section>
   );

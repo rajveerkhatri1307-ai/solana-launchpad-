@@ -12,7 +12,10 @@ import { chartKey, recallChart, rememberChart } from "./chartMemory";
 import { takeEarly } from "./earlyLink";
 import { gtNetworkOf } from "./chains";
 
+// 1s and 5s exist only for the coin pages' short periods (1 min, 5 min); menus of candle sizes leave them out (`short`)
 export const TIMEFRAMES = new Array(
+  { id: "1s", label: "1s", bnInt: "1m", short: true },
+  { id: "5s", label: "5s", bnInt: "1m", short: true },
   { id: "15s", label: "15s", bnInt: "1m" },
   { id: "30s", label: "30s", bnInt: "1m" },
   { id: "1m", label: "1m", bnInt: "1m" },
@@ -31,12 +34,13 @@ export async function fetchBinanceKlines(pair, interval, limit = 500) {
   return Array.isArray(rows) ? rows : [];
 }
 
-// Binance's real 1s klines (last ~50 min, 3 pages) grouped into 15s / 30s candles.
+// Binance's real 1s klines (up to ~50 min, 1-3 pages of 1,000 seconds) as 1s candles or grouped into 5s / 15s / 30s ones.
 // Each bucket's open/high/low/close/volume come straight from the real seconds inside it.
-export async function fetchBinanceSecondKlines(pair, bucketSec) {
+export const SUB_MIN = { "1s": 1, "5s": 5, "15s": 15, "30s": 30 };
+export async function fetchBinanceSecondKlines(pair, bucketSec, pages = 3) {
   let all = [];
   let endTime = "";
-  for (let page = 0; page < 3; page++) {
+  for (let page = 0; page < pages; page++) {
     const rows = await binanceJson(`/api/v3/klines?symbol=${encodeURIComponent(pair)}&interval=1s&limit=1000${endTime}`).catch(() => null);
     if (!Array.isArray(rows) || !rows.length) break;
     all = rows.concat(all);
@@ -235,9 +239,10 @@ export function useChartHistory({
         // 1. Big Market Cap Coins -> Direct Binance Spot Klines
         if (useBinanceSource) {
           const bnSym = BINANCE_SOLANA_MINTS[requestedAddr] || sym;
-          const subMin = tf === "15s" || tf === "30s";
-          // 15s / 30s: Binance's real 1-second candles, grouped into 15s or 30s buckets
-          let rows = subMin ? await fetchBinanceSecondKlines(`${bnSym}USDT`, tf === "15s" ? 15 : 30) : [];
+          const subMin = Boolean(SUB_MIN[tf]);
+          // 1s / 5s / 15s / 30s: Binance's real 1-second candles, as they are or grouped into 5s, 15s or 30s buckets
+          // (a 1-second chart covers a few minutes, so one page of 1,000 seconds is enough there)
+          let rows = subMin ? await fetchBinanceSecondKlines(`${bnSym}USDT`, SUB_MIN[tf], { "1s": 1, "5s": 2 }[tf] || 3) : [];
           if (!rows.length) rows = await fetchBinanceKlines(`${bnSym}USDT`, tfMeta.bnInt);
           const gotSubMin = subMin && rows.length && rows.subSec;
           // Same ticker, different coin? (Binance's "M" or "BTT" isn't always CoinGecko's.)
@@ -292,7 +297,7 @@ export function useChartHistory({
             if (cancelled || activeAddrRef.current !== requestedAddr) return;
             const xs = normalizeRealCandles(xj?.candles || []);
             if (xs.length >= 2) {
-              const xtf = tf === "15s" || tf === "30s" ? "1m" : tf;
+              const xtf = SUB_MIN[tf] ? "1m" : tf;
               if (typeof setSource === "function") setSource(`ex:${xj.via || "exchange"}`);
               if (typeof setEffectiveTf === "function") setEffectiveTf(xtf);
               rememberChart(showKey, xtf, xs, 4);
@@ -333,7 +338,7 @@ export function useChartHistory({
         // 2. Resolve exact Solana DEX pool first if not yet cached. The server picks the same pool
         // itself, so it is asked at once (its answer is drawn as soon as it arrives)
         let poolToUse = activePool;
-        const early = isSolana && !poolToUse && tf !== "15s" && tf !== "30s" ? fetchServerJson(tf, "").catch(() => null) : null;
+        const early = isSolana && !poolToUse && !SUB_MIN[tf] ? fetchServerJson(tf, "").catch(() => null) : null;
         if (isSolana && !poolToUse) {
           const pRes = await fetch(`/api/pool-resolver?mint=${encodeURIComponent(requestedAddr)}`, { cache: "no-store" }).catch(() => null);
           if (pRes && pRes.ok) {
@@ -459,9 +464,9 @@ export function useChartHistory({
         if (early) early.then((j) => offerServer(j, tf));
         if (earlyLink && !refresh) earlyLink.then((j) => offerServer(j, tf));
 
-        if (tf === "15s" || tf === "30s") {
-          // Sub-minute timeframes: only real swaps can produce true 15s / 30s candles
-          const trades = await fetchTradeCandles(tf === "15s" ? 15 : 30);
+        if (SUB_MIN[tf]) {
+          // Sub-minute timeframes: only real swaps can produce true second candles
+          const trades = await fetchTradeCandles(SUB_MIN[tf]);
           offer(trades, tf);
           if (normalizeRealCandles(trades).length < 2) offer(await bothSources("1m"), "1m");
         } else {

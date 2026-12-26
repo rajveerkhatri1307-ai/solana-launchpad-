@@ -119,7 +119,7 @@ const sentToLab = () => {
   const w = typeof window !== "undefined" ? window.__prOpenLab : null;
   return w && w.coin && Date.now() - w.at < 15000 ? w : null;
 };
-const labTf = (tf) => (TIMEFRAMES.some((t) => t.id === tf) ? tf : "1h");
+const labTf = (tf) => (tf === "1s" || tf === "5s" ? "15s" : TIMEFRAMES.some((t) => t.id === tf) ? tf : "1h");
 
 export default function HubChartLab({ coins = [], onChart, onAddAlert }) {
   const [coin, setCoin] = useState(() => sentToLab()?.coin || null);
@@ -776,7 +776,7 @@ export default function HubChartLab({ coins = [], onChart, onAddAlert }) {
             {!replay && <Move v={coin.priceChange?.h24} span="24h" className="text-[13px]" />}
             {replay && <span className="rounded-md bg-amber-500/15 text-amber-200 px-2 py-0.5 text-[12px] font-black">Replay {when(c.at(-1).time, step)}</span>}
             <span className="sm:ml-auto max-w-full">
-              <Seg value={tf} options={TIMEFRAMES.map((t) => [t.id, t.label])} onChange={setTf} label="Candle size" />
+              <Seg value={tf} options={TIMEFRAMES.filter((t) => !t.short).map((t) => [t.id, t.label])} onChange={setTf} label="Candle size" />
             </span>
           </div>
           <AnalyzerChart

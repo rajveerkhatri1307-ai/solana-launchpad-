@@ -8,6 +8,8 @@ import { binanceJson, BINANCE_WS_HOSTS } from "./binance";
 const PUMP_PROGRAM_ID = new PublicKey("6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P");
 
 export const TF_SECONDS = {
+  "1s": 1,
+  "5s": 5,
   "15s": 15,
   "30s": 30,
   "1m": 60,

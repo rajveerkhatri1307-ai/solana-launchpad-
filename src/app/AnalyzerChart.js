@@ -195,7 +195,7 @@ function PreviewLine({ pts }) {
   );
 }
 
-export default function AnalyzerChart({ usdOnly = false, candles: rawCandles, loading, supplyMultiplier = 0, intervalSec = 60, showPanes = false, emptyText = "", storageKey = "", title = "", onAlertAt, height = 420, visibleBars = 0, onNeedOlder, overlayLines = null, overlayMarkers = null, previewLine = null, autoShapes = null, control = null, onCandle = null, room = 0 }) {
+export default function AnalyzerChart({ usdOnly = false, candles: rawCandles, loading, supplyMultiplier = 0, intervalSec = 60, showPanes = false, emptyText = "", storageKey = "", title = "", onAlertAt, height = 420, visibleBars = 0, visibleSecs = 0, onNeedOlder, overlayLines = null, overlayMarkers = null, previewLine = null, autoShapes = null, control = null, onCandle = null, room = 0 }) {
   const [style, setStyle] = useState("candles");
   const [typeOpen, setTypeOpen] = useState(false);
   const [scaleMode, setScaleMode] = useState(0);
@@ -520,9 +520,16 @@ export default function AnalyzerChart({ usdOnly = false, candles: rawCandles, lo
       const main = charts.current.main;
       let w = 0;
       try { w = main.paneSize?.().width || main.timeScale().width(); } catch {}
-      // visibleBars: a chosen period (e.g. "7d" = the last 168 hourly candles) fills the width; otherwise ~8px per candle
-      const span = visibleBars > 0 ? visibleBars : Math.max(40, Math.min(160, Math.floor((w || 800) / 8)));
-      const range = { from: n + 4 - span, to: n + 4 };
+      // visibleSecs: a chosen period (the last 1 hour, 7 days…) fills the width with the candles of exactly that much time
+      // (at least 20, so a quiet coin's few candles never turn fat); visibleBars: that many candles; otherwise ~8px per candle
+      let span = visibleBars > 0 ? visibleBars : Math.max(40, Math.min(160, Math.floor((w || 800) / 8)));
+      if (visibleSecs > 0) {
+        const from = candles[n - 1].time - visibleSecs;
+        let k = 0;
+        for (let i = n - 1; i >= 0 && candles[i].time > from; i--) k++;
+        span = Math.max(20, k) + 2;
+      }
+      const range = visibleSecs > 0 ? { from: n - span + 1.5, to: n + 1.5 } : { from: n + 4 - span, to: n + 4 };
       Object.values(charts.current).forEach((c) => c.timeScale().setVisibleLogicalRange(range));
       fitted.current = n;
     }
@@ -963,4 +970,4 @@ export default function AnalyzerChart({ usdOnly = false, candles: rawCandles, lo
   );
 }
 
-const TF_LABEL = { 15: "15s", 30: "30s", 60: "1m", 300: "5m", 900: "15m", 3600: "1h", 14400: "4h", 86400: "1d", 604800: "1w" };
+const TF_LABEL = { 1: "1s", 5: "5s", 15: "15s", 30: "30s", 60: "1m", 300: "5m", 900: "15m", 3600: "1h", 14400: "4h", 86400: "1d", 604800: "1w" };

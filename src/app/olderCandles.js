@@ -13,7 +13,8 @@ export function useOlderCandles({ id, sym, tf, source, candles }) {
   const [busy, setBusy] = useState(false);
   const st = useRef({ key: "", busy: false, done: false });
   const before = useRef([]);
-  const key = id && candles.length && (source === "binance" || source.startsWith("ex:")) ? `${id}:${tf}:${source}` : "";
+  // second candles (the coin page's short periods) cover a few minutes on purpose: no older pages for them
+  const key = id && candles.length && !/^\d+s$/.test(tf || "") && (source === "binance" || source.startsWith("ex:")) ? `${id}:${tf}:${source}` : "";
   if (st.current.key !== key) st.current = { key, busy: false, done: false };
   const mine = older.key === key && key ? older.rows : null;
   // the chart's own window moves on with time: a candle that drops out of it is kept
