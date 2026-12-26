@@ -65,8 +65,8 @@ const ageTxt = (t) => {
   const m = Math.max(1, Math.floor((Date.now() - t) / 60000));
   return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h`;
 };
-// each category shows its top 25; every other coin is reached by search
-const CAT_MAX = 25;
+// each category shows its top 40; every other coin is reached by search
+const CAT_MAX = 40;
 
 // Every figure a Spot row shows, from the coin list (with the table's live per-second price), else
 // Jupiter's own record of the coin. A coin younger than 24h has no 24h change: it shows its change

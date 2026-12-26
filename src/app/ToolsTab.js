@@ -5,7 +5,7 @@
 // ONE tool with its own link (?tool=<number>). Tools are drawn by the files in tools/ (their numbers: catalog.js).
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
-import { ArrowLeft, Bot, Check, ChevronRight, FlaskConical, Link2, Loader2, Search, Sparkles, Star, Wrench, X } from "lucide-react";
+import { ArrowLeft, Bot, Check, ChevronRight, FlaskConical, Link2, Loader2, Search, Sparkles, Star, Wallet, Wrench, X } from "lucide-react";
 import { lazyPart } from "./lazyPart";
 import { usePass, PassCard, PassChip } from "./ToolsGate";
 import { CATS, TOOLS, TOOL, NEW_FROM, STARTERS, findTools } from "./tools/catalog";
@@ -15,6 +15,20 @@ import { ToolFilter, useCoinHits, capText, short, ago, Logo } from "./tools/ui";
 import { coinInfo } from "./tools/solanaTools";
 
 const FIRST = 8; // tiles of each category on the "All" view; its own chip shows the rest
+// "What do you want to do?": plain questions, each opening the tool that answers it
+const GOALS = [
+  [102, "Is this coin safe to buy?"],
+  [103, "Can I sell it later?"],
+  [104, "Is it the real coin or a copy?"],
+  [105, "Who is making money on it?"],
+  [8, "Get SOL back from my wallet"],
+  [31, "Stop sites moving my coins"],
+  [118, "Tax report for my CA"],
+  [108, "Monthly SIP in Bitcoin?"],
+];
+// tools for the coin or wallet being worked on, in the order people need them
+const COIN_TOOLS = [102, 105, 9, 10, 41, 34, 12, 70, 71, 73, 74, 40, 33, 83, 81, 82, 44, 75, 11];
+const WALLET_TOOLS = [48, 13, 51, 63, 64, 53, 54, 52, 55, 65];
 const FAV_KEY = "pumproyal_tool_favs_v1";
 const RECENT_KEY = "pr_tool_recent_v1";
 
@@ -231,6 +245,85 @@ function CoinHits({ q, onPick }) {
   );
 }
 
+/** The coin and wallet being worked on: every tool opens with them filled in, so nothing is pasted twice. */
+function WorkingOn({ coin, meta, wallet, onOpen, clearCoin, clearWallet }) {
+  if (!coin && !wallet) return null;
+  const chips = (list) => (
+    <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+      {list.map((n) => {
+        const t = TOOL.get(n);
+        if (!t) return null;
+        const I = ICONS[t.icon] || Wrench;
+        return (
+          <button key={n} type="button" onClick={() => onOpen(n)} onPointerEnter={() => GROUP[t.g].preload()} className="shrink-0 inline-flex items-center gap-1.5 rounded-xl border border-emerald-800/60 bg-[#040a07] hover:border-emerald-400 px-2.5 py-1.5 text-xs font-bold text-white whitespace-nowrap">
+            <I className="w-3.5 h-3.5 text-emerald-300" /> {t.t}
+          </button>
+        );
+      })}
+    </div>
+  );
+  return (
+    <section className="rounded-2xl border border-emerald-500/40 bg-emerald-500/[0.06] p-3 sm:p-3.5 space-y-3">
+      {coin && (
+        <div className="space-y-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Logo src={meta?.icon} mint={coin} sym={meta?.symbol} size="w-8 h-8" />
+            <p className="min-w-0 flex-1 text-sm text-white">
+              <span className="text-[11px] font-bold uppercase tracking-wide text-emerald-200/55 block">Working on this coin</span>
+              <b>{meta?.name || meta?.symbol || short(coin)}</b> {meta?.symbol && <span className="text-emerald-400 font-black">{meta.symbol}</span>}{" "}
+              {meta?.marketCap > 0 && <span className="text-emerald-200/60 text-xs">{capText(meta.marketCap)}</span>}
+            </p>
+            <button type="button" onClick={clearCoin} title="Stop using this coin" aria-label="Stop using this coin" className="p-1.5 rounded-lg text-emerald-200/50 hover:text-white hover:bg-white/5">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          {chips(COIN_TOOLS)}
+        </div>
+      )}
+      {wallet && (
+        <div className="space-y-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="w-8 h-8 rounded-full bg-sky-500/15 text-sky-300 inline-flex items-center justify-center shrink-0"><Wallet className="w-4 h-4" /></span>
+            <p className="min-w-0 flex-1 text-sm text-white">
+              <span className="text-[11px] font-bold uppercase tracking-wide text-emerald-200/55 block">Working on this wallet</span>
+              <b className="font-mono text-[13px]">{short(wallet)}</b>
+            </p>
+            <button type="button" onClick={clearWallet} title="Stop using this wallet" aria-label="Stop using this wallet" className="p-1.5 rounded-lg text-emerald-200/50 hover:text-white hover:bg-white/5">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          {chips(WALLET_TOOLS)}
+        </div>
+      )}
+      <p className="text-[11px] text-emerald-200/50">Every tool opens with it filled in. It stays until you clear it or leave the site.</p>
+    </section>
+  );
+}
+
+/** Plain questions: one tap opens the tool that answers it. */
+function Goals({ onOpen }) {
+  return (
+    <section className="space-y-2.5">
+      <Head title="What do you want to do?" sub="Tap a question: it opens the tool that answers it." />
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+        {GOALS.map(([n, q]) => {
+          const t = TOOL.get(n);
+          if (!t) return null;
+          return (
+            <button key={n} type="button" onClick={() => onOpen(n)} onPointerEnter={() => GROUP[t.g].preload()} onTouchStart={() => GROUP[t.g].preload()} className="flex items-center gap-2.5 rounded-2xl border border-emerald-900/60 bg-[#08130e] hover:border-emerald-500/60 p-2.5 sm:p-3 text-left min-w-0">
+              <Icon t={t} />
+              <span className="min-w-0 flex-1">
+                <span className="block text-[13px] sm:text-sm font-black text-white leading-tight">{q}</span>
+                <span className="block mt-0.5 text-[11px] text-emerald-200/50 truncate">{t.t}</span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
 /** The robot's newest real results, as a way into the tools: the ones that say something about the market today. */
 const FINDS = [107, 111, 108, 105, 78, 106, 112, 79, 102, 115, 109, 83, 41, 113, 66, 67];
 function RobotFinds({ bot, onOpen }) {
@@ -303,6 +396,20 @@ export default function ToolsTab({ start = "" }) {
     setFavs(readList(FAV_KEY));
     setRecent(readList(RECENT_KEY));
   }, []);
+
+  // name, ticker, logo and market cap of the coin being worked on
+  const [coinMeta, setCoinMeta] = useState(null);
+  useEffect(() => {
+    setCoinMeta(null);
+    if (!MINT.test(coin || "")) return;
+    let on = true;
+    coinInfo([coin])
+      .then((r) => on && setCoinMeta(r[coin] || null))
+      .catch(() => {});
+    return () => {
+      on = false;
+    };
+  }, [coin]);
 
   const open = useCallback((n, extra) => {
     setAt(n);
@@ -429,7 +536,10 @@ export default function ToolsTab({ start = "" }) {
               {rel.map((x) => (
                 <button key={x.n} type="button" onClick={() => open(x.n)} onPointerEnter={() => GROUP[x.g].preload()} className="flex items-center gap-2.5 rounded-xl border border-emerald-900/60 bg-[#08130e] hover:border-emerald-500/60 p-2.5 text-left min-w-0">
                   <Icon t={x} />
-                  <span className="text-[13px] font-bold text-white leading-tight min-w-0">{x.t}</span>
+                  <span className="min-w-0">
+                    <span className="block text-[13px] font-bold text-white leading-tight">{x.t}</span>
+                    {x.use === "coin" && coin && coinMeta?.symbol && <span className="block text-[11px] text-emerald-300/80">with {coinMeta.symbol}</span>}
+                  </span>
                 </button>
               ))}
             </div>
@@ -462,7 +572,12 @@ export default function ToolsTab({ start = "" }) {
                   <span className="absolute inset-0 rounded-full bg-emerald-400 animate-ping opacity-60" />
                   <span className="relative w-2 h-2 rounded-full bg-emerald-400" />
                 </span>
-                {bot.down.length ? `${working} of ${bot.checked} working, ${bot.down.length} being repaired` : `All ${bot.checked} tried tools work`} · last try {ago(bot.last)} ago
+                {bot.checked < bot.total
+                  ? `Robot check: ${bot.checked} of ${bot.total} tools tried${bot.down.length ? `, ${bot.down.length} being repaired` : ", all working so far"}`
+                  : bot.down.length
+                    ? `${working} of ${bot.checked} working, ${bot.down.length} being repaired`
+                    : `All ${bot.checked} tools work`}{" "}
+                · last try {ago(bot.last)} ago
               </span>
             )}
             <PassChip pass={pass} />
@@ -485,12 +600,13 @@ export default function ToolsTab({ start = "" }) {
             </button>
           )}
         </label>
-        <Paste q={s} onOpen={open} setCoin={setCoin} setWallet={setWallet} />
+        <Paste q={s} onOpen={(n, extra) => (open(n, extra), setQ(""))} setCoin={setCoin} setWallet={setWallet} />
         {!s && (
           <div className="flex gap-1.5 overflow-x-auto pb-1 -mb-1">
             {[{ id: "all", name: "All" }, ...CATS].map((c) => (
               <button key={c.id} type="button" onClick={() => showCat(c.id)} aria-pressed={cat === c.id} className={`rounded-xl px-3.5 py-2 text-[13px] font-black whitespace-nowrap ${cat === c.id ? "bg-emerald-500 text-black" : "bg-[#08130e] border border-emerald-900/60 text-emerald-200/80 hover:text-white"}`}>
                 {c.name}
+                {c.id !== "all" && <span className={`ml-1.5 text-[11px] font-bold ${cat === c.id ? "text-black/60" : "text-emerald-200/45"}`}>{TOOLS.filter((x) => x.cat === c.id).length}</span>}
               </button>
             ))}
             <button type="button" onClick={() => open("sims")} className="inline-flex items-center gap-1.5 rounded-xl border border-yellow-400/40 px-3.5 py-2 text-[13px] font-black whitespace-nowrap text-yellow-200 hover:text-white">
@@ -508,14 +624,16 @@ export default function ToolsTab({ start = "" }) {
               <Grid list={found} bot={bot} favs={favs} onOpen={open} />
             </section>
           )}
-          <CoinHits q={s} onPick={(m) => { setCoin(m); open(102); }} />
+          <CoinHits q={s} onPick={(m) => { setCoin(m); setQ(""); open(102); }} />
           {!found.length && !MINT.test(s) && !EVM.test(s) && !SIG.test(s) && <p className="text-sm text-emerald-200/70">No tool with those words. Try &quot;holders&quot;, &quot;tax&quot;, &quot;airdrop&quot; or &quot;burn&quot;.</p>}
         </div>
       ) : (
         <>
+          <WorkingOn coin={MINT.test(coin || "") ? coin : ""} meta={coinMeta} wallet={MINT.test(wallet || "") ? wallet : ""} onOpen={open} clearCoin={() => setCoin("")} clearWallet={() => setWallet("")} />
           {!pass.info && !(pass.checking && publicKey) && <PassCard pass={pass} wide />}
           {cat === "all" && (
             <>
+              <Goals onOpen={open} />
               {favs.length > 0 && (
                 <section className="space-y-2.5">
                   <Head title="Your favourites" />

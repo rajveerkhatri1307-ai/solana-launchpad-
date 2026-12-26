@@ -481,8 +481,8 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   No blank cells: `figures()` takes the list's figure (with `withLiveQuote`), else Jupiter's own (`spotStats.js`, `tokens/v2/search`, 100
   coins a call, 60 s); a coin younger than 24h (or 1h) shows its real change over the longest window it has lived (6h/1h/5m, tagged), and a
   row still missing any figure isn't shown. Top gainers/losers use only true 24h changes, Movers only true 1h ones.
-  Each category shows only its top 25 (`CAT_MAX`); any other coin is reached by search (up to 60 hits). The Futures market picker
-  likewise shows the top 30 per group (Favourites: all), the rest by search.
+  Each category shows only its top 40 (`CAT_MAX`); any other coin is reached by search (up to 60 hits). The Futures market picker
+  likewise shows the top 50 per group (`BOARD_MAX`; Favourites: all), the rest by search.
   The list is drawn by the Market page's own `CoinTable` (`trade` prop: Buy / Sell instead of copy/chart; Change 1h and 24h, real 24h lines,
   ATH, age, volume, liquidity/trades or supply/from-ATH on Big market cap); `toRow` passes the verified figures, `pcWin` tags a shorter window.
   Rows also need age, liquidity (or on curve) and trades 24h (Jupiter fills them), exchange coins a supply.
@@ -524,7 +524,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   button shows margin, leverage and mode.
 - First screen = the market list like Spot (`FuturesBoard` in `LighterFutures.js`, `view` "board"; not saved, a new visit starts there): four cards
   (top gainer / loser 24h and most traded among markets with $100K+ volume, biggest funding), the visitor's positions when connected, a trust line with
-  "How it works", categories (All, Favourites, `LT_GROUPS`), sorts, search, top 30 per category (any other by search), Long / Short on every row. A row
+  "How it works", categories (All, Favourites, `LT_GROUPS`), sorts, search, top 50 per category (any other by search), Long / Short on every row. A row
   opens the trading screen (`openFromBoard`, Long/Short preset); its "All markets" button comes back. The chart, book and trades streams run only on the
   trading screen. A coin page's "Open futures" link still goes straight to that market's trading screen.
 - `LighterFutures.js` + `lighter.js`: perpetuals on Lighter (zk-rollup on Ethereum, API `mainnet.zklighter.elliot.ai`, CORS open) from the visitor's own
@@ -809,7 +809,11 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   Copilot all read it; `tools/toolCount.js` counts it, `tools/icons.js` holds the icons (add a new one there). Each group file (`tools/*Tools.js`) draws `ToolCard`s; the page
   opens ONE tool at a time (`ToolFilter.only`), with its own link `/?tool=<number>` (`sims` = the free simulators). The data work is in the engines (`tools/*Engine.js`,
   `solanaTools.js`: no React, no `window`, so the server can run the same code; `siteJson.js` asks this site's own routes from both sides), sums in `tools/calc.js` with a known
-  example each (`CALC_CHECKS`). `solanaTools.js` test-runs every transaction before the wallet signs. New tools 102-118: `nextEngine.js` + `NextTools.js`; data that needs the server:
+  example each (`CALC_CHECKS`). `solanaTools.js` test-runs every transaction before the wallet signs. The list page (`ToolsTab.js`) opens with
+  "What do you want to do?" (`GOALS`: eight plain questions, each opening its tool), and a "Working on" bar (`WorkingOn`) whenever a coin or wallet is set (by a paste,
+  a tool's field or `?for=`): name, logo and market cap with chips of the tools for it (`COIN_TOOLS`, `WALLET_TOOLS`); every tool opens with it filled in, for the visit only
+  (memory, no storage). Opening a tool from a pasted address clears the search. Category chips show their counts; during the robot's first round after a restart its line reads
+  "Robot check: N of 118 tools tried". New tools 102-118: `nextEngine.js` + `NextTools.js`; data that needs the server:
   `api/toolData.js` (`/api/tool-data`). Charts on tools: `vizKit.js` (`LineChart`, `BarList`, `HeatGrid`: one axis, crosshair, keyboard, numbers table, colours checked for
   colour-blind readers in both modes; use it for new charts). Errors reach visitors through `plainError` (ui.js), never as a server's raw text.
 - Tools robot (`api/toolsBot.js`, started in `instrumentation.js`): tries every tool all day with real examples it finds itself (a big coin, a young one, one on its curve, a pool, a
