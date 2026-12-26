@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Bot, Check, Copy, Loader2, Wallet, X } from "lucide-react";
 import { tradeResult } from "./tradeWatch";
 import { fmtCoins, fmtPrice } from "./TradeDesk";
+import { priceWith } from "./currency";
 
 // Success screen shown after a buy, sell or limit order goes through. Real figures only: what the
 // trade paid and received, as the trade reported them; a moment later the exact amounts the trade robot read
@@ -45,7 +46,7 @@ export default function TradeSuccess({ data, onClose }) {
     ? [
         [sell ? "You sold" : "You paid", sell ? `${fmtCoins(r.coins)} ${data.exactFor}` : `${fmtCoins(r.sol)} SOL`],
         ["You received", sell ? `${fmtCoins(r.sol)} SOL` : `${fmtCoins(r.coins)} ${data.exactFor}`],
-        ["Price per coin", r.priceUsd > 0 ? `$${fmtPrice(r.priceUsd)}` : `${fmtPrice(r.price)} SOL`],
+        ["Price per coin", r.priceUsd > 0 ? priceWith(fmtPrice, r.priceUsd) : `${fmtPrice(r.price)} SOL`],
         ...(r.netFee > 0 ? [["Solana's network fee", `${fmtCoins(r.netFee)} SOL`]] : []),
         ...(r.opened > 0 ? [["Deposit for the coin's account", `${fmtCoins(r.opened)} SOL (yours, back when it is closed)`]] : []),
       ]

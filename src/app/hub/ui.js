@@ -5,11 +5,14 @@ import React from "react";
 import { fmtPct, pctTitle } from "../pctFormat";
 import { formatExactPrice } from "../chartHelpers";
 import { compact } from "../vizKit";
+import { cv, cs, curCode, shortNum } from "../currency";
 import TokenLogo from "../TokenLogo";
 
 export const has = (v) => v != null && Number.isFinite(Number(v));
-export const usd = (v) => (has(v) ? `${v < 0 ? "-" : ""}$${compact(Math.abs(v))}` : "—");
-export const signedUsd = (v) => (has(v) ? `${v > 0 ? "+" : v < 0 ? "-" : ""}$${compact(Math.abs(v))}` : "—");
+// a dollar amount in the visitor's currency (currency.js): $12.3K, €11.4K, ₹10.5 L
+const short = (a) => (curCode() === "INR" && a >= 1e5 ? shortNum(a) : compact(a));
+export const usd = (v) => (has(v) ? `${v < 0 ? "-" : ""}${cs()}${short(Math.abs(cv(Number(v))))}` : "—");
+export const signedUsd = (v) => (has(v) ? `${v > 0 ? "+" : v < 0 ? "-" : ""}${cs()}${short(Math.abs(cv(Number(v))))}` : "—");
 // $61.2000 → $61.20: zeros nobody quoted are left out, real digits never
 export const price = (v) => (Number(v) > 0 ? formatExactPrice(v).replace(/(\.\d\d\d*?)0+$/, (m, a) => (Number(v) >= 1 ? a : m)) : "—");
 export const inr = (v) => {

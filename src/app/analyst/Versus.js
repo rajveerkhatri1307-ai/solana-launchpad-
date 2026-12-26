@@ -11,8 +11,9 @@ import TokenLogo from "../TokenLogo";
 import { Markdown } from "../LaunchCopilot";
 import { about, BigCoinPicker, MoneySeg, SPAN, signed, useMoney, useOutlook } from "./common";
 import { outlookLines } from "./math";
-import { formatExactPrice } from "../chartHelpers";
+import { formatUsdPrice as formatExactPrice } from "../chartHelpers";
 import { askAnalyst, splitFollow } from "./ai";
+import { moneyShort } from "../currency";
 
 const KEY = "pr_ai_vs_v1";
 const best = (vals, high = true) => {
@@ -61,7 +62,7 @@ export default function Versus({ onPick, busy, lang }) {
         ["Last year", (g) => signed(g.row.y1), (g) => g.row.y1],
         ["Below its high", (g) => signed(g.row.fall), (g) => g.row.fall],
         ["Its own past, 1 year later", (g) => { const x = g.o.own?.find((y) => y.h === 365); return x ? `${x.up}% higher` : "—"; }, (g) => g.o.own?.find((y) => y.h === 365)?.up],
-        ["Market size", (g) => `$${Math.round((g.row.mcap || 0) / 1e9).toLocaleString("en-US")}B`, null],
+        ["Market size", (g) => moneyShort(g.row.mcap || 0), null],
       ];
   const words = useMemo(() => {
     if (!ready) return [];

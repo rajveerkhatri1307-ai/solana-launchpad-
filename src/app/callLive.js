@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useEverySecondPrices, computeLiveGrowthRates } from "./useEverySecondPrices";
 import { putQuotes, keptPrice, liveQuote } from "./liveQuotes";
 import { isOnScreen } from "./browserSparklines";
+import { stakeOf, cs, curCode, groupNum, shortNum } from "./currency";
 
 // rows: [{ a: address or exchange id, c: chain ("" = exchange coin), y: ticker, p: last price }]
 export function useLiveCallPrices(rows) {
@@ -84,18 +85,20 @@ export function useLiveCallPrices(rows) {
   return v;
 }
 
-// P/L of a stake put in at the call, in rupees: stake × (price now ÷ price at the call − 1). A coin that died = the whole stake.
-export const STAKE_INR = 1000;
+// P/L of a stake put in at the call, in the visitor's currency: stake × (price now ÷ price at the call − 1). A coin that died =
+// the whole stake. The stake is a round amount of about ten dollars there (₹1,000, $10, €10, ¥2,000: stakeOf in currency.js).
+export const stake = () => stakeOf();
+export const stakeText = () => `${cs()}${groupNum(stakeOf(), 0, 0)}`;
 export function inrPnl(v) {
   const a = Math.abs(v);
-  const sign = v >= 0.5 ? "+" : v <= -0.5 ? "−" : "";
-  const t = a >= 1e7 ? `${(a / 1e7).toFixed(a >= 1e8 ? 0 : 1)} Cr` : a >= 1e5 ? `${(a / 1e5).toFixed(a >= 1e6 ? 0 : 1)} L` : Math.round(a).toLocaleString("en-IN");
-  return `${sign}₹${t}`;
+  const sign = v >= 0.005 * stakeOf() ? "+" : v <= -0.005 * stakeOf() ? "−" : "";
+  const t = curCode() === "INR" && a >= 1e5 ? shortNum(a) : a >= 1e7 ? shortNum(a) : groupNum(a, 0, a >= 100 ? 0 : 2);
+  return `${sign}${cs()}${t}`;
 }
 
 // The P/L figure itself: green or red, and it flashes when a new price moves it
 export function LivePnl({ ratio, dead = false, className = "" }) {
-  const v = dead ? -STAKE_INR : Number.isFinite(ratio) && ratio > 0 ? STAKE_INR * (ratio - 1) : null;
+  const v = dead ? -stakeOf() : Number.isFinite(ratio) && ratio > 0 ? stakeOf() * (ratio - 1) : null;
   const prev = useRef(v);
   const [flash, setFlash] = useState("");
   useEffect(() => {

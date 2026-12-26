@@ -7,9 +7,11 @@ import { Panel, Wait, Toggle, Source, Nothing, usd } from "./ui";
 import { BarList, useInk } from "../vizKit";
 import { useDesk, useBoard } from "./useHub";
 import { ladderRange } from "./odds";
+import { money as moneyCur, cv } from "../currency";
 
 const D = (t) => new Date(t).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
-const money = (v) => `$${Number(v).toLocaleString("en-US", { maximumFractionDigits: v < 10 ? 2 : 0 })}`;
+// in the visitor's currency (currency.js)
+const money = (v) => moneyCur(Number(v), { digits: cv(Number(v)) < 10 ? 2 : 0 });
 const chance = (v) => (v < 0.01 ? "under 1%" : v > 0.99 ? "over 99%" : `${Math.round(v * 100)}%`);
 
 function Ladder({ e, now }) {

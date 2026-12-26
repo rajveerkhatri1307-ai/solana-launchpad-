@@ -28,14 +28,14 @@ import {
   siteFeeUsd,
   DV_FEE_PCT,
 } from "./derive";
-import { formatExactPrice } from "./chartHelpers";
+import { formatUsdPrice } from "./chartHelpers";
 
 // Options orders on Derive from the visitor's own EVM wallet: account, deposit, enable trading, order ticket,
 // positions and open orders. The chain (TradeOptions.js) passes the picked option in `pick`.
 const LONG = "#16c784", SHORT = "#ea3943";
 const WALLET_KEY = "pr_dv_wallet_v1";
 const usd = (v) => (!(Number(v) >= 0) ? "—" : `$${Number(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
-const px = (v) => (!(v > 0) ? "—" : v >= 1 ? `$${v.toLocaleString(undefined, { maximumFractionDigits: 2 })}` : formatExactPrice(v));
+const px = (v) => (!(v > 0) ? "—" : v >= 1 ? `$${v.toLocaleString(undefined, { maximumFractionDigits: 2 })}` : formatUsdPrice(v)); // quoted in USDC
 const short = (a) => (a ? `${a.slice(0, 6)}…${a.slice(-4)}` : "");
 
 function Modal({ title, onClose, children }) {

@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import { Info, Loader2, X } from "lucide-react";
-import { formatExactPrice } from "./chartHelpers";
+import { formatUsdPrice } from "./chartHelpers";
 import OptionsTrade from "./OptionsTrade";
 
 // Options: the live options chain of BTC, ETH, SOL, XRP, HYPE, gold, oil, S&P 500, Nasdaq-100 and US stocks on Derive (/api/derive-chain, the prices a
@@ -15,7 +15,7 @@ const COINS = [
 const SYM_NAME = Object.fromEntries(COINS);
 const LONG = "#16c784", SHORT = "#ea3943";
 const px = (v) =>
-  !(v > 0) ? "—" : v >= 1 ? `$${v.toLocaleString(undefined, { minimumFractionDigits: v >= 1000 && Number.isInteger(v) ? 0 : 2, maximumFractionDigits: 2 })}` : formatExactPrice(v);
+  !(v > 0) ? "—" : v >= 1 ? `$${v.toLocaleString(undefined, { minimumFractionDigits: v >= 1000 && Number.isInteger(v) ? 0 : 2, maximumFractionDigits: 2 })}` : formatUsdPrice(v); // quoted in USDC
 const DAY = 86400e3;
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const fmtExp = (t) => {

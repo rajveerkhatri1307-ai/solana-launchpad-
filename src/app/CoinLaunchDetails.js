@@ -5,6 +5,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { CheckCircle2, XCircle, HelpCircle, ExternalLink, Users, BarChart2, RefreshCw, Wallet } from "lucide-react";
 import AnalyzerChart from "./AnalyzerChart";
 import { useChartHistory } from "./useChartHistory";
+import { moneyAny } from "./currency";
 
 // Everything about a coin made on CreateCrypto, from real sources only: on-chain mint and pool
 // (/api/verify-pool), holders and metadata (/api/analyzer), a live Jupiter buy quote (what
@@ -15,15 +16,8 @@ const SOL_MINT = "So11111111111111111111111111111111111111112";
 // Meteora DBC pool authority: owns every bonding curve's token vault
 const DBC_POOL_AUTHORITY = "FhVo3mqL8PW5pH5U2CN4XE33DokiyZnUwuGpH2hmHLuM";
 
-const usd = (n) => {
-  const v = Number(n);
-  if (!(v > 0)) return null;
-  if (v >= 1e6) return `$${(v / 1e6).toFixed(2)}M`;
-  if (v >= 1e3) return `$${(v / 1e3).toFixed(2)}K`;
-  if (v >= 1) return `$${v.toFixed(2)}`;
-  const s = v.toFixed(12).replace(/0+$/, "");
-  return `$${s}`;
-};
+// in the visitor's currency (currency.js); null when there is no figure
+const usd = (n) => moneyAny(n, null);
 const short = (a) => (a ? `${a.slice(0, 4)}...${a.slice(-4)}` : "");
 
 function Check({ state, label, detail }) {

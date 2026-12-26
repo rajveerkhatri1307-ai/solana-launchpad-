@@ -4,7 +4,8 @@
 // the picker for a big coin.
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Search, X } from "lucide-react";
-import { useUsdInr } from "../fx";
+import { cv, cs, curCode, curRate, isUsd, groupNum, shortNum } from "../currency";
+import { useCurrency } from "../useCurrency";
 import { price as px, inr as rs, Seg } from "../hub/ui";
 import { useBoard, useShared, readSaved, save } from "../hub/useHub";
 import TokenLogo from "../TokenLogo";
@@ -19,42 +20,45 @@ export const signed = (v, d = 1) => {
 export const dateOf = (s, y = true) => new Date(s * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short", ...(y ? { year: "numeric" } : {}) });
 
 /** An estimate or a zone in dollars, without digits that mean nothing ($46.31, $40,142, $0.0000412). */
-export const about = (v) => (v == null || !Number.isFinite(v) ? "—" : v >= 1000 ? `$${Math.round(v).toLocaleString("en-US")}` : v >= 1 ? `$${v.toFixed(2)}` : px(Number(v.toPrecision(3))));
+// in the visitor's currency (currency.js): $40,142 · ₹34,15,320 · €38,960
+export const about = (v) => {
+  if (v == null || !Number.isFinite(v)) return "—";
+  const x = cv(v);
+  return x >= 1000 ? `${cs()}${groupNum(Math.round(x), 0, 0)}` : x >= 1 ? `${cs()}${x.toFixed(2)}` : px(Number(v.toPrecision(3)));
+};
 
 /** One coin's outlook from the market brain robot. */
 export const useOutlook = (id) => useShared(id ? `/api/market-brain?id=${encodeURIComponent(id)}` : null, 120000);
 
-/* ---------- $ or ₹ ---------- */
-const KEY = "pr_ai_cur_v1";
-const M = { cur: null, subs: new Set() };
-const read = () => (M.cur ||= readSaved(KEY, "usd") === "inr" ? "inr" : "usd");
+/* ---------- the visitor's currency ---------- */
+// The site-wide currency (the picker beside night mode, currency.js). `cur` is "usd" or "local" (another currency, `rate` of it
+// per dollar, `sym` its sign); amounts typed by the visitor are in it.
 export function useMoney() {
-  const cur = useSyncExternalStore((f) => (M.subs.add(f), () => M.subs.delete(f)), read, () => "usd");
-  const rate = useUsdInr();
-  const inINR = cur === "inr" && rate > 0;
+  const c = useCurrency();
   return useMemo(
     () => ({
-      cur: inINR ? "inr" : "usd",
-      rate,
-      set: (c) => {
-        M.cur = c;
-        save(KEY, c);
-        M.subs.forEach((f) => f());
+      cur: isUsd() ? "usd" : "local",
+      rate: curRate(),
+      sym: cs().trim(),
+      /** A price or amount given in dollars, written in the visitor's currency. */
+      fmt: (v) => (v == null || !Number.isFinite(v) ? "—" : px(v)),
+      about: (v) => about(v),
+      /** A sum of money (not a price): $1,952 · ₹1.80 L · €1,795. */
+      sum: (v) => {
+        if (v == null || !Number.isFinite(v)) return "—";
+        const x = cv(v);
+        const a = Math.abs(x);
+        const t = curCode() === "INR" && a >= 1e5 ? shortNum(a) : groupNum(a, 0, a < 1000 ? 2 : 0);
+        return `${x < 0 ? "-" : ""}${cs()}${t}`;
       },
-      /** A price or amount given in dollars, written in the chosen money. */
-      fmt: (v) => (v == null || !Number.isFinite(v) ? "—" : inINR ? rupees(v * rate) : px(v)),
-      about: (v) => (inINR && Number.isFinite(v) ? rupees(v * rate) : about(v)),
-      /** A sum of money (not a price): $1,952 or ₹1.8 L. */
-      sum: (v) => (v == null || !Number.isFinite(v) ? "—" : inINR ? rs(v * rate) : `$${v.toLocaleString("en-US", { maximumFractionDigits: v < 1000 ? 2 : 0 })}`),
     }),
-    [inINR, rate]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [c.code, c.rate]
   );
 }
-// a small coin's rupee price keeps its digits (₹0.0000412)
-const rupees = (v) => (v > 0 && v < 0.01 ? `₹${v.toFixed(Math.min(12, 3 - Math.floor(Math.log10(v))))}` : rs(v));
+// the page-level $/₹ switch is gone: the currency picker beside night mode sets the whole site
 export function MoneySeg() {
-  const m = useMoney();
-  return m.rate > 0 ? <Seg label="Show prices in" value={m.cur} onChange={m.set} options={[["usd", "$"], ["inr", "₹"]]} /> : null;
+  return null;
 }
 
 /* ---------- picking a big coin ---------- */

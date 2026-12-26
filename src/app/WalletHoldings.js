@@ -1,6 +1,7 @@
 "use client";
 
 import { usdInr } from "./fx";
+import { cv, cs, curCode, groupNum, shortNum, isUsd, money as moneyCur } from "./currency";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Wallet, RefreshCw, ArrowUpRight, ArrowDownRight, Clock, Eye, EyeOff, Search, LineChart, History, Layers, Coins as CoinsIcon } from "lucide-react";
 import { UpiButton } from "./BuyWithUpi";
@@ -29,21 +30,26 @@ const usd = (v) => {
   if (v >= 0.01) return `$${v.toFixed(3)}`;
   return "<$0.01";
 };
-const inr = (v) => {
-  if (!(v > 0)) return "—";
-  if (v >= 1e7) return `₹${(v / 1e7).toFixed(2)} Cr`;
-  if (v >= 1e5) return `₹${(v / 1e5).toFixed(2)} L`;
-  if (v >= 100) return `₹${Math.round(v).toLocaleString("en-IN")}`;
-  if (v >= 1) return `₹${v.toFixed(2)}`;
-  return "<₹1";
+// a dollar amount in the visitor's currency (currency.js): $12,345 · ₹10,49,325 → ₹10.49 L past a million
+const loc = (usdV) => {
+  if (!(usdV > 0)) return "—";
+  const v = cv(usdV);
+  const s = cs();
+  if (v >= 1e6) return `${s}${shortNum(v)}`;
+  if (v >= 100) return `${s}${groupNum(v, 0, 0)}`;
+  if (v >= 1) return `${s}${v.toFixed(2)}`;
+  if (v >= 0.01) return `${s}${v.toFixed(3)}`;
+  return `<${s}0.01`;
 };
-// Price of one coin: 4 significant digits, tiny prices as $0.0₅3926 (zero count in subscript)
-const each = (v) => {
-  if (!(v > 0)) return "—";
-  if (v >= 1) return `$${v.toLocaleString("en-US", { maximumFractionDigits: v >= 1000 ? 0 : 2 })}`;
+// Price of one coin in the visitor's currency: 4 significant digits, tiny prices as $0.0₅3926 (zero count in subscript)
+const each = (usdV) => {
+  if (!(usdV > 0)) return "—";
+  const v = cv(usdV);
+  const s = cs();
+  if (v >= 1) return `${s}${groupNum(v, 0, v >= 1000 ? 0 : 2)}`;
   const z = Math.floor(-Math.log10(v));
   const digits = Math.round(v * 10 ** (z + 4)).toString().replace(/0+$/, "") || "0";
-  return z >= 4 ? `$0.0${String(z).split("").map((d) => "₀₁₂₃₄₅₆₇₈₉"[d]).join("")}${digits}` : `$${v.toPrecision(4)}`;
+  return z >= 4 ? `${s}0.0${String(z).split("").map((d) => "₀₁₂₃₄₅₆₇₈₉"[d]).join("")}${digits}` : `${s}${v.toPrecision(4)}`;
 };
 const pct = (p) => (Number.isFinite(p) ? `${p >= 0 ? "+" : ""}${p.toFixed(2)}%` : "—");
 const tone = (p) => (!Number.isFinite(p) || p === 0 ? "text-emerald-200/60" : p > 0 ? "text-emerald-400" : "text-red-400");
@@ -409,7 +415,7 @@ export default function WalletHoldings({ onChart }) {
       <div className="bg-[#08130e] border border-emerald-900/60 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h2 className="font-black text-sm text-white flex items-center gap-2"><Wallet className="w-4 h-4 text-emerald-400" /> My portfolio</h2>
-          <p className="text-[11px] text-emerald-200/70 mt-0.5">Connect your wallet to see your coins, their value in ₹, profit and loss, and your trades. Futures and Options accounts you use on CreateCrypto show here too.</p>
+          <p className="text-[11px] text-emerald-200/70 mt-0.5">Connect your wallet to see your coins, their value in your currency, profit and loss, and your trades. Futures and Options accounts you use on CreateCrypto show here too.</p>
         </div>
         <button type="button" onClick={() => setVisible(true)} className="shrink-0 bg-emerald-500 hover:bg-emerald-400 text-black font-black text-xs px-4 py-2.5 rounded-xl">
           Connect wallet
@@ -447,9 +453,10 @@ export default function WalletHoldings({ onChart }) {
   const realized = Object.values(book).reduce((s, b) => s + b.realized, 0);
   const hasPnl = invested > 0 || realized !== 0;
 
-  const money = (v) => (hide ? (fx > 0 ? "₹ ••••" : "$ ••••") : fx > 0 ? inr(v * fx) : usd(v));
+  // the visitor's currency first; the dollars behind it as the second figure when they use another currency
+  const money = (v) => (hide ? `${cs().trim()} ••••` : loc(v));
   const dollars = (v) => (hide ? "••••" : usd(v));
-  const signed = (v) => (hide ? "••••" : (v >= 0 ? "+" : "−") + (fx > 0 ? inr(Math.abs(v) * fx) : usd(Math.abs(v))).replace("<", ""));
+  const signed = (v) => (hide ? "••••" : (v >= 0 ? "+" : "−") + loc(Math.abs(v)).replace("<", ""));
 
   // Allocation: the five biggest holdings, everything else, and the Futures account
   const segs = [];
@@ -544,7 +551,7 @@ export default function WalletHoldings({ onChart }) {
           <div>
             <p className="text-[11px] font-bold text-emerald-200/70">Total portfolio value</p>
             <p className="font-black text-white text-3xl leading-tight tracking-tight">{ready ? money(total) : "…"}</p>
-            {ready && fx > 0 && <p className="text-[11px] text-emerald-200/60">{dollars(total)} · $1 = ₹{fx.toFixed(2)}</p>}
+            {ready && !isUsd() && <p className="text-[11px] text-emerald-200/60">{dollars(total)} · $1 = {moneyCur(1, { digits: 2 })}</p>}
           </div>
           {ready && day != null && (
             <span className={`px-2.5 py-1 rounded-lg text-xs font-black ${day >= 0 ? "bg-emerald-500/15 text-emerald-300" : "bg-red-500/15 text-red-300"}`}>
@@ -617,7 +624,7 @@ export default function WalletHoldings({ onChart }) {
 
       {tab === "holdings" && !spotOn && (
         <div className="rounded-xl bg-black/25 border border-emerald-900/50 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <p className="text-[11px] text-emerald-200/70">Connect your Solana wallet to see your coins, their value in ₹ and your profit and loss.</p>
+          <p className="text-[11px] text-emerald-200/70">Connect your Solana wallet to see your coins, their value in your currency and your profit and loss.</p>
           <button type="button" onClick={() => setVisible(true)} className="shrink-0 px-3 py-1.5 rounded-lg bg-emerald-500 text-black font-black text-[11px]">Connect wallet</button>
         </div>
       )}
@@ -678,7 +685,7 @@ export default function WalletHoldings({ onChart }) {
                     <td className="py-2 px-2 text-right text-emerald-100/80">{r.invested != null ? money(r.invested) : "—"}</td>
                     <td className="py-2 px-2 text-right">
                       <p className="font-black text-white">{r.price > 0 ? money(r.value) : "No price yet"}</p>
-                      {fx > 0 && r.price > 0 && <p className="text-[10.5px] text-emerald-200/50">{dollars(r.value)}</p>}
+                      {!isUsd() && r.price > 0 && <p className="text-[10.5px] text-emerald-200/50">{dollars(r.value)}</p>}
                     </td>
                     <td className="py-2 px-2 text-right">
                       {r.upnl != null ? (

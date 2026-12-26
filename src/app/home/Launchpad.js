@@ -168,7 +168,7 @@ export default function HomeLaunchpad({ onOpenCreate, onOpenLogo, onChart }) {
               <dt className="font-black text-white">Total</dt>
               <dd className="font-mono font-black text-emerald-300 text-right">
                 {totalSol ? `≈${totalSol.toFixed(4)} SOL` : "—"}
-                {totalSol && solUsd > 0 && rate > 0 && <span className="block text-[11px] text-emerald-200/55">{rupees(totalSol * solUsd, rate)}</span>}
+                {totalSol && solUsd > 0 && rupees(totalSol * solUsd) && <span className="block text-[11px] text-emerald-200/55">{rupees(totalSol * solUsd)}</span>}
               </dd>
             </div>
           </dl>
@@ -207,7 +207,7 @@ export default function HomeLaunchpad({ onOpenCreate, onOpenLogo, onChart }) {
             <p className="font-black text-emerald-300 text-[22px] leading-tight">
               {money(earnDay)} <span className="text-[12px] text-emerald-200/55">a day</span>
             </p>
-            {rate > 0 && <p className="text-[11.5px] text-emerald-200/55">{rupees(earnDay, rate)} a day · {rupees(earnDay * 30, rate)} in 30 days</p>}
+            {rupees(earnDay) && <p className="text-[11.5px] text-emerald-200/55">{rupees(earnDay)} a day · {rupees(earnDay * 30)} in 30 days</p>}
           </div>
           <p className="mt-2 text-[11px] text-emerald-200/50 leading-snug">
             Every trade pays a {TRADE_FEE_PCT}% fee. Meteora keeps 20% of it; the rest is split {CREATOR_FEE_SPLIT_PCT}/{100 - CREATOR_FEE_SPLIT_PCT}

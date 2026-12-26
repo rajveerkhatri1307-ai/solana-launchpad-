@@ -11,6 +11,7 @@ import { coinChain } from "./chains";
 import { lifeAge } from "./lifeAge";
 import { useCoinCheck } from "./priceVerifier";
 import { fmtPct } from "./pctFormat";
+import { moneyShort } from "./currency";
 
 // King of the Hill: the #1 banner on the Market page and the Pro Hub.
 // A paid claim (1 SOL, verified on-chain by /api/king-throne) shows to every visitor for 24h;
@@ -29,7 +30,7 @@ export function throneMemoIx(payer, mint) {
 const fmtUsd = (n) => {
   const v = Number(n);
   if (n == null || !Number.isFinite(v) || v <= 0) return "—";
-  return v >= 1e9 ? `$${(v / 1e9).toFixed(2)}B` : v >= 1e6 ? `$${(v / 1e6).toFixed(2)}M` : v >= 1e3 ? `$${(v / 1e3).toFixed(1)}K` : `$${v.toFixed(0)}`;
+  return moneyShort(v);
 };
 const fmtLeft = (ms) => {
   const m = Math.max(0, Math.round(ms / 60000));

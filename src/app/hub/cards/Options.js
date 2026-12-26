@@ -7,6 +7,7 @@ import { LineChart, BarList, useInk } from "../../vizKit";
 import { CardPage } from "./Cards";
 import { useDesk } from "../useHub";
 import { useKind, useBtc, Need, Seg, Say, B, Foot, Facts, Hero, Columns, Table, Tr, Td, Track, signed, usd, price, pct, dayT, n0, mean, median, DAY, today, line } from "./kit";
+import { formatUsdPrice } from "../../chartHelpers";
 
 let coinNow = "BTC";
 const Which = ({ c, set }) => <Seg label="Coin" value={c} options={[["BTC", "Bitcoin"], ["ETH", "Ethereum"]]} onChange={(v) => set((coinNow = v))} />;
@@ -15,7 +16,8 @@ const inDays = (t) => {
   const n = Math.max(0, Math.round((t - Date.now()) / DAY));
   return n === 0 ? "today" : n === 1 ? "tomorrow" : `in ${n} days`;
 };
-const P = (v) => (v >= 1000 ? `$${Math.round(v).toLocaleString("en-US")}` : price(v));
+// strikes are dollar contract terms (Deribit quotes in USD): dollars whatever the visitor's currency
+const P = (v) => (v >= 1000 ? `$${Math.round(v).toLocaleString("en-US")}` : formatUsdPrice(v));
 /** Shares one coin choice and one end date between the cards. */
 function Opt({ date = false, min = 0, children, h }) {
   const q = useKind("options");

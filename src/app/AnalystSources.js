@@ -4,12 +4,15 @@
 // source answered; every figure is the source's own.
 import { Shuffle, Sigma, Landmark, Vote } from "lucide-react";
 import { formatExactPrice } from "./chartHelpers";
+import { cv, cs, groupNum, moneyShort } from "./currency";
 
-const usd = (v) => (v == null ? "—" : Math.abs(v) >= 1e12 ? `$${(v / 1e12).toFixed(2)}T` : Math.abs(v) >= 1e9 ? `$${(v / 1e9).toFixed(2)}B` : Math.abs(v) >= 1e6 ? `$${(v / 1e6).toFixed(1)}M` : Math.abs(v) >= 1e3 ? `$${(v / 1e3).toFixed(0)}K` : `$${v.toFixed(0)}`);
+// in the visitor's currency (currency.js)
+const usd = (v) => (v == null ? "—" : moneyShort(v));
 const pct = (v, d = 1) => (v == null ? "—" : `${v >= 0 ? "+" : ""}${v.toFixed(d)}%`);
 const tone = (v) => (v == null ? "text-white" : v > 0 ? "text-emerald-300" : v < 0 ? "text-red-300" : "text-white");
 const day = (t) => (t ? new Date(t).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "");
-const px = (v) => (v == null || !(v > 0) ? "—" : v >= 1000 ? `$${Math.round(v).toLocaleString("en-US")}` : formatExactPrice(v));
+// in the visitor's currency (currency.js), like the rest of the report; the Coinbase/Binance gap stays a dollar comparison below
+const px = (v) => (v == null || !(v > 0) ? "—" : cv(v) >= 1000 ? `${cs()}${groupNum(Math.round(cv(v)), 0, 0)}` : formatExactPrice(v));
 const prem = (v) => `${v >= 0 ? "+" : ""}${v.toFixed(Math.abs(v) < 0.01 ? 4 : 3)}%`;
 
 function Box({ icon: Icon, title, right, children }) {

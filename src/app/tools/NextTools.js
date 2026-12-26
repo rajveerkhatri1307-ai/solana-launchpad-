@@ -12,6 +12,7 @@ import { ToolCard, ToolLink, CoinField, PickCoin, Field, RunButton, Result, Box,
 import { downloadText } from "./solanaTools";
 import { futuresTrade } from "./calc";
 import { coinXray, honeypotTest, realOrFake, topTraders, venuesOf, indiaPremium, sipTest, fundingBoard, newListings, networkFees, tickerCheck, busyHours, writerPrompt, aiWrite, taxReport, taxCsv, rupeeRates, chainName } from "./nextEngine";
+import { cv, cs, moneyShort as moneyShortCur } from "../currency";
 
 const rs = (x, d = 0) => (Number.isFinite(x) ? `₹${x.toLocaleString("en-IN", { maximumFractionDigits: d })}` : "—");
 const money = (x) => (!Number.isFinite(x) ? "—" : `${x < 0 ? "-" : ""}$${Math.abs(x).toLocaleString("en-US", { maximumFractionDigits: Math.abs(x) < 100 ? 2 : 0 })}`);
@@ -620,7 +621,7 @@ function Fees() {
   const [t, again] = useAuto(113, () => networkFees());
   const inr = useUsdInr();
   const d = t.data;
-  const f = (x) => (x == null ? "—" : x < 0.0001 ? "<$0.0001" : x < 0.01 ? `$${x.toFixed(4)}` : usd(x));
+  const f = (x) => (x == null ? "—" : cv(x) < 0.0001 ? `<${cs()}0.0001` : cv(x) < 0.01 ? `${cs()}${cv(x).toFixed(4)}` : usd(x));
   const cheap = d?.rows.filter((r) => r.token != null).sort((a, b) => a.token - b.token)[0];
   return (
     <>
@@ -715,7 +716,7 @@ function BestTime() {
           <Stats items={[["Busiest hours", `${clock(d.best)} – ${clock(d.best + 3)}`, "text-yellow-300"], ["Against a normal hour", `${fmt(d.times, 2)}x`], ["Busiest day", LONG[d.bestDay]], ["Quietest hour", clock(d.quiet)]]} />
           <Box tall>
             <p className="text-white font-black text-sm">SOL traded per hour, your local time</p>
-            <HeatGrid rows={DAYS} cols={Array.from({ length: 24 }, (_, h) => h)} everyCol={3} value={(r, c) => d.grid[r][c]} fmt={(v) => `$${(v / 1e6).toFixed(1)}M`} say={(r, c) => `${LONG[r]} ${clock(c)}: ${d.grid[r][c] ? `$${(d.grid[r][c] / 1e6).toFixed(1)}M an hour on average` : "no figure"}`} />
+            <HeatGrid rows={DAYS} cols={Array.from({ length: 24 }, (_, h) => h)} everyCol={3} value={(r, c) => d.grid[r][c]} fmt={(v) => moneyShortCur(v)} say={(r, c) => `${LONG[r]} ${clock(c)}: ${d.grid[r][c] ? `${moneyShortCur(d.grid[r][c])} an hour on average` : "no figure"}`} />
           </Box>
           <Note>From Binance's real hourly SOL trading over the last 30 days. More trading means more eyes on new coins, and also more new coins fighting for them. Launching 30 to 60 minutes before the busy hours gives yours time to be seen.</Note>
         </>

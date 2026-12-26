@@ -8,6 +8,7 @@ import { useSafeCoins, seedSafety } from "./coinSafety";
 import { seedLogos } from "./logoStore";
 import { setCheckedBaselines, withCheckedRefs } from "./useEverySecondPrices";
 import Navbar from "./Navbar";
+import { useCurrency } from "./useCurrency";
 import LiveTicker from "./LiveTicker";
 import { withLiveQuote, useLiveQuotesVersion } from "./liveQuotes";
 import { useCoinCheck } from "./priceVerifier";
@@ -94,6 +95,8 @@ function keepKnownChanges(prev, c) {
 export default function HomePage() {
   const [allCoins, setAllCoins] = useState([]);
   const [section, setSection] = useState("market");
+  // the visitor's currency (currency.js); a change redraws every amount on the page (the key on the page's box below)
+  const cur = useCurrency();
   // Home's own pages (?home=markets|launchpad|start); the overview is the first one
   const [homePage, setHomePage] = useState("home");
   const [filterReq, setFilterReq] = useState(null);
@@ -546,7 +549,8 @@ export default function HomePage() {
   useCoinCheck(hotCoins.filter((c) => !c.chainId || c.chainId === "solana").map((c) => c.baseToken?.address), 20000);
 
   return (
-    <div className="min-h-screen w-full overflow-x-hidden supports-[overflow:clip]:overflow-x-clip bg-transparent text-white flex flex-col justify-between pb-16 md:pb-0">
+    // keyed by the currency: picking one redraws every amount on the page at once (the coin lists above stay loaded)
+    <div key={cur.code} className="min-h-screen w-full overflow-x-hidden supports-[overflow:clip]:overflow-x-clip bg-transparent text-white flex flex-col justify-between pb-16 md:pb-0">
       {/* overflow-x clip, not hidden: a hidden overflow makes this box a scroll box, and nothing inside could stay pinned
           (the menu, Callouts' side column, Pro Hub's page rail, Chart Lab's chart) */}
       <LiveTicker coins={hotCoins} onSelectCoin={setChartCoin} />

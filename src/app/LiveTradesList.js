@@ -7,6 +7,7 @@ import { Copy } from "lucide-react";
 import { formatExactPrice } from "./chartHelpers";
 import { gtTradePrice, sameAddr } from "./sparkMath";
 import { explorerUrl, chainLabel } from "./chains";
+import { money as moneyCur } from "./currency";
 
 function timeAgo(unixSec) {
   if (!(Number(unixSec) > 0)) return "—";
@@ -114,7 +115,7 @@ export default function LiveTradesList({ mint, pair, symbol = "TOKEN", isSolana 
                   <tr key={`${t.sig}_${i}`} className="hover:bg-emerald-950/30">
                     <td className="py-1 text-emerald-200/60">{timeAgo(t.time)}</td>
                     <td className={`py-1 font-black ${isBuy ? "text-emerald-400" : "text-red-400"}`}>{t.side}</td>
-                    <td className="py-1 text-right text-white font-bold">${t.usd.toFixed(2)}</td>
+                    <td className="py-1 text-right text-white font-bold">{moneyCur(t.usd, { digits: 2 })}</td>
                     <td className="py-1 text-right text-emerald-200/80">
                       {t.tokens >= 1e6 ? `${(t.tokens / 1e6).toFixed(2)}M` : t.tokens >= 1e3 ? `${(t.tokens / 1e3).toFixed(1)}K` : t.tokens.toFixed(0)}
                     </td>

@@ -14,19 +14,22 @@ import { bookLevels, withDepth, groupSteps } from "./bookMath";
 import { formatExactPrice } from "./chartHelpers";
 import { fmtPct } from "./pctFormat";
 import { inr } from "./fx";
+import { cv, cs, moneyShort, curRate, curCode } from "./currency";
 
 const UP = "#16c784";
 const DOWN = "#ea3943";
 const num = (v) => (v == null || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
-export const big = (v, sign = "$") => {
+// in the visitor's currency (currency.js) unless a sign is given ("" for coin counts)
+export const big = (v, sign) => {
   const n = num(v);
   if (n == null) return "—";
+  if (sign === undefined) return moneyShort(n);
   const a = Math.abs(n);
   const f = (d, s) => `${sign}${(n / d).toFixed(2)}${s}`;
   return a >= 1e12 ? f(1e12, "T") : a >= 1e9 ? f(1e9, "B") : a >= 1e6 ? f(1e6, "M") : a >= 1e3 ? `${sign}${(n / 1e3).toFixed(1)}K` : `${sign}${n.toFixed(a < 10 ? 2 : 0)}`;
 };
 const px = (v) => (v > 0 ? formatExactPrice(v) : "—");
-const gapText = (v) => (v >= 0.0001 ? `$${Number(Number(v).toPrecision(3))}` : px(v));
+const gapText = (v) => (cv(v) >= 0.0001 ? `${cs()}${Number(Number(cv(v)).toPrecision(3))}` : px(v));
 const size = (v) => {
   const n = Number(v);
   if (!(n > 0)) return "—";
@@ -307,7 +310,7 @@ export function CexStrip({ coin, market, price, h24, h1, rate }) {
   const [low, high] = dayRange(t, a, price);
   return (
     <div className="rounded-2xl border border-emerald-900/70 bg-[#08130e] p-3 grid grid-cols-3 gap-x-3 gap-y-2 md:flex md:items-center md:gap-x-6 md:overflow-x-auto no-scrollbar md:[&>*]:shrink-0">
-      {rate > 0 && price > 0 && <Fig label="Price in rupees" value={inr(price, rate, 2)} sub={`$1 = ₹${rate.toFixed(2)}`} />}
+      {rate > 0 && price > 0 && curCode() !== "INR" && <Fig label="Price in rupees" value={inr(price, rate, 2)} sub={`$1 = ₹${rate.toFixed(2)}`} />}
       {h1 != null && <Fig label="1h change" value={fmtPct(h1)} cls={pctCls(h1)} />}
       {h24 != null && <Fig label="24h change" value={fmtPct(h24)} cls={pctCls(h24)} />}
       {high > 0 && <Fig label="24h high" value={px(high)} />}
@@ -401,7 +404,9 @@ export function CexBook({ market, sym, price, phone = false, rows = 14, onPick }
   const [picked, setPicked] = useState(null); // price grouping chosen by the visitor; null = the first step that fits the price
   const { book, trades } = market;
   const mid = book?.bids?.[0] && book?.asks?.[0] ? (Number(book.bids[0][0]) + Number(book.asks[0][0])) / 2 : price;
-  const steps = useMemo(() => groupSteps(mid), [Math.floor(Math.log10(mid > 0 ? mid : 1))]); // eslint-disable-line react-hooks/exhaustive-deps
+  // grouping steps round in the visitor's currency (₹100, €1), held in dollars like the book itself
+  const fxr = curRate();
+  const steps = useMemo(() => groupSteps(mid * fxr).map((s) => s / fxr), [Math.floor(Math.log10(mid > 0 ? mid * fxr : 1)), fxr]); // eslint-disable-line react-hooks/exhaustive-deps
   const step = steps.includes(picked) ? picked : steps[1] || 0;
   const lv = useMemo(() => bookLevels(book, view === "both" ? rows : rows * 2, step), [book, view, step, rows]);
   const asks = view === "bids" ? [] : withDepth(lv.asks);
@@ -435,11 +440,11 @@ export function CexBook({ market, sym, price, phone = false, rows = 14, onPick }
             ))}
             <select value={step} onChange={(e) => setPicked(Number(e.target.value))} aria-label="Price grouping" className="ml-auto bg-black/40 text-[11px] text-emerald-100 rounded px-1 py-0.5 outline-none">
               {steps.map((s) => (
-                <option key={s} value={s}>{s ? `Group $${Number(s).toLocaleString("en-US", { maximumSignificantDigits: 3 })}` : "No grouping"}</option>
+                <option key={s} value={s}>{s ? `Group ${cs()}${Number(cv(s)).toLocaleString("en-US", { maximumSignificantDigits: 3 })}` : "No grouping"}</option>
               ))}
             </select>
           </div>
-          <div className="grid grid-cols-3 text-[10px] text-emerald-200/40 px-1 pb-0.5"><span>Price</span><span className="text-right">Size ({sym})</span><span className="text-right">Total ($)</span></div>
+          <div className="grid grid-cols-3 text-[10px] text-emerald-200/40 px-1 pb-0.5"><span>Price</span><span className="text-right">Size ({sym})</span><span className="text-right">Total ({cs().trim()})</span></div>
           {[...asks].reverse().map((l) => <BookRow key={`a${l.px}`} l={l} max={max} ask onPick={onPick} />)}
           <div className="px-1 py-1 my-0.5 border-y border-emerald-900/50 flex items-center justify-between text-[12px]">
             <span className={`font-black flex items-center gap-0.5 ${up == null ? "text-white" : up ? "text-emerald-400" : "text-red-400"}`}>

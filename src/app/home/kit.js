@@ -3,6 +3,7 @@
 // Small shared pieces of the Home pages: number formats, one shared poll per URL, and the links into the other
 // sections (Trade tabs, Pro Hub tabs, Community categories). Kept light: the Home page is the site's first screen.
 import { useEffect, useState } from "react";
+import { cv, cs, curCode, isUsd, dollars } from "../currency";
 
 const SUFFIX = [
   [1e12, "T"],
@@ -10,27 +11,34 @@ const SUFFIX = [
   [1e6, "M"],
   [1e3, "K"],
 ];
-// $1.82T, $63.1B, $4.20M, $12.3K; a missing figure is "—"
-export function money(v, sign = "$") {
-  const n = Number(v);
-  if (v == null || !Number.isFinite(n)) return "—";
+const INR_SUFFIX = [
+  [1e12, " L Cr"],
+  [1e7, " Cr"],
+  [1e5, " L"],
+  [1e3, "K"],
+];
+// $1.82T, $63.1B, $4.20M, $12.3K in the visitor's currency (currency.js; rupees as ₹1.51 L Cr, ₹45.8 L); a missing figure is "—"
+export function money(v, given) {
+  if (v == null || !Number.isFinite(Number(v))) return "—";
+  const n = given ? Number(v) : cv(Number(v));
+  const sign = given || cs();
   const a = Math.abs(n);
-  for (const [d, s] of SUFFIX) {
+  const sfx = !given && curCode() === "INR" ? INR_SUFFIX : SUFFIX;
+  for (const [d, s] of sfx) {
     if (a >= d) {
       const x = a / d;
       return `${n < 0 ? "-" : ""}${sign}${x >= 100 ? x.toFixed(0) : x >= 10 ? x.toFixed(1) : x.toFixed(2)}${s}`;
     }
   }
-  return `${n < 0 ? "-" : ""}${sign}${a.toLocaleString("en-US", { maximumFractionDigits: a >= 1 ? 2 : 6 })}`;
+  return `${n < 0 ? "-" : ""}${sign}${a.toLocaleString(curCode() === "INR" ? "en-IN" : "en-US", { maximumFractionDigits: a >= 1 ? 2 : 6 })}`;
 }
 
-// ₹ with Indian grouping (₹45,96,327), lakh / crore for big figures
+// The second figure under a big amount: the dollars behind it when the visitor's currency isn't the dollar ("$87,412"),
+// nothing when it is (the main figure is already in dollars). `rate` is unused, kept for the callers.
 export function rupees(usd, rate) {
-  const n = Number(usd) * Number(rate);
-  if (!(rate > 0) || !Number.isFinite(n)) return "";
-  if (n >= 1e7) return `₹${(n / 1e7).toFixed(2)} Cr`;
-  if (n >= 1e5) return `₹${(n / 1e5).toFixed(2)} L`;
-  return `₹${n.toLocaleString("en-IN", { maximumFractionDigits: n >= 100 ? 0 : n >= 1 ? 2 : 6 })}`;
+  const n = Number(usd);
+  if (isUsd() || !Number.isFinite(n)) return "";
+  return n >= 1e7 ? money(n, "$") : dollars(n, n >= 100 ? 0 : n >= 1 ? 2 : 6);
 }
 
 export function ago(t, now = Date.now()) {

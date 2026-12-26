@@ -4,6 +4,7 @@
 // screen opened, and the robot's checks. Used by the Solana box (TradePanel.js) and the cross-chain box (CrossChainPanel.js).
 import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, Bot, Check, Loader2, X } from "lucide-react";
+import { priceWith } from "./currency";
 
 const SUB = "₀₁₂₃₄₅₆₇₈₉";
 export const fmtPrice = (n) => {
@@ -86,7 +87,7 @@ export function LivePrice({ usd, sol, side, since, label = "Live price", sinceTe
       </div>
       <p className="relative flex items-baseline gap-2 mt-0.5">
         <b className="text-[22px] leading-tight text-white tabular-nums" data-live-price={usd > 0 ? usd : ""}>
-          {usd > 0 ? `$${fmtPrice(usd)}` : "…"}
+          {usd > 0 ? priceWith(fmtPrice, usd) : "…"}
         </b>
         {sol > 0 && <span className="text-[11.5px] text-emerald-200/60 tabular-nums">{fmtPrice(sol)} SOL</span>}
       </p>

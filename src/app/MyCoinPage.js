@@ -9,20 +9,14 @@ import { useWallet } from "@solana/wallet-adapter-react";
 import { refLink, REF_SHARE_BPS } from "./referral";
 import { makeShareCard } from "./shareCard";
 import { CREATOR_SHARE_PCT, GRADUATION_MCAP_USD } from "./curveSettings";
+import { moneyAny } from "./currency";
 
 // A full page for one coin launched on CreateCrypto (My Coins → ?mycoin=<mint>). Every figure is
 // read on-chain (/api/curve: curve or graduated-pool price, SOL behind it, fees) or from the
 // coin's real trades; nothing is estimated.
 
-const usd = (n) => {
-  const v = Number(n);
-  if (!(v > 0)) return "—";
-  if (v >= 1e6) return `$${(v / 1e6).toFixed(2)}M`;
-  if (v >= 1e3) return `$${(v / 1e3).toFixed(2)}K`;
-  if (v >= 1) return `$${v.toFixed(2)}`;
-  const d = Math.max(2, -Math.floor(Math.log10(v)) + 3);
-  return `$${v.toFixed(Math.min(d, 14))}`;
-};
+// in the visitor's currency (currency.js)
+const usd = (n) => moneyAny(n);
 const solFmt = (n, d = 3) => (Number(n) > 0 ? `${Number(n).toLocaleString("en-US", { maximumFractionDigits: d })} SOL` : "—");
 
 export function meteoraLink(cv) {

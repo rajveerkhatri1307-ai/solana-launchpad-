@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { Loader2, X } from "lucide-react";
 import { Panel, usd } from "../hub/ui";
 import { Markdown } from "../LaunchCopilot";
-import { formatExactPrice } from "../chartHelpers";
+import { formatUsdPrice as formatExactPrice } from "../chartHelpers";
 import { about, signed } from "./common";
 import { askAnalyst, splitFollow } from "./ai";
 import { LangSeg, Listen } from "./ReportTools";

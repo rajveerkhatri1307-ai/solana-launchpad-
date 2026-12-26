@@ -6,6 +6,7 @@ import React, { useMemo, useState } from "react";
 import { HeatGrid, BarList, LineChart, useInk } from "../../vizKit";
 import { CardPage } from "./Cards";
 import { useKind, useBtc, useCloses, useCoinPick, CoinBar, Need, Seg, Columns, Hero, Say, B, Foot, Facts, CoinRows, Up, dayText, p0, p1, signed, median, mean, MON, MONTH, DAY, today, usd } from "./kit";
+import { money as moneyCur, cv } from "../../currency";
 
 const dn = (y, m, d) => Date.UTC(y, m, d) / DAY;
 const at = (s, d) => s.c[d - s.from];
@@ -240,7 +241,7 @@ function ThisDate() {
               {l.map((x) => (
                 <li key={x.y} className="grid grid-cols-[3.5rem_1fr_1fr] gap-2 py-1.5 tabular-nums">
                   <span className="text-emerald-200/65">{x.y}</span>
-                  <b className="text-white text-right">${x.p.toLocaleString("en-US", { maximumFractionDigits: x.p < 10 ? 2 : 0 })}</b>
+                  <b className="text-white text-right">{moneyCur(x.p, { digits: cv(x.p) < 10 ? 2 : 0 })}</b>
                   <span className="text-right">{x.y === Y ? "today" : <>${((now / x.p) * 100).toLocaleString("en-US", { maximumFractionDigits: 0 })}</>}</span>
                 </li>
               ))}
@@ -460,7 +461,7 @@ function Decades() {
           l.push({ y, v, hi, lo });
         }
         const up = l.filter((x) => x.v > 0 && x.y !== Y).length;
-        const f = (v) => `$${v.toLocaleString("en-US", { maximumFractionDigits: v < 10 ? 2 : 0 })}`;
+        const f = (v) => moneyCur(v, { digits: cv(v) < 10 ? 2 : 0 });
         return (
           <>
             <Say>

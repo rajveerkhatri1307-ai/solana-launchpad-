@@ -33,6 +33,7 @@ import {
   cancelApproval,
   forgetApproval,
 } from "./lifi";
+import { cv, cs, groupNum, priceWith } from "./currency";
 
 // Trade box for coins that live on another blockchain (Ethereum, Base, BNB Chain…) and for the
 // real BTC / ETH / BNB on their own networks, through LI.FI, from the visitor's own wallets.
@@ -55,12 +56,15 @@ const fmt = (n, d = 6) => {
   return v.toLocaleString(undefined, { maximumSignificantDigits: d });
 };
 const SUB = "₀₁₂₃₄₅₆₇₈₉";
-const usd = (n) => {
-  if (!Number.isFinite(n) || n <= 0) return "—";
-  if (n >= 0.01) return `$${n.toLocaleString(undefined, { maximumFractionDigits: n >= 1 ? 2 : 4 })}`;
+// in the visitor's currency (currency.js)
+const usd = (usdN) => {
+  if (!Number.isFinite(usdN) || usdN <= 0) return "—";
+  const n = cv(usdN);
+  const S = cs();
+  if (n >= 0.01) return `${S}${groupNum(n, 0, n >= 1 ? 2 : 4)}`;
   const f = n.toFixed(20).split(".")[1];
   const z = f.match(/^0*/)[0].length;
-  return `$0.0${String(z).split("").map((c) => SUB[c]).join("")}${f.slice(z, z + 4).replace(/0+$/, "")}`;
+  return `${S}0.0${String(z).split("").map((c) => SUB[c]).join("")}${f.slice(z, z + 4).replace(/0+$/, "")}`;
 };
 const toUnits = (s, dec) => {
   const t = String(s || "").trim();
@@ -660,7 +664,7 @@ export default function CrossChainPanel({ target, priceUsd = 0, heading = "", si
               <LivePrice usd={priceUsd} side={side} since={conf?.usd || review.openUsd} sinceText={conf ? "since you confirmed" : "since you opened this"} label={conf ? "Live price while you sign" : `Live price of ${tSym}`} />
               {review.moved && <p className="mb-2 rounded-lg bg-amber-500/10 border border-amber-500/50 p-2 text-[11px] text-amber-200">{review.moved}</p>}
               <div className="space-y-1 text-[12px]">
-                {each > 0 && <Row k={`You ${side === "buy" ? "pay" : "get"} per ${tSym}`} v={`$${fmtPrice(each)}${gap != null ? ` (${Math.abs(gap).toFixed(2)}% ${gap > 0 ? "over" : "under"} live)` : ""}`} />}
+                {each > 0 && <Row k={`You ${side === "buy" ? "pay" : "get"} per ${tSym}`} v={`${priceWith(fmtPrice, each)}${gap != null ? ` (${Math.abs(gap).toFixed(2)}% ${gap > 0 ? "over" : "under"} live)` : ""}`} />}
                 <Row k={side === "buy" ? "You pay" : "You sell"} v={`${fmt(fromUnits(inRaw, from.dec))} ${from.sym}`} />
                 <Row k="You receive about" v={`${fmt(fromUnits(f.toAmount, to.dec))} ${to.sym}`} />
                 <Row k="At least" v={`${fmt(fromUnits(f.toAmountMin, to.dec))} ${to.sym}`} />
@@ -684,7 +688,7 @@ export default function CrossChainPanel({ target, priceUsd = 0, heading = "", si
                 className={`mt-3 w-full py-2.5 rounded-xl text-sm font-black flex items-center justify-center gap-2 disabled:opacity-50 ${side === "buy" ? "bg-emerald-500 text-black" : "bg-red-500 text-white"}`}
               >
                 {(busy || stale) && <Loader2 className="w-4 h-4 shrink-0 animate-spin" />}
-                <span className="tabular-nums">{busy || (stale ? "Getting the live price…" : `${side === "buy" ? "Buy" : "Sell"}${each > 0 ? ` at $${fmtPrice(each)}` : ""}`)}</span>
+                <span className="tabular-nums">{busy || (stale ? "Getting the live price…" : `${side === "buy" ? "Buy" : "Sell"}${each > 0 ? ` at ${priceWith(fmtPrice, each)}` : ""}`)}</span>
               </button>
               <p className="mt-2 text-[10px] text-emerald-200/50 text-center">Route price from {age < 1500 ? "just now" : `${Math.round(age / 1000)} s ago`}. If it gets more than {MOVE_LIMIT}% worse, nothing is signed.</p>
             </div>

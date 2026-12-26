@@ -303,7 +303,7 @@ function Plan({ rep, coin, onAddAlert }) {
   const m = useMoney();
   const [account, setAccount] = useState("");
   const [risk, setRisk] = useState("1");
-  const rupee = m.cur === "inr";
+  const rupee = m.cur !== "usd"; // the visitor typed the account size in their own currency
   const first = a.buyZones[0];
   const acc = Number(account) || (rupee ? 50000 : 1000);
   const lines = useMemo(

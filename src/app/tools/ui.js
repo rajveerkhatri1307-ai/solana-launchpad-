@@ -10,6 +10,7 @@ import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { CheckCircle2, Loader2, MinusCircle, Search, X, XCircle } from "lucide-react";
 import { coinInfo, accountRent } from "./solanaTools";
 import { ACCOUNT_RENT } from "./calc";
+import { cv, cs, groupNum, moneyShort as moneyShortCur } from "../currency";
 
 const nothing = () => {};
 export const ToolFilter = createContext({ only: 0, coin: "", setCoin: nothing, wallet: "", setWallet: nothing, examples: {}, open: nothing });
@@ -59,7 +60,8 @@ const KNOWN = new Map(); // mint -> name, ticker and logo already looked up
 // A coin's logo from the site's logo robot (mint: its address, or its CoinGecko id for an exchange coin)
 export const Logo = ({ src, mint, sym, size = "w-7 h-7" }) => <TokenLogo src={src} mint={mint} symbol={sym || "?"} sizeClass={`${size} rounded-full text-[10px]`} />;
 
-export const capText = (x) => (!(x > 0) ? "" : x >= 1e9 ? `$${(x / 1e9).toFixed(2)}B` : x >= 1e6 ? `$${(x / 1e6).toFixed(2)}M` : x >= 1e3 ? `$${(x / 1e3).toFixed(1)}K` : `$${Math.round(x)}`);
+// a market cap in the visitor's currency (currency.js)
+export const capText = (x) => (!(x > 0) ? "" : moneyShortCur(x));
 
 /** Coins matching a name, ticker or address, as the visitor types (the site's own search, 0.3 s after the last key). */
 export function useCoinHits(q, on = true) {
@@ -467,10 +469,15 @@ export function useSolPrice() {
   return price;
 }
 
-export const usd = (n, max = 2) => (Number.isFinite(n) ? "$" + n.toLocaleString("en-US", { maximumFractionDigits: max }) : "—");
+// dollar amounts in the visitor's currency (currency.js), at today's real rate
+export const usd = (n, max = 2) => (Number.isFinite(n) ? (n < 0 ? "-" : "") + cs() + groupNum(Math.abs(cv(n)), 0, max) : "—");
 export const short = (a) => (a ? `${a.slice(0, 4)}...${a.slice(-4)}` : "");
 export const fmt = (n, d = 4) => (Number.isFinite(n) ? n.toLocaleString("en-US", { maximumFractionDigits: d }) : "—");
-export const price = (p) => (!Number.isFinite(p) || p <= 0 ? "—" : p < 0.01 ? "$" + p.toPrecision(4) : usd(p, p < 1 ? 5 : p < 100 ? 4 : 2));
+export const price = (p) => {
+  if (!Number.isFinite(p) || p <= 0) return "—";
+  const v = cv(p);
+  return v < 0.01 ? cs() + v.toPrecision(4) : cs() + groupNum(v, 0, v < 1 ? 5 : v < 100 ? 4 : 2);
+};
 export const pct = (n) => (n == null || !Number.isFinite(Number(n)) ? "—" : `${Number(n) >= 0 ? "+" : ""}${Number(n).toFixed(2)}%`);
 export const pctCls = (n) => (n == null || !Number.isFinite(Number(n)) ? "text-white" : Number(n) >= 0 ? "text-emerald-400" : "text-red-400");
 export const ago = (t) => {

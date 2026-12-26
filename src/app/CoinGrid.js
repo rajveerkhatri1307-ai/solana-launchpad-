@@ -2,6 +2,7 @@
 
 import React from "react";
 import { LineChart, Star } from "lucide-react";
+import { formatExactPrice } from "./chartHelpers";
 
 export default function CoinGrid({ list, loading, formatMoney, onChart, watchlist = new Array(), onToggleWatch }) {
   const watchSet = new Set(watchlist);
@@ -71,7 +72,7 @@ export default function CoinGrid({ list, loading, formatMoney, onChart, watchlis
             <div className="grid grid-cols-3 gap-1.5 bg-[#040a07] border border-emerald-900/50 rounded-lg p-2 text-[11px]">
               <div>
                 <span className="text-[9px] text-emerald-200/50 block">Price</span>
-                <b className="text-white">{coin.priceUsd ? "$" + (Number(coin.priceUsd) >= 1 ? Number(coin.priceUsd).toFixed(2) : Number(coin.priceUsd).toFixed(6)) : "—"}</b>
+                <b className="text-white">{coin.priceUsd ? formatExactPrice(coin.priceUsd) : "—"}</b>
               </div>
               <div>
                 <span className="text-[9px] text-emerald-200/50 block">MCap</span>

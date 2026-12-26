@@ -32,19 +32,14 @@ import { fmtPct } from "./pctFormat";
 import { useUsdInr } from "./fx";
 import { useCexMarket, CexStrip, CexBook, CexInfo, FuturesCard, CEX_RANGES } from "./CexTrade";
 import { useOlderCandles } from "./olderCandles";
+import { moneyShort } from "./currency";
 
 // Full-screen Coin Analyzer: opens when any coin is clicked. Every figure is real:
 // candles from Binance / GeckoTerminal / pump.fun / on-chain swaps, pool stats from
 // DexScreener, safety and holders read from Solana. Missing data shows "—".
 
-const money = (v) => {
-  if (v == null || !Number.isFinite(Number(v))) return "—";
-  const n = Number(v);
-  if (n >= 1e9) return "$" + (n / 1e9).toFixed(2) + "B";
-  if (n >= 1e6) return "$" + (n / 1e6).toFixed(2) + "M";
-  if (n >= 1e3) return "$" + (n / 1e3).toFixed(1) + "K";
-  return "$" + n.toFixed(n < 10 ? 2 : 0);
-};
+// in the visitor's currency (currency.js)
+const money = (v) => (v == null || !Number.isFinite(Number(v)) ? "—" : moneyShort(Number(v)));
 const pct = (v) => fmtPct(v);
 const pctColor = (v) => (v == null ? "text-gray-400" : Number(v) >= 0 ? "text-emerald-400" : "text-red-400");
 const num = (v) => (v == null || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));

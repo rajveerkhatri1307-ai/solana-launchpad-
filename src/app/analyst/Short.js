@@ -42,7 +42,7 @@ export default function Short({ rep }) {
   }, [h, s, have, rep.a.hourly]);
 
   if (!h) return null;
-  const tgt = Number(String(target).replace(/[^0-9.]/g, "")) / (m.cur === "inr" && m.rate > 0 ? m.rate : 1);
+  const tgt = Number(String(target).replace(/[^0-9.]/g, "")) / (m.cur !== "usd" && m.rate > 0 ? m.rate : 1);
   const hours = busyHours(s.hours);
   const pctOf = (v) => `${v >= s.price ? "+" : ""}${(((v - s.price) / s.price) * 100).toFixed(Math.abs(v / s.price - 1) < 0.1 ? 2 : 1)}%`;
 
@@ -93,7 +93,7 @@ export default function Short({ rep }) {
             <Target className="w-4 h-4 text-emerald-400" /> Can it reach my price?
           </p>
           <label className="mt-2 flex items-center gap-2 rounded-xl border border-emerald-800/70 focus-within:border-emerald-500 bg-black/20 px-3">
-            <span className="text-emerald-200/60 text-sm">{m.cur === "inr" ? "₹" : "$"}</span>
+            <span className="text-emerald-200/60 text-sm">{m.sym}</span>
             <input value={target} onChange={(e) => setTarget(e.target.value)} inputMode="decimal" placeholder={`A price, for example ${m.fmt(h.reachHi).replace(/[$₹]/g, "")}`} aria-label="Your price" className="flex-1 min-w-0 bg-transparent py-2 text-sm text-white outline-none placeholder:text-emerald-100/35" />
           </label>
           {tgt > 0 ? (

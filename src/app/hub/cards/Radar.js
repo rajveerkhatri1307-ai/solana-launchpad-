@@ -11,6 +11,7 @@ import { useUsdInr } from "../../fx";
 import { fmtPct } from "../../pctFormat";
 import { openFutures } from "../../social/mentions";
 import TokenLogo from "../../TokenLogo";
+import { cv, cs, groupNum } from "../../currency";
 
 const EVERY = { cex: 30000, sol: 10000, curves: 30000, tape: 15000, walls: 15000, day: 120000, fees: 30000, lighter: 30000, btcq: 30000 };
 function useRadar(k) {
@@ -32,7 +33,7 @@ const Foot = ({ children, at }) => (
 const row = (c) => ({ chainId: "solana", baseToken: { address: c.a, name: c.n || c.y, symbol: c.y }, info: { imageUrl: c.i || "" }, ...(c.m ? { marketCap: c.m } : {}), ...(c.curve ? { onCurve: true } : {}) });
 const RCoin = ({ c, onChart, sub }) => <Coin c={row(c)} onOpen={onChart ? () => onChart(row(c)) : null} sub={sub ?? null} size="w-5 h-5" />;
 const logo = (c) => <TokenLogo src={c.i} mint={c.a} symbol={c.y} sizeClass="w-4 h-4" />;
-const usdFine = (v) => (!has(v) ? "—" : v >= 1000 ? usd(v) : `$${Number(v).toLocaleString("en-US", { maximumFractionDigits: 0 })}`);
+const usdFine = (v) => (!has(v) ? "—" : v >= 1000 ? usd(v) : `${cs()}${groupNum(cv(Number(v)), 0, 0)}`);
 const tiny = (v, r) => {
   if (!has(v)) return "—";
   const x = r ? v * r : v;

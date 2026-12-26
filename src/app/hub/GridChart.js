@@ -10,6 +10,7 @@ import { ema, bollinger, vwap, rsi, heikinAshi } from "../analyzerMath";
 import { useTheme, chartTheme } from "../theme";
 import { fmtPct } from "../pctFormat";
 import { compact } from "../vizKit";
+import { cv, cs } from "../currency";
 
 const UP = "#0ecb81";
 const DOWN = "#f6465d";
@@ -43,7 +44,7 @@ export default function GridChart({ candles, height, type = "candles", show = {}
       crosshair: { mode: CrosshairMode.Normal, vertLine: { style: LineStyle.Dashed, labelVisible: true }, horzLine: { style: LineStyle.Dashed } },
       rightPriceScale: { scaleMargins: { top: 0.1, bottom: 0.2 } },
       timeScale: { timeVisible: true, secondsVisible: false, rightOffset: 3, barSpacing: SPACING, minBarSpacing: 1, tickMarkFormatter: localTick },
-      localization: { priceFormatter: (p) => (p < 0 || p < low.current ? "" : p >= 1 && p < 1000 ? `$${p.toFixed(digits.current)}` : smartPrice(p)), timeFormatter: localTime },
+      localization: { priceFormatter: (p) => (p < 0 || p < low.current ? "" : cv(p) >= 1 && cv(p) < 1000 ? `${cs()}${cv(p).toFixed(digits.current)}` : smartPrice(p)), timeFormatter: localTime },
       handleScroll: { mouseWheel: false, pressedMouseMove: true, vertTouchDrag: false },
       handleScale: { mouseWheel: false, pinch: true },
     });

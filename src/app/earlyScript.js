@@ -22,6 +22,7 @@ var RK=ag?VK:VK.concat(PK);
 if(ag){var q0=new URLSearchParams(location.search),KP=${JSON.stringify(KEEP_ON_RELOAD)},d=0;Array.from(q0.keys()).forEach(function(k){if(KP.indexOf(k)<0){q0.delete(k);d=1}});
 if(d){var s0=q0.toString();history.replaceState(history.state,"",location.pathname+(s0?"?"+s0:"")+location.hash)}}
 window.__prWhere=W&&typeof W.s==="string"?W:null}catch(x){}
+try{var fx=JSON.parse(localStorage.getItem("pr_fx_v1")||"null");if(!fx||Date.now()-(fx.at||0)>36e5)window.__prFx=fetch("/api/fx").then(function(r){return r.ok?r.json():null}).catch(function(){return null})}catch(x){}
 var q=new URLSearchParams(location.search),c=q.get("coin")||"",h=(q.get("chain")||"").replace(/^solana$/i,"");
 var F=${JSON.stringify(files)};
 var sec=c?"coin":(q.get("trade")||q.get("hub")==="futures")?"trade":(q.get("community")||q.get("call")||q.get("hub")==="callouts")?"community":q.get("hub")?"hub":q.get("mycoin")?"mycoin":q.get("tool")?"tools":q.get("home")==="launchpad"?"launchpad":q.get("home")==="start"?"start":"";

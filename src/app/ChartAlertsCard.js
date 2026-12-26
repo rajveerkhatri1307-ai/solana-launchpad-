@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { Bell, Trash2 } from "lucide-react";
 import { formatExactPrice } from "./chartHelpers";
+import { toUsd, cs } from "./currency";
 
 const DROP_PCTS = new Array(-5, -10, -25, -50);
 const PUMP_PCTS = new Array(5, 10, 25, 50);
@@ -48,7 +49,8 @@ export default function ChartAlertsCard({
 
   const handleCreateAlert = (e) => {
     e.preventDefault();
-    triggerAlertCreation(alertTarget);
+    // typed in the visitor's currency (currency.js); alerts keep the dollar price the markets quote
+    triggerAlertCreation(toUsd(Number(alertTarget)));
     setAlertTarget("");
   };
 
@@ -107,7 +109,7 @@ export default function ChartAlertsCard({
           step="any"
           value={alertTarget}
           onChange={(e) => setAlertTarget(e.target.value)}
-          placeholder={`Target USD (${formatExactPrice(livePrice)})`}
+          placeholder={`Target in ${cs().trim()} (now ${formatExactPrice(livePrice)})`}
           className="flex-1 bg-[#08130e] border border-emerald-900/70 focus:border-emerald-400 rounded-lg px-2.5 py-1.5 text-[11px] text-white font-mono outline-none"
         />
         <button

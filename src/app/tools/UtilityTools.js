@@ -6,8 +6,9 @@ import { useConnection } from "@solana/wallet-adapter-react";
 import { ToolCard, ToolLink, Field, RunButton, Result, Box, Row, Two, Bar, Stats, Note, useTask, useRunner, useTools, useGiven, useSolPrice, usd, fmt, price, num as n } from "./ui";
 import { solInr, hexToBase58, base58ToHex, slotTime, sigStatus, accountInspect, epochInfo } from "./moreEngine";
 import { percentChange, capPrice, positionSize, parseBuys, averageEntry, breakEven, compound, minReceived, lpShare, impermanentLoss, vesting, indiaTax } from "./calc";
+import { cv, cs } from "../currency";
 
-const money = (x) => (!Number.isFinite(x) ? "—" : Math.abs(x) > 0 && Math.abs(x) < 0.01 ? "$" + x.toPrecision(4) : usd(x, 2));
+const money = (x) => (!Number.isFinite(x) ? "—" : Math.abs(cv(x)) > 0 && Math.abs(cv(x)) < 0.01 ? cs() + cv(x).toPrecision(4) : usd(x, 2));
 const rs = (x) => (Number.isFinite(x) ? `₹${Math.round(x).toLocaleString("en-IN")}` : "—");
 const dur = (sec) => {
   const s = Math.max(0, Math.round(sec));

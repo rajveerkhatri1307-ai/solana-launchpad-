@@ -5,7 +5,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { createChart, ColorType, CrosshairMode, LineStyle } from "lightweight-charts";
 import { RotateCcw, PencilRuler, ChevronDown, Camera, Maximize2, Minimize2, ChevronsRight, Check } from "lucide-react";
 import { DrawToolbar, DrawingLayer, useDrawings } from "./ChartDrawings";
-import { formatExactPrice } from "./chartHelpers";
+import { formatExactPrice, exact } from "./chartHelpers";
+import { cv, cs, curCode, curRate, shortNum } from "./currency";
 import { cleanCandles, ema, sma, bollinger, vwap, rsi, macd, keyLevels, stochastic, heikinAshi } from "./analyzerMath";
 import { useTheme, chartTheme } from "./theme";
 
@@ -18,29 +19,38 @@ const UP = "#0ecb81";
 const DOWN = "#f6465d";
 const SCALE_W = 92;
 
-function compact(v) {
+// `v` already in the currency of `sym` (the chart draws in the visitor's currency: see `fx` below)
+function compact(v, sym = "$", code = "USD") {
   const n = Number(v || 0);
-  if (!n) return "$0";
-  if (n >= 1e9) return "$" + (n / 1e9).toFixed(2) + "B";
-  if (n >= 1e6) return "$" + (n / 1e6).toFixed(2) + "M";
-  if (n >= 1e3) return "$" + (n / 1e3).toFixed(1) + "K";
-  return "$" + n.toFixed(0);
+  if (!n) return sym + "0";
+  if (code === "INR" && n >= 1e5) return sym + shortNum(n);
+  if (n >= 1e12) return sym + (n / 1e12).toFixed(2) + "T";
+  if (n >= 1e9) return sym + (n / 1e9).toFixed(2) + "B";
+  if (n >= 1e6) return sym + (n / 1e6).toFixed(2) + "M";
+  if (n >= 1e3) return sym + (n / 1e3).toFixed(1) + "K";
+  return sym + n.toFixed(0);
 }
 
 const SUB = "₀₁₂₃₄₅₆₇₈₉";
 // Exact price with 4 significant digits; 4+ zeros after the point are written as a small count
 // ($0.0₅3926 = $0.000003926), the way DexScreener and pump.fun show tiny prices
-export function smartPrice(v) {
-  const n = Number(v);
-  if (!Number.isFinite(n) || n <= 0) return n === 0 ? "$0" : "";
-  if (n >= 1) return formatExactPrice(n);
+// With `sym`, `v` is already in that currency; without it `v` is dollars, written in the visitor's currency (currency.js).
+export function smartPrice(v, sym, code) {
+  let n = Number(v);
+  if (sym == null) {
+    n = cv(n);
+    sym = cs();
+    code = curCode();
+  }
+  if (!Number.isFinite(n) || n <= 0) return n === 0 ? `${sym}0` : "";
+  if (n >= 1) return exact(n, sym, code || "USD");
   let zeros = Math.floor(-Math.log10(n));
   let sig = Math.round(n * Math.pow(10, zeros + 4));
   if (sig >= 10000) { zeros -= 1; sig = Math.round(sig / 10); } // 0.000099999 rounds up to 0.0001
   const digits = String(sig).slice(0, 4).replace(/0+$/, "") || "0";
-  if (zeros < 0) return formatExactPrice(n); // 0.99996 rounds up to 1
-  if (zeros < 4) return "$0." + "0".repeat(zeros) + digits;
-  return "$0.0" + String(zeros).split("").map((d) => SUB[d]).join("") + digits;
+  if (zeros < 0) return exact(n, sym, code || "USD"); // 0.99996 rounds up to 1
+  if (zeros < 4) return sym + "0." + "0".repeat(zeros) + digits;
+  return sym + "0.0" + String(zeros).split("").map((d) => SUB[d]).join("") + digits;
 }
 
 // Local time (the visitor's clock, e.g. IST in India) on the time axis and crosshair;
@@ -185,7 +195,7 @@ function PreviewLine({ pts }) {
   );
 }
 
-export default function AnalyzerChart({ candles: rawCandles, loading, supplyMultiplier = 0, intervalSec = 60, showPanes = false, emptyText = "", storageKey = "", title = "", onAlertAt, height = 420, visibleBars = 0, onNeedOlder, overlayLines = null, overlayMarkers = null, previewLine = null, autoShapes = null, control = null, onCandle = null, room = 0 }) {
+export default function AnalyzerChart({ usdOnly = false, candles: rawCandles, loading, supplyMultiplier = 0, intervalSec = 60, showPanes = false, emptyText = "", storageKey = "", title = "", onAlertAt, height = 420, visibleBars = 0, onNeedOlder, overlayLines = null, overlayMarkers = null, previewLine = null, autoShapes = null, control = null, onCandle = null, room = 0 }) {
   const [style, setStyle] = useState("candles");
   const [typeOpen, setTypeOpen] = useState(false);
   const [scaleMode, setScaleMode] = useState(0);
@@ -210,8 +220,15 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
   const [readout, setReadout] = useState(null);
 
   styleRef.current = style;
-  const mult = mcapMode && supplyMultiplier > 0 ? supplyMultiplier : 1;
-  const fmtVal = useCallback((v) => (mult !== 1 ? compact(v) : smartPrice(v)), [mult]);
+  // The chart draws in the visitor's currency (currency.js) at today's rate, so its price axis has round numbers in it; Futures
+  // (quoted in USDC) keep dollars (`usdOnly`). Candles, drawings and lines from the page are dollars underneath: everything
+  // drawn is multiplied by `mult` and divided back (drawings, alert lines), like the market-cap view.
+  const fx = usdOnly ? 1 : curRate();
+  const sym = usdOnly ? "$" : cs();
+  const code = usdOnly ? "USD" : curCode();
+  const isMcap = mcapMode && supplyMultiplier > 0;
+  const mult = (isMcap ? supplyMultiplier : 1) * fx;
+  const fmtVal = useCallback((v) => (isMcap ? compact(v, sym, code) : smartPrice(v, sym, code)), [isMcap, sym, code]);
   const fmtRef = useRef(fmtVal);
   fmtRef.current = fmtVal;
 
@@ -421,7 +438,7 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
     }
     const times = candles.map((c) => c.time);
     const closes = candles.map((c) => c.close);
-    const fmt = priceFormatFor(closes.at(-1), mult !== 1);
+    const fmt = priceFormatFor(closes.at(-1), isMcap);
     [x.candle, x.bars, x.line, x.area, x.baseline, x.bbU, x.bbM, x.bbL, x.vwap, ...OVERLAYS.filter((o) => /^(ema|sma)/.test(o.id)).map((o) => x[o.id])].forEach((ser) => ser.applyOptions({ priceFormat: fmt }));
 
     // Another candle size (4h -> 1d) is a new series: the view is fitted again. Without this, a series that starts
@@ -554,7 +571,7 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
     const made = (overlayLines || [])
       .filter((l) => Number.isFinite(l.price) && l.price > 0)
       .slice(0, 24)
-      .map((l) => ({ target, line: target.createPriceLine({ price: l.price, color: l.color || "#facc15", lineWidth: l.width || 1, lineStyle: l.solid ? LineStyle.Solid : LineStyle.Dashed, axisLabelVisible: true, title: l.title || "" }) }));
+      .map((l) => ({ target, line: target.createPriceLine({ price: l.price * mult, color: l.color || "#facc15", lineWidth: l.width || 1, lineStyle: l.solid ? LineStyle.Solid : LineStyle.Dashed, axisLabelVisible: true, title: l.title || "" }) }));
     overlayLineRefs.current = made;
     return () => {
       for (const m of made) {
@@ -563,7 +580,7 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
         } catch {}
       }
     };
-  }, [overlayLines, style, ready]);
+  }, [overlayLines, style, ready, mult]);
   const lastMarkTarget = useRef(null);
   // the H / L price texts, drawn as labels kept inside the chart (the library centres marker text on the
   // candle, so a high or low near either edge was cut off: "84,878.10" without its "H $")
@@ -831,7 +848,7 @@ export default function AnalyzerChart({ candles: rawCandles, loading, supplyMult
             <span>L <b className="text-red-400">{fmtVal(r.low)}</b></span>
             <span>C <b className="text-white">{fmtVal(r.close)}</b></span>
             {chg != null && <b className={chg >= 0 ? "text-emerald-400" : "text-red-400"}>{chg >= 0 ? "+" : ""}{chg.toFixed(2)}%</b>}
-            {r.volume > 0 && <span>Vol <b className="text-white">{compact(r.volume)}</b></span>}
+            {r.volume > 0 && <span>Vol <b className="text-white">{compact(r.volume, "", "USD")}</b></span>}
             {!readout && <Countdown lastTime={last?.time} intervalSec={intervalSec} />}
             {style === "heikin" && <span className="text-amber-300/70" title="Heikin Ashi candles are averaged; these are the real candle's values">real OHLC shown</span>}
           </>

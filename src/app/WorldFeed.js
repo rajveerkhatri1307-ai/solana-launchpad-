@@ -12,7 +12,8 @@ import { fmtPct } from "./pctFormat";
 import { chainName } from "./chains";
 import { useLiveQuotesVersion, liveQuote } from "./liveQuotes";
 import { SOURCES, SOURCE_IDS, why, ageText } from "./worldSources";
-import { useLiveCallPrices, LivePnl, STAKE_INR } from "./callLive";
+import { useLiveCallPrices, LivePnl, stakeText } from "./callLive";
+import { moneyShort } from "./currency";
 import { watchRow } from "./browserSparklines";
 
 const LOOK = {
@@ -39,7 +40,8 @@ export function SrcIcon({ s, size = "w-10 h-10", icon = "w-5 h-5", title }) {
   );
 }
 
-export const usd = (n) => (n >= 1e9 ? `$${(n / 1e9).toFixed(2)}B` : n >= 1e6 ? `$${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `$${(n / 1e3).toFixed(1)}K` : `$${Math.round(n)}`);
+// in the visitor's currency (currency.js)
+export const usd = (n) => moneyShort(n);
 export const ago = (ms) => {
   const s = Math.max(1, Math.floor((Date.now() - ms) / 1000));
   return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m` : s < 86400 ? `${Math.floor(s / 3600)}h` : `${Math.floor(s / 86400)}d`;
@@ -236,11 +238,11 @@ const Post = memo(function Post({ x, p, m, fresh, delay, onOpen, onShare, onCopy
               <p className="text-[11.5px] text-purple-100/45">Called at</p>
               <p className="font-black text-white text-[14px] sm:text-[15px]">{x.m0 ? usd(x.m0) : formatExactPrice(x.p0)}</p>
             </div>
-            <div title={`Profit or loss on ₹${STAKE_INR.toLocaleString("en-IN")} put in at the call, from the real price then and now (${moveText(r)}). Not a real trade.`}>
-              <p className="text-[11.5px] text-purple-100/45">P/L on ₹{STAKE_INR.toLocaleString("en-IN")}</p>
+            <div title={`Profit or loss on ${stakeText()} put in at the call, from the real price then and now (${moveText(r)}). Not a real trade.`}>
+              <p className="text-[11.5px] text-purple-100/45">P/L on {stakeText()}</p>
               {x.d ? (
                 <p className="inline-flex items-center gap-1 text-[13px] font-black text-red-400" title="Nothing trades this coin any more">
-                  <Skull className="w-3.5 h-3.5" /> −₹{STAKE_INR.toLocaleString("en-IN")}
+                  <Skull className="w-3.5 h-3.5" /> −{stakeText()}
                 </p>
               ) : (
                 <p className="font-black text-[14px] sm:text-[15px]">

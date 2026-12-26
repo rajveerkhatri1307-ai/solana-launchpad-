@@ -9,7 +9,7 @@ import { Check, Loader2, ShieldAlert, HelpCircle } from "lucide-react";
 import { Panel } from "./hub/ui";
 import { boardCoin, useBoard, save } from "./hub/useHub";
 import { analyse, brief, collect } from "./aiAnalyst";
-import { formatExactPrice } from "./chartHelpers";
+import { formatUsdPrice } from "./chartHelpers";
 import { binanceJson } from "./binance";
 import { PastAnalyses, saveAnalysis } from "./AnalystExtras";
 import TokenLogo from "./TokenLogo";
@@ -35,7 +35,8 @@ const STEPS = [
   ["compute", "Levels, past setups and order flow"],
   ["ai", "The AI's report and the latest news"],
 ];
-const fmt = (n) => (n == null || !Number.isFinite(Number(n)) ? "—" : formatExactPrice(Number(n)));
+// the brief sent to the AI is in dollars, whatever the visitor's currency (its numbers must all be in one currency)
+const fmt = (n) => (n == null || !Number.isFinite(Number(n)) ? "—" : formatUsdPrice(Number(n)));
 const num = (n) => Number(n || 0).toLocaleString("en-US");
 
 /** An exchange coin outside the board (Binance, OKX, KuCoin…), by its ticker or name. */

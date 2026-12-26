@@ -2,6 +2,7 @@
 // Every callout carries its source's own facts (`f`), and `why()` turns them into one plain sentence.
 import { chainName } from "./chains";
 import { fmtPct } from "./pctFormat";
+import { moneyShort } from "./currency";
 
 export const SOURCES = {
   run: { name: "Big winners", by: "CreateCrypto scanner", about: "A coin rose +100%, +500%, +1,000% or more since it launched or in 24 hours" },
@@ -23,7 +24,8 @@ export const SOURCE_IDS = Object.keys(SOURCES);
 const EX = { binance: "Binance", okx: "OKX", bybit: "Bybit", kucoin: "KuCoin", gate: "Gate", bitget: "Bitget", mexc: "MEXC", coindcx: "CoinDCX", wazirx: "WazirX", coinbase: "Coinbase" };
 export const exName = (id) => EX[id] || id;
 const SPAN = { "5m": "in the last 5 minutes", "1h": "in the last hour", "6h": "in the last 6 hours", "24h": "today" };
-const usd = (n) => (n >= 1e9 ? `$${(n / 1e9).toFixed(2)}B` : n >= 1e6 ? `$${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `$${(n / 1e3).toFixed(1)}K` : `$${Math.round(n)}`);
+// in the visitor's currency in the browser (currency.js); dollars on the server
+const usd = (n) => moneyShort(n);
 // a price ratio written as a % change (the site never writes gains as "10x"): 11 → "+1,000%"
 export const times = (x) => fmtPct((Number(x) - 1) * 100);
 export const ageText = (ms) => {

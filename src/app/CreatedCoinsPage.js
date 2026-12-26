@@ -13,6 +13,7 @@ import { CREATOR_SHARE_PCT, GRADUATION_MCAP_USD } from "./curveSettings";
 import { buildClaimPoolFeeTxs } from "./poolFees";
 import { buildClaimCreatorLockTx } from "./creatorLock";
 import { readCreatorEarnings, buildCreatorClaims } from "./creatorClaims";
+import { moneyAny } from "./currency";
 
 // My Coins: every coin this browser launched, plus every coin the connected wallet launched on
 // CreateCrypto's bonding curve (read from the curve program). Shows real curve progress, the
@@ -38,14 +39,8 @@ function readSaved() {
   }
 }
 
-const usd = (n) => {
-  const v = Number(n);
-  if (!(v > 0)) return null;
-  if (v >= 1e6) return `$${(v / 1e6).toFixed(2)}M`;
-  if (v >= 1e3) return `$${(v / 1e3).toFixed(2)}K`;
-  if (v >= 1) return `$${v.toFixed(2)}`;
-  return `$${v.toFixed(12).replace(/0+$/, "")}`;
-};
+// in the visitor's currency (currency.js); null when there is no figure
+const usd = (n) => moneyAny(n, null);
 
 export default function CreatedCoinsPage({ onOpenCreate, onChart }) {
   const { connection } = useConnection();

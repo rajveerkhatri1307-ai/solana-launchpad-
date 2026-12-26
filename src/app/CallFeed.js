@@ -8,7 +8,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUp, Copy, Check, Share2, LineChart, Crown } from "lucide-react";
 import TokenLogo from "./TokenLogo";
 import { fmtPct } from "./pctFormat";
-import { useLiveCallPrices, LivePnl, STAKE_INR } from "./callLive";
+import { useLiveCallPrices, LivePnl, stakeText } from "./callLive";
+import { moneyShort, money as moneyCur } from "./currency";
 import { watchRow } from "./browserSparklines";
 import { liveQuote } from "./liveQuotes";
 
@@ -18,8 +19,9 @@ const watchCard = (el) => {
 
 const short = (a) => `${a.slice(0, 4)}…${a.slice(-4)}`;
 const pct = (v) => (Math.abs(v) < 0.005 ? "0.00%" : fmtPct(v));
-const usd = (n) => (n >= 1e9 ? `$${(n / 1e9).toFixed(2)}B` : n >= 1e6 ? `$${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `$${(n / 1e3).toFixed(2)}K` : `$${n.toFixed(2)}`);
-const money = (n) => `${n < 0 ? "-" : "+"}$${Math.abs(n) >= 1000 ? Math.abs(n).toLocaleString("en-US", { maximumFractionDigits: 0 }) : Math.abs(n).toFixed(2)}`;
+// in the visitor's currency (currency.js)
+const usd = (n) => moneyShort(n);
+const money = (n) => (n < 0 ? "" : "+") + moneyCur(n);
 const ago = (ms) => {
   const s = Math.max(1, Math.floor((Date.now() - ms) / 1000));
   return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m` : s < 86400 ? `${Math.floor(s / 3600)}h` : `${Math.floor(s / 86400)}d`;
@@ -170,7 +172,7 @@ export default function CallFeed({ calls = [], sort = "new", me, follows = [], F
             <div className="flex items-center gap-3 ml-auto">
               <div className="text-right shrink-0" title="The caller's real holding of this coin now (read on-chain) × its price">
                 <p className="text-[10.5px] text-purple-100/45">Position</p>
-                <p className="font-black text-white text-[13px]">{position != null ? `$${position >= 1000 ? position.toLocaleString("en-US", { maximumFractionDigits: 0 }) : position.toFixed(2)}` : "—"}</p>
+                <p className="font-black text-white text-[13px]">{position != null ? moneyCur(position) : "—"}</p>
               </div>
               {profit != null ? (
                 <div className="text-right shrink-0" title="What the coins the caller held when calling have gained or lost since the call (real prices)">
@@ -178,8 +180,8 @@ export default function CallFeed({ calls = [], sort = "new", me, follows = [], F
                   <p className={`font-black text-[13px] ${tone(profit)}`}>{money(profit)}</p>
                 </div>
               ) : (
-                <div className="text-right shrink-0" title={`Profit or loss on ₹${STAKE_INR.toLocaleString("en-IN")} put in at the call, from the real price then and now${ratio != null ? ` (${pct((ratio - 1) * 100)})` : ""}. Not a real trade.`}>
-                  <p className="text-[10.5px] text-purple-100/45">P/L on ₹{STAKE_INR.toLocaleString("en-IN")}</p>
+                <div className="text-right shrink-0" title={`Profit or loss on ${stakeText()} put in at the call, from the real price then and now${ratio != null ? ` (${pct((ratio - 1) * 100)})` : ""}. Not a real trade.`}>
+                  <p className="text-[10.5px] text-purple-100/45">P/L on {stakeText()}</p>
                   <p className="font-black text-[13px]">
                     <LivePnl ratio={ratio} />
                   </p>

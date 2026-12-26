@@ -15,16 +15,10 @@ import { useLiveExchangeStream } from "./useLiveExchangeStream";
 import { useCexLive } from "./useCexLive";
 import { jupStats, jupChange, jupVolume24, jupBorn, useSpotStats } from "./spotStats";
 import { fmtPct } from "./pctFormat";
+import { moneyShort, cs as curSym } from "./currency";
 
-const fmtMoney = (n) => {
-  const v = Number(n || 0);
-  if (!v) return "$0";
-  if (v >= 1e12) return "$" + (v / 1e12).toFixed(2) + "T";
-  if (v >= 1e9) return "$" + (v / 1e9).toFixed(2) + "B";
-  if (v >= 1e6) return "$" + (v / 1e6).toFixed(2) + "M";
-  if (v >= 1e3) return "$" + (v / 1e3).toFixed(1) + "K";
-  return "$" + (v >= 10 ? v.toFixed(0) : v.toFixed(2));
-};
+// in the visitor's currency (currency.js)
+const fmtMoney = (n) => (Number(n) ? moneyShort(Number(n)) : `${curSym()}0`);
 
 // Spot trading: the Market page's own table (CoinTable, with Change 1h and Change 24h, real 24h lines,
 // ATH bar, age, liquidity, trades) with Buy / Sell buttons. Buy / Sell open the coin's own page (real chart, the

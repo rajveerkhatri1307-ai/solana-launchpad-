@@ -18,6 +18,7 @@ import { usePriceVerifier } from "./priceVerifier";
 import { binanceJson } from "./binance";
 import { useSafeCoins } from "./coinSafety";
 import { coinChain, chainName } from "./chains";
+import { moneyShort, cs as curSym } from "./currency";
 
 // An exchange coin outside the 250 biggest that also trades in a DEX pool: which DEX row carries it
 const TWINS = new Map(); // coin id -> { addr, liq }
@@ -624,15 +625,8 @@ export default function MarketTerminal({
   usePriceVerifier(visible, handleSecondTicks);
 
 
-  const formatMoney = (n) => {
-    const val = Number(n || 0);
-    if (!val) return "$0";
-    if (val >= 1e12) return "$" + (val / 1e12).toFixed(2) + "T";
-    if (val >= 1e9) return "$" + (val / 1e9).toFixed(2) + "B";
-    if (val >= 1e6) return "$" + (val / 1e6).toFixed(2) + "M";
-    if (val >= 1e3) return "$" + (val / 1e3).toFixed(1) + "K";
-    return "$" + val.toFixed(0);
-  };
+  // market cap, volume, liquidity in the visitor's currency (currency.js): $1.23M, €1.13M, ₹10.5 Cr
+  const formatMoney = (n) => (Number(n) ? moneyShort(Number(n)) : `${curSym()}0`);
 
   // A search shows its results as soon as any arrive, even while the market list is still loading
   const isBusy = query.trim() ? searchingRemote && filtered.length === 0 : loading && baseCoins.length === 0;

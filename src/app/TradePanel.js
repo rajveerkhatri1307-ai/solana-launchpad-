@@ -13,6 +13,7 @@ import { placeLimitOrder, cancelLimitOrder, openLimitOrders, MIN_ORDER_USD } fro
 import { LivePrice, RobotChecks, fmtPrice, priceCheck, useDesk, useTick } from "./TradeDesk";
 import { followTrade, forgetLimit, letGo, noteLimits, tradeResult, watchLimit } from "./tradeWatch";
 import { askPermission } from "./PriceAlerts";
+import { cv, cs, groupNum, priceWith } from "./currency";
 
 // Buy and sell any Solana coin from its page, laid out like an exchange order box: Buy/Sell,
 // Market/Limit, price, amount, a % slider, total. Jupiter routes market trades (plus the site's
@@ -54,7 +55,8 @@ const fmtP = (n) => {
   const z = s.match(/^0*/)[0].length;
   return `0.0${String(z).split("").map((c) => SUB[c]).join("")}${s.slice(z, z + 4).replace(/0+$/, "")}`;
 };
-const usd = (n) => (Number.isFinite(n) && n > 0 ? (n >= 0.01 ? `$${n.toLocaleString(undefined, { maximumFractionDigits: 2 })}` : `$${fmtP(n)}`) : "—");
+// in the visitor's currency (currency.js); trades themselves are in SOL
+const usd = (n) => (Number.isFinite(n) && n > 0 ? (cv(n) >= 0.01 ? `${cs()}${groupNum(cv(n), 0, 2)}` : `${cs()}${fmtP(cv(n))}`) : "—");
 const toRaw = (ui, dec) => {
   const [i, f = ""] = String(ui).replace(/,/g, "").split(".");
   try {
@@ -774,7 +776,7 @@ function TradeBox({ mint, symbol, priceUsd = 0, solanaVersion = false, wrapped =
           Live price
         </span>
         <span className="font-mono text-white font-bold text-[12px]">
-          {curUsd > 0 ? `$${fmtPrice(curUsd)}` : "…"}
+          {curUsd > 0 ? priceWith(fmtPrice, curUsd) : "…"}
           {curSol > 0 && <span className="text-emerald-200/50 font-normal text-[10px]"> · {fmtPrice(curSol)} SOL</span>}
         </span>
       </div>
@@ -1031,7 +1033,7 @@ function TradeBox({ mint, symbol, priceUsd = 0, solanaVersion = false, wrapped =
                 <span className="text-right font-mono font-black text-white">
                   {fmtPrice(rv.priceSol)} SOL
                   <span className="block text-[10px] font-normal text-emerald-200/60">
-                    {solUsd > 0 ? `$${fmtPrice(rv.priceSol * solUsd)}` : "—"}
+                    {solUsd > 0 ? priceWith(fmtPrice, rv.priceSol * solUsd) : "—"}
                     {rv.vsNow != null && (
                       <span className={Math.abs(rv.vsNow) < 1 ? "" : (isBuy ? rv.vsNow > 0 : rv.vsNow < 0) ? "text-red-300" : "text-emerald-300"}>
                         {market ? ` · ${Math.abs(rv.vsNow).toFixed(2)}% ${rv.vsNow > 0 ? "over" : "under"} live` : ` · ${Math.abs(rv.vsNow).toFixed(2)}% ${rv.vsNow > 0 ? "above" : "below"} the live price`}
@@ -1087,7 +1089,7 @@ function TradeBox({ mint, symbol, priceUsd = 0, solanaVersion = false, wrapped =
                 className={`py-2.5 px-2 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 disabled:opacity-50 ${isBuy ? "bg-emerald-500 hover:bg-emerald-400 text-black" : "bg-red-500 hover:bg-red-400 text-white"}`}
               >
                 {busy || stale ? <Loader2 className="w-3.5 h-3.5 shrink-0 animate-spin" /> : <ShieldCheck className="w-3.5 h-3.5 shrink-0" />}
-                <span className="tabular-nums">{busy ? step || "Working…" : stale ? "Getting the live price…" : market ? `${isBuy ? "Buy" : "Sell"} at ${solUsd > 0 ? `$${fmtPrice(rv.priceSol * solUsd)}` : `${fmtPrice(rv.priceSol)} SOL`}` : `Place limit ${side}`}</span>
+                <span className="tabular-nums">{busy ? step || "Working…" : stale ? "Getting the live price…" : market ? `${isBuy ? "Buy" : "Sell"} at ${solUsd > 0 ? priceWith(fmtPrice, rv.priceSol * solUsd) : `${fmtPrice(rv.priceSol)} SOL`}` : `Place limit ${side}`}</span>
               </button>
             </div>
             <p className="mt-2 text-[10px] text-emerald-200/50 text-center">

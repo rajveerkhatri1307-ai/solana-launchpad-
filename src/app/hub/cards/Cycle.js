@@ -6,11 +6,13 @@ import React, { useEffect, useMemo, useState } from "react";
 import { LineChart, BarList } from "../../vizKit";
 import { CardPage } from "./Cards";
 import { useKind, useBtc, Need, Seg, Hero, Say, B, Foot, Facts, Columns, Table, Tr, Td, Up, dayText, dayT, monthT, spanText, p0, signed, median, n0, usd, price, DAY, today, line } from "./kit";
+import { money as moneyCur, cv } from "../../currency";
 
 const HALVINGS = [["2012", Date.UTC(2012, 10, 28)], ["2016", Date.UTC(2016, 6, 9)], ["2020", Date.UTC(2020, 4, 11)], ["2024", Date.UTC(2024, 3, 20)]].map(([n, t]) => [n, t / DAY]);
 const at = (s, d) => s.c[d - s.from];
 const last = (s) => s.c[s.c.length - 1] ?? s.c[s.c.length - 2];
-const money = (v) => `$${v.toLocaleString("en-US", { maximumFractionDigits: v < 10 ? 2 : 0 })}`;
+// in the visitor's currency (currency.js)
+const money = (v) => moneyCur(v, { digits: cv(v) < 10 ? 2 : 0 });
 /** The average of the last n days on every day (null until there are n). */
 function avgLine(s, n) {
   const out = new Array(s.c.length).fill(null);
@@ -384,7 +386,7 @@ function Fees() {
     <Need q={q}>
       {(d) => {
         // a usual transfer (one input, two outputs) takes about 140 units of space
-        const cost = (f) => (s?.p > 0 ? `$${((f * 140 * s.p) / 1e8).toFixed(2)}` : "");
+        const cost = (f) => (s?.p > 0 ? moneyCur((f * 140 * s.p) / 1e8, { digits: 2 }) : "");
         return (
           <>
             <Facts items={[["Next block", `${d.fees.fast} sat`, cost(d.fees.fast)], ["Within the hour", `${d.fees.hour} sat`, cost(d.fees.hour)], ["No hurry", `${d.fees.low} sat`, cost(d.fees.low)], ["Transfers waiting", n0(d.queue.n), d.queue.blocks != null ? `about ${Math.ceil(d.queue.blocks)} blocks' worth` : ""], ["Last block", n0(d.height)], d.reward && ["Transfers in a day", n0(d.reward.tx), "last 144 blocks"]]} />

@@ -946,6 +946,20 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 - The site facts in the route's system prompt and in `aiKnowledge.js` must match the real
   fees and limits in the code; update them when prices change.
 
+## Currency
+
+- Every amount is a dollar figure underneath and is shown in the visitor's currency (`currency.js`, pure, server-safe: dollars on the server; the hook is
+  `useCurrency.js`). The currency comes from the device's time zone, else its language's country (never an IP lookup); the picker beside night mode
+  (`CurrencyPicker.js`, a portal on `body`: Auto, popular, all 160+ with search) saves `pr_cur_v1` (a preference, kept). Rates per dollar: `/api/fx`
+  (`api/fxRates.js`: open.er-api.com, else Frankfurter; 30 min, an older table kept up to 3 days; never a made-up rate), cached in the browser
+  (`pr_fx_v1`, 1 h) and asked for in the first script. No rate yet = dollars. `page.js` keys its outer box by the currency, so a change redraws everything.
+- Write amounts with `money`, `moneyShort`, `moneyAny`, `priceWith(write, usd)` (currency.js) or `formatExactPrice` (chartHelpers, converts); rupees use
+  L / Cr and Indian grouping. Typed prices are turned back with `toUsd` (alerts, analyst targets). Keep dollars (`dollars`, `formatUsdPrice`) where the
+  market is quoted in USDC: Futures (its chart `usdOnly`, the visitor's currency as the second figure and the "my money" size unit) and Options, the
+  launch rules ($1 first buy, $5,000 graduation), Polymarket and options strikes, and every text sent to an AI (analyst briefs) or written by the
+  server. Charts draw in the visitor's currency through `AnalyzerChart`'s `mult` (drawings and alert lines stay dollars underneath). A server-drawn
+  part must not change with the currency in the first frame (React error #418): gate it on `mounted` or on data that only arrives in the browser.
+
 ## Light / dark mode
 
 - Dark is the default design. Light mode puts class `light` on `<html>` (sun/moon `ThemeToggle.js` in the navbar; saved

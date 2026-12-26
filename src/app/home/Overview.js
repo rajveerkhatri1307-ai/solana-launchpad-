@@ -22,6 +22,7 @@ import { prefetchChart } from "../useChartHistory";
 import { requestCharts } from "../chartMemory";
 import { fmtPct, pctTitle } from "../pctFormat";
 import { formatExactPrice } from "../chartHelpers";
+import { money as moneyCur, cv as cvCur, cs as csCur, curCode, groupNum, isUsd as isUsdCur } from "../currency";
 import { lifeAge } from "../lifeAge";
 import { times, ageText } from "../worldSources";
 import { useUsdInr } from "../fx";
@@ -47,7 +48,7 @@ function sound(c) {
 }
 const keyOf = (c) => String(c?.baseToken?.address || "");
 // $49,391.74 / $60.92 (2 decimals from $1 up), tiny prices as the site writes them
-const bigPrice = (v) => (Number(v) >= 1 ? `$${Number(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : formatExactPrice(v));
+const bigPrice = (v) => (Number(v) >= 1 ? moneyCur(v, { digits: 2 }) : formatExactPrice(v));
 const ROWS = 6;
 
 /* ---------- the four boards ---------- */
@@ -204,10 +205,11 @@ function callCoin(c, byAddr) {
 }
 
 // "Happening now": five live figures from Pro Hub's Radar (one shared read every 20 s, after the first screen)
-const rupeeTiny = (usdV, rate) => {
-  if (!(usdV >= 0) || !(rate > 0)) return null;
-  const x = usdV * rate;
-  return x < 0.01 ? "under ₹0.01" : `₹${x.toLocaleString("en-IN", { maximumFractionDigits: x < 1 ? 3 : 2 })}`;
+// a network fee in the visitor's currency: "under ₹0.01", "₹0.143", "$0.0017"
+const rupeeTiny = (usdV) => {
+  if (!(usdV >= 0)) return null;
+  const x = cvCur(usdV);
+  return x < 0.01 && curCode() !== "USD" ? `under ${csCur()}0.01` : x < 0.0001 ? `under ${csCur()}0.0001` : `${csCur()}${groupNum(x, 0, x < 1 ? 4 : 2)}`;
 };
 function Happening({ open, byAddr, rate }) {
   const r = useFeed("/api/radar?k=sol,fees,btcq,lighter", 20000, 3500);
@@ -223,7 +225,7 @@ function Happening({ open, byAddr, rate }) {
   if (inflow) items.push({ k: "in", icon: ArrowDownToLine, label: "Money flowing in", value: `+${money(inflow.net)}`, sub: `${inflow.y} · ${inflow.n} trades`, c: inflow, go: () => open(coin(inflow)) });
   const cheap = fees?.rows?.[0];
   const ethFee = fees?.rows?.find((x) => x.name === "Ethereum");
-  if (cheap) items.push({ k: "fee", icon: Network, label: "Cheapest network now", value: cheap.name, sub: `${rupeeTiny(cheap.send, rate) || money(cheap.send)} to send${ethFee ? ` · Ethereum ${rupeeTiny(ethFee.send, rate) || money(ethFee.send)}` : ""}`, go: () => openHub("radar") });
+  if (cheap) items.push({ k: "fee", icon: Network, label: "Cheapest network now", value: cheap.name, sub: `${rupeeTiny(cheap.send) || money(cheap.send)} to send${ethFee ? ` · Ethereum ${rupeeTiny(ethFee.send, rate) || money(ethFee.send)}` : ""}`, go: () => openHub("radar") });
   if (q?.next?.[0]) items.push({ k: "btc", icon: Bitcoin, label: "Bitcoin's next block", value: `${q.next[0].fee} sat/vB`, sub: `${q.count.toLocaleString("en-US")} payments waiting`, go: () => openHub("radar") });
   const bet = lt?.top?.[0];
   if (bet) items.push({ k: "fut", icon: CandlestickChart, label: "Biggest futures bet", value: `${bet.s} ${money(bet.oi)}`, sub: `${money(lt.oi)} open on Lighter`, go: () => openTrade("futures") });
@@ -543,14 +545,14 @@ export default function HomeOverview({ allCoins = [], onChart, onOpenCreate, onO
       {/* ---------- the market today ---------- */}
       <section aria-label="The market today" className="flex sm:grid sm:grid-cols-3 lg:grid-cols-6 gap-2 overflow-x-auto no-scrollbar snap-x -mx-3 px-3 sm:mx-0 sm:px-0">
         {w?.mcap > 0 && <Tile icon={Globe2} label="All crypto" value={money(w.mcap)} sub={w.pct != null ? `${fmtPct(w.pct)} today` : null} tone={upTone(w.pct)} />}
-        {btc?.p > 0 && <Tile icon={Gauge} label="Bitcoin" value={bigPrice(btc.p)} sub={`${rupees(btc.p, rate) || ""}${rate > 0 ? " · " : ""}${fmtPct(btc.c)}`} tone={upTone(btc.c)} />}
-        {eth?.p > 0 && <Tile icon={Layers} label="Ethereum" value={bigPrice(eth.p)} sub={`${rupees(eth.p, rate) || ""}${rate > 0 ? " · " : ""}${fmtPct(eth.c)}`} tone={upTone(eth.c)} />}
-        {sol?.p > 0 && <Tile icon={Zap} label="Solana" value={bigPrice(sol.p)} sub={`${rupees(sol.p, rate) || ""}${rate > 0 ? " · " : ""}${fmtPct(sol.c)}`} tone={upTone(sol.c)} />}
+        {btc?.p > 0 && <Tile icon={Gauge} label="Bitcoin" value={bigPrice(btc.p)} sub={[rupees(btc.p), fmtPct(btc.c)].filter(Boolean).join(" · ")} tone={upTone(btc.c)} />}
+        {eth?.p > 0 && <Tile icon={Layers} label="Ethereum" value={bigPrice(eth.p)} sub={[rupees(eth.p), fmtPct(eth.c)].filter(Boolean).join(" · ")} tone={upTone(eth.c)} />}
+        {sol?.p > 0 && <Tile icon={Zap} label="Solana" value={bigPrice(sol.p)} sub={[rupees(sol.p), fmtPct(sol.c)].filter(Boolean).join(" · ")} tone={upTone(sol.c)} />}
         {mood != null && <Tile icon={Radar} label="Fear & Greed" value={`${mood} / 100`} sub={moodName(mood)} tone={mood < 45 ? "text-red-400" : mood >= 55 ? "text-emerald-400" : ""} />}
         {w?.up != null ? (
           <Tile icon={BarChart3} label="Big coins up" value={`${Math.round(w.up)}%`} sub="of the 200 biggest, 24h" />
         ) : (
-          rate > 0 && <Tile icon={IndianRupee} label="Dollar" value={`₹${rate.toFixed(2)}`} sub="for $1 today" />
+          rate > 0 && !isUsdCur() && <Tile icon={IndianRupee} label="Dollar" value={moneyCur(1, { digits: 2 })} sub="for $1 today" />
         )}
       </section>
 
@@ -743,7 +745,7 @@ export default function HomeOverview({ allCoins = [], onChart, onOpenCreate, onO
             <Item icon={Brain} title="AI Analyst" text="Tested price ranges, buy and sell zones, compare coins, SIP test." onClick={() => openHub("ai")} />
           </Group>
           <Group icon={Users} title="People and help">
-            <Item icon={Users} title="Callouts" text="Coins called all over the world, with live profit on ₹1,000." onClick={() => openCommunity("callouts")} />
+            <Item icon={Users} title="Callouts" text="Coins called all over the world, with live profit and loss." onClick={() => openCommunity("callouts")} />
             <Item icon={Newspaper} title="X, Instagram, Bluesky, news" text="Real crypto posts and stories of the last 48 hours, with Buy on every coin." onClick={() => openCommunity("x")} />
             <Item icon={MessageCircle} title="AI Copilot" badge="Ctrl+J" text="Ask anything in English, Hindi or Hinglish; it checks coins live." onClick={() => window.dispatchEvent(new CustomEvent("pr:copilot", { detail: {} }))} />
             <Item icon={Wrench} title="Tools" text="Wallet checks, calculators, coin safety and free simulators." onClick={() => openSection("tools")} />
@@ -751,7 +753,7 @@ export default function HomeOverview({ allCoins = [], onChart, onOpenCreate, onO
           <Group icon={Rocket} title="Build and keep">
             <Item icon={Rocket} title="Launch a coin" text="Your own coin on a Meteora curve in about a minute." onClick={onOpenCreate} />
             <Item icon={Wand2} title="AI logo maker" badge="Free" text="Describe it in English or Hindi and get four logos." onClick={onOpenLogo} />
-            <Item icon={Wallet} title="My Coins" text="Your portfolio in ₹ and $, profit and loss, your launched coins." onClick={() => openSection("portfolio")} />
+            <Item icon={Wallet} title="My Coins" text="Your portfolio in your own currency, profit and loss, your launched coins." onClick={() => openSection("portfolio")} />
             <Item icon={ShieldCheck} title="Scam check" text="Every coin shown passed a sell test and a honeypot check first." onClick={() => onPage?.("markets", "trending")} />
           </Group>
         </div>

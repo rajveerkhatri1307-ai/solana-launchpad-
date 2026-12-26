@@ -21,6 +21,7 @@ import { lazyPart } from "./lazyPart";
 import { XMark } from "./social/xmark";
 import { InstaMark } from "./social/InstaMark";
 import { BskyMark } from "./social/BskyMark";
+import { moneyShort } from "./currency";
 
 // Community, in four categories: Callouts, X, Instagram and Bluesky (social/SocialPage.js: real posts and reels coins were made
 // from). Callouts: the world feed: coins called all over the world (trending lists of every chain, new exchange listings,
@@ -38,7 +39,8 @@ const TAB_IDS = ["feed", "club", "hot", "leaders", "signals", "following", "mine
 const SPARKS = [[5, 4.2, 0], [13, 5.1, 1.6], [22, 3.8, 3.1], [31, 4.6, 0.7], [40, 5.4, 2.4], [49, 4.1, 4.0], [58, 4.9, 1.1], [67, 3.9, 2.9], [76, 5.2, 0.4], [85, 4.4, 3.5], [93, 4.8, 1.9]];
 const short = (a) => `${a.slice(0, 4)}…${a.slice(-4)}`;
 const pct = (v) => `${v >= 0 ? "+" : ""}${Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(1)}%`;
-const usd = (n) => (n >= 1e9 ? `$${(n / 1e9).toFixed(2)}B` : n >= 1e6 ? `$${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `$${(n / 1e3).toFixed(1)}K` : `$${Math.round(n)}`);
+// in the visitor's currency (currency.js)
+const usd = (n) => moneyShort(n);
 const ago = (ms) => {
   const s = Math.max(1, Math.floor((Date.now() - ms) / 1000));
   return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m` : s < 86400 ? `${Math.floor(s / 3600)}h` : `${Math.floor(s / 86400)}d`;

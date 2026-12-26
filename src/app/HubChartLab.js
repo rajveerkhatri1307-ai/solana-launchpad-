@@ -37,6 +37,7 @@ import { AlikeTool, CandlesTool, DivergeTool, MovesTool, ShapesTool, StructureTo
 import { chartLevels, DaysTool, LevelsTool, SessionsTool, VwapTool, ZonesTool } from "./lab/LevelTools";
 import { AheadTool, GuessTool, ReplayTool, runOn, SeasonTool, StrategyTool, useStrategy } from "./lab/TestTools";
 import { LayoutsTool, NotesTool, RiskTool, saveCsv } from "./lab/PlanTools";
+import { toUsd } from "./currency";
 
 const GROUPS = [
   ["understand", "Understand", [["story", "The story"], ["read", "Quick read"], ["mtf", "Candle sizes"], ["volat", "How wild"], ["volume", "Busy prices"], ["compare", "Compare"]]],
@@ -617,7 +618,8 @@ export default function HubChartLab({ coins = [], onChart, onAddAlert }) {
     if (!(local.sure && local.actions[0]?.do === "undo")) backs.current = [...backs.current.slice(-19), { coin, tf, view, look: hand.current?.look(), drawings, layers, marks, tool, anchor, strat }];
     const remember = (acts) => (told.current = [...told.current.slice(-3), `${text} → ${acts.map((a) => sayAction(a, fp)).filter(Boolean).join(", ") || "answered"}`.slice(0, 158)]);
     if (local.sure) {
-      const acts = cleanActions(local.actions);
+      // prices the visitor typed are in their currency (the chart shows it); the chart's drawings and alerts are dollars
+      const acts = cleanActions(local.actions).map((a) => ((a.do === "draw" && a.k === "hline") || a.do === "alert") && a.p > 0 ? { ...a, p: toUsd(a.p) } : a);
       remember(acts);
       setAnswer({ id, ask: text, did: [], busy: true });
       return run(acts, id);
@@ -633,7 +635,7 @@ export default function HubChartLab({ coins = [], onChart, onAddAlert }) {
     });
     if (n.current !== id) return;
     if (j?.say || j?.actions?.length) {
-      const acts = cleanActions(j.actions, realPrices({ c: all, refs, step, drawings, said: saidPrices(text) }));
+      const acts = cleanActions(j.actions, realPrices({ c: all, refs, step, drawings, said: saidPrices(text).map((v) => toUsd(v)) }));
       remember(acts);
       say(id, { say: j.say || null, by: j.by });
       return run(acts, id);

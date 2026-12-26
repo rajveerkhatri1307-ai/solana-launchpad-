@@ -12,12 +12,12 @@ export default function Target({ sym, name, price, hist }) {
   const [text, setText] = useState("");
   const [days, setDays] = useState(90);
   useEffect(() => setText(""), [sym]);
-  const toUsd = (v) => (m.cur === "inr" ? v / m.rate : v);
+  const toUsd = (v) => (m.cur !== "usd" ? v / m.rate : v);
   const typed = Number(text.replace(/[^0-9.]/g, ""));
   const target = typed > 0 ? toUsd(typed) : price * 1.25;
   const r = useMemo(() => (hist?.length && price > 0 ? targetCases(hist, price, target, days) : null), [hist, price, target, days]);
   const put = (pct) => {
-    const v = price * (1 + pct / 100) * (m.cur === "inr" ? m.rate : 1);
+    const v = price * (1 + pct / 100) * (m.cur !== "usd" ? m.rate : 1);
     setText(String(Number(v.toPrecision(5))));
   };
   const years = hist?.length ? Math.max(1, Math.round((hist[hist.length - 1][0] - hist[0][0]) / 31557600)) : 0;
@@ -25,8 +25,8 @@ export default function Target({ sym, name, price, hist }) {
     <Panel title="Can it reach my price?" note={`Counted on every day of ${sym}'s own ${years} years of prices.`} right={<MoneySeg />}>
       <div className="flex flex-wrap items-end gap-2">
         <label className="text-[12px] font-bold text-emerald-200/65">
-          Your price ({m.cur === "inr" ? "₹" : "$"})
-          <input value={text} onChange={(e) => setText(e.target.value)} inputMode="decimal" placeholder={String(Number((target * (m.cur === "inr" ? m.rate : 1)).toPrecision(5)))} className="mt-1 block w-40 rounded-lg border border-emerald-800/70 bg-[#040a07] px-3 py-2 text-[15px] font-bold text-white outline-none focus:border-emerald-400" />
+          Your price ({m.sym})
+          <input value={text} onChange={(e) => setText(e.target.value)} inputMode="decimal" placeholder={String(Number((target * (m.cur !== "usd" ? m.rate : 1)).toPrecision(5)))} className="mt-1 block w-40 rounded-lg border border-emerald-800/70 bg-[#040a07] px-3 py-2 text-[15px] font-bold text-white outline-none focus:border-emerald-400" />
         </label>
         <div className="flex flex-wrap gap-1 pb-0.5">
           {[-30, -15, 10, 25, 50, 100].map((p) => (

@@ -3,6 +3,7 @@ import { binanceJson } from "./binance";
 
 import React, { useEffect, useState } from "react";
 import { Flame } from "lucide-react";
+import { money as moneyCur } from "./currency";
 
 export default function MarketPulseBar({ allCoins = [] }) {
   const list = Array.isArray(allCoins) ? allCoins : [];
@@ -58,7 +59,7 @@ export default function MarketPulseBar({ allCoins = [] }) {
         <div className="flex items-center gap-1.5">
           <span className="font-black text-emerald-400">SOL</span>
           <span className="font-mono font-bold text-white">
-            {solPrice > 0 ? `$${solPrice.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "Live"}
+            {solPrice > 0 ? moneyCur(solPrice, { digits: 2 }) : "Live"}
           </span>
           {solPrice > 0 && (
             <span className={`font-black text-[11px] sm:text-[13px] ${solPct >= 0 ? "text-emerald-400" : "text-red-400"}`}>
@@ -70,7 +71,7 @@ export default function MarketPulseBar({ allCoins = [] }) {
         <div className="flex items-center gap-1.5">
           <span className="font-black text-yellow-400">BTC</span>
           <span className="font-mono font-bold text-white">
-            {btcPrice > 0 ? `$${btcPrice.toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 0 })}` : "Live"}
+            {btcPrice > 0 ? moneyCur(btcPrice, { digits: 0 }) : "Live"}
           </span>
           {btcPrice > 0 && (
             <span className={`font-black text-[11px] sm:text-[13px] ${btcPct >= 0 ? "text-emerald-400" : "text-red-400"}`}>

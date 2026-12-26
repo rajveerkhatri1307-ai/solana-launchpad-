@@ -5,6 +5,8 @@ import { useWallet } from "@solana/wallet-adapter-react";
 import { Search, Newspaper, GraduationCap, Rocket, Languages, Command, X, Send, Copy, Check, RotateCcw, Square, ArrowRight, Loader2, Maximize2, Minimize2, Mic, MicOff, Volume2, VolumeX, LineChart, Globe, ShieldCheck, ImagePlus } from "lucide-react";
 import { QUICK_PROMPTS, getCopilotReply } from "./aiKnowledge";
 import CopilotMark from "./CopilotMark";
+import { moneyShort } from "./currency";
+import { formatExactPrice } from "./chartHelpers";
 
 const STORE_KEY = "pumproyal_copilot_chat_v2";
 const GREETING = {
@@ -219,10 +221,7 @@ export function Markdown({ text }) {
 const fmtUsd = (n) => {
   const v = Number(n || 0);
   if (!v) return "—";
-  if (v >= 1e9) return `$${(v / 1e9).toFixed(2)}B`;
-  if (v >= 1e6) return `$${(v / 1e6).toFixed(2)}M`;
-  if (v >= 1e3) return `$${(v / 1e3).toFixed(1)}K`;
-  return `$${v.toFixed(0)}`;
+  return moneyShort(v); // in the visitor's currency (currency.js)
 };
 
 // The AI ends replies with ">> question | question": split that off as clickable follow-ups
@@ -275,7 +274,7 @@ function CoinCard({ c, onChart, onAsk }) {
           )}
         </div>
         <div className="text-[10px] text-emerald-200/60 truncate">
-          {price ? (price < 0.01 ? `$${price.toPrecision(3)}` : `$${price.toLocaleString("en-US", { maximumFractionDigits: 4 })}`) : "—"} · MC {fmtUsd(c.marketCap || c.fdv)} · Liq {fmtUsd(c.liquidity?.usd)}
+          {price ? formatExactPrice(price) : "—"} · MC {fmtUsd(c.marketCap || c.fdv)} · Liq {fmtUsd(c.liquidity?.usd)}
         </div>
       </div>
       <div className="flex flex-col gap-1 shrink-0">

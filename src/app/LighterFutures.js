@@ -3,14 +3,16 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Search, Wallet, ShieldAlert, Zap, ArrowDownToLine, ArrowUpFromLine, X, Check, Loader2, LogOut, Star, Copy, ChevronDown, Calculator, Minus, Plus, ArrowUp, ArrowDown, LayoutGrid, Clock, Info, ShieldCheck } from "lucide-react";
 import AnalyzerChart from "./AnalyzerChart";
-import { formatExactPrice } from "./chartHelpers";
+import { formatUsdPrice } from "./chartHelpers";
 import { evmWallets, evmConnect, ensureChain, evmBalance } from "./lifi";
 import { evmDisconnect } from "./walletConnect";
 import FuturesMoney, { noteDeposit, noteWithdraw } from "./FuturesMoney";
 import { SideSwitch, MarkSlider, levMarks, LEV_GRADIENT, riskOf } from "./futuresControls";
 import { ethUsdc, ethBalance } from "./cctp";
 import { UPI_ON, openUpi } from "./onmeta";
-import { useUsdInr, inr } from "./fx";
+import { isUsd, curRate, money as moneyCur, cs as curSym, shortNum } from "./currency";
+// the second figure beside a USDC amount: the visitor's own currency (currency.js); prices keep their significant digits
+const inr = (usdV, _rate, d = 0) => (d >= 2 ? moneyCur(usdV, { price: true }) : moneyCur(usdV));
 import {
   LT_GROUPS, LT_INTERVALS, DEPOSIT_CHAINS, MIN_DEPOSIT, MIN_WITHDRAW, MARKET_SLIPPAGE,
   ltMarkets, applyStats, ltCandles, normCandle, ltRecentTrades, normTrade, bookApply, bookLevels, ltSubscribe, ltStreamUp,
@@ -28,7 +30,7 @@ const LONG = "#16c784", SHORT = "#ea3943";
 const usd = (n, d = 2) => (n == null || !Number.isFinite(n) ? "—" : Math.abs(n) >= 1e9 ? `$${(n / 1e9).toFixed(2)}B` : Math.abs(n) >= 1e6 ? `$${(n / 1e6).toFixed(2)}M` : Math.abs(n) >= 1e4 ? `$${(n / 1e3).toFixed(1)}K` : `$${n.toFixed(d)}`);
 const signedUsd = (n) => (Number.isFinite(n) ? `${n >= 0 ? "+" : "−"}${usd(Math.abs(n))}` : "—");
 const pct = (v, d = 2) => (v == null || !Number.isFinite(v) ? "—" : `${v >= 0 ? "+" : ""}${v.toFixed(d)}%`);
-const px = (v) => (v > 0 ? formatExactPrice(v) : "—");
+const px = (v) => (v > 0 ? formatUsdPrice(v) : "—");
 // order book / trade sizes at the market's own size decimals (grouped levels add floats: 103.66817999999995 → 103.66818)
 const szTxt = (v, m) => (Number.isFinite(Number(v)) ? Number(v).toLocaleString("en-US", { maximumFractionDigits: Math.min(m?.szDec ?? 4, 6) }) : "—");
 const num = (v) => Number(String(v || "").replace(/,/g, "")) || 0;
@@ -299,15 +301,8 @@ function ChartClock() {
   const tz = `UTC${off >= 0 ? "+" : "−"}${Math.floor(Math.abs(off) / 60)}${Math.abs(off) % 60 ? `:${String(Math.abs(off) % 60).padStart(2, "0")}` : ""}`;
   return <span className="font-mono text-[11px] text-emerald-100/55">{t.toLocaleTimeString([], { hour12: false })} {tz}</span>;
 }
-// Indian short form for rupee totals: ₹2.4K, ₹3.1L (lakh), ₹1.2Cr (crore)
-const inrShort = (v) => {
-  const a = Math.abs(v);
-  if (!(a > 0)) return "₹0";
-  if (a >= 1e7) return `₹${(v / 1e7).toFixed(2)}Cr`;
-  if (a >= 1e5) return `₹${(v / 1e5).toFixed(2)}L`;
-  if (a >= 1e3) return `₹${(v / 1e3).toFixed(1)}K`;
-  return `₹${v.toFixed(0)}`;
-};
+// Book totals in the visitor's currency, short: ₹2.4K, ₹3.10 L, ₹1.20 Cr; €2.4K, €1.20M. `v` already in that currency.
+const inrShort = (v) => (Math.abs(v) > 0 ? `${curSym()}${shortNum(v)}` : `${curSym()}0`);
 
 // Take profit / stop loss inputs with %-from-entry chips and the P&L at each price
 function TpslInputs({ isLong, entry, size, margin, tp, setTp, sl, setSl, compact = false }) {
@@ -776,7 +771,8 @@ export default function LighterFutures() {
   const [bookStep, setBookStep] = useState(0);
   const [favs, setFavs] = useState([]);
   const [openTabs, setOpenTabs] = useState(["BTC", "XAU", "ETH"]);
-  const rate = useUsdInr();
+  // the visitor's currency per dollar (currency.js); 0 when they use dollars (then no second figure, no "my money" size unit)
+  const rate = isUsd() ? 0 : curRate();
   const phone = useIsPhone();
   const wide = useIsWide(); // 1280px+: chart | book | order box; narrower: order form beside a compact book (exchange-app layout)
   const [chartOpen, setChartOpen] = useState(null); // phones start with the chart folded
@@ -1408,7 +1404,7 @@ export default function LighterFutures() {
     const lbl = compact ? "text-[10px]" : "text-[11px]";
     const inputCls = `w-full bg-black/40 border border-emerald-900/70 rounded-lg ${compact ? "px-2 py-1.5 text-[12.5px]" : "px-3 py-2 text-sm"} font-mono text-white outline-none focus:border-emerald-500`;
     const maxHere = isLong ? maxLong : maxShort;
-    const unitList = UNITS.filter(([u]) => u !== "inr" || rate > 0);
+    const unitList = UNITS.filter(([u]) => u !== "inr" || rate > 0).map(([u, l]) => [u, u === "inr" ? curSym().trim() : l]);
     return (
       <div className={compact ? "space-y-2" : "space-y-2.5"}>
         {/* margin mode + leverage */}
@@ -1505,7 +1501,7 @@ export default function LighterFutures() {
         <div>
           {compact ? (
             <div className="flex items-stretch bg-black/40 border border-emerald-900/70 focus-within:border-emerald-500 rounded-lg">
-              <input value={sizeIn} onChange={(e) => setSizeIn(e.target.value.replace(/[^0-9.]/g, ""))} inputMode="decimal" placeholder={unit === "margin" ? "Margin in $" : unit === "coin" ? "Quantity" : unit === "inr" ? "Value in ₹" : "Value in $"} aria-label="Size" className="flex-1 min-w-0 bg-transparent px-2 py-1.5 text-[12.5px] font-mono text-white outline-none" />
+              <input value={sizeIn} onChange={(e) => setSizeIn(e.target.value.replace(/[^0-9.]/g, ""))} inputMode="decimal" placeholder={unit === "margin" ? "Margin in $" : unit === "coin" ? "Quantity" : unit === "inr" ? `Value in ${curSym().trim()}` : "Value in $"} aria-label="Size" className="flex-1 min-w-0 bg-transparent px-2 py-1.5 text-[12.5px] font-mono text-white outline-none" />
               <select value={unit} onChange={(e) => { setUnit(e.target.value); setSizeIn(""); }} aria-label="Size unit" className="bg-transparent text-[10.5px] font-black text-emerald-200 outline-none pr-1">
                 {unitList.map(([u, l]) => <option key={u} value={u}>{u === "coin" ? m?.sym || "COIN" : u === "margin" ? "Margin" : l}</option>)}
               </select>
@@ -1520,7 +1516,7 @@ export default function LighterFutures() {
                   ))}
                 </div>
               </div>
-              <input value={sizeIn} onChange={(e) => setSizeIn(e.target.value.replace(/[^0-9.]/g, ""))} inputMode="decimal" placeholder={unit === "margin" ? "Margin in $" : unit === "coin" ? `Amount of ${m?.sym || "coin"}` : unit === "inr" ? "Value in ₹" : "Position value in $"} className={`${inputCls} mt-0.5`} />
+              <input value={sizeIn} onChange={(e) => setSizeIn(e.target.value.replace(/[^0-9.]/g, ""))} inputMode="decimal" placeholder={unit === "margin" ? "Margin in $" : unit === "coin" ? `Amount of ${m?.sym || "coin"}` : unit === "inr" ? `Value in ${curSym().trim()}` : "Position value in $"} className={`${inputCls} mt-0.5`} />
             </>
           )}
           <div className="mt-2">
@@ -1964,7 +1960,7 @@ export default function LighterFutures() {
           <Stat label="24h low" value={px(m?.low)} />
           <Stat label="24h volume" value={usd(m?.vol, 0)} />
           <Stat label="Open interest" value={usd(m?.oi, 0)} />
-          {rate > 0 && <Stat label="Rate" value={`$1 ⇌ ₹${rate.toFixed(2)}`} />}
+          {rate > 0 && <Stat label="Rate" value={`$1 ⇌ ${moneyCur(1, { digits: 2 })}`} />}
           <Stat label="Funding / 1h" value={m?.funding != null ? `${m.funding >= 0 ? "+" : ""}${m.funding.toFixed(4)}%` : "—"} sub={<>next in <FundingCountdown /></>} cls={(m?.funding ?? 0) >= 0 ? "text-emerald-300" : "text-red-300"} />
         </div>
       </div>
@@ -1994,7 +1990,7 @@ export default function LighterFutures() {
             </div>
           </div>
           {m ? (
-            <AnalyzerChart key={`lt:${m.id}:${res}:${range || ""}`} candles={candles} loading={loading} intervalSec={RES_SEC[res]} visibleBars={range ? RANGES[range][1] : 0} onNeedOlder={loadOlder} height={phone ? 320 : 540} storageKey={`lab:lt:${m.sym}`} title={`${m.sym}-USD${m.name ? ` (${m.name})` : ""} · Lighter`} emptyText="Loading Lighter candles…" />
+            <AnalyzerChart usdOnly key={`lt:${m.id}:${res}:${range || ""}`} candles={candles} loading={loading} intervalSec={RES_SEC[res]} visibleBars={range ? RANGES[range][1] : 0} onNeedOlder={loadOlder} height={phone ? 320 : 540} storageKey={`lab:lt:${m.sym}`} title={`${m.sym}-USD${m.name ? ` (${m.name})` : ""} · Lighter`} emptyText="Loading Lighter candles…" />
           ) : (
             <p className="text-sm text-emerald-200/50 p-6">Loading Lighter markets…</p>
           )}
@@ -2030,7 +2026,7 @@ export default function LighterFutures() {
               <div className="grid grid-cols-3 text-[10px] text-emerald-200/40 px-1 pb-0.5">
                 <span>Price</span>
                 <span className="text-right">Size ({m?.sym || ""})</span>
-                <button type="button" onClick={() => rate > 0 && setBookInr((v) => !v)} title={rate > 0 ? "Show totals in $ or ₹" : ""} className="text-right underline decoration-dotted underline-offset-2">Total ({bookInr && rate > 0 ? "₹" : "$"})</button>
+                <button type="button" onClick={() => rate > 0 && setBookInr((v) => !v)} title={rate > 0 ? `Show totals in $ or ${curSym().trim()}` : ""} className="text-right underline decoration-dotted underline-offset-2">Total ({bookInr && rate > 0 ? curSym().trim() : "$"})</button>
               </div>
               {[...askRows].reverse().map((l) => (
                 <button key={"a" + l.px} type="button" onClick={() => { setKind("limit"); setLimitPx(String(l.px)); }} className="relative w-full grid grid-cols-3 px-1 py-[1px] hover:bg-white/5">
@@ -2117,7 +2113,7 @@ export default function LighterFutures() {
               </div>
             </div>
             {m ? (
-              <AnalyzerChart key={`lt:${m.id}:${res}:${range || ""}`} candles={candles} loading={loading} intervalSec={RES_SEC[res]} visibleBars={range ? RANGES[range][1] : 0} onNeedOlder={loadOlder} height={phone ? 320 : 540} storageKey={`lab:lt:${m.sym}`} title={`${m.sym}-USD${m.name ? ` (${m.name})` : ""} · Lighter`} emptyText="Loading Lighter candles…" />
+              <AnalyzerChart usdOnly key={`lt:${m.id}:${res}:${range || ""}`} candles={candles} loading={loading} intervalSec={RES_SEC[res]} visibleBars={range ? RANGES[range][1] : 0} onNeedOlder={loadOlder} height={phone ? 320 : 540} storageKey={`lab:lt:${m.sym}`} title={`${m.sym}-USD${m.name ? ` (${m.name})` : ""} · Lighter`} emptyText="Loading Lighter candles…" />
             ) : (
               <p className="text-sm text-emerald-200/50 p-6">Loading Lighter markets…</p>
             )}
