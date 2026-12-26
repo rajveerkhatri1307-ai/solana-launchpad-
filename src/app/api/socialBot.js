@@ -21,6 +21,7 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import { registerRobot, beat, easeLevel, onMemoryShort } from "./robots";
 import { socialInbox, heardLinks } from "./socialInbox";
+import { igTurn, igStatus } from "./igDiscovery";
 import { badWords, isAdvert, isCrypto, isMarket, topicsOf } from "./socialWords";
 import { readPress, pressLoad, pressSaved, pressStatus, PRESS } from "./pressPosts";
 import { parsePost, postLink, postTime, BIG_NAMES } from "../socialLinks";
@@ -41,6 +42,9 @@ const FRESH = 2 * DAY;
 // "Up 500%+": posts behind coins up this much in 24 hours (or since launch for a coin under a day old)
 const WIN = 500;
 const isFresh = (p, now = Date.now()) => p.k === "x" && p.at > 0 && now - p.at < FRESH;
+// Community's Instagram page too shows only posts of the last 48 hours (the post's time is in its address); older ones
+// stay for the coin pages they belong to
+const freshI = (p, now = Date.now()) => p.k === "i" && p.at > 0 && now - p.at < FRESH;
 // big names who also write about everything else: their posts count as crypto only when they say so
 const WIDER = new Set("elonmusk sama openai xai grok gork x jack ye kanyewest snoopdogg mrbeast garyvee realdonaldtrump potus whitehouse nayibbukele unusual_whales polymarket kalshi davidsacks47 cynthialummis gensler secgov".split(" "));
 const MAX = { x: 9000, i: 3000, press: 5000 };
@@ -106,7 +110,7 @@ function put(link, coins, extra) {
   let p = S.posts.get(link.key);
   const list = coins.filter(([, info]) => !badWords(`${info?.y || ""} ${info?.n || ""}`));
   if (!p) {
-    if (!list.length && !extra?.v && !extra?.w) return null;
+    if (!list.length && !extra?.v && !extra?.w && !extra?.ig) return null;
     p = { key: link.key, k: link.k, id: link.id, by: link.by || "", reel: link.reel || undefined, at: postTime(link.k, link.id), f: Date.now(), h: Date.now(), n: 0, c: [], st: 0, ck: 0, ...extra };
     S.posts.set(link.key, p);
     S.stats.heard++;
@@ -123,6 +127,17 @@ function pressPut(link, siteId, at) {
   const p = S.posts.get(link.key) || put(link, [], { w: [siteId], f: Math.min(at, Date.now()) });
   if (!p) return;
   if (!p.w?.includes(siteId)) p.w = [...(p.w || []), siteId].slice(-4);
+  S.dirty = true;
+}
+/** A fresh post of a crypto account or hashtag on Instagram (igDiscovery.js, with the owner's Meta key) */
+function igPut(m) {
+  const link = parsePost(m.url);
+  if (!link || link.k !== "i") return;
+  const p = S.posts.get(link.key) || put(link, [], { ig: 1, cr: 1, f: Math.min(m.at, Date.now()) });
+  if (!p) return;
+  p.ig = 1;
+  p.cr = 1;
+  if (m.reel) p.reel = true;
   S.dirty = true;
 }
 function takeInbox() {
@@ -386,7 +401,8 @@ function build() {
     const mine = p.c.filter((k) => ok.has(k)).sort((a, b) => ok.get(b).m - ok.get(a).m);
     if (mine.length) p.q = now;
     if (p.ad && !mine.length) continue; // an advert for a coin that doesn't pass
-    if (p.k === "i" && (LEAVE.has(p.id) || (!mine.length && !p.q && p.n < 2 && !p.v && !p.w && !seenBy(p.id)))) continue; // Instagram gives no text to check
+    if (p.k === "i" && !freshI(p, now)) continue; // the Instagram page: posts of the last 48 hours only
+    if (p.k === "i" && (LEAVE.has(p.id) || (!mine.length && !p.q && p.n < 2 && !p.v && !p.w && !p.ig && !seenBy(p.id)))) continue; // Instagram gives no text to check
     const vol = Math.max(0, ...mine.map((k) => ok.get(k).v1 ?? (ok.get(k).v24 || 0) / 24));
     let one = p.f, last = p.last || p.f, top = 0; // its first and newest coin, and the most any of them was ever worth
     for (const k of p.c) {
@@ -399,7 +415,8 @@ function build() {
     const name = BIG_NAMES.has((p.by || "").toLowerCase());
     const old = (now - last) / DAY;
     // trading behind it now, being turned into coins now, then how far its coins ever got (fading with age)
-    const heat = vol + (p.k === "i" && TALKS.has(p.id) ? 2500 : 0) + (old < 0.25 ? Math.min(p.n, 25) * 400 : 0) + (Math.min(400, Math.sqrt(top) / 4) + (name ? 150 : 0) + Math.min(p.n, 20) * 10) / (1 + Math.max(0, old) / 10);
+    // a crypto account's post counts as much as a coin trading $2,500 an hour, less as it ages through its 48 hours
+    const heat = vol + (p.k === "i" && (TALKS.has(p.id) || p.cr) ? 2500 / (1 + Math.max(0, now - (p.at || p.f)) / (12 * 3600e3)) : 0) + (old < 0.25 ? Math.min(p.n, 25) * 400 : 0) + (Math.min(400, Math.sqrt(top) / 4) + (name ? 150 : 0) + Math.min(p.n, 20) * 10) / (1 + Math.max(0, old) / 10);
     const gain = Math.max(-1e9, ...mine.map((k) => gains.get(k) ?? -1e9));
     const e = { p, ok: mine, one, last, heat, top, name, gain, big: mine.length ? ok.get(mine[0]).m : 0, peak: Math.max(0, ...mine.map((k) => ok.get(k).pk || 0)) };
     L[p.k].push(e);
@@ -422,7 +439,8 @@ function build() {
     const l = L[k];
     lists[k] = {
       hot: by(l, (e) => e.heat),
-      new: by(l, (e) => (e.p.v ? Math.max(e.last, e.p.f) : e.last)),
+      // Instagram: newest post first; X: the post that became a coin most recently
+      new: by(l, (e) => (k === "i" ? e.p.at || e.p.f : e.p.v ? Math.max(e.last, e.p.f) : e.last)),
       copied: by(l.filter((e) => e.p.n > 1), (e) => e.p.n),
       big: by(l.filter((e) => e.big), (e) => e.big),
       legends: by(l.filter((e) => e.peak >= 100000), (e) => e.peak),
@@ -465,7 +483,7 @@ export function socialFeed({ k = "x", sort = "hot", cat = "", q = "", from = 0, 
   load();
   if (!S.lists || Date.now() - S.builtAt > 60000) build();
   let list = S.lists[k === "i" ? "i" : "x"][["hot", "new", "copied", "big", "legends", "names", "crypto", "winners"].includes(sort) ? sort : "hot"] || [];
-  if (cat === "crypto") list = list.filter((e) => (e.p.k === "i" ? TALKS.has(e.p.id) : e.p.cr));
+  if (cat === "crypto") list = list.filter((e) => (e.p.k === "i" ? TALKS.has(e.p.id) || e.p.cr : e.p.cr));
   else if (cat === "memes") list = list.filter((e) => (e.p.k === "x" ? e.p.tp?.includes("m") : !e.p.cr));
   else if (cat === "gold") list = list.filter((e) => e.p.tp?.includes("g"));
   else if (cat === "futures") list = list.filter((e) => e.p.tp?.includes("f"));
@@ -678,6 +696,7 @@ async function turn() {
     if (ease < 2 && due("figures", ease ? 45000 : 20000)) jobs.push(figures());
     if (!ease && due("safety", 20000)) jobs.push(safety());
     if (!ease) jobs.push(readPress(pressPut));
+    if (ease < 2) jobs.push(igTurn(igPut));
     const done = await Promise.allSettled(jobs);
     S.stats.failed += done.filter((d) => d.status === "rejected").length;
     if (Date.now() - S.builtAt > (ease ? 45000 : 10000)) build();
@@ -708,7 +727,7 @@ export function socialStatus() {
   return {
     running: Boolean(S.on),
     x: { kept: n("x"), checked: n("x", (p) => p.st === 1), waiting: n("x", (p) => !p.st), shown: S.lists?.x.new.length || 0, day: S.lists?.x.day || 0 },
-    instagram: { kept: n("i"), checked: n("i", (p) => p.st === 1), waiting: n("i", (p) => !p.st), shown: S.lists?.i.new.length || 0, day: S.lists?.i.day || 0, callsLastHour: S.igCalls.length },
+    instagram: { kept: n("i"), checked: n("i", (p) => p.st === 1), waiting: n("i", (p) => !p.st), shown: S.lists?.i.new.length || 0, day: S.lists?.i.day || 0, callsLastHour: S.igCalls.length, fromCryptoAccounts: igStatus() },
     withCoin: S.lists ? S.lists.x.big.length + S.lists.i.big.length : 0,
     hiddenByReports: [...S.posts.values()].filter((p) => p.hid).length,
     pausedX: Date.now() < S.pausedX || undefined,

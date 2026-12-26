@@ -745,6 +745,11 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 - pump.fun coin finder (`api/pumpFinder.js`, every 5 s; state `globalThis.__prPumpFinder`): one page of pump.fun's coin search every 20 s (`socialTerms.js`, 562 words x 150 coins, ~9 h a round)
   and Jupiter's newest coins every 25 s, each looked at again after 4, 20 and 90 min; living ones ($1K+ liquidity or on the curve, $400+ traded a day, $5K+ market cap by Jupiter, 100 a call)
   go to the all-chains robot (`foundCoin`), which reads their pools; the usual scam check follows. 9 in 10 of pump.fun's "living" coins that the lists miss have no trading.
+- Every Community page shows only the last 48 hours: X (`isFresh`), Instagram (`freshI`: the post's own time from its address, `postTime`; older posts
+  stay for coin pages), Bluesky, News and callouts. Instagram's fresh crypto posts come from `api/igDiscovery.js` (Meta's Business Discovery:
+  the newest 25 posts of ~30 crypto news, exchange and project accounts (`ACCOUNTS`), plus recent posts under 5 hashtags (`TAGS`); one call every
+  20 s, each account every 30 min; only the address and time kept, `p.ig`/`p.cr`), on only when Hostinger has `IG_ACCESS_TOKEN` (long-lived) and
+  `IG_USER_ID` (the owner's Instagram professional account, 1784…); status in `/api/social?status=1` → `instagram.fromCryptoAccounts`.
 - X and Instagram pages open at once, are never blank, never lead out of the site and never show accounts (the owner's rules): the data comes from `social/store.js` (memory 30 min, `loadBoot()`,
   asked for by `earlyScript.js`), and `CommunityPage.js` keeps both pages ready behind the open one (`.soc-behind`, `PaneOn` = false: nothing plays; not on phones, slow devices or saved data) and
   preconnects to their hosts. No external links, no "copy link", no "N new" badges, no "View on X / Instagram" wording (the "Watch on X" pill on videos is inside X's frame).
@@ -761,11 +766,12 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   - Callouts is laid out like pump.fun's: one feed box (tabs Callouts / 500%+ club / Most called / Who calls best / Signals / Following / My calls
     with an underline, sort pills on the right (`WORLD_SORTS`, phones and <xl in a row below), a filter button beside "Callouts" for sources /
     chain / result), a one-line "Paste a coin address to call it" composer (the note box opens on focus), then posts: icon with a thread line,
-    name, chain badge, time, text, a coin card (logo, name, ticker, the real line, "Called at" + "P/L on ₹1,000": stake × (price now ÷ price at
-    the call − 1), a dead coin = −₹1,000, the % in the tooltip; `callLive.js`: `useLiveCallPrices` prices the callouts on screen every second
-    (Solana through `useEverySecondPrices`, exchange coins `/api/cex-live` every 3 s), `LivePnl` flashes on each move; people's calls show the
-    caller's real profit when their balance was read, else the same ₹1,000 P/L), then Buy / Chart / High / also
-    called and the market cap now + share. Side column (`CalloutSide.js`, pinned while the feed scrolls, own scroll): Callouts today (numbers +
+    name, chain badge, time, text, a coin card (logo, name, ticker, the real line, then `CallMove` in `callLive.js`: "MC at call → MC now"
+    (market cap at the call × the real price move, else the price), the money gained or lost under it, green/red box, a dead coin = "Gone", the % in the
+    tooltip; `useLiveCallPrices` prices the callouts on screen every second (Solana through `useEverySecondPrices`, exchange coins `/api/cex-live`
+    every 3 s) and the "now" figure flashes on each move; people's calls show the caller's holding "When called → Position now" when their
+    balance was read (coins on-chain × the real price then and now), else the market cap move. No example stake), then Buy (big: 17 px, like every
+    Buy / Futures / Long / Short button in Community) / Chart / High / also called, liquidity + share. Side column (`CalloutSide.js`, pinned while the feed scrolls, own scroll): Callouts today (numbers +
     radar), What's happening (Coins = biggest real 24h gainers among listed coins; Perps = Lighter markets with $1M+ volume, read once a minute
     with `ltMarkets` only while that tab is open; 500%+), Who calls best, then `WorldSide`. 500%+ club and Signals use the full width.
   - The page wrapper in `page.js` is `overflow-x-clip` (hidden only where clip isn't supported): `overflow-x-hidden` made it a scroll box,

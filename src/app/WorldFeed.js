@@ -5,14 +5,14 @@
 // the price now, and the highest price it reached since. The small line is the coin's real last 24 hours with the moment
 // of the call marked on it. Nothing here is estimated; a figure nobody has is left out.
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Rocket, Zap, BadgePlus, TrendingUp, Mountain, Search, Flame, Sparkles, Video, Users, Megaphone, Radio, UserRound, ArrowUp, Copy, Check, Share2, LineChart, Skull } from "lucide-react";
+import { Rocket, Zap, BadgePlus, TrendingUp, Mountain, Search, Flame, Sparkles, Video, Users, Megaphone, Radio, UserRound, ArrowUp, Copy, Check, Share2, LineChart } from "lucide-react";
 import TokenLogo from "./TokenLogo";
 import { formatExactPrice } from "./chartHelpers";
 import { fmtPct } from "./pctFormat";
 import { chainName } from "./chains";
 import { useLiveQuotesVersion, liveQuote } from "./liveQuotes";
 import { SOURCES, SOURCE_IDS, why, ageText } from "./worldSources";
-import { useLiveCallPrices, LivePnl, stakeText } from "./callLive";
+import { useLiveCallPrices, CallMove } from "./callLive";
 import { moneyShort } from "./currency";
 import { watchRow } from "./browserSparklines";
 
@@ -215,7 +215,7 @@ const Post = memo(function Post({ x, p, m, fresh, delay, onOpen, onShare, onCopy
         <p className="mt-0.5 text-[15px] leading-snug text-white/90 break-words">{why(x)}</p>
 
         {/* the coin, as pump.fun shows it: who it is on the left, the result on the right */}
-        <div className="mt-2.5 max-w-[600px] flex items-center gap-3 rounded-2xl bg-white/[0.04] border border-purple-500/20 px-3 sm:px-3.5 py-3">
+        <div className="mt-2.5 max-w-[600px] flex flex-wrap sm:flex-nowrap items-center gap-3 rounded-2xl bg-white/[0.04] border border-purple-500/20 px-3 sm:px-3.5 py-3">
           <button type="button" onClick={() => onOpen(x)} className="shrink-0" aria-label={`Open ${x.y}`}>
             <TokenLogo src={x.i} mint={x.a} symbol={x.y} sizeClass="w-12 h-12 rounded-full text-[11px]" />
           </button>
@@ -233,30 +233,22 @@ const Post = memo(function Post({ x, p, m, fresh, delay, onOpen, onShare, onCopy
           <span className="hidden md:block w-24 lg:w-28 shrink-0">
             <CallLine coin={x} t={x.t} p0={x.p0} price={p} h={34} />
           </span>
-          <div className="shrink-0 grid grid-cols-2 gap-3 sm:gap-5 text-right">
-            <div title={`Price when called: ${formatExactPrice(x.p0)}`}>
-              <p className="text-[11.5px] text-purple-100/45">Called at</p>
-              <p className="font-black text-white text-[14px] sm:text-[15px]">{x.m0 ? usd(x.m0) : formatExactPrice(x.p0)}</p>
-            </div>
-            <div title={`Profit or loss on ${stakeText()} put in at the call, from the real price then and now (${moveText(r)}). Not a real trade.`}>
-              <p className="text-[11.5px] text-purple-100/45">P/L on {stakeText()}</p>
-              {x.d ? (
-                <p className="inline-flex items-center gap-1 text-[13px] font-black text-red-400" title="Nothing trades this coin any more">
-                  <Skull className="w-3.5 h-3.5" /> −{stakeText()}
-                </p>
-              ) : (
-                <p className="font-black text-[14px] sm:text-[15px]">
-                  <LivePnl ratio={r} />
-                </p>
-              )}
-            </div>
-          </div>
+          {/* what the coin was worth when it was called, and now: its market cap (else its price), real prices both */}
+          <CallMove
+            className="w-full sm:w-auto shrink-0"
+            then={x.m0 || x.p0}
+            now={x.m0 ? x.m0 * r : p}
+            cap={Boolean(x.m0)}
+            dead={Boolean(x.d)}
+            labels={x.m0 ? ["MC at call", "MC now"] : ["At call", "Now"]}
+            title={`${x.m0 ? "Market cap" : "Price"} when it was called and now (${moveText(r)}), from the real price then and now. Price at the call: ${formatExactPrice(x.p0)}`}
+          />
         </div>
 
         {/* actions, then the market cap now on the right */}
         <div className="mt-2 max-w-[600px] flex items-center gap-1 text-[12.5px] text-purple-100/55">
           {!x.d && (
-            <button type="button" onClick={() => onOpen(x, "buy")} className="px-3 py-1 rounded-lg text-[12px] font-black text-white" style={{ background: "#16c784" }}>
+            <button type="button" onClick={() => onOpen(x, "buy")} className="px-5 py-1.5 rounded-xl text-[17px] font-black text-white" style={{ background: "#16c784" }}>
               Buy
             </button>
           )}
@@ -276,7 +268,9 @@ const Post = memo(function Post({ x, p, m, fresh, delay, onOpen, onShare, onCopy
             </span>
           )}
           <span className="ml-auto whitespace-nowrap" title={x.l > 0 ? `Liquidity ${usd(x.l)}` : "Market cap now"}>
-            {m ? (
+            {x.m0 ? (
+              x.l > 0 && <span className="text-purple-100/45">Liq <b className="text-white/75">{usd(x.l)}</b></span>
+            ) : m ? (
               <>
                 <b className="text-lime-300">{usd(m)}</b> MC
               </>

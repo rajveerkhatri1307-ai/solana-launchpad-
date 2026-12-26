@@ -7,7 +7,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useEverySecondPrices, computeLiveGrowthRates } from "./useEverySecondPrices";
 import { putQuotes, keptPrice, liveQuote } from "./liveQuotes";
 import { isOnScreen } from "./browserSparklines";
-import { stakeOf, cs, curCode, groupNum, shortNum } from "./currency";
+import { stakeOf, cs, curCode, groupNum, shortNum, moneyShort } from "./currency";
+import { formatExactPrice } from "./chartHelpers";
+import { ArrowRight, Skull } from "lucide-react";
 
 // rows: [{ a: address or exchange id, c: chain ("" = exchange coin), y: ticker, p: last price }]
 export function useLiveCallPrices(rows) {
@@ -94,6 +96,52 @@ export function inrPnl(v) {
   const sign = v >= 0.005 * stakeOf() ? "+" : v <= -0.005 * stakeOf() ? "−" : "";
   const t = curCode() === "INR" && a >= 1e5 ? shortNum(a) : a >= 1e7 ? shortNum(a) : groupNum(a, 0, a >= 100 ? 0 : 2);
   return `${sign}${cs()}${t}`;
+}
+
+// A call from then to now: what the coin (or the caller's holding) was worth when it was called, an arrow, what it is worth
+// now (moving and flashing with each real price), and the money gained or lost in between. `cap` = money amounts (market cap
+// or a holding), else prices. A coin nothing trades any more = "Gone".
+export function CallMove({ then, now, cap = true, dead = false, labels = ["At call", "Now"], title, className = "" }) {
+  const prev = useRef(now);
+  const [flash, setFlash] = useState("");
+  useEffect(() => {
+    if (!(now > 0) || !(prev.current > 0)) {
+      prev.current = now;
+      return undefined;
+    }
+    if (Math.abs(now / prev.current - 1) < 0.0005) return undefined;
+    setFlash(now > prev.current ? "pnl-up" : "pnl-down");
+    prev.current = now;
+    const t = setTimeout(() => setFlash(""), 700);
+    return () => clearTimeout(t);
+  }, [now]);
+  if (!(then > 0)) return null;
+  const write = (v) => (cap ? moneyShort(v) : formatExactPrice(v));
+  const ch = now > 0 ? now / then - 1 : null;
+  const tone = dead ? "red" : ch == null || Math.abs(ch) < 0.002 ? "flat" : ch > 0 ? "up" : "down";
+  const text = { up: "text-emerald-400", down: "text-red-400", red: "text-red-400", flat: "text-white/80" }[tone];
+  const box = { up: "border-emerald-500/35 bg-emerald-500/[0.07]", down: "border-red-500/35 bg-red-500/[0.07]", red: "border-red-500/35 bg-red-500/[0.07]", flat: "border-purple-500/25 bg-white/[0.03]" }[tone];
+  const diff = now > 0 ? now - then : 0;
+  return (
+    <div className={`flex items-stretch rounded-xl border ${box} ${className}`} title={title}>
+      <div className="flex-1 sm:flex-none px-2.5 py-1.5 text-left sm:text-right">
+        <p className="text-[10px] font-black uppercase tracking-wide text-purple-100/45">{labels[0]}</p>
+        <p className="font-black text-white/85 text-[14px] sm:text-[15px] tabular-nums whitespace-nowrap">{write(then)}</p>
+      </div>
+      <div className="flex items-center px-0.5">
+        <ArrowRight className={`w-4 h-4 ${text}`} aria-hidden="true" />
+      </div>
+      <div className="flex-1 sm:flex-none px-2.5 py-1.5 text-right">
+        <p className="text-[10px] font-black uppercase tracking-wide text-purple-100/45">{labels[1]}</p>
+        {dead ? (
+          <p className="inline-flex items-center gap-1 font-black text-[14px] text-red-400"><Skull className="w-3.5 h-3.5" /> Gone</p>
+        ) : (
+          <p className={`font-black text-[15px] sm:text-[16px] tabular-nums whitespace-nowrap rounded px-0.5 ${text} ${flash}`}>{now > 0 ? write(now) : "—"}</p>
+        )}
+        {cap && !dead && tone !== "flat" && <p className={`text-[10.5px] font-black tabular-nums whitespace-nowrap ${text}`}>{diff > 0 ? "+" : "−"}{moneyShort(Math.abs(diff))}</p>}
+      </div>
+    </div>
+  );
 }
 
 // The P/L figure itself: green or red, and it flashes when a new price moves it

@@ -198,11 +198,11 @@ export const MentionStrip = memo(function MentionStrip({ coins, futures, onCoin 
                 <span className="text-[12px] font-black text-white">{b.symbol}</span>
                 {v != null && <span className={`text-[11px] font-mono font-black ${Number(v) >= 0 ? "text-emerald-400" : "text-red-400"}`}>{fmtPct(v)}</span>}
               </button>
-              <button type="button" onClick={() => onCoin(c, "buy")} className="px-2 py-0.5 rounded-lg text-[11px] font-black text-white" style={{ background: "#16c784" }}>
+              <button type="button" onClick={() => onCoin(c, "buy")} className="px-3.5 py-1 rounded-lg text-[16px] font-black text-white" style={{ background: "#16c784" }}>
                 Buy
               </button>
               {fut && (
-                <button type="button" onClick={() => openFutures(fut)} title={`${fut} futures on Lighter, 0% fees`} className="px-2 py-0.5 rounded-lg text-[11px] font-black text-amber-200 bg-amber-500/15 border border-amber-400/30">
+                <button type="button" onClick={() => openFutures(fut)} title={`${fut} futures on Lighter, 0% fees`} className="px-3.5 py-1 rounded-lg text-[16px] font-black text-amber-200 bg-amber-500/15 border border-amber-400/30">
                   Futures
                 </button>
               )}
@@ -213,10 +213,10 @@ export const MentionStrip = memo(function MentionStrip({ coins, futures, onCoin 
         <span key={f.sym} className="inline-flex items-center gap-1.5 rounded-xl border border-amber-400/25 bg-[#0c0716] pl-2 pr-1 py-1" title={`${f.label} futures on Lighter, 0% fees`}>
           <span className="text-[12px] font-black text-white">{f.label}</span>
           <span className="text-[10px] font-black text-amber-300/80">futures</span>
-          <button type="button" onClick={() => openFutures(f.sym, "long")} className="px-2 py-0.5 rounded-lg text-[11px] font-black text-white" style={{ background: "#16c784" }}>
+          <button type="button" onClick={() => openFutures(f.sym, "long")} className="px-3.5 py-1 rounded-lg text-[16px] font-black text-white" style={{ background: "#16c784" }}>
             Long
           </button>
-          <button type="button" onClick={() => openFutures(f.sym, "short")} className="px-2 py-0.5 rounded-lg text-[11px] font-black text-white" style={{ background: "#ea3943" }}>
+          <button type="button" onClick={() => openFutures(f.sym, "short")} className="px-3.5 py-1 rounded-lg text-[16px] font-black text-white" style={{ background: "#ea3943" }}>
             Short
           </button>
         </span>

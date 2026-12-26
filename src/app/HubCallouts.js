@@ -440,7 +440,7 @@ export default function HubCallouts({ coins = [], onChart }) {
                     e.stopPropagation();
                     onChart?.({ ...c, tradeSide: "buy" });
                   }}
-                  className="flex-1 py-1.5 rounded-lg text-[12px] font-black text-white"
+                  className="flex-1 py-2.5 rounded-xl text-[17px] font-black text-white"
                   style={{ background: "#16c784" }}
                 >
                   Buy

@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUp, Copy, Check, Share2, LineChart, Crown } from "lucide-react";
 import TokenLogo from "./TokenLogo";
 import { fmtPct } from "./pctFormat";
-import { useLiveCallPrices, LivePnl, stakeText } from "./callLive";
+import { useLiveCallPrices, CallMove } from "./callLive";
 import { moneyShort, money as moneyCur } from "./currency";
 import { watchRow } from "./browserSparklines";
 import { liveQuote } from "./liveQuotes";
@@ -21,14 +21,12 @@ const short = (a) => `${a.slice(0, 4)}…${a.slice(-4)}`;
 const pct = (v) => (Math.abs(v) < 0.005 ? "0.00%" : fmtPct(v));
 // in the visitor's currency (currency.js)
 const usd = (n) => moneyShort(n);
-const money = (n) => (n < 0 ? "" : "+") + moneyCur(n);
 const ago = (ms) => {
   const s = Math.max(1, Math.floor((Date.now() - ms) / 1000));
   return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m` : s < 86400 ? `${Math.floor(s / 3600)}h` : `${Math.floor(s / 86400)}d`;
 };
 const hue = (a) => [...a].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) % 360, 7);
 const sym = (s) => String(s || "").replace(/^\$+/, "");
-const tone = (v) => (v == null ? "text-white/40" : v >= 0 ? "text-emerald-400" : "text-red-400");
 
 export default function CallFeed({ calls = [], sort = "new", me, follows = [], FollowBtn, onFollow, onOpen, onProfile, onShare, copied, onCopy, empty }) {
   // ---------- merge the posts ----------
@@ -128,7 +126,7 @@ export default function CallFeed({ calls = [], sort = "new", me, follows = [], F
     const lq = liveQuote(x.mint)?.priceUsd;
     const pNow = lq > 0 ? lq : x.priceNow;
     const position = bal != null && pNow > 0 ? bal * pNow : null;
-    const profit = x.balAt > 0 && x.priceAt > 0 && pNow > 0 ? x.balAt * (pNow - x.priceAt) : null;
+    const invested = x.balAt > 0 && x.priceAt > 0 ? x.balAt * x.priceAt : null; // the caller's holding when they called
     const ratio = x.priceAt > 0 && pNow > 0 ? pNow / x.priceAt : x.move != null ? 1 + x.move / 100 : null;
     return (
       <article key={x.key} ref={watchCard} data-addr={x.mint} className={`relative flex gap-3 px-3.5 sm:px-5 pt-4 pb-3 border-b border-purple-900/40 hover:bg-white/[0.02] ${fresh.has(x.key) ? "callout-in" : ""}`}>
@@ -169,29 +167,25 @@ export default function CallFeed({ calls = [], sort = "new", me, follows = [], F
               </div>
               <p className="text-[12px] text-purple-100/45 truncate">{x.symbol ? `$${sym(x.symbol)}` : ""}</p>
             </div>
-            <div className="flex items-center gap-3 ml-auto">
-              <div className="text-right shrink-0" title="The caller's real holding of this coin now (read on-chain) × its price">
-                <p className="text-[10.5px] text-purple-100/45">Position</p>
-                <p className="font-black text-white text-[13px]">{position != null ? moneyCur(position) : "—"}</p>
-              </div>
-              {profit != null ? (
-                <div className="text-right shrink-0" title="What the coins the caller held when calling have gained or lost since the call (real prices)">
-                  <p className="text-[10.5px] text-purple-100/45">Profit</p>
-                  <p className={`font-black text-[13px] ${tone(profit)}`}>{money(profit)}</p>
+            <div className="w-full sm:w-auto flex items-center gap-3 sm:ml-auto">
+              {invested != null && position != null ? (
+                // the caller's own holding: what it was worth when they called, and now (read on-chain × real prices)
+                <CallMove className="w-full sm:w-auto" then={invested} now={position} labels={["When called", "Position now"]} title="The caller's holding when they called and now: coins read on-chain × the real price then and now" />
+              ) : position != null ? (
+                <div className="text-right shrink-0" title="The caller's real holding of this coin now (read on-chain) × its price">
+                  <p className="text-[10px] font-black uppercase tracking-wide text-purple-100/45">Position now</p>
+                  <p className="font-black text-white text-[15px]">{moneyCur(position)}</p>
                 </div>
-              ) : (
-                <div className="text-right shrink-0" title={`Profit or loss on ${stakeText()} put in at the call, from the real price then and now${ratio != null ? ` (${pct((ratio - 1) * 100)})` : ""}. Not a real trade.`}>
-                  <p className="text-[10.5px] text-purple-100/45">P/L on {stakeText()}</p>
-                  <p className="font-black text-[13px]">
-                    <LivePnl ratio={ratio} />
-                  </p>
-                </div>
-              )}
+              ) : x.mcapAt > 0 && ratio != null ? (
+                <CallMove className="w-full sm:w-auto" then={x.mcapAt} now={x.mcapAt * ratio} labels={["MC at call", "MC now"]} title={`The coin's market cap when it was called and now (${pct((ratio - 1) * 100)}), from real prices`} />
+              ) : x.priceAt > 0 && ratio != null ? (
+                <CallMove className="w-full sm:w-auto" then={x.priceAt} now={x.priceAt * ratio} cap={false} title="The coin's price when it was called and now" />
+              ) : null}
             </div>
           </div>
           {/* actions */}
           <div className="mt-2 flex items-center gap-1 max-w-[600px]">
-            <button type="button" onClick={() => onOpen?.(x, "buy")} className="px-3 py-1 rounded-lg text-[12px] font-black text-white" style={{ background: "#16c784" }}>
+            <button type="button" onClick={() => onOpen?.(x, "buy")} className="px-5 py-1.5 rounded-xl text-[17px] font-black text-white" style={{ background: "#16c784" }}>
               Buy
             </button>
             <button type="button" onClick={() => onOpen?.(x)} className="p-1.5 rounded-lg text-purple-100/50 hover:text-white hover:bg-white/5" title="Chart">

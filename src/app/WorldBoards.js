@@ -178,7 +178,7 @@ export function WinnersClub({ sums, onOpen }) {
                       e.stopPropagation();
                       onOpen(c, "buy");
                     }}
-                    className="px-2.5 py-1 rounded-lg text-[11.5px] font-black text-white"
+                    className="px-4 py-1.5 rounded-xl text-[17px] font-black text-white"
                     style={{ background: "#16c784" }}
                   >
                     Buy
@@ -227,7 +227,7 @@ export function MostCalled({ sums, onOpen }) {
                   <p className={`font-black text-[16px] leading-tight ${moveTone(x)}`}>{moveText(x)}</p>
                   <p className="text-[10.5px] text-purple-100/45">since first call</p>
                 </div>
-                <button type="button" onClick={() => onOpen(h, "buy")} className="shrink-0 px-3 py-1.5 rounded-lg text-[12px] font-black text-white" style={{ background: "#16c784" }}>
+                <button type="button" onClick={() => onOpen(h, "buy")} className="shrink-0 px-5 py-2 rounded-xl text-[17px] font-black text-white" style={{ background: "#16c784" }}>
                   Buy
                 </button>
               </div>
@@ -382,7 +382,7 @@ export function WorldSide({ sums, onOpen }) {
                 </span>
                 <span className="font-black text-emerald-400 text-[14px]">{moveText(c.pk / c.p0)}</span>
               </button>
-              <button type="button" onClick={() => onOpen(c, "buy")} className="shrink-0 px-2 py-1 rounded-lg text-[11px] font-black text-white" style={{ background: "#16c784" }}>
+              <button type="button" onClick={() => onOpen(c, "buy")} className="shrink-0 px-3.5 py-1.5 rounded-lg text-[16px] font-black text-white" style={{ background: "#16c784" }}>
                 Buy
               </button>
             </div>

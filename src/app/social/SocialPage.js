@@ -61,8 +61,8 @@ const X_TOPICS = [
   ["t:f", "Futures"],
 ];
 const I_SORTS = [
-  ["hot", "For you", Flame, "Reels and posts whose coins trade the most right now"],
-  ["new", "New coins", Sparkles, "Reels and posts that became a coin most recently"],
+  ["hot", "For you", Flame, "Reels and posts of the last 48 hours: about crypto, or behind coins that trade the most right now"],
+  ["new", "Newest", Sparkles, "The newest reels and posts first (the last 48 hours)"],
   ["copied", "Most copied", Layers, "Reels and posts that were turned into the most coins"],
   ["legends", "Legends", Trophy, "Reels and posts whose coin was once worth a fortune, by its best market cap ever"],
 ];
@@ -554,7 +554,7 @@ export default function SocialPage({ kind, sums, onOpen, on = true, coins = NONE
         <div className="min-w-0 flex-1">
           {!items.length && (
             <div className="rounded-2xl border border-purple-500/25 bg-[#07040d] text-center text-[13px] text-purple-100/55 py-16 px-5">
-              {!posts.ready ? "One moment…" : posts.failed ? "The posts didn't answer. Trying again in a few seconds." : q ? `Nothing found for "${q}".` : x && sort === "winners" ? "No coin from a post of the last 48 hours is up 500% right now." : wordy && cat ? "No post of the last 48 hours in this group yet." : "The robot is reading its first posts. They appear here within a minute."}
+              {!posts.ready ? "One moment…" : posts.failed ? "The posts didn't answer. Trying again in a few seconds." : q ? `Nothing found for "${q}".` : x && sort === "winners" ? "No coin from a post of the last 48 hours is up 500% right now." : wordy && cat ? "No post of the last 48 hours in this group yet." : kind === "i" ? "This page shows Instagram posts of the last 48 hours only, and none is here right now. New ones appear as soon as they are posted." : "The robot is reading its first posts. They appear here within a minute."}
             </div>
           )}
           <div className="grid gap-3 items-start" style={{ gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))` }}>

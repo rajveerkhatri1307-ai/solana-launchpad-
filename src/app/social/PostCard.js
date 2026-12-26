@@ -47,7 +47,7 @@ export function CoinStrip({ c, at, onOpen, line = true }) {
             </span>
           )}
         </span>
-        <button type="button" onClick={() => onOpen(c, "buy")} className="shrink-0 px-3 py-1.5 rounded-lg text-[12px] font-black text-white" style={{ background: "#16c784" }}>
+        <button type="button" onClick={() => onOpen(c, "buy")} className="shrink-0 px-5 py-2 rounded-xl text-[17px] font-black text-white" style={{ background: "#16c784" }}>
           Buy
         </button>
       </div>
