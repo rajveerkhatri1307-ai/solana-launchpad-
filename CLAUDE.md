@@ -632,7 +632,9 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   (every button is a stretch of time, the owner's choice: "1 min / 5 min / 15 min / 1 hour / 4 hours / 24 hours / 7 days / 30 days / 90 days / 1 year" (`CEX_RANGES`),
   each drawn with candles small enough to fill it (1s, 5s, 15s from Binance's real 1-second klines; 1m, 5m, 15m, 1h, 4h, daily), the view set to exactly that
   much time (`visibleSecs` on `AnalyzerChart`, at least 20 candles) and the candle size written at the row's end (`CANDLE_WORDS`); second periods only for
-  coins Binance trades; the page opens on "90 days"; `useOlderCandles` loads older real candles while scrolling back, not for second candles) | order book / trades / depth | trade boxes, a futures
+  coins Binance trades; the page opens on "90 days"; DEX coin pages have the same row (from "1 hour" unless Binance has the coin) and open on the view
+  their link and the table's hover fetched ahead (daily candles, or a young coin's real 5-minute ones) with no period picked; `useOlderCandles` loads older
+  real candles while scrolling back, not for second candles) | order book / trades / depth | trade boxes, a futures
   card (`FuturesCard` → `window.__prOpenTrade` + `pr:goto`/`pr:trade` opens Trade → Futures on that market; `api/lighterMarkets.js`: same ticker and a price
   within 3%) and alerts; under them the coin on every exchange (gap to the busiest one, both read in the same minute; rupee prices at the bank rate), buyers
   and sellers (Binance klines' taker volume, else the live trades), past performance from real daily candles, and facts. `useCexMarket`: a Binance coin's whole

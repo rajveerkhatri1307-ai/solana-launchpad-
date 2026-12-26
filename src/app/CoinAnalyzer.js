@@ -10,7 +10,7 @@ import CrossChainPanel from "./CrossChainPanel";
 import { lifiChainId, ZERO } from "./lifi";
 import {
   ArrowLeft, Star, Copy, Check, ExternalLink, ShieldCheck, ShieldAlert, Activity, Users,
-  Share2, RefreshCw, ChevronDown, FlaskConical,
+  Share2, RefreshCw, FlaskConical,
 } from "lucide-react";
 import TokenLogo from "./TokenLogo";
 import AnalyzerChart from "./AnalyzerChart";
@@ -154,7 +154,6 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
   const unsafe = coinCheck.state === "bad";
   const [tf, setTf] = useState("1d");
   const [effectiveTf, setEffectiveTf] = useState("1d");
-  const [tfOpen, setTfOpen] = useState(false);
   const [candles, setCandles] = useState([]);
   const [loadingChart, setLoadingChart] = useState(true);
   const [livePrice, setLivePrice] = useState(0);
@@ -331,8 +330,8 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
     setCandles([]);
     setTf("1d");
     setEffectiveTf("1d");
-    setTfOpen(false);
-    // an exchange coin opens on its last 90 days of daily candles (the "Last 90 days" period; no 1d size button)
+    // an exchange coin opens on its last 90 days of daily candles (the "90 days" period); a DEX coin on the view its link
+    // and the table's hover fetched ahead (daily candles, or a young coin's real 5-minute ones), no period picked yet
     setRange(!chain && addr && addr.length < 32 ? "3mo" : "");
     setIntel(null);
     setPoolStats(null);
@@ -547,8 +546,9 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
     window.dispatchEvent(new CustomEvent("pr:lab"));
   };
 
-  // Exchange coins: every button is a stretch of time (the last 1 minute … 1 year), drawn with candles small enough to
-  // fill it; the candle size in use is written at the end of the row. Second candles come only from Binance.
+  // Every coin: every button is a stretch of time (the last 1 minute … 1 year), drawn with candles small enough to fill
+  // it; the candle size in use is written at the end of the row. Second candles come only from Binance, so most DEX
+  // coins start at "1 hour".
   const secsOk = chartSource === "binance" || ["binance", "bn"].includes(coin?.cex?.live || "");
   const sizeRow = (
     <div className="order-last w-full flex items-center gap-1 overflow-x-auto no-scrollbar">
@@ -573,40 +573,7 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
   const chartCard = (
             <section className="bg-[#06100b] border border-emerald-900/60 rounded-2xl p-2 sm:p-3 space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                {cexId ? sizeRow : (
-                <div className="relative">
-                  <button
-                    type="button"
-                    onClick={() => setTfOpen((o) => !o)}
-                    aria-expanded={tfOpen}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/50 text-emerald-200 text-xs font-black hover:bg-emerald-500/25"
-                  >
-                    {tfLabel(tf)}
-                    <ChevronDown className={`w-3.5 h-3.5 transition-transform ${tfOpen ? "rotate-180" : ""}`} />
-                  </button>
-                  {tfOpen && (
-                    <>
-                      <div className="fixed inset-0 z-20" onClick={() => setTfOpen(false)} />
-                      <div className="absolute left-0 mt-1.5 w-44 z-30 bg-[#06100b] border border-emerald-500/50 rounded-xl shadow-2xl py-1 max-h-80 overflow-y-auto">
-                        {TIMEFRAMES.filter((t) => !t.short).reverse().map((t) => (
-                          <button
-                            key={t.id}
-                            type="button"
-                            onClick={() => {
-                              setTf(t.id);
-                              setTfOpen(false);
-                            }}
-                            className={`w-full flex items-center justify-between px-3 py-2 text-xs font-mono font-bold transition ${tf === t.id ? "bg-emerald-500/20 text-emerald-300" : "text-emerald-100/80 hover:bg-emerald-950/70 hover:text-white"}`}
-                          >
-                            <span>{{ "15s": "15 seconds", "30s": "30 seconds", "1m": "1 minute", "5m": "5 minutes", "15m": "15 minutes", "1h": "1 hour", "4h": "4 hours", "1d": "1 day" }[t.id] || t.label}</span>
-                            {tf === t.id && <Check className="w-3.5 h-3.5" />}
-                          </button>
-                        ))}
-                      </div>
-                    </>
-                  )}
-                </div>
-                )}
+                {sizeRow}
                 {chartSource === "binance" && (
                 <div className="flex items-center gap-1 text-[11px] font-bold mr-auto">
                   {[["pro", "Chart"], ["binance", "TradingView"]].map(([id, label]) => (
