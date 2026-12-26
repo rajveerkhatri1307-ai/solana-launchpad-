@@ -370,10 +370,10 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 ## Pro Hub
 
 - `HomeHubPage.js`: ticker and King banner, then four tabs (`HUB_TABS`: Market, Chart Lab, AI Analyst, Radar; saved as `pr_hub_tab`, link `?hub=`; a `pr:hubtab` event switches tab), only the open one drawn.
-- Radar tab = `hub/HubRadar.js` (`lazyPart`, link `?hub=radar&f=<card>`): 20 cards of what is happening right now in `hub/cards/Radar.js` (catalog page `radar`, pinnable to My desk; Market's "Find a feature" opens them in the Radar tab), in five groups:
+- Radar tab = `hub/HubRadar.js` (`lazyPart`, link `?hub=radar&f=<card>`): 23 cards of what is happening right now in `hub/cards/Radar.js` (catalog page `radar`, pinnable to My desk; Market's "Find a feature" opens them in the Radar tab), in six groups (Exchanges: `rcex` this hour's movers with $1M+ volume and `rlisted` new pairs, both from the exchange coins robot's memory, kind `cex`; Solana adds `rfast`, rising/falling fastest from the first to the last trade of 15 minutes, 6+ trades and $1,500+; the curves card shows the 8 closest, the rest on a tap). Two-column card pages (`Flow` in `hub/cards/Cards.js`) are one CSS grid of 4 px rows: each card spans its measured height (`Brick`, ResizeObserver) with `row dense` placement, so a long card never leaves a hole beside it:
   Solana (pump.fun trades of the last 15 min from the trade store, only coins of the site's index that passed the scam check: biggest buys/sells, net in/out, busiest, buyer share; curves closest to finishing, read on-chain), Binance BTC/ETH/SOL (last 1,000 aggTrades: whale trades, taker share; depth 500: walls within 2% in 0.1% steps, book balance within 1%; 1h klines: today's Asia/Europe/America/late parts in UTC, hourly swing vs 30 days),
   networks (`eth_gasPrice` on 7 publicnode EVM servers × Binance prices for 21k/65k/180k gas, Solana base fee + median priority fee, Bitcoin mempool.space; mempool and next blocks), Lighter (`orderBookDetails`: open interest = `open_interest` × last price, 24h movers with $100K+ volume, Long/Short via `openFutures`), tools (CoinGecko most searched from `/api/world-calls?src=cg`, a market clock computed in the browser, a crypto↔₹ converter from `/api/cex-live` and `useUsdInr`).
-  Server: `api/radarData.js` + `/api/radar?k=sol,curves,tape,walls,day,fees,lighter,btcq` (each kind cached 8 s-2 min, an older answer served while a fresh one is read, read only while someone looks; site doctor line `radar`).
+  Server: `api/radarData.js` + `/api/radar?k=cex,sol,curves,tape,walls,day,fees,lighter,btcq` (each kind cached 8 s-2 min, an older answer served while a fresh one is read, read only while someone looks; site doctor line `radar`).
 - Market tab = `hub/HubMarket.js`: nineteen pages in groups (link `?desk=`, `&f=<card>` opens one card; kept for the visit in `pr_hub_desk`), each its own `lazyPart`, only the open one drawn; a
   grouped rail on wide screens, sticky chips on phones; "Find a feature" (`/` or Ctrl+K) searches every page and card (`findCards`).
   The 146 cards of Market health, Rare today, Strength, Levels, Bitcoin cycle, Seasons, Options, World markets, Solana and the second halves of Futures, Money flow and
@@ -414,6 +414,11 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   coin, chart, "say it" box, tools.
   - The "say it" box (`LabAI.js`): examples in four groups (Draw, Indicators, Find & test, Ask), all understood by `readOrder` at once; the visitor's own orders of the visit
     (`pr_lab_recent_v1`, 6) as chips, and arrow up / down in the box walks through them.
+  - The reader also knows: lists of averages ("EMA 21 and 50", "ema 9 21 50" → one indicator each), "N day average / N dma / ma N" (SMA 20/50/200),
+    finder words around an order ("find", "spot", "where is", "what is": `ASKS`), and tools by what they do (`TOOL_WORDS`: biggest moves, best hours to trade → `season`,
+    average price paid → `vwap`, risk calculator, practice trading → replay, how wild, story, quick read, signals, guess, notes, layouts, other timeframes). `plain()` turns
+    "where" into "when", so "when is/are …" that isn't a rule is read as an order. The AI part asks Groq first (`first: "Groq"` in `askJson`, then Gemini), and the browser asks
+    once more after 1.5 s when the host answers 5xx (`post` in `HubChartLab.js`).
   - Orders: `actions.js` is the whole list of what an order can do (`cleanActions` lets nothing else through) and the local reader `readOrder` (English, Hinglish, Hindi; `sure` = every word
     understood, so no AI is asked). Anything else goes to `/api/lab-ai` (`api/labAi.js`, `askJson` in `api/jsonAi.js`: Gemini's small models, then Groq; never paid Claude; 40 an hour per
     visitor, `LAB_AI_DAILY_LIMIT` 900) with `brief()` (`apply.js`: the chart in ~3,000 characters). The AI may only place things at real places of the chart (swings H1/L1…, levels, averages);

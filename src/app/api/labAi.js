@@ -72,7 +72,7 @@ export async function editChart({ ask, chart, history, lang }) {
   ].filter(Boolean).join("\n\n");
   try {
     const got = await askJson(
-      { system: RULES, prompt, temperature: 0.3, maxTokens: 4000, groqTokens: 1600, eachMs: 14000, totalMs: 30000, onFail: (model, why) => (S.lastErr = { at: Date.now(), model, why }) },
+      { system: RULES, prompt, temperature: 0.3, maxTokens: 4000, groqTokens: 1600, eachMs: 12000, totalMs: 30000, first: "Groq", onFail: (model, why) => (S.lastErr = { at: Date.now(), model, why }) },
       (text) => {
         const j = jsonIn(text);
         const actions = cleanActions(j?.actions);

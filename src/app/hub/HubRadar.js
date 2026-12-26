@@ -1,16 +1,17 @@
 "use client";
 
-// Pro Hub → Radar: what is happening in the market right now, in 20 cards (hub/cards/Radar.js), in five groups.
+// Pro Hub → Radar: what is happening in the market right now, in 23 cards (hub/cards/Radar.js), in five groups.
 // Every card names its source; a card mounts and asks for data only when it comes near the screen.
 // Link: ?hub=radar (&f=rfees opens one card).
 import React, { useEffect, useState } from "react";
-import { Zap, Bitcoin, LineChart, Network, Wrench } from "lucide-react";
+import { Zap, Bitcoin, LineChart, Network, Wrench, Store } from "lucide-react";
 import { Flow } from "./cards/Cards";
 import { SET } from "./cards/Radar";
 
 const GROUPS = [
-  ["sol", "Solana right now", Zap, "pump.fun's real trades of listed, scam-checked coins, last 15 minutes", ["rbuys", "rsells", "rin", "rout", "rbusy", "rpress", "rcurve"]],
+  ["sol", "Solana right now", Zap, "pump.fun's real trades of listed, scam-checked coins, last 15 minutes", ["rfast", "rbuys", "rsells", "rin", "rout", "rbusy", "rpress", "rcurve"]],
   ["big", "Big coins on Binance", Bitcoin, "BTC, ETH and SOL: trades, the order book, today's hours", ["rwhale", "rtaker", "rwalls", "rbook", "rsessions", "rwild"]],
+  ["cex", "Exchanges", Store, "This hour's biggest movers and new listings on Binance, OKX, Bybit and more", ["rcex", "rlisted"]],
   ["fut", "Futures", LineChart, "Lighter's markets, free to trade here", ["roi", "rfmove"]],
   ["net", "Networks", Network, "What sending and swapping cost right now", ["rfees", "rbtcq"]],
   ["tools", "Tools", Wrench, "Search trends, the market's clock, a rupee converter", ["rsearch", "rclock", "rconv"]],

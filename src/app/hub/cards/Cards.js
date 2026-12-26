@@ -3,7 +3,7 @@
 // A page of cards. Every feature is one card (catalog.js): it is drawn and asks for its figures only when it comes
 // near the screen, one that fails never takes the page with it, it can be pinned to "My desk" and has its own link
 // (?desk=cycle&f=halving).
-import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Pin, Share2, Check, ChevronUp, ChevronDown } from "lucide-react";
 import { Panel, Wait } from "../ui";
 import { readSaved, save } from "../useHub";
@@ -73,7 +73,7 @@ const Icon = ({ title, on, onClick, children }) => (
     {children}
   </button>
 );
-export function CardFrame({ id, C, ctx, now, order }) {
+export function CardFrame({ id, C, ctx, now, order, fill = false, pad = 0 }) {
   const card = cardOf(id);
   const { list, toggle, move } = usePins();
   const [sent, setSent] = useState(false);
@@ -90,8 +90,9 @@ export function CardFrame({ id, C, ctx, now, order }) {
     } catch {}
   };
   return (
-    <div id={`f-${id}`} className="scroll-mt-32 lg:scroll-mt-24 min-w-0">
+    <div id={`f-${id}`} className={`scroll-mt-32 lg:scroll-mt-24 min-w-0 ${fill ? "h-full" : ""}`}>
       <Panel
+        className={fill ? "h-full" : ""}
         title={card.name}
         note={card.note}
         right={
@@ -120,6 +121,7 @@ export function CardFrame({ id, C, ctx, now, order }) {
             {C ? <C {...ctx} /> : <Wait h={card.h || 260} />}
           </Near>
         </Safe>
+        {pad > 0 && <div aria-hidden="true" style={{ height: pad }} />}
       </Panel>
     </div>
   );
@@ -148,22 +150,76 @@ export function Flow({ ids, of, ctx, first = null, order = false }) {
     }
     return out;
   }, [ids, two]);
-  const draw = (id) => <CardFrame key={id} id={id} C={of(id)} ctx={ctx} now={id === first} order={order} />;
+  const draw = (id, pad = 0) => <CardFrame key={id} id={id} C={of(id)} ctx={ctx} now={id === first} order={order} pad={pad} />;
+  // the real height of each card (without the room added under it), measured while it loads
+  const [hs, setHs] = useState({});
+  const onH = useCallback((id, h) => setHs((o) => (Math.abs((o[id] ?? -9) - h) < 2 ? o : { ...o, [id]: h })), []);
+  if (!two) return <div className="space-y-3">{parts.flatMap((p) => p.ids.map((id) => draw(id)))}</div>;
+  // two cards side by side: the same height, so neither leaves a gap under it
+  if (parts.length === 1 && !parts[0].wide && parts[0].ids.length === 2)
+    return (
+      <div className="grid grid-cols-2 gap-3 items-stretch">
+        {parts[0].ids.map((id) => (
+          <CardFrame key={id} id={id} C={of(id)} ctx={ctx} now={id === first} order={order} fill />
+        ))}
+      </div>
+    );
+  // two columns filled like a wall: each card goes under the shorter column, and the last card of the shorter one
+  // grows to the other's bottom, so no space is left empty beside a long card
+  const place = {};
+  for (const p of parts) {
+    // a wide card, or one card alone between wide ones, takes the whole width
+    if (p.wide || p.ids.length === 1) {
+      for (const id of p.ids) place[id] = { col: 0, pad: 0 };
+      continue;
+    }
+    const h = [0, 0];
+    const last = [null, null];
+    for (const id of p.ids) {
+      const c = h[0] <= h[1] ? 0 : 1;
+      place[id] = { col: c + 1, pad: 0 };
+      h[c] += (hs[id] ?? 320) + GAP;
+      last[c] = id;
+    }
+    const short = h[0] < h[1] ? 0 : 1;
+    const id = last[short];
+    if (id && p.ids.every((x) => hs[x] != null)) place[id].pad = Math.max(0, Math.round(Math.abs(h[0] - h[1])));
+  }
   return (
-    <div className="space-y-3">
-      {parts.map((p) =>
-        two && !p.wide && p.ids.length > 1 ? (
-          <div key={p.ids[0]} className="grid grid-cols-2 gap-3 items-start">
-            {[0, 1].map((k) => (
-              <div key={k} className="space-y-3 min-w-0">
-                {p.ids.filter((_, i) => i % 2 === k).map(draw)}
-              </div>
-            ))}
-          </div>
-        ) : (
-          p.ids.map(draw)
-        )
+    <div className="grid grid-cols-2 gap-x-3 items-start" style={{ gridAutoRows: `${ROW}px`, gridAutoFlow: "row dense" }}>
+      {parts.flatMap((p) =>
+        p.ids.map((id) => (
+          <Brick key={id} id={id} col={place[id].col} pad={place[id].pad} onH={onH}>
+            {draw(id, place[id].pad)}
+          </Brick>
+        ))
       )}
+    </div>
+  );
+}
+const ROW = 4;
+const GAP = 12;
+function Brick({ id, col, pad, onH, children }) {
+  const ref = useRef(null);
+  const padRef = useRef(pad);
+  padRef.current = pad;
+  const [span, setSpan] = useState(80);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const fit = () => {
+      const h = el.getBoundingClientRect().height;
+      setSpan(Math.max(1, Math.ceil((h + GAP) / ROW)));
+      onH(id, Math.max(0, h - padRef.current));
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [id, onH]);
+  return (
+    <div className="min-w-0" style={{ gridColumn: col ? String(col) : "1 / -1", gridRowEnd: `span ${span}` }}>
+      <div ref={ref}>{children}</div>
     </div>
   );
 }

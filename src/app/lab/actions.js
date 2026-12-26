@@ -390,12 +390,28 @@ function saidDay(s, now = new Date()) {
 }
 
 const IND_WORDS = [
-  ["ema9", "ema 9|9 ema|ema9"], ["ema21", "ema 21|21 ema|ema21"], ["ema50", "ema 50|50 ema|ema50"], ["sma20", "sma 20|20 sma|sma20"], ["sma50", "sma 50|50 sma|50 days average|50 days moving average|sma50"],
-  ["sma200", "sma 200|200 sma|200 days average|200 days moving average|200 average|sma200"], ["bb", "bollinger bands|bollinger band|bollinger|bb"], ["vwap", "vwap"], ["volma", "average volume|volume average|volume ma"], ["vol", "volume bars|volume"], ["rsi", "rsi"], ["macd", "macd"], ["stoch", "stochastic|stoch"],
+  ["ema9", "ema 9|9 ema|ema9"], ["ema21", "ema 21|21 ema|ema21"], ["ema50", "ema 50|50 ema|ema50"], ["sma20", "sma 20|20 sma|sma20|20 day average|20 days average|20 dma|20 ma|ma 20|ma20"], ["sma50", "sma 50|50 sma|50 days average|50 days moving average|50 day average|50 day moving average|50 dma|50 ma|ma 50|ma50|50 day ma"],
+  ["sma200", "sma 200|200 sma|200 days average|200 days moving average|200 day average|200 day moving average|200 dma|200 ma|ma 200|ma200|200 day ma|200 average|sma200"], ["bb", "bollinger bands|bollinger band|bollinger|bb"], ["vwap", "vwap"], ["volma", "average volume|volume average|volume ma"], ["vol", "volume bars|volume"], ["rsi", "rsi"], ["macd", "macd"], ["stoch", "stochastic|stoch"],
 ];
 const LAYER_WORDS = [
   ["levels", "levels|support|resistance"], ["trend", "trend line|trend"], ["channel", "channel|channels"], ["shape", "patterns"], ["structure", "structure"], ["zones", "zones|zone"], ["gaps", "fair value gaps|fair value gap|price gaps|fvg|gaps|gap|imbalances"],
   ["diverge", "divergences|divergence"], ["days", "days"], ["sessions", "trading sessions|sessions|session"], ["volume", "volume profile|busiest prices|busiest price|poc|value area"], ["fib", "fibonacci levels|fibonacci|fib levels|fib"], ["ahead", "range ahead|expected range|possible range|cone|where can it go|price range ahead"], ["alike", "look-alikes|lookalikes|look alikes|similar stretches|similar moves|similar past|has this happened before|happened before"],
+];
+// what each tool is for, in visitors' words (longest first within a tool)
+const TOOL_WORDS = [
+  ["moves", "biggest moves|biggest move|big moves|largest moves|biggest candles|biggest jumps|biggest drops|biggest falls|biggest rises"],
+  ["season", "best hours to trade|best hours|best hour|best time to trade|best times to trade|best time|which hours|best days to trade|best days|best day|best weekday|weekdays|hours of the day"],
+  ["vwap", "average price paid|average paid|avg price paid|average cost|average buy price"],
+  ["risk", "risk calculator|position size|position sizing|lot size|how much to buy|how much should i buy"],
+  ["replay", "practice trading|practice trade|practice|paper trading|paper trade"],
+  ["volat", "how wild is it|how wild|how volatile is it|how volatile|volatility"],
+  ["story", "tell me the story|the story|story|the explain|explain|summary|summarize|summarise"],
+  ["read", "quick read|technical read|technical analysis|read the chart"],
+  ["signals", "classic signals|signals"],
+  ["guess", "guess the next move|guess the next|guess game|guess"],
+  ["notes", "my notes|notes"],
+  ["layouts", "saved layouts|layouts"],
+  ["mtf", "other timeframes|multi timeframe|all timeframes|higher timeframes|higher timeframe"],
 ];
 const has = (s, words) => {
   const m = s.match(new RegExp(`(?<![\\p{L}\\p{N}])(${words.split("|").map(esc).join("|")})(?![\\p{L}\\p{N}])`, "iu"));
@@ -481,6 +497,8 @@ export function readStrategy(text) {
  * Reads an order without any AI. `coins` = tickers and names this page knows (Map lower-case → ticker).
  * Returns { actions, sure }: sure only when every word was understood.
  */
+// words around an order that ask for it without changing it ("find the patterns", "where is support")
+const ASKS = ["find", "spot", "detect", "identify", "highlight", "add", "plot", "put", "what", "where", "when", "which", "is", "are", "me", "on", "lines", "line"];
 export function readOrder(text, { coins = new Map() } = {}) {
   const whole = plain(text);
   if (!whole) return { actions: [], sure: false };
@@ -494,7 +512,8 @@ export function readOrder(text, { coins = new Map() } = {}) {
   if (m) {
     const r = m[1].split(" and ").map(readRule);
     if (r.every(Boolean)) return { actions: [{ do: "mark", if: r }], sure: true };
-    return { actions: [], sure: false };
+    // "where is support" reads as "when is support": not a rule, so the words are read as an order below
+    if (!/^when (is|are) /.test(whole)) return { actions: [], sure: false };
   }
   m = whole.replace(/\b(?:show|draw|and)\b/g, " ").replace(/\s+/g, " ").trim().match(/^(?:a )?(long|short|buy|sell)(?: trade| position)?(?: from| at)?(?: here| now)?(.*)$/);
   if (m && /(stop|sl|target|tp|risk)/.test(m[2])) {
@@ -519,13 +538,14 @@ export function readOrder(text, { coins = new Map() } = {}) {
   const actions = [];
   let sure = true;
   let verb = "";
-  for (let s of whole.split(/\s*(?:,|;|\+|&| and )\s*/).filter(Boolean)) {
-    const v = has(s, "remove") ? "remove" : has(s, "show|draw") ? "show" : "";
+  const body = whole.replace(/\b(ema|sma|ma)\s*(\d{1,3})((?:\s*(?:,|and|&|\/)?\s*\d{1,3}\b)+)/g, (all, k, a, more) => [a, ...more.match(/\d{1,3}/g)].map((n) => `${k} ${n}`).join(" , "));
+  for (let s of body.split(/\s*(?:,|;|\+|&| and )\s*/).filter(Boolean)) {
+    const v = has(s, "remove") ? "remove" : has(s, "show|draw|find|spot|detect|identify|highlight|add|plot|put") ? "show" : "";
     if (v) verb = v;
     const off = verb === "remove";
     const done = (a, rest) => {
       actions.push(a);
-      if (left(rest, ["show", "draw", "remove", "change", "all", "last"]).length) sure = false;
+      if (left(rest, ["show", "draw", "remove", "change", "all", "last", ...ASKS]).length) sure = false;
     };
     // whole-chart orders
     if (/^(mark ?up|markup|analyse|analyze|analysis|read)( this| it| the)?( chart)?( for me)?$/.test(s) || /^(what do you see|draw all important|show all important|draw all|draw up)( line| levels)?$/.test(s)) { actions.push({ do: "markup" }); continue; }
@@ -534,8 +554,17 @@ export function readOrder(text, { coins = new Map() } = {}) {
     if (/full ?screen/.test(s)) { done({ do: "full" }, s.replace(/full ?screen/, "")); continue; }
     if (/(save|download|share|take)\b.*(picture|image|photo|screenshot|png)|^(screenshot|snapshot|picture)$/.test(s)) { actions.push({ do: "picture" }); continue; }
     if (/(csv|excel|spreadsheet)/.test(s)) { actions.push({ do: "csv" }); continue; }
+    // a tool asked for by what it does: opens it at once, no AI needed
+    if (!off) {
+      const tw = TOOL_WORDS.find(([, w]) => has(s, w));
+      if (tw) {
+        const f = has(s, tw[1]);
+        done(tw[0] === "replay" ? { do: "replay", n: 100 } : { do: "tool", v: tw[0] }, cut(s, f).replace(/\b(find|open|mark|show|see|use|start|me|the|my|a|for|of|this|chart|tool|to)\b/g, " "));
+        continue;
+      }
+    }
     // candle patterns have their own tool, which marks every one of them
-    if (!off && (m = has(s, "candle patterns|candle pattern|candlestick patterns|hammers|hammer|bullish engulfing|bearish engulfing|engulfing|shooting stars|shooting star|dojis|doji"))) { done({ do: "tool", v: "candles" }, cut(s, m).replace(/\b(every|each|find|mark|patterns?|candles?)\b/g, " ")); continue; }
+    if (!off && (m = has(s, "candle patterns|candle pattern|candles patterns|candles pattern|candlestick patterns|candlestick pattern|hammers|hammer|bullish engulfing|bearish engulfing|engulfing|shooting stars|shooting star|dojis|doji"))) { done({ do: "tool", v: "candles" }, cut(s, m).replace(/\b(every|each|find|mark|patterns?|candles?)\b/g, " ")); continue; }
     // zoom
     if ((m = has(s, "zoom in"))) { done({ do: "zoom", v: "in" }, cut(s, m)); continue; }
     if ((m = has(s, "zoom out"))) { done({ do: "zoom", v: /full|all/.test(s) ? "all" : "out" }, cut(s, m).replace(/fully|full|all/, "")); continue; }
@@ -639,7 +668,7 @@ export function readOrder(text, { coins = new Map() } = {}) {
     if (ind.length) actions.push(off ? { do: "ind", off: [...new Set(ind)] } : { do: "ind", on: [...new Set(ind)] });
     if (lay.length) actions.push(off ? { do: "layer", off: [...new Set(lay)] } : { do: "layer", on: [...new Set(lay)] });
     // a colour or a leftover word on an automatic drawing is more than this reader knows
-    if ((!ind.length && !lay.length) || left(rest, ["show", "draw", "remove", "all", "auto", "automatic", "indicator", "indicators", "nearest"]).length) sure = false;
+    if ((!ind.length && !lay.length) || left(rest, ["show", "draw", "remove", "all", "auto", "automatic", "indicator", "indicators", "nearest", "key", "important", "main", ...ASKS]).length) sure = false;
   }
   return { actions, sure: sure && actions.length > 0 };
 }

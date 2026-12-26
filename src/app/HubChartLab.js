@@ -91,7 +91,17 @@ const stamp = (t, step) => {
 };
 // the candle size that shows a stretch of time with neither a few fat candles nor thousands of thin ones
 const fitTf = (sec) => ["1d", "4h", "1h", "15m", "5m"].find((v) => sec / TF_SECONDS[v] >= 60) || "1m";
-const post = (url, body) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+// the host answers "server busy" (503) now and then: asked once more after a moment before giving up
+const post = async (url, body, again = true) => {
+  const retry = () => new Promise((f) => setTimeout(f, 1500)).then(() => post(url, body, false));
+  try {
+    const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    if (r.ok) return await r.json().catch(() => (again ? retry() : null));
+    return again && r.status >= 500 ? retry() : null;
+  } catch {
+    return again ? retry() : null;
+  }
+};
 const indexAt = (c, t) => {
   let lo = 0;
   let hi = c.length - 1;

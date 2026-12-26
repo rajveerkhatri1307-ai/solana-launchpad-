@@ -12,7 +12,7 @@ import { fmtPct } from "../../pctFormat";
 import { openFutures } from "../../social/mentions";
 import TokenLogo from "../../TokenLogo";
 
-const EVERY = { sol: 10000, curves: 30000, tape: 15000, walls: 15000, day: 120000, fees: 30000, lighter: 30000, btcq: 30000 };
+const EVERY = { cex: 30000, sol: 10000, curves: 30000, tape: 15000, walls: 15000, day: 120000, fees: 30000, lighter: 30000, btcq: 30000 };
 function useRadar(k) {
   const { data, err } = useShared(`/api/radar?k=${k}`, EVERY[k] || 30000, (d) => !d?.[k]?.d);
   const v = data?.[k];
@@ -146,6 +146,7 @@ function Pressure({ onChart }) {
 function Curves({ onChart }) {
   const q = useRadar("curves");
   const ink = useInk();
+  const [all, setAll] = useState(false);
   return (
     <Need q={q}>
       {(d) =>
@@ -154,7 +155,7 @@ function Curves({ onChart }) {
         ) : (
           <>
             <Table head={[["Coin"], ["Curve sold"], ["SOL in it", "r"], ["Market cap", "r"]]} min={420}>
-              {d.rows.map((x) => (
+              {(all ? d.rows : d.rows.slice(0, 8)).map((x) => (
                 <Tr key={x.a}>
                   <Td><RCoin c={x} onChart={onChart} /></Td>
                   <Td>
@@ -170,6 +171,11 @@ function Curves({ onChart }) {
                 </Tr>
               ))}
             </Table>
+            {d.rows.length > 8 && (
+              <button type="button" onClick={() => setAll(!all)} className="mt-2 text-[12px] font-bold text-emerald-300 hover:text-white underline underline-offset-2">
+                {all ? "Show the 8 closest" : `Show all ${d.rows.length}`}
+              </button>
+            )}
             <Foot at={q.at}>Read on-chain from each coin&apos;s pump.fun curve: the share of its 793.1M coins for sale already bought. At 100% it moves to PumpSwap.</Foot>
           </>
         )
@@ -641,7 +647,107 @@ function Convert() {
   );
 }
 
+/* ---------- new: fastest movers of the last 15 minutes, exchange coins this hour, new listings ---------- */
+const Two = ({ a, b, la = "Up most", lb = "Down most" }) => (
+  <div className="grid gap-3 sm:grid-cols-2">
+    <div>
+      <p className="text-[10.5px] uppercase tracking-wide text-emerald-300/80 font-bold mb-1">{la}</p>
+      {a}
+    </div>
+    <div>
+      <p className="text-[10.5px] uppercase tracking-wide text-red-300/80 font-bold mb-1">{lb}</p>
+      {b}
+    </div>
+  </div>
+);
+function Fast({ onChart }) {
+  const q = useRadar("sol");
+  const list = (l, up) =>
+    !l?.length ? (
+      <p className="text-[12px] text-emerald-200/50 py-2">None {up ? "rose" : "fell"} with 6+ trades and $1,500+ traded.</p>
+    ) : (
+      <ul className="space-y-1.5">
+        {l.map((x) => (
+          <li key={x.a} className="flex items-center justify-between gap-2 text-[12.5px]">
+            <RCoin c={x} onChart={onChart} />
+            <span className={`font-black tabular-nums ${up ? "text-emerald-400" : "text-red-400"}`}>{fmtPct(x.ch)}</span>
+          </li>
+        ))}
+      </ul>
+    );
+  return (
+    <Need q={q}>
+      {(d) => (
+        <>
+          <Two a={list(d.fast, true)} b={list(d.drop, false)} la="Rising fastest" lb="Falling fastest" />
+          <Foot at={q.at}>From each coin&apos;s first to its last real pump.fun trade of the last 15 minutes; listed, scam-checked coins with 6+ trades and $1,500+ traded.</Foot>
+        </>
+      )}
+    </Need>
+  );
+}
+const cexRow = (x) => ({ cgId: x.id, baseToken: { address: x.id, name: x.n || x.y, symbol: x.y }, info: { imageUrl: x.i || "" }, priceUsd: x.p });
+const CCoin = ({ x, onChart }) => <Coin c={cexRow(x)} onOpen={onChart ? () => onChart(cexRow(x)) : null} size="w-5 h-5" />;
+function CexHour({ onChart }) {
+  const q = useRadar("cex");
+  const list = (l, up) =>
+    !l?.length ? (
+      <p className="text-[12px] text-emerald-200/50 py-2">None right now.</p>
+    ) : (
+      <ul className="space-y-1.5">
+        {l.map((x) => (
+          <li key={x.id} className="flex items-center justify-between gap-2 text-[12.5px]">
+            <CCoin x={x} onChart={onChart} />
+            <span className="text-right">
+              <span className={`block font-black tabular-nums ${up ? "text-emerald-400" : "text-red-400"}`}>{fmtPct(x.h1)}</span>
+              <span className="block text-[10.5px] text-emerald-200/50">{price(x.p)}</span>
+            </span>
+          </li>
+        ))}
+      </ul>
+    );
+  return (
+    <Need q={q}>
+      {(d) => (
+        <>
+          <Two a={list(d.up, true)} b={list(d.down, false)} la="Up most this hour" lb="Down most this hour" />
+          <Foot at={q.at}>Coins traded on Binance, OKX, Bybit, KuCoin, Gate, Bitget, MEXC and more, with $1M+ traded in 24 hours: the change over the last hour from the exchanges&apos; own prices.</Foot>
+        </>
+      )}
+    </Need>
+  );
+}
+function Listed({ onChart }) {
+  const q = useRadar("cex");
+  return (
+    <Need q={q}>
+      {(d) =>
+        !d.listed?.length ? (
+          <Nothing>No new pair on the exchanges we follow in the last days.</Nothing>
+        ) : (
+          <>
+            <Table head={[["Coin"], ["Where"], ["When", "r"], ["Since", "r"]]} min={380}>
+              {d.listed.map((x) => (
+                <Tr key={`${x.id}${x.ex}`}>
+                  <Td><CCoin x={x} onChart={onChart} /></Td>
+                  <Td className="text-[12.5px]">{x.ex}</Td>
+                  <Td r className="text-[12px] text-emerald-200/70 whitespace-nowrap">{agoText(x.t)}</Td>
+                  <Td r>{x.since != null ? <Move v={x.since} /> : "—"}</Td>
+                </Tr>
+              ))}
+            </Table>
+            <Foot at={q.at}>Pairs an exchange started trading that it never showed before (each exchange followed for 12+ hours first). &quot;Since&quot; = the price now against the first price seen.</Foot>
+          </>
+        )
+      }
+    </Need>
+  );
+}
+
 export const SET = {
+  rfast: Fast,
+  rcex: CexHour,
+  rlisted: Listed,
   rbuys: BigBuys,
   rsells: BigSells,
   rbusy: Busy,

@@ -64,6 +64,8 @@ function ways(o) {
   // not the Copilot's favourite model first: its free daily tokens are for the chat
   if (process.env.GROQ_API_KEY) for (const m of [...new Set(["openai/gpt-oss-20b", "llama-3.3-70b-versatile", process.env.GROQ_MODEL].filter(Boolean))]) list.push({ id: m, by: "Groq", run: (p, ms) => groq(m, o, p, ms) });
   if (o.claude && process.env.ANTHROPIC_API_KEY) list.push({ id: "claude", by: "Claude", run: (p, ms) => claude(o, p, ms) });
+  // a caller that needs speed (Chart Lab's editor) asks Groq first: its answers come in about a second
+  if (o.first) list.sort((x, y) => (y.by === o.first) - (x.by === o.first));
   const ok = list.filter((w) => !S.dead.has(w.id));
   return [...ok.filter((w) => !(S.busy.get(w.id) > Date.now())), ...ok.filter((w) => S.busy.get(w.id) > Date.now())];
 }

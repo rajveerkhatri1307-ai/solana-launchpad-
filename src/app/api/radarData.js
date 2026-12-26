@@ -6,6 +6,7 @@ import { binanceJson } from "../binance";
 import { readCurves } from "./curveState";
 import { withRpc } from "./solanaRpc";
 import { getSolUsd } from "./solUsd";
+import { cexAll, cexNew } from "./cexCoins";
 
 const R = (globalThis.__prRadar ||= { cache: new Map(), busy: new Map() });
 const MIN = 60000;
@@ -40,9 +41,12 @@ async function solNow() {
     let bUsd = 0;
     let sUsd = 0;
     let nb = 0;
+    let p0 = 0;
+    const p1 = list[list.length - 1].price;
     for (let i = list.length - 1; i >= 0; i--) {
       const t = list[i];
       if (t.ms < from) break;
+      if (t.price > 0) p0 = t.price;
       if (!(t.usd > 0)) continue;
       n++;
       if (t.side === "b") {
@@ -56,7 +60,7 @@ async function solNow() {
     }
     if (!n) continue;
     trades += n;
-    per.push({ ...meta, n, nb, b: whole(bUsd), s: whole(sUsd), net: whole(bUsd - sUsd), share: bUsd + sUsd > 0 ? rd((bUsd / (bUsd + sUsd)) * 100, 0) : null });
+    per.push({ ...meta, n, nb, b: whole(bUsd), s: whole(sUsd), net: whole(bUsd - sUsd), share: bUsd + sUsd > 0 ? rd((bUsd / (bUsd + sUsd)) * 100, 0) : null, ch: p0 > 0 && p1 > 0 ? rd((p1 / p0 - 1) * 100, 1) : null });
   }
   const top = (l, f, k = 8) => l.sort((a, b) => f(b) - f(a)).slice(0, k);
   return {
@@ -68,6 +72,9 @@ async function solNow() {
     inflow: top(per.filter((x) => x.net > 0), (x) => x.net, 6),
     outflow: top(per.filter((x) => x.net < 0), (x) => -x.net, 6),
     pressure: top(per.filter((x) => x.b + x.s >= 3000 && x.n >= 8), (x) => x.share ?? 0),
+    // the price from the first to the last real trade of the 15 minutes (coins with 6+ trades and $1,500+ traded)
+    fast: top(per.filter((x) => x.ch > 0 && x.n >= 6 && x.b + x.s >= 1500), (x) => x.ch, 6),
+    drop: top(per.filter((x) => x.ch < 0 && x.n >= 6 && x.b + x.s >= 1500), (x) => -x.ch, 6),
   };
 }
 
@@ -264,6 +271,21 @@ async function lighterNow() {
   };
 }
 
+/* ---------- exchange coins: this hour's movers and new listings (the exchange coins robot's memory) ---------- */
+async function cexNow() {
+  const rows = cexAll();
+  if (!rows?.length) throw new Error("the exchange coins robot is starting");
+  const face = (r) => ({ id: r.cgId, y: r.baseToken.symbol, n: r.baseToken.name, i: r.info?.imageUrl || "", p: r.priceUsd, h1: r.priceChange.h1, h24: r.priceChange.h24, v: whole(r.volume.h24), on: r.cex.on.length });
+  const live = rows.filter((r) => r.cex?.live && r.volume?.h24 >= 1_000_000 && r.priceChange?.h1 != null && r.priceUsd > 0);
+  const { listed } = cexNew();
+  return {
+    coins: live.length,
+    up: live.filter((r) => r.priceChange.h1 > 0).sort((a, b) => b.priceChange.h1 - a.priceChange.h1).slice(0, 8).map(face),
+    down: live.filter((r) => r.priceChange.h1 < 0).sort((a, b) => a.priceChange.h1 - b.priceChange.h1).slice(0, 8).map(face),
+    listed: [...listed].sort((a, b) => b.t - a.t).slice(0, 8).map((x) => ({ id: x.id, y: x.sym, n: x.name, i: x.image || "", ex: x.ex, t: x.t, then: x.then, p: x.price, since: x.since })),
+  };
+}
+
 /* ---------- Bitcoin's waiting room (mempool.space) ---------- */
 async function btcqNow() {
   const get = (u) => fetch(`https://mempool.space/api${u}`, { cache: "no-store", signal: AbortSignal.timeout(8000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
@@ -280,7 +302,7 @@ async function btcqNow() {
 
 /* ---------- cache ---------- */
 // kind -> [reader, fresh for (ms)]
-const KINDS = { sol: [solNow, 8000], curves: [curvesNow, 30000], tape: [tapeNow, 15000], walls: [wallsNow, 15000], day: [dayNow, 120000], fees: [feesNow, 30000], lighter: [lighterNow, 30000], btcq: [btcqNow, 30000] };
+const KINDS = { cex: [cexNow, 30000], sol: [solNow, 8000], curves: [curvesNow, 30000], tape: [tapeNow, 15000], walls: [wallsNow, 15000], day: [dayNow, 120000], fees: [feesNow, 30000], lighter: [lighterNow, 30000], btcq: [btcqNow, 30000] };
 export const RADAR_KINDS = Object.keys(KINDS);
 export async function radarKind(k) {
   const job = KINDS[k];
