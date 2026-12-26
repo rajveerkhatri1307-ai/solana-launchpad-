@@ -288,6 +288,13 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   internet addresses only, size limit), and `logoCache.js` always redraws the picture (an SVG passed through could run a script as this site). Status `/api/logo-bot`.
 - A link that opens a section (`?coin=`, `?trade=`, `?hub=`, `?community=`, `?mycoin=`) starts downloading that section's code in the page's first script: `sectionFiles.js`
   reads the file names from the build's `react-loadable-manifest.json` when `layout.js` is rendered (`earlyScript(sectionFiles())`).
+- Fresh start on every load (the owner's rule: a refresh shows the site new, only money stays): `earlyScript.js` clears `VIEW_KEYS` / `VIEW_PREFIXES`
+  (Pro Hub tab and Market page, AI Analyst page, Trade tab, Spot category, Community category and tab, chain and exchange pickers, Futures market tabs,
+  chart wall, compare baskets, Chart Lab's recent orders, coin page drawings `pr_draw_v1:`, the Copilot chat) from both storages before anything reads them,
+  so they last for the visit only. On a reload it also drops every address parameter but `KEEP_ON_RELOAD` (coin, chain, mycoin, tool, for, ref): a refresh
+  opens Home, or the coin / launched coin / tool that was open, with fresh data. Kept: trades, futures and options keys and accounts, alerts, launched coins,
+  the visitor's lists (watchlist, favourites, follows, pins, notes, saved layouts and strategies), preferences (theme, language, currency, hidden balances)
+  and data caches. A new saved key is a view (add it to `VIEW_KEYS`) unless it is one of those. Chart Lab starts with a clean chart (no automatic drawings).
 - `withCheckedChanges` (priceBot.js): the coin lists carry the % changes the price robot has already checked, so a row is right in its first frame.
 - The first download holds only the market table (241 KB instead of 743 KB): every other section (coin page, Pro Hub, Trade, Tools, Community, My Coins,
   launch form, Copilot) is a `lazyPart` (`lazyPart.js`), loaded one by one while the browser is idle (`preloadIdle`), so opening one later is instant. A section
@@ -633,7 +640,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   ("View on Chart Lab" on hover) opens Pro Hub → Chart Lab on the same coin and candle size (`window.__prOpenLab` + `pr:goto` "home" + `pr:lab`); line/area colours and the last-price line follow the real direction. Candles keep a fixed ~8px spacing (a coin with few candles shows them at the right edge, never stretched wide). Drawing tools (`ChartDrawings.js`,
   "Draw" button: trend line, ray, horizontal/vertical line, rectangle, parallel channel, Fib retracement, long/short
   position with R:R, price-range measure, brush, text, magnet, eraser, undo, hide; a horizontal line can set a price alert; a selected drawing can change colour, thickness, solid/dashed/dotted, rectangle fill, trend extend, text and size, and be duplicated, locked or hidden; a list button shows every drawing) are an SVG layer storing real (time, price)
-  points, saved per coin in localStorage (`pr_draw_v1:<chain>:<addr>`); they never change chart data. `/api/analyzer?mint=` returns on-chain
+  points, kept per coin for the visit (`pr_draw_v1:<chain>:<addr>`, cleared at the next load); they never change chart data. `/api/analyzer?mint=` returns on-chain
   safety, top holders and every DexScreener pool (cached 2 min).
 
 ## Solana RPC and Meteora pools

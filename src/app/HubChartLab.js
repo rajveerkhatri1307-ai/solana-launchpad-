@@ -124,7 +124,7 @@ export default function HubChartLab({ coins = [], onChart, onAddAlert }) {
   const [coin, setCoin] = useState(() => sentToLab()?.coin || null);
   const [tf, setTf] = useState(() => labTf(sentToLab()?.tf));
   const [tool, setTool] = useState("story");
-  const [layers, setLayers] = useState(["levels"]);
+  const [layers, setLayers] = useState([]); // a clean chart: automatic drawings come on when the visitor asks
   const [layersOpen, setLayersOpen] = useState(false);
   const [onChartToo, setOnChartToo] = useState(true); // the open tool draws on the chart
   const [marks, setMarks] = useState([]); // "mark every candle where…"
