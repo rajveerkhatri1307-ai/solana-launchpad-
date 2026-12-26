@@ -106,7 +106,7 @@ export default function Board({ onPick, busy, onBrief, briefBusy }) {
             const t = TREND(r.tr);
             const top = r.rank[span] / total;
             return (
-              <Tr key={r.id}>
+              <Tr key={r.id} onClick={busy ? undefined : () => onPick(r)} label={`${r.name} report`}>
                 <Td>
                   <span className="flex items-center gap-2 min-w-0">
                     <TokenLogo src={r.img} mint={r.id} symbol={r.sym} sizeClass="w-6 h-6" />
@@ -125,7 +125,7 @@ export default function Board({ onPick, busy, onBrief, briefBusy }) {
                 </Td>
                 <Td><span className={`text-[12px] font-bold ${t[1]}`}>{t[0]}</span></Td>
                 <Td r>
-                  <button type="button" disabled={busy} onClick={() => onPick(r)} className="rounded-lg border border-emerald-600/60 px-2.5 py-1 text-[12px] font-bold text-emerald-200 hover:bg-emerald-500 hover:text-black disabled:opacity-50">
+                  <button type="button" tabIndex={-1} disabled={busy} onClick={(e) => { e.stopPropagation(); onPick(r); }} className="rounded-lg border border-emerald-600/60 px-2.5 py-1 text-[12px] font-bold text-emerald-200 hover:bg-emerald-500 hover:text-black disabled:opacity-50">
                     Report
                   </button>
                 </Td>

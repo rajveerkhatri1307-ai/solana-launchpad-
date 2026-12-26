@@ -395,6 +395,7 @@ html.light .via-white\/45 { --tw-gradient-to: rgba(15, 23, 42, 0) var(--tw-gradi
 html.light .via-white\/60 { --tw-gradient-to: rgba(15, 23, 42, 0) var(--tw-gradient-to-position); --tw-gradient-stops: var(--tw-gradient-from), rgba(15, 23, 42, 0.36) var(--tw-gradient-via-position), var(--tw-gradient-to); }
 html.light .via-white\/70 { --tw-gradient-to: rgba(15, 23, 42, 0) var(--tw-gradient-to-position); --tw-gradient-stops: var(--tw-gradient-from), rgba(15, 23, 42, 0.42) var(--tw-gradient-via-position), var(--tw-gradient-to); }
 html.light .disabled\:hover\:border-emerald-900\/60:disabled:hover { border-color: rgba(165, 243, 252, 0.6); }
+html.light .focus-visible\:bg-emerald-500\/\[0\.1\]:focus-visible { background-color: rgba(6, 182, 212, 0.1); }
 html.light .focus-visible\:ring-emerald-300:focus-visible { --tw-ring-color: rgb(103, 232, 249); }
 html.light .focus-within\:border-emerald-400:focus-within { border-color: rgb(34, 211, 238); }
 html.light .focus-within\:border-emerald-400\/70:focus-within { border-color: rgba(34, 211, 238, 0.7); }

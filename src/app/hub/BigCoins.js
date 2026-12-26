@@ -63,7 +63,7 @@ const Row = React.memo(function Row({ r, onChart, inIt, full, add, note }) {
   const box = useRef(null);
   useEffect(() => watchRow(box.current), []);
   return (
-    <Tr>
+    <Tr onClick={onChart ? () => onChart(c) : undefined} label={`Open ${c.baseToken?.name || c.name || c.baseToken?.symbol || "coin"}`}>
       <Td>
         <span ref={box} data-addr={r.id} className="block max-w-[11rem]">
           <Coin c={c} onOpen={onChart} />

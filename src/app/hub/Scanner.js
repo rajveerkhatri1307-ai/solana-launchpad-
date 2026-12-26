@@ -86,7 +86,7 @@ const Row = React.memo(function Row({ c, v, show, by, line, onChart, inIt, full,
   useEffect(() => watchRow(box.current), []);
   const ch = coinChain(c);
   return (
-    <Tr>
+    <Tr onClick={onChart ? () => onChart(c) : undefined} label={`Open ${c.baseToken?.name || c.name || c.baseToken?.symbol || "coin"}`}>
       <Td>
         <span ref={box} data-addr={c.baseToken.address} className="block max-w-[11rem]">
           <Coin c={c} onOpen={onChart} sub={ch && ch !== "solana" ? chainLabel(ch) : undefined} />

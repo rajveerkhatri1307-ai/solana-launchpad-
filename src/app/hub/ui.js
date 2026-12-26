@@ -147,4 +147,26 @@ export function Table({ head, children, min = 640 }) {
   );
 }
 export const Td = ({ children, r, className = "" }) => <td className={`py-2 px-2 first:pl-0 last:pr-0 ${r ? "text-right" : ""} ${className}`}>{children}</td>;
-export const Tr = ({ children }) => <tr className="border-b border-emerald-900/35 last:border-0 hover:bg-emerald-500/[0.04]">{children}</tr>;
+// a row with onClick opens what it is about: the whole row is the button (Enter / Space from the keyboard too)
+export const Tr = ({ children, onClick, label }) =>
+  onClick ? (
+    <tr
+      tabIndex={0}
+      aria-label={label}
+      onClick={(e) => {
+        // a button or link inside the row (Compare, a coin's name…) does only its own job
+        if (e.target.closest?.("button, a, input, select, textarea, label")) return;
+        onClick();
+      }}
+      onKeyDown={(e) => {
+        if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
+        e.preventDefault();
+        onClick();
+      }}
+      className="border-b border-emerald-900/35 last:border-0 hover:bg-emerald-500/[0.07] cursor-pointer focus:outline-none focus-visible:bg-emerald-500/[0.1]"
+    >
+      {children}
+    </tr>
+  ) : (
+    <tr className="border-b border-emerald-900/35 last:border-0 hover:bg-emerald-500/[0.04]">{children}</tr>
+  );
