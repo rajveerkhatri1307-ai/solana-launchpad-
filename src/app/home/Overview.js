@@ -748,7 +748,7 @@ export default function HomeOverview({ allCoins = [], onChart, onOpenCreate, onO
             <Item icon={Users} title="Callouts" text="Coins called all over the world, with live profit and loss." onClick={() => openCommunity("callouts")} />
             <Item icon={Newspaper} title="X, Instagram, Bluesky, news" text="Real crypto posts and stories of the last 48 hours, with Buy on every coin." onClick={() => openCommunity("x")} />
             <Item icon={MessageCircle} title="AI Copilot" badge="Ctrl+J" text="Ask anything in English, Hindi or Hinglish; it checks coins live." onClick={() => window.dispatchEvent(new CustomEvent("pr:copilot", { detail: {} }))} />
-            <Item icon={Wrench} title="Tools" text="Wallet checks, calculators, coin safety and free simulators." onClick={() => openSection("tools")} />
+            <Item icon={Wrench} title="Tools" text="Wallet checks, calculators, coin safety and launch simulators." onClick={() => openSection("tools")} />
           </Group>
           <Group icon={Rocket} title="Build and keep">
             <Item icon={Rocket} title="Launch a coin" text="Your own coin on a Meteora curve in about a minute." onClick={onOpenCreate} />

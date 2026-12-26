@@ -29,6 +29,9 @@ import * as adv from "../tools/advancedEngine";
 import * as pro from "../tools/proEngine";
 import * as more from "../tools/moreEngine";
 import * as nx from "../tools/nextEngine";
+import { makeCurve, FEE_SHARE_EACH } from "../curveSim";
+import { getSolUsd } from "./solUsd";
+import { START_MCAP_USD, GRADUATION_MCAP_USD, TRADE_FEE_PCT as TRADE_FEE_PCT_SIM } from "../curveFacts";
 
 const FILE = path.join(os.tmpdir(), "createcrypto-tools-v1.json");
 const TICK = 15000;
@@ -238,8 +241,47 @@ const has = (x, name) => {
 };
 const LOCAL = "Works on your own device: nothing leaves it.";
 
+// The launch simulators (119-123) work out the curve real launches use at the live SOL price: the robot builds it the
+// same way and checks it starts and graduates at the launch rules' market caps
+const simCurve = async () => {
+  const s = await getSolUsd();
+  need(s > 0, "no SOL price");
+  const c = makeCurve(s);
+  need(c && Math.abs(c.startMcap / START_MCAP_USD - 1) < 0.03 && Math.abs(c.gradMcap / GRADUATION_MCAP_USD - 1) < 0.03, "the curve's market caps don't match the launch rules");
+  return c;
+};
+
 // tool -> [minutes between tries, (Solana connection, examples) => proof in words]
 const TRY = {
+  119: [60, async () => {
+    const c = await simCurve();
+    return `Starts at ${usd(c.startMcap)}, graduates at ${usd(c.gradMcap)} after ${c.raise.toFixed(2)} SOL`;
+  }],
+  120: [60, async () => {
+    const c = await simCurve();
+    const b = c.buy(c.raise * 0.2, 0.5);
+    need(b.tokens > 0 && b.after.mcap > b.before.mcap, "a buy moved nothing");
+    return `0.5 SOL at 20% full gets ${Math.round(b.tokens).toLocaleString("en-US")} coins`;
+  }],
+  121: [60, async () => {
+    const c = await simCurve();
+    const x = c.poolSolFor(c.gradMcap * 4);
+    need(Math.abs(x / c.poolSol - 2) < 1e-6, "the pool sums came out wrong");
+    return `A ${usd(c.gradMcap * 4)} market cap needs the pool at ${x.toFixed(2)} SOL`;
+  }],
+  122: [60, async () => {
+    const c = await simCurve();
+    const day = 5000 * FEE_SHARE_EACH;
+    need(day > 0 && day < 50, "the fee share came out wrong");
+    return `$5,000 traded a day earns the creator ${usd(day)} a day (${(day / c.solUsd).toFixed(4)} SOL)`;
+  }],
+  123: [60, async () => {
+    const c = await simCurve();
+    const fee = TRADE_FEE_PCT_SIM / 100;
+    const back = c.solUsd * (1 - fee) * 10 * (1 - fee);
+    need(back > c.solUsd * 9 && back < c.solUsd * 10, "the fee sums came out wrong");
+    return `1 SOL from a $5K to a $50K market cap comes back as ${usd(back)} after both fees`;
+  }],
   // creator actions
   1: [150, async (c, e) => {
     const t = await trial(() => sol.revokeAuthority(c, standIn(e.minter?.wallet || TREASURY_ADDRESS), e.minter?.mint || e.coin.mint, "mint"));

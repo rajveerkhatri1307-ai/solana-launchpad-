@@ -8,7 +8,7 @@ import {
   PieChart, PiggyBank, PlusCircle, QrCode, Radar, Receipt, ReceiptIndianRupee, Repeat, Scale, ScanEye,
   ScanSearch, ScrollText, Search, SearchCheck, Send, Share2, ShieldAlert, ShieldCheck, ShieldOff, ShieldX,
   Shuffle, SlidersHorizontal, Snowflake, Sparkle, Sparkles, Sprout, Store, Sun, Swords, Tags, Target, Timer,
-  Trash2, TrendingDown, TrendingUp, UserSearch, Users, Wallet, Wand2, Waves, Zap,
+  Trash2, TrendingDown, TrendingUp, UserSearch, Users, Wallet, Wand2, Waves, Zap, Rocket, GraduationCap,
 } from "lucide-react";
 
 export const ICONS = {
@@ -20,5 +20,5 @@ export const ICONS = {
   PieChart, PiggyBank, PlusCircle, QrCode, Radar, Receipt, ReceiptIndianRupee, Repeat, Scale, ScanEye,
   ScanSearch, ScrollText, Search, SearchCheck, Send, Share2, ShieldAlert, ShieldCheck, ShieldOff, ShieldX,
   Shuffle, SlidersHorizontal, Snowflake, Sparkle, Sparkles, Sprout, Store, Sun, Swords, Tags, Target, Timer,
-  Trash2, TrendingDown, TrendingUp, UserSearch, Users, Wallet, Wand2, Waves, Zap,
+  Trash2, TrendingDown, TrendingUp, UserSearch, Users, Wallet, Wand2, Waves, Zap, Rocket, GraduationCap,
 };

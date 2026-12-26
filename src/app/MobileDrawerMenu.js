@@ -33,7 +33,7 @@ export default function MobileDrawerMenu({ onOpenCreate, onOpenBurn, setSection 
               </button>
               <button onClick={() => go("market")} className="w-full text-left p-3 rounded-xl bg-[#040a07] font-bold text-white">🔥 Live Market</button>
               <button onClick={() => go("tools")} className="w-full text-left p-3 rounded-xl bg-[#040a07] font-bold text-white">🛠️ Creator Tools</button>
-              <button onClick={() => go("calculators")} className="w-full text-left p-3 rounded-xl bg-[#040a07] font-bold text-white">📊 Simulators & FAQ</button>
+              <button onClick={() => go("calculators")} className="w-full text-left p-3 rounded-xl bg-[#040a07] font-bold text-white">📊 Launch simulators</button>
             </div>
             <a href={"https://" + "raydium.io/liquidity/create-pool/"} target="_blank" rel="noreferrer" className="flex items-center justify-center gap-1.5 text-xs font-bold text-emerald-400 border border-emerald-800/60 p-3 rounded-xl">
               Open Raydium CPMM <ExternalLink className="w-3.5 h-3.5" />

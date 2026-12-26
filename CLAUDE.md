@@ -840,22 +840,23 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 
 ## Tools tab (paid)
 
-- 118 tools. `tools/catalog.js` is the list (number, group file, category, icon, title, one line, search words, what it needs `use`, related): the page, the robot and the
+- 123 tools. `tools/catalog.js` is the list (number, group file, category, icon, title, one line, search words, what it needs `use`, related): the page, the robot and the
   Copilot all read it; `tools/toolCount.js` counts it, `tools/icons.js` holds the icons (add a new one there). Each group file (`tools/*Tools.js`) draws `ToolCard`s; the page
-  opens ONE tool at a time (`ToolFilter.only`), with its own link `/?tool=<number>` (`sims` = the free simulators). The data work is in the engines (`tools/*Engine.js`,
+  opens ONE tool at a time (`ToolFilter.only`), with its own link `/?tool=<number>` (old `?tool=sims` links open the "Launch simulators" category). The data work is in the engines (`tools/*Engine.js`,
   `solanaTools.js`: no React, no `window`, so the server can run the same code; `siteJson.js` asks this site's own routes from both sides), sums in `tools/calc.js` with a known
   example each (`CALC_CHECKS`). `solanaTools.js` test-runs every transaction before the wallet signs. The list page (`ToolsTab.js`) opens with
   "What do you want to do?" (`GOALS`: eight plain questions, each opening its tool), and a "Working on" bar (`WorkingOn`) whenever a coin or wallet is set (by a paste,
   a tool's field or `?for=`): name, logo and market cap with chips of the tools for it (`COIN_TOOLS`, `WALLET_TOOLS`); every tool opens with it filled in, for the visit only
   (memory, no storage). Opening a tool from a pasted address clears the search. Category chips show their counts; during the robot's first round after a restart its line reads
-  "Robot check: N of 118 tools tried". New tools 102-118: `nextEngine.js` + `NextTools.js`; data that needs the server:
+  "Robot check: N of 123 tools tried". The five launch simulators are tools 119-123 (category `sims`, group file `CalculatorsTab.js`, one
+  simulator per `ToolCard`; the robot rebuilds the curve with `makeCurve` and checks its start and graduation market caps). New tools 102-118: `nextEngine.js` + `NextTools.js`; data that needs the server:
   `api/toolData.js` (`/api/tool-data`). Charts on tools: `vizKit.js` (`LineChart`, `BarList`, `HeatGrid`: one axis, crosshair, keyboard, numbers table, colours checked for
   colour-blind readers in both modes; use it for new charts). Errors reach visitors through `plainError` (ui.js), never as a server's raw text.
 - Tools robot (`api/toolsBot.js`, started in `instrumentation.js`): tries every tool all day with real examples it finds itself (a big coin, a young one, one on its curve, a pool, a
   trader's wallet, a transaction), checks the answer and keeps a one-line proof. Transactions go up to the wallet's signature with a stand-in wallet that has no key: only Solana's
   test run happens, nothing is signed or sent. Two misses in a row = "being repaired" on the page, `/admin` and the site doctor. A new tool needs a line in `TRY` (else it counts as
   "local"). GET `/api/tools-bot` = results, examples for "Try it with", most used tools; POST `{n}` counts an opening (no visitor data). Wallet addresses never appear in a proof.
-- `ToolsGate.js` (`usePass`, `PassCard`): without a pass every tool shows what it does and the robot's last real result, but isn't mounted. The simulators stay free.
+- `ToolsGate.js` (`usePass`, `PassCard`): without a pass every tool shows what it does and the robot's last real result, but isn't mounted. Nothing is free: the launch simulators need the pass too.
 - Solana cut its account deposit in 2026 (2,575 lamports a byte instead of 6,960): a new coin account locks 0.00075 SOL, not 0.002. Read it (`accountRent`), don't write it down.
 - The pass is verified on-chain by `/api/tools-pass`: a payment of exactly 0.015 SOL
   (6 months) or 0.02 SOL (1 year) to `NEXT_PUBLIC_TREASURY_WALLET`. Phantom's Lighthouse,

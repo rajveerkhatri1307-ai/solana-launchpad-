@@ -7,7 +7,7 @@ export default function KeyboardShortcutsBar({ activeSection, setActiveSection }
   const tabs = [
     { id: "market", label: "🔥 Live Market & Charts" },
     { id: "tools", label: "🛠️ On-Chain Creator Tools" },
-    { id: "calculators", label: "📊 Simulators & Launch Guides" },
+    { id: "calculators", label: "📊 Launch simulators" },
   ];
 
   return (

@@ -5,7 +5,7 @@
 // ONE tool with its own link (?tool=<number>). Tools are drawn by the files in tools/ (their numbers: catalog.js).
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
-import { ArrowLeft, Bot, Check, ChevronRight, FlaskConical, Link2, Loader2, Search, Sparkles, Star, Wallet, Wrench, X } from "lucide-react";
+import { ArrowLeft, Bot, Check, ChevronRight, Link2, Loader2, Search, Sparkles, Star, Wallet, Wrench, X } from "lucide-react";
 import { lazyPart } from "./lazyPart";
 import { usePass, PassCard, PassChip } from "./ToolsGate";
 import { CATS, TOOLS, TOOL, NEW_FROM, STARTERS, findTools } from "./tools/catalog";
@@ -50,9 +50,9 @@ const GROUP = {
   wallet: lazyPart(() => import("./tools/WalletTools"), Loading),
   intel: lazyPart(() => import("./tools/MarketIntelTools"), Loading),
   util: lazyPart(() => import("./tools/UtilityTools"), Loading),
+  sims: lazyPart(() => import("./CalculatorsTab"), Loading),
   next: lazyPart(() => import("./tools/NextTools"), Loading),
 };
-const Sims = lazyPart(() => import("./CalculatorsTab"), Loading);
 
 // Each category's icon tint
 const TINT = {
@@ -62,6 +62,7 @@ const TINT = {
   market: "bg-violet-500/15 text-violet-300",
   calc: "bg-amber-500/15 text-amber-300",
   chain: "bg-cyan-500/15 text-cyan-300",
+  sims: "bg-orange-500/15 text-orange-300",
 };
 const DOT = { ok: "bg-emerald-400", slow: "bg-amber-400", down: "bg-red-500", local: "bg-sky-400" };
 const MINT = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
@@ -72,7 +73,8 @@ const fromUrl = () => {
   if (typeof window === "undefined") return { at: 0, coin: "" };
   const q = new URLSearchParams(window.location.search);
   const t = q.get("tool");
-  return { at: t === "sims" ? "sims" : TOOL.has(Number(t)) ? Number(t) : 0, coin: MINT.test(q.get("for") || "") ? q.get("for") : "" };
+  // old "?tool=sims" links open the simulators' category
+  return { at: TOOL.has(Number(t)) ? Number(t) : 0, cat: t === "sims" ? "sims" : "all", coin: MINT.test(q.get("for") || "") ? q.get("for") : "" };
 };
 const readList = (k) => {
   try {
@@ -378,12 +380,12 @@ function RobotBadge({ r }) {
 export default function ToolsTab({ start = "" }) {
   const first = useRef(null);
   first.current ||= fromUrl();
-  const [at, setAt] = useState(start === "sims" ? "sims" : first.current.at);
+  const [at, setAt] = useState(first.current.at);
   const [coin, setCoin] = useState(first.current.coin);
   const [wallet, setWallet] = useState("");
   const [given, setGiven] = useState({ n: 0, text: "" }); // what was pasted before a tool that keeps its own field was opened
   const [q, setQ] = useState("");
-  const [cat, setCat] = useState("all");
+  const [cat, setCat] = useState(start === "sims" ? "sims" : first.current.cat);
   const [favs, setFavs] = useState([]);
   const [recent, setRecent] = useState([]);
   const [copied, setCopied] = useState(false);
@@ -475,17 +477,6 @@ export default function ToolsTab({ start = "" }) {
   const s = q.trim();
   const found = useMemo(() => (s && !MINT.test(s) && !EVM.test(s) && !SIG.test(s) ? findTools(s) : []), [s]);
   const pick = (ns) => ns.map((n) => TOOL.get(n)).filter(Boolean);
-
-  // ---------- the simulators (free) ----------
-  if (at === "sims")
-    return (
-      <div className="space-y-3">
-        <button type="button" onClick={() => open(0)} className="inline-flex items-center gap-1.5 text-sm font-bold text-emerald-300 hover:text-white py-1">
-          <ArrowLeft className="w-4 h-4" /> All tools
-        </button>
-        <Sims />
-      </div>
-    );
 
   // ---------- one tool ----------
   const t = at ? TOOL.get(at) : null;
@@ -609,9 +600,6 @@ export default function ToolsTab({ start = "" }) {
                 {c.id !== "all" && <span className={`ml-1.5 text-[11px] font-bold ${cat === c.id ? "text-black/60" : "text-emerald-200/45"}`}>{TOOLS.filter((x) => x.cat === c.id).length}</span>}
               </button>
             ))}
-            <button type="button" onClick={() => open("sims")} className="inline-flex items-center gap-1.5 rounded-xl border border-yellow-400/40 px-3.5 py-2 text-[13px] font-black whitespace-nowrap text-yellow-200 hover:text-white">
-              <FlaskConical className="w-4 h-4" /> Launch simulators <span className="rounded bg-yellow-400/20 px-1 text-[10px]">FREE</span>
-            </button>
           </div>
         )}
       </div>

@@ -10,11 +10,18 @@ export const CATS = [
   { id: "market", name: "Market", sub: "Live prices, trends and what the big money does." },
   { id: "calc", name: "Calculators", sub: "Profit, risk, tax and fees worked out for you." },
   { id: "chain", name: "Solana network", sub: "Transactions, accounts and the network itself." },
+  { id: "sims", name: "Launch simulators", sub: "Try a launch, a buy or a trade on the real curve settings before you spend anything." },
 ];
 
 const T = (n, g, cat, icon, t, d, use = "", k = "", rel = []) => ({ n, g, cat, icon, t, d, use, k, rel });
 
 export const TOOLS = [
+  // ---------- the launch simulators: the same bonding curve real launches use, at the live SOL price (CalculatorsTab.js)
+  T(119, "sims", "sims", "Rocket", "Launch Simulator", "Launch a coin on the bonding curve and watch it fill up to graduation: your first buy, other buyers, your share and earnings.", "", "launch simulate curve graduation first buy plan creator", [120, 122, 121]),
+  T(120, "sims", "sims", "Coins", "Buy on the Curve", "How many coins a buy gets and how far it moves the price, at any point before graduation.", "", "buy curve tokens price impact simulate", [119, 123]),
+  T(121, "sims", "sims", "GraduationCap", "After Graduation: Path to a Market Cap", "How much net buying a graduated coin needs to reach a market cap, and what a holding sells for there.", "", "graduation pool target market cap simulate sell holding", [119, 123]),
+  T(122, "sims", "sims", "Wallet", "Creator Earnings", "What a coin's creator earns from trading fees at a daily volume, on the curve and in the pool.", "", "creator earnings fees volume income simulate", [119, 121]),
+  T(123, "sims", "sims", "TrendingUp", "Trade ROI Simulator", "Profit or loss of a trade from one market cap to another, with the fees on both sides.", "", "roi profit trade market cap entry exit simulate", [120, 121]),
   // ---------- new
   T(102, "next", "check", "ScanEye", "Coin X-ray", "One tap, full report: scam check, holders, creator, liquidity, real traders and a plain verdict.", "coin", "scan audit full report rug safe check everything analysis", [105, 104, 34, 41]),
   T(103, "next", "check", "Bug", "Honeypot Test (any chain)", "Can this coin really be sold? Tests its contract on Solana, Ethereum, BNB Chain, Base and more.", "", "scam rug tax sell honeypot ethereum bnb base bsc polygon arbitrum contract", [102, 104]),

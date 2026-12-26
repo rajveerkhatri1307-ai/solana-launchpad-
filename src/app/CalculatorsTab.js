@@ -1,9 +1,9 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { Calculator, Rocket, GraduationCap, TrendingUp, Coins, Wallet, Info } from "lucide-react";
-import FaqAndWhySection from "./FaqAndWhySection";
-import { useSolPrice } from "./tools/ui";
+import { Info } from "lucide-react";
+import { fmtPct } from "./pctFormat";
+import { useSolPrice, ToolCard } from "./tools/ui";
 import { makeCurve, FEE_SHARE_EACH, LAUNCH_RENT_SOL, SHARES } from "./curveSim";
 import { MIN_FIRST_BUY_USD, TRADE_FEE_PCT } from "./curveSettings";
 
@@ -11,15 +11,11 @@ const usd = (n, d = 2) => (Number.isFinite(n) ? "$" + n.toLocaleString("en-US", 
 const num = (n, d = 0) => (Number.isFinite(n) ? n.toLocaleString("en-US", { maximumFractionDigits: d }) : "—");
 const sol = (n, d = 3) => (Number.isFinite(n) ? `${n.toLocaleString("en-US", { maximumFractionDigits: d })} SOL` : "—");
 
-function Card({ icon: Icon, title, sub, children }) {
+// Each simulator is one tool (119-123): the tool page writes its name and what it does, so the card holds only its own note
+function Card({ sub, children }) {
   return (
-    <div className="bg-[#08130e] border border-emerald-900/60 rounded-2xl p-4 space-y-3">
-      <div>
-        <h2 className="font-black text-sm text-white flex items-center gap-1.5">
-          <Icon className="w-4 h-4 text-emerald-400" /> {title}
-        </h2>
-        {sub && <p className="text-[11px] text-emerald-200/60 mt-0.5">{sub}</p>}
-      </div>
+    <div className="space-y-3 text-xs">
+      {sub && <p className="text-[12px] text-emerald-200/60">{sub}</p>}
       {children}
     </div>
   );
@@ -71,7 +67,7 @@ function LaunchSim({ c }) {
   }, [c, firstUsd, othersPct]);
   const graduated = r.state.progress >= 0.9999;
   return (
-    <Card icon={Rocket} title="Launch Simulator" sub="Launch a coin on the bonding curve and watch it fill up to graduation. Exact figures from the live curve settings.">
+    <Card sub="Exact figures from the live curve settings, priced at the live SOL rate.">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
         <Input label={`Your first buy (min $${MIN_FIRST_BUY_USD})`} value={firstBuy} onChange={setFirstBuy} suffix="USD" />
         <label className="block">
@@ -109,7 +105,7 @@ function CurveBuySim({ c }) {
   const impact = r.before.mcap > 0 ? (r.after.mcap / r.before.mcap - 1) * 100 : 0;
   const avgPrice = r.tokens > 0 ? ((Number(buy) || 0) * c.solUsd) / r.tokens : NaN;
   return (
-    <Card icon={Coins} title="Buy on the Curve" sub="How many tokens a buy gets and how far it moves the price, at any point before graduation.">
+    <Card>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
         <Input label="Buy amount" value={buy} onChange={setBuy} suffix="SOL" />
         <label className="block">
@@ -138,7 +134,7 @@ function GraduatedSim({ c }) {
   const paper = (tokens / 1e9) * t;
   const real = c.sellInPool(t, tokens) * c.solUsd;
   return (
-    <Card icon={GraduationCap} title="After Graduation: Path to a Market Cap" sub="Graduated coins trade in a locked Meteora pool. See how much net buying a target market cap needs, and what a holding sells for there.">
+    <Card sub="Graduated coins trade in a locked Meteora pool.">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
         <Input label="Target market cap" value={target} onChange={setTarget} suffix="USD" />
         <Input label="Your holding (% of supply)" value={hold} onChange={setHold} suffix="%" />
@@ -168,7 +164,7 @@ function EarningsSim({ c }) {
   const vol = (Number(daily) || 0) * (Number(days) || 0);
   const fees = vol * FEE_SHARE_EACH;
   return (
-    <Card icon={Wallet} title="Creator Earnings" sub="Creators keep half of every trading fee, on the curve and in the pool after graduation. Claim any time on My Coins.">
+    <Card sub="Creators keep half of every trading fee, on the curve and in the pool after graduation. Claim any time on My Coins.">
       <div className="grid grid-cols-2 gap-2.5">
         <Input label="Daily trading volume" value={daily} onChange={setDaily} suffix="USD" />
         <Input label="Days" value={days} onChange={setDays} step="1" />
@@ -192,7 +188,7 @@ function RoiSim({ c }) {
   const payout = invested * (1 - TRADE_FEE_PCT / 100) * ratio * (1 - TRADE_FEE_PCT / 100);
   const net = payout - invested;
   return (
-    <Card icon={TrendingUp} title="Trade ROI Simulator" sub={`Live SOL price ${usd(c.solUsd)}. Includes the ${TRADE_FEE_PCT}% fee on the buy and the sell; ignores price impact.`}>
+    <Card sub={`Live SOL price ${usd(c.solUsd)}. Includes the ${TRADE_FEE_PCT}% fee on the buy and the sell; ignores price impact.`}>
       <div className="grid grid-cols-3 gap-2.5">
         <Input label="Buy amount" value={buySol} onChange={setBuySol} suffix="SOL" />
         <Input label="Entry market cap" value={entryMc} onChange={setEntryMc} suffix="USD" />
@@ -200,7 +196,7 @@ function RoiSim({ c }) {
       </div>
       <div className="grid grid-cols-3 gap-2">
         <Stat label="Invested" value={usd(invested, 0)} />
-        <Stat label={`Exit value (${ratio.toFixed(1)}x)`} value={usd(payout, 0)} tone="text-emerald-400" />
+        <Stat label={`Exit value (${ratio > 0 ? fmtPct((ratio - 1) * 100) : "—"} market cap)`} value={usd(payout, 0)} tone="text-emerald-400" />
         <Stat label="Net profit" value={`${net >= 0 ? "+" : ""}${usd(net, 0)}`} tone={net >= 0 ? "text-yellow-400" : "text-red-400"} />
       </div>
     </Card>
@@ -217,34 +213,14 @@ export default function CalculatorsTab() {
     }
   }, [solUsd]);
 
+  if (!c) return <div className="rounded-2xl border border-emerald-900/60 bg-[#040a07] p-6 text-center text-xs text-emerald-200/60">Loading the live SOL price…</div>;
   return (
-    <div className="space-y-4 text-xs">
-      <div className="bg-gradient-to-br from-emerald-500/10 via-[#08130e] to-yellow-500/5 border border-emerald-800/60 rounded-2xl p-4">
-        <h1 className="font-black text-base text-white flex items-center gap-2">
-          <Calculator className="w-5 h-5 text-emerald-400" /> Launch &amp; Trading Simulators
-        </h1>
-        <p className="text-[11px] text-emerald-100/70 mt-1 leading-relaxed">
-          Every number here comes from the same Meteora bonding-curve settings real launches use, priced at the live SOL rate. Plan a launch, size a buy, or see what a coin needs to hit your target.
-        </p>
-      </div>
-
-      {!c ? (
-        <div className="bg-[#08130e] border border-emerald-900/60 rounded-2xl p-6 text-center text-emerald-200/60">Loading the live SOL price…</div>
-      ) : (
-        <>
-          <LaunchSim c={c} />
-          <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-            <CurveBuySim c={c} />
-            <GraduatedSim c={c} />
-          </div>
-          <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-            <EarningsSim c={c} />
-            <RoiSim c={c} />
-          </div>
-        </>
-      )}
-
-      <FaqAndWhySection />
-    </div>
+    <>
+      <ToolCard n={119}><LaunchSim c={c} /></ToolCard>
+      <ToolCard n={120}><CurveBuySim c={c} /></ToolCard>
+      <ToolCard n={121}><GraduatedSim c={c} /></ToolCard>
+      <ToolCard n={122}><EarningsSim c={c} /></ToolCard>
+      <ToolCard n={123}><RoiSim c={c} /></ToolCard>
+    </>
   );
 }

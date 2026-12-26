@@ -52,7 +52,7 @@ const FEES = [
   ["Options (Derive)", DV_SITE_PCT ? `${pctText(DV_SITE_PCT)} of the premium` : "0%", "Derive's own fee: 0.01% of the value on Low fee orders, more on Instant ones."],
   ["Launch a coin", `${LAUNCH_FEE_SOL} SOL`, `Plus ~${ACCOUNT_COSTS_SOL} SOL of Solana account costs and your own first buy (at least $${MIN_FIRST_BUY_USD}).`],
   ["King of the Hill", "1 SOL", "Your coin on the top banner for 24 hours."],
-  ["Tools pass", "0.015 SOL", "6 months of every paid tool (0.02 SOL for a year). The simulators are free."],
+  ["Tools pass", "0.015 SOL", "6 months of all 123 tools, launch simulators included (0.02 SOL for a year)."],
 ];
 
 const SAFE = [
