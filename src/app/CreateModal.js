@@ -7,6 +7,7 @@ import LiveCoinPreview from "./LiveCoinPreview";
 import { getTreasuryPubkey as getSiteTreasury } from "./treasury";
 import { throneMemoIx } from "./KingSpotlight";
 import { lazyPart } from "./lazyPart";
+import XKitBox from "./xkit/XKitBox";
 import { restDecor } from "./speedWatch";
 import { ACCOUNT_COSTS_SOL } from "./curveFacts"; // Solana account costs of a launch, measured on mainnet
 import {
@@ -625,6 +626,9 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
                 </>
               )}
             </div>
+
+            {/* The AI X kit: the coin's X profile prepared from its name, ticker and logo; the creator signs up on X themselves */}
+            <XKitBox name={name} symbol={symbol} about={description} logo={effectiveLogo} onLink={setTwitter} linked={twitter} />
 
             {/* How every CreateCrypto coin launches (fixed settings on Meteora's bonding curve) */}
             <div className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-3 space-y-2">

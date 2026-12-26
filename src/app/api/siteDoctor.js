@@ -103,6 +103,7 @@ const OWN = [
   ["logoart", "Logo maker: pictures", { url: "/logo-art/lion.svg" }, (j, r) => (/<svg/.test(r.text) ? null : "the logo maker's pictures don't load"), 1500],
   ["lab", "Chart Lab: search in every coin's history", { url: "/api/lab" }, (j) => (j && "coins" in j ? null : "no answer"), 1500],
   ["labai", "Chart Lab: AI", { url: "/api/lab-ai" }, (j) => (!j ? "no answer" : j.on && j.failed > 5 && j.failed > j.done * 2 ? `the chart AI keeps failing (${j.lastError?.why || "no reason given"}); short orders still work` : null), 1500],
+  ["xkit", "Launch form: AI X kit", { url: "/api/x-kit" }, (j) => (!j ? "no answer" : j.on && j.failed > 5 && j.failed > j.done * 2 ? `the X kit's AI writer keeps failing (${j.lastError?.why || "no reason given"}); its first drafts still work` : null), 1500],
   ["logoai", "Logo maker: AI designer", { url: "/api/logo-ai" }, (j) => (!j?.library ? "no answer" : j.text && j.failed > 5 && j.failed > j.done * 2 ? `the AI designer keeps failing (${j.lastError?.why || "no reason given"}); instant designs still work` : null), 1500],
   ["tools", "Tools page", { url: "/api/tools-bot" }, (j) => (!j?.running ? "the tools robot isn't running" : j.down?.length > 4 ? `${j.down.length} tools aren't working: ${j.down.slice(0, 3).join(", ")}…` : null), 1500],
   ["trade", "Buying and selling", { url: "/api/trade-bot" }, (j) => (!j?.on ? "the trade robot isn't running" : j.down?.length ? `not working: ${j.down.join(", ")}` : null), 1500],

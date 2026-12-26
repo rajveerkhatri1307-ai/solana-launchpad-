@@ -705,6 +705,13 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   edit), `remix`. The AI designer (`api/logoAi.js`, `/api/logo-ai`) adds its own a few seconds later: Gemini's small models first, then Groq, answers checked by `cleanRecipe`;
   Claude only with `LOGO_CLAUDE=1` (paid); limits 30 an hour per visitor, `LOGO_AI_DAILY_LIMIT` 700 a day. Real AI pictures only when the owner sets `CF_ACCOUNT_ID` +
   `CF_AI_TOKEN` (Cloudflare Workers AI, free 10,000 neurons a day) or `GEMINI_IMAGE_MODEL` (Google bills it). Never real people, gods, brands or film characters (`REAL`).
+- AI X kit (`xkit/XKitBox.js` fold-out → `xkit/XKit.js`, a `lazyPart`; in the launch form under the logo, and on the creator's coin page with the coin's link): username
+  ideas, profile name, bio and five first posts at once from `xkit/xText.js` (X's limits: `xLength` counts a link as 23 and emoji as 2), rewritten by the free AIs through
+  `/api/x-kit` (`api/xKit.js`: Groq first, Gemini first for Hindi/Hinglish; only the launch rules' figures, nothing promising a price, no links of its own; 20 an hour per
+  visitor, `XKIT_AI_DAILY_LIMIT` 600); profile picture (400 px) and banner (1500x500, name and logo clear of where X puts the profile picture) drawn in the browser
+  (remote logos through `/api/logo-proxy`). The creator signs up on X themselves and pastes the profile link, which fills the X field. Never build a robot that creates
+  or logs in to X accounts or keeps their passwords: X allows only people to make accounts, and its API has no free tier (pay per use since Feb 2026: $0.015 a post,
+  $0.20 with a link) and no documented way to set someone's picture or bio.
 - `restDecor()` (speedWatch.js): a window that covers the page stops the glows behind it while it is open; full-screen windows use a plain dark cover, never `backdrop-blur`
   (the blur re-rendered with every live price: the logo maker's first designs took 12.9 s instead of 1.4 s on a computer without a graphics card).
 

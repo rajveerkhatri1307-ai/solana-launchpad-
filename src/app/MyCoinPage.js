@@ -5,6 +5,7 @@ import { ArrowLeft, Copy, Check, ExternalLink, GraduationCap, CheckCircle2, Gift
 import CoinLaunchDetails from "./CoinLaunchDetails";
 import SupplyBox from "./SupplyBox";
 import FirstBuyersKit from "./FirstBuyersKit";
+import XKitBox from "./xkit/XKitBox";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { refLink, REF_SHARE_BPS } from "./referral";
 import { makeShareCard } from "./shareCard";
@@ -253,6 +254,10 @@ export default function MyCoinPage({ coin, cv, solUsd, held, isCreator, onBack, 
           </div>
           {claimMsg && <p className="text-[11px] text-emerald-200/80">{claimMsg}</p>}
         </div>
+      )}
+
+      {isCreator && (
+        <XKitBox title="Your coin's X kit" sub="Bio, pictures and first posts with your coin's link, written by AI." name={coin.name} symbol={coin.symbol} logo={coin.logoUrl} mint={mint} />
       )}
 
       {isCreator && !cv?.graduated && (

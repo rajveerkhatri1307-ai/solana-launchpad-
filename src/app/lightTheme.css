@@ -210,6 +210,7 @@ html.light .placeholder\:text-emerald-200\/45::placeholder { color: rgba(21, 94,
 html.light .placeholder\:text-purple-100\/40::placeholder { color: rgba(88, 28, 135, 0.4); }
 html.light .ring-black\/40 { --tw-ring-color: rgba(15, 23, 42, 0.1); }
 html.light .ring-emerald-400\/60 { --tw-ring-color: rgba(34, 211, 238, 0.6); }
+html.light .ring-emerald-700\/60 { --tw-ring-color: rgba(103, 232, 249, 0.6); }
 html.light .ring-white { --tw-ring-color: rgb(15, 23, 42); }
 html.light .ring-white\/70 { --tw-ring-color: rgba(15, 23, 42, 0.84); }
 html.light .ring-white\/80 { --tw-ring-color: rgba(15, 23, 42, 0.96); }
