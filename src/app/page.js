@@ -265,9 +265,24 @@ export default function HomePage() {
     else if (qs.get("community") || qs.get("hub") === "callouts" || qs.get("call")) setSection("community");
     else if (qs.get("hub")) setSection("home");
     else if (qs.get("tool")) setSection("tools");
+    // a refresh (or Back) stays on the page the visitor was on: the page's first script kept it (window.__prWhere)
+    else {
+      const w = window.__prWhere;
+      if (w && ["market", "home", "trade", "community", "tools", "portfolio", "pool"].includes(w.s)) {
+        setSection(w.s);
+        if (w.s === "market" && !qs.get("home") && HOME_PAGES.some((x) => x.id === w.h)) setHomePage(w.h);
+      }
+    }
     // /?create=1 opens the launch form, /?logo=1 opens it on the free AI logo maker
     if (qs.get("create") || qs.get("logo")) setShowCreate(qs.get("logo") ? "logo" : true);
   }, []);
+
+  // where the visitor is, for this tab only: a refresh comes back to it (a new visit starts on Home)
+  useEffect(() => {
+    try {
+      sessionStorage.setItem("pr_where_v1", JSON.stringify({ s: section, h: homePage }));
+    } catch {}
+  }, [section, homePage]);
 
   // The menu's section again while it is open: the section goes back to its own start (Tools: from a tool to the list)
   const go = useCallback((s) => {

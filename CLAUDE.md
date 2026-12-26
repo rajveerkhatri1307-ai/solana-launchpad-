@@ -288,13 +288,15 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   internet addresses only, size limit), and `logoCache.js` always redraws the picture (an SVG passed through could run a script as this site). Status `/api/logo-bot`.
 - A link that opens a section (`?coin=`, `?trade=`, `?hub=`, `?community=`, `?mycoin=`) starts downloading that section's code in the page's first script: `sectionFiles.js`
   reads the file names from the build's `react-loadable-manifest.json` when `layout.js` is rendered (`earlyScript(sectionFiles())`).
-- Fresh start on every load (the owner's rule: a refresh shows the site new, only money stays): `earlyScript.js` clears `VIEW_KEYS` / `VIEW_PREFIXES`
-  (Pro Hub tab and Market page, AI Analyst page, Trade tab, Spot category, Community category and tab, chain and exchange pickers, Futures market tabs,
-  chart wall, compare baskets, Chart Lab's recent orders, coin page drawings `pr_draw_v1:`, the Copilot chat) from both storages before anything reads them,
-  so they last for the visit only. On a reload it also drops every address parameter but `KEEP_ON_RELOAD` (coin, chain, mycoin, tool, for, ref): a refresh
-  opens Home, or the coin / launched coin / tool that was open, with fresh data. Kept: trades, futures and options keys and accounts, alerts, launched coins,
-  the visitor's lists (watchlist, favourites, follows, pins, notes, saved layouts and strategies), preferences (theme, language, currency, hidden balances)
-  and data caches. A new saved key is a view (add it to `VIEW_KEYS`) unless it is one of those. Chart Lab starts with a clean chart (no automatic drawings).
+- Fresh start (the owner's rule: a refresh shows the site new, only money stays): `earlyScript.js` clears `VIEW_KEYS` / `VIEW_PREFIXES` on every load
+  (Spot category, chain and exchange pickers, Futures market tabs, chart wall, compare baskets, Chart Lab's recent orders, coin page drawings `pr_draw_v1:`,
+  the Copilot chat) from both storages before anything reads them, so they last for the visit only. Which page is open (`PAGE_KEYS`: section and Home page in
+  `pr_where_v1` (sessionStorage, written by `page.js`), Pro Hub tab and Market page, AI Analyst page, Trade tab, Community category and tab) survives a refresh
+  or Back (`window.__prWhere`, restored by `page.js`; the visitor stays on the same page with fresh data) and is cleared on a new visit (Home). On a refresh
+  the address drops every parameter but `KEEP_ON_RELOAD` (coin, chain, mycoin, tool, for, ref), so a link's old section never wins over where the visitor
+  was. Kept: trades, futures and options keys and accounts, alerts, launched coins, the visitor's lists (watchlist, favourites, follows, pins, notes, saved
+  layouts and strategies), preferences (theme, language, currency, hidden balances) and data caches. A new saved key is a view (`VIEW_KEYS`) or a page
+  (`PAGE_KEYS`) unless it is one of those. Chart Lab starts with a clean chart (no automatic drawings).
 - `withCheckedChanges` (priceBot.js): the coin lists carry the % changes the price robot has already checked, so a row is right in its first frame.
 - The first download holds only the market table (241 KB instead of 743 KB): every other section (coin page, Pro Hub, Trade, Tools, Community, My Coins,
   launch form, Copilot) is a `lazyPart` (`lazyPart.js`), loaded one by one while the browser is idle (`preloadIdle`), so opening one later is instant. A section
