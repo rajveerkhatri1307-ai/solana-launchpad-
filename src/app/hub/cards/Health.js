@@ -242,7 +242,7 @@ function Wild() {
         const rank = Math.round((hist.filter((x) => x < v).length / hist.length) * 100);
         return (
           <>
-            <Hero value={`${v?.toFixed(1)}% a day`} sub={<>is the typical coin&apos;s usual daily move over the last 30 days: wilder than on {rank}% of the days of 3 years.</>} />
+            <Hero value={Number.isFinite(v) ? `${v.toFixed(1)}% a day` : "—"} sub={<>is the typical coin&apos;s usual daily move over the last 30 days: wilder than on {rank}% of the days of 3 years.</>} />
             {seg}
             <LineChart series={[{ name: "Usual daily move", points: cut(d, "wild", n) }]} fmt={(x) => `${x.toFixed(1)}%`} fmtT={dayT} height={180} />
             <Who d={d} />

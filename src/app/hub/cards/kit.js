@@ -8,6 +8,7 @@ import { useShared, boardCoin, useBoard } from "../useHub";
 import { BigCoinPicker, signed } from "../../analyst/common";
 import { Coin, Table, Td, Tr, Wait, Nothing, Seg, price, usd, has } from "../ui";
 import TokenLogo from "../../TokenLogo";
+import { useRoom } from "../room";
 
 export { signed, price, usd, has, Seg, Wait, Nothing, compact, Coin, Table, Td, Tr, boardCoin };
 export const DAY = 86400000;
@@ -34,7 +35,7 @@ export const spanText = (days) => (days >= 730 ? `${(days / 365).toFixed(1)} yea
 export const line = (days, f = (x) => x[1]) => days.map((x) => ({ t: x[0] * DAY, v: f(x) })).filter((p) => Number.isFinite(p.v));
 
 /* ---------- data ---------- */
-const EVERY = { funding: 120000, liq: 60000, markets: 120000, options: 300000, chain: 300000, bets: 600000, solnet: 60000, coins: 90000 };
+const EVERY = { funding: 120000, liq: 60000, markets: 120000, options: 300000, chain: 300000, bets: 600000, solnet: 60000, coins: 90000, eth: 300000 };
 const STATS = new Set(["health", "coins", "months", "season", "pairs", "btc"]);
 /** One kind of figures: from years of candles (api/marketStats.js) or from the market desk robot (api/hubData.js). */
 export function useKind(kind) {
@@ -165,8 +166,9 @@ export function Track({ lo, hi, v, marks = [], w = "100%" }) {
 
 /* ---------- charts ---------- */
 /** Upright columns: items [{ name, v, note?, strong? }]. `signed` colours up and down; `every` writes each n-th name. */
-export function Columns({ items, fmt = compact, signed: sg = false, height = 170, every = 0, refs = [], color = null, stack = null, label = "", table = true, nameHead = "When" }) {
+export function Columns({ items, fmt = compact, signed: sg = false, height: baseH = 170, every = 0, refs = [], color = null, stack = null, label = "", table = true, nameHead = "When" }) {
   const ink = useInk();
+  const height = baseH + useRoom(items.length ? Math.round(baseH * 0.9) : 0);
   const [ref, w] = useWidth(220);
   const [on, setOn] = useState(null);
   if (!items.length) return null;
@@ -260,8 +262,9 @@ export function Columns({ items, fmt = compact, signed: sg = false, height = 170
 }
 
 /** Dots on two scales: items [{ key, name, x, y, row? }]; names are written where they fit, the rest on hover. */
-export function Dots({ items, fmtX = compact, fmtY = compact, xName, yName, midX = null, midY = null, corners = null, height = 320, onPick = null, trail = false }) {
+export function Dots({ items, fmtX = compact, fmtY = compact, xName, yName, midX = null, midY = null, corners = null, height: baseH = 320, onPick = null, trail = false }) {
   const ink = useInk();
+  const height = baseH + useRoom(items.length >= 3 ? Math.round(baseH * 0.6) : 0);
   const [ref, w] = useWidth(240);
   const [on, setOn] = useState(null);
   const ok = items.filter((i) => Number.isFinite(i.x) && Number.isFinite(i.y));

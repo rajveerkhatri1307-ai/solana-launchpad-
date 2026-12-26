@@ -4,7 +4,7 @@
 // A grouped rail on wide screens, chips that stay in reach on phones, and "Find a feature" across every card.
 // Link: ?hub=market&desk=cycle (&f=halving opens one card).
 import React, { useEffect, useRef, useState } from "react";
-import { LayoutDashboard, CandlestickChart, Radar, Coins, ArrowLeftRight, LineChart, Shapes, IndianRupee, Dices, Pin, HeartPulse, Sparkles, Trophy, Ruler, Bitcoin, CalendarDays, Layers, Globe2, Zap, Search, X } from "lucide-react";
+import { LayoutDashboard, CandlestickChart, Radar, Coins, ArrowLeftRight, LineChart, Shapes, IndianRupee, Dices, Pin, HeartPulse, Sparkles, Trophy, Ruler, Bitcoin, CalendarDays, Layers, Globe2, Zap, Search, X, Diamond } from "lucide-react";
 import { lazyPart } from "../lazyPart";
 import { Wait } from "./ui";
 import { CARDS, findCards } from "./cards/catalog";
@@ -40,6 +40,7 @@ const GROUPS = [
     ["themes", "Themes", Shapes, "What is in fashion", P(() => import("./ThemesDesk"))],
     ["world", "World markets", Globe2, "Gold, shares, news", P(() => import("./cards/World"))],
     ["solana", "Solana", Zap, "Its coins all at once", P(() => import("./cards/Solana"))],
+    ["eth", "Ethereum", Diamond, "Gas, burn, cheapest hours", P(() => import("./cards/Ethereum"))],
     ["india", "India", IndianRupee, "Rupee prices and past", P(() => import("./cards/IndiaPage"))],
   ]],
 ];

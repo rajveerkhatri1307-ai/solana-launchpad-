@@ -8,6 +8,7 @@ import { Pin, Share2, Check, ChevronUp, ChevronDown } from "lucide-react";
 import { Panel, Wait } from "../ui";
 import { readSaved, save } from "../useHub";
 import { CARDS, cardOf } from "./catalog";
+import { RoomCtx } from "../room";
 
 /* ---------- pins, kept in this browser ---------- */
 const KEY = "pr_hub_pins_v1";
@@ -78,6 +79,10 @@ export function CardFrame({ id, C, ctx, now, order, fill = false, pad = 0 }) {
   const { list, toggle, move } = usePins();
   const [sent, setSent] = useState(false);
   const pinned = list.includes(id);
+  // the height left over beside the other column: the card's chart or list takes it (room.js), the rest stays empty
+  const owner = useRef({ v: null }).current;
+  const [used, setUsed] = useState(0);
+  const room = useMemo(() => ({ room: pad, owner, take: setUsed }), [pad, owner]);
   const share = async () => {
     const url = card.page === "radar" ? `${window.location.origin}/?hub=radar&f=${id}` : `${window.location.origin}/?hub=market&desk=${card.page}&f=${id}`;
     try {
@@ -116,12 +121,14 @@ export function CardFrame({ id, C, ctx, now, order, fill = false, pad = 0 }) {
           </span>
         }
       >
-        <Safe>
-          <Near now={now} h={card.h}>
-            {C ? <C {...ctx} /> : <Wait h={card.h || 260} />}
-          </Near>
-        </Safe>
-        {pad > 0 && <div aria-hidden="true" style={{ height: pad }} />}
+        <RoomCtx.Provider value={room}>
+          <Safe>
+            <Near now={now} h={card.h}>
+              {C ? <C {...ctx} /> : <Wait h={card.h || 260} />}
+            </Near>
+          </Safe>
+        </RoomCtx.Provider>
+        {pad - Math.min(used, pad) > 0 && <div aria-hidden="true" style={{ height: pad - Math.min(used, pad) }} />}
       </Panel>
     </div>
   );
@@ -154,18 +161,13 @@ export function Flow({ ids, of, ctx, first = null, order = false }) {
   // the real height of each card (without the room added under it), measured while it loads
   const [hs, setHs] = useState({});
   const onH = useCallback((id, h) => setHs((o) => (Math.abs((o[id] ?? -9) - h) < 2 ? o : { ...o, [id]: h })), []);
+  // the columns last chosen, and the heights they were chosen from: kept until a card's height really changes, so a
+  // card using its room (a few pixels more or less) never sends cards back and forth between the columns
+  const memo = useRef({ col: {}, h: {} });
   if (!two) return <div className="space-y-3">{parts.flatMap((p) => p.ids.map((id) => draw(id)))}</div>;
-  // two cards side by side: the same height, so neither leaves a gap under it
-  if (parts.length === 1 && !parts[0].wide && parts[0].ids.length === 2)
-    return (
-      <div className="grid grid-cols-2 gap-3 items-stretch">
-        {parts[0].ids.map((id) => (
-          <CardFrame key={id} id={id} C={of(id)} ctx={ctx} now={id === first} order={order} fill />
-        ))}
-      </div>
-    );
-  // two columns filled like a wall: each card goes under the shorter column, and the last card of the shorter one
-  // grows to the other's bottom, so no space is left empty beside a long card
+  // two columns filled like a wall: each card goes under the shorter column, then cards are moved or swapped between
+  // the columns while that brings their bottoms closer; the last card of the shorter one takes what is left (its chart
+  // drawn taller or its list longer, room.js), so no space is left empty beside a long card
   const place = {};
   for (const p of parts) {
     // a wide card, or one card alone between wide ones, takes the whole width
@@ -173,13 +175,54 @@ export function Flow({ ids, of, ctx, first = null, order = false }) {
       for (const id of p.ids) place[id] = { col: 0, pad: 0 };
       continue;
     }
+    // heights in steps of 40 px choose the columns, so a card growing a few pixels never sends cards jumping across
+    const H = (x) => Math.round(((hs[x] ?? 320) + GAP) / 40) * 40;
+    const col = {};
+    const g = [0, 0];
+    for (const x of p.ids) {
+      const c = g[0] <= g[1] ? 0 : 1;
+      col[x] = c;
+      g[c] += H(x);
+    }
+    if (p.ids.every((x) => hs[x] != null)) {
+      const n = (c) => p.ids.filter((x) => col[x] === c).length;
+      for (let round = 0; round < 8; round++) {
+        let best = { d: Math.abs(g[0] - g[1]) - 30, mv: null };
+        for (const a of p.ids) {
+          const sa = col[a] === 0 ? -1 : 1; // moving a from column 0 lowers g0 - g1 by 2 × its height
+          if (n(col[a]) > 1) {
+            const d = Math.abs(g[0] - g[1] + sa * 2 * H(a));
+            if (d < best.d) best = { d, mv: [a] };
+          }
+          for (const b of p.ids) {
+            if (col[b] === col[a]) continue;
+            const d = Math.abs(g[0] - g[1] + sa * 2 * (H(a) - H(b)));
+            if (d < best.d) best = { d, mv: [a, b] };
+          }
+        }
+        if (!best.mv) break;
+        for (const x of best.mv) {
+          g[col[x]] -= H(x);
+          col[x] = 1 - col[x];
+          g[col[x]] += H(x);
+        }
+      }
+    }
+    const m = memo.current;
+    const same = p.ids.every((x) => m.col[x] != null && hs[x] != null && m.h[x] != null && Math.abs(m.h[x] - hs[x]) < 80);
+    if (same) for (const x of p.ids) col[x] = m.col[x];
+    else
+      for (const x of p.ids) {
+        m.col[x] = col[x];
+        m.h[x] = hs[x] ?? null;
+      }
+    // the real heights decide how much room is left under the shorter column
     const h = [0, 0];
     const last = [null, null];
-    for (const id of p.ids) {
-      const c = h[0] <= h[1] ? 0 : 1;
-      place[id] = { col: c + 1, pad: 0 };
-      h[c] += (hs[id] ?? 320) + GAP;
-      last[c] = id;
+    for (const x of p.ids) {
+      place[x] = { col: col[x] + 1, pad: 0 };
+      h[col[x]] += (hs[x] ?? 320) + GAP;
+      last[col[x]] = x;
     }
     const short = h[0] < h[1] ? 0 : 1;
     const id = last[short];
@@ -203,6 +246,7 @@ function Brick({ id, col, pad, onH, children }) {
   const ref = useRef(null);
   const padRef = useRef(pad);
   padRef.current = pad;
+  const base = useRef(null);
   const [span, setSpan] = useState(80);
   useEffect(() => {
     const el = ref.current;
@@ -210,7 +254,12 @@ function Brick({ id, col, pad, onH, children }) {
     const fit = () => {
       const h = el.getBoundingClientRect().height;
       setSpan(Math.max(1, Math.ceil((h + GAP) / ROW)));
-      onH(id, Math.max(0, h - padRef.current));
+      const p = padRef.current;
+      const guess = Math.max(0, h - p);
+      // while a card holds the room under its column it keeps the height it had without it, unless it really grew
+      // (new data): the rows it draws in that room (a few pixels more or less than planned) must never move the layout
+      if (!p || base.current == null || guess > base.current + 60) base.current = guess;
+      onH(id, base.current);
     };
     fit();
     const ro = new ResizeObserver(fit);

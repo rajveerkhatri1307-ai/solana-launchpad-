@@ -6,6 +6,7 @@
 // site's dark and light surfaces.
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useTheme } from "./theme";
+import { useRoom } from "./hub/room";
 
 export const SERIES = { dark: ["#0ea271", "#5b8def", "#c98500", "#d55181", "#8a7be8", "#e76624"], light: ["#0891b2", "#b45309", "#7c3aed", "#be185d", "#1d4ed8", "#15803d"] };
 export const UP = { dark: "#16c784", light: "#0f9d58" };
@@ -97,7 +98,7 @@ const Legend = ({ items }) => (
 /** Lines over time (or any rising x). series: [{ name, points: [{ t, v }], color?, dash?, area? }] on one scale.
  *  bands: [{ name, points: [{ t, lo, hi }], color?, opacity? }] · refs: [{ v, name }] · fmt: value text · fmtT: x text.
  *  `split`: x where known history ends (a hairline with `splitName`). `log`: log scale. */
-export function LineChart({ series, bands = [], refs = [], height = 220, fmt = compact, fmtT = day, split = null, splitName = "", log = false, table = true, zero = false, label = "" }) {
+export function LineChart({ series, bands = [], refs = [], height: baseH = 220, fmt = compact, fmtT = day, split = null, splitName = "", log = false, table = true, zero = false, label = "" }) {
   const ink = useInk();
   const [ref, w] = useWidth();
   const [at, setAt] = useState(null); // x position under the pointer
@@ -107,6 +108,7 @@ export function LineChart({ series, bands = [], refs = [], height = 220, fmt = c
     for (const s of [...series, ...bands]) for (const p of s.points) xs.add(p.t);
     return [...xs].sort((a, b) => a - b);
   }, [series, bands]);
+  const height = baseH + useRoom(all.length ? Math.round(baseH * 0.9) : 0); // taller when its card has room left beside the other column
   if (!all.length) return null;
   const vals = [...series.flatMap((s) => s.points.map((p) => p.v)), ...bands.flatMap((b) => b.points.flatMap((p) => [p.lo, p.hi])), ...refs.map((r) => r.v)].filter((v) => Number.isFinite(v) && (!log || v > 0));
   let lo = Math.min(...vals);
@@ -250,9 +252,11 @@ export function BarList({ items, fmt = compact, signed = false, max = null, onPi
   const span = hi - lo || 1;
   const zeroAt = (-lo / span) * 100; // where the zero line stands, in %
   // every row has the same three columns, or bars of the same value would have different lengths
-  const nameW = Math.min(20, Math.max(5, ...items.map((x) => Math.ceil(x.name.length * 1.15) + (x.logo ? 5 : 0))));
+  const nameW = Math.min(24, Math.max(5, ...items.map((x) => Math.ceil(x.name.length * 1.15) + (x.logo ? 5 : 0))));
+  // a name longer than its column goes on two lines rather than being cut ("Coins above their 50-day average")
+  const long = items.some((x) => Math.ceil(x.name.length * 1.15) + (x.logo ? 5 : 0) > nameW);
   const valueW = Math.ceil(Math.max(...items.map((x) => Math.max(String(fmt(x.v)).length * 8.4, (x.note?.length || 0) * 5.7)))) + 2;
-  const cols = `minmax(0, min(${nameW}ch, 40%)) minmax(0, 1fr) ${valueW}px`;
+  const cols = `minmax(0, min(${nameW}ch, ${long ? 44 : 40}%)) minmax(0, 1fr) ${valueW}px`;
   return (
     <ul className="space-y-1.5">
       {items.map((x) => {
@@ -265,7 +269,7 @@ export function BarList({ items, fmt = compact, signed = false, max = null, onPi
             <Tag type={onPick ? "button" : undefined} onClick={onPick ? () => onPick(x) : undefined} title={`${x.name}: ${fmt(x.v)}${x.note ? ` · ${x.note}` : ""}`} style={{ gridTemplateColumns: cols }} className={`w-full grid items-center gap-2.5 text-[13px] text-left ${onPick ? "rounded-lg hover:bg-white/[0.04]" : ""}`}>
               <span className="flex items-center gap-1.5 min-w-0 text-[13px] text-white font-bold">
                 {x.logo}
-                <span className="truncate">{x.name}</span>
+                <span className={long ? "line-clamp-2 leading-[1.15] break-words" : "truncate"}>{x.name}</span>
               </span>
               <span className="relative h-4">
                 <span className="absolute inset-y-0 w-px" style={{ left: `${zeroAt}%`, background: ink.line }} />

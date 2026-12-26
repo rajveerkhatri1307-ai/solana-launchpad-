@@ -13,7 +13,7 @@ export default function FuturesDesk({ onTrade }) {
   if (!d?.top?.length)
     return (
       <Panel title="Futures">
-        <Wait h={300} text={err || "Loading futures figures…"} />
+        <Wait h={300} text={err ? "Futures figures aren't answering right now. They are asked again on their own." : d?.error ? `${d.error} It is asked again on its own.` : "Loading futures figures…"} />
       </Panel>
     );
   const fg = d.fearGreed;

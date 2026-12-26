@@ -1,4 +1,4 @@
-// Pro Hub → Radar: what is happening in the market right now (api/radarData.js). ?k=sol,curves,tape,walls,day,fees,lighter,btcq
+// Pro Hub → Radar: what is happening in the market right now (api/radarData.js). ?k=sol,curves,tape,walls,day,fees,lighter,btcq,cex,funding,opts,chains,calls
 import { gzipSync } from "node:zlib";
 import { radarKind, RADAR_KINDS } from "../radarData";
 

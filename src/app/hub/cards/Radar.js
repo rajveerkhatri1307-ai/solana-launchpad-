@@ -1,6 +1,6 @@
 "use client";
 
-// Pro Hub → Radar: what is happening right now, in 20 cards. Every figure is real: pump.fun's own trades of the Solana
+// Pro Hub → Radar: what is happening right now, in 32 cards. Every figure is real: pump.fun's own trades of the Solana
 // coins this site lists (scam-checked), Binance's trades, book and candles, Lighter's futures, public chain servers'
 // fees, mempool.space and the clock. Data: /api/radar (api/radarData.js), one shared read per kind for every card.
 import React, { useEffect, useMemo, useState } from "react";
@@ -12,8 +12,13 @@ import { fmtPct } from "../../pctFormat";
 import { openFutures } from "../../social/mentions";
 import TokenLogo from "../../TokenLogo";
 import { cv, cs, groupNum } from "../../currency";
+import { useMoreRows } from "../room";
+import { SOURCES } from "../../worldSources";
+import { chainName } from "../../chains";
 
-const EVERY = { cex: 30000, sol: 10000, curves: 30000, tape: 15000, walls: 15000, day: 120000, fees: 30000, lighter: 30000, btcq: 30000 };
+const EVERY = { cex: 30000, sol: 10000, curves: 30000, tape: 15000, walls: 15000, day: 120000, fees: 30000, lighter: 30000, btcq: 30000, funding: 60000, opts: 60000, chains: 30000, calls: 20000 };
+// rows a list shows at first; a card with room beside a longer one shows more of its real rows (hub/room.js)
+const ROW = { table: 41, bars: 40, line: 30, two: 40 };
 function useRadar(k) {
   const { data, err } = useShared(`/api/radar?k=${k}`, EVERY[k] || 30000, (d) => !d?.[k]?.d);
   const v = data?.[k];
@@ -47,10 +52,12 @@ const pctPlain = (v) => (has(v) ? `${Math.round(v)}%` : "—");
 /* ---------- Solana right now: pump.fun's real trades of the last 15 minutes ---------- */
 function Trades({ side, onChart }) {
   const q = useRadar("sol");
+  const all = (side === "b" ? q.d?.buys : q.d?.sells) || [];
+  const more = useMoreRows(ROW.table, all.length - 8);
   return (
     <Need q={q}>
       {(d) => {
-        const l = side === "b" ? d.buys : d.sells;
+        const l = all.slice(0, 8 + more);
         return !l.length ? (
           <Nothing>No {side === "b" ? "buys" : "sells"} read in the last 15 minutes.</Nothing>
         ) : (
@@ -76,6 +83,7 @@ const BigSells = (p) => <Trades side="s" {...p} />;
 
 function Busy({ onChart }) {
   const q = useRadar("sol");
+  const more = useMoreRows(ROW.bars, (q.d?.busy?.length || 0) - 8);
   return (
     <Need q={q}>
       {(d) =>
@@ -83,7 +91,7 @@ function Busy({ onChart }) {
           <Nothing>No trades read in the last 15 minutes.</Nothing>
         ) : (
           <>
-            <BarList items={d.busy.map((x) => ({ key: x.a, name: x.y, logo: logo(x), v: x.n, note: `${pctPlain(x.share)} buying`, x }))} fmt={(v) => `${v} trades`} onPick={onChart ? (it) => onChart(row(it.x)) : null} />
+            <BarList items={d.busy.slice(0, 8 + more).map((x) => ({ key: x.a, name: x.y, logo: logo(x), v: x.n, note: `${pctPlain(x.share)} buying`, x }))} fmt={(v) => `${v} trades`} onPick={onChart ? (it) => onChart(row(it.x)) : null} />
             <Foot at={q.at}>Trades in the last 15 minutes; "buying" is the share of the money that went into buys.</Foot>
           </>
         )
@@ -93,10 +101,12 @@ function Busy({ onChart }) {
 }
 function Flow({ out, onChart }) {
   const q = useRadar("sol");
+  const all = (out ? q.d?.outflow : q.d?.inflow) || [];
+  const more = useMoreRows(ROW.bars, all.length - 6);
   return (
     <Need q={q}>
       {(d) => {
-        const l = out ? d.outflow : d.inflow;
+        const l = all.slice(0, 6 + more);
         return !l.length ? (
           <Nothing>No coin took in more than it paid out in the last 15 minutes.</Nothing>
         ) : (
@@ -115,6 +125,7 @@ const FlowOut = (p) => <Flow out {...p} />;
 function Pressure({ onChart }) {
   const q = useRadar("sol");
   const ink = useInk();
+  const more = useMoreRows(32, (q.d?.pressure?.length || 0) - 8);
   return (
     <Need q={q}>
       {(d) =>
@@ -123,7 +134,7 @@ function Pressure({ onChart }) {
         ) : (
           <>
             <ul className="space-y-2">
-              {d.pressure.map((x) => (
+              {d.pressure.slice(0, 8 + more).map((x) => (
                 <li key={x.a} className="grid grid-cols-[minmax(0,7.5rem)_1fr_auto] items-center gap-2.5">
                   <RCoin c={x} onChart={onChart} />
                   <span className="flex h-3 rounded overflow-hidden gap-[2px]" title={`${x.share}% of the money bought, ${100 - x.share}% sold`}>
@@ -148,6 +159,7 @@ function Curves({ onChart }) {
   const q = useRadar("curves");
   const ink = useInk();
   const [all, setAll] = useState(false);
+  const shown = 8 + useMoreRows(ROW.table, (q.d?.rows?.length || 0) - 8);
   return (
     <Need q={q}>
       {(d) =>
@@ -156,7 +168,7 @@ function Curves({ onChart }) {
         ) : (
           <>
             <Table head={[["Coin"], ["Curve sold"], ["SOL in it", "r"], ["Market cap", "r"]]} min={420}>
-              {(all ? d.rows : d.rows.slice(0, 8)).map((x) => (
+              {(all ? d.rows : d.rows.slice(0, shown)).map((x) => (
                 <Tr key={x.a}>
                   <Td><RCoin c={x} onChart={onChart} /></Td>
                   <Td>
@@ -172,9 +184,9 @@ function Curves({ onChart }) {
                 </Tr>
               ))}
             </Table>
-            {d.rows.length > 8 && (
+            {d.rows.length > shown && (
               <button type="button" onClick={() => setAll(!all)} className="mt-2 text-[12px] font-bold text-emerald-300 hover:text-white underline underline-offset-2">
-                {all ? "Show the 8 closest" : `Show all ${d.rows.length}`}
+                {all ? `Show the ${shown} closest` : `Show all ${d.rows.length}`}
               </button>
             )}
             <Foot at={q.at}>Read on-chain from each coin&apos;s pump.fun curve: the share of its 793.1M coins for sale already bought. At 100% it moves to PumpSwap.</Foot>
@@ -318,12 +330,13 @@ function Book() {
 }
 function Sessions() {
   const q = useRadar("day");
+  const more = useMoreRows(ROW.table, q.d?.extra?.length || 0);
   return (
     <Need q={q}>
       {(d) => (
         <>
           <Table head={[["Coin"], ["Asia", "r"], ["Europe", "r"], ["America", "r"], ["Late", "r"], ["Today", "r"]]} min={460}>
-            {d.coins.map((c) => (
+            {[...d.coins, ...(d.extra || []).slice(0, more)].map((c) => (
               <Tr key={c.c}>
                 <Td><Who c={c.c} /></Td>
                 {c.parts.map((p) => (
@@ -397,6 +410,20 @@ function Fees() {
 }
 function BtcQueue() {
   const q = useRadar("btcq");
+  const nextMore = Math.max(0, (q.d?.next?.length || 0) - 6);
+  const found = q.d?.recent?.length || 0;
+  // room goes first to the last blocks found (a heading row and at least 2 blocks), then to the further projected
+  // blocks; all rows of the same table, so the room counted is the room drawn
+  const split = (g) => {
+    const f = g >= 3 ? Math.min(found, g - 1) : 0;
+    const e = Math.min(nextMore, g - (f ? f + 1 : 0));
+    return [e, f];
+  };
+  const more = useMoreRows(ROW.table, nextMore + (found ? found + 1 : 0), (g) => {
+    const [e, f] = split(g);
+    return e + (f ? f + 1 : 0);
+  });
+  const [extraNext, foundRows] = split(more);
   return (
     <Need q={q}>
       {(d) => (
@@ -408,7 +435,7 @@ function BtcQueue() {
           </div>
           {d.next.length > 0 && (
             <Table head={[["Next block"], ["Payments", "r"], ["Typical fee", "r"], ["Fee range", "r"]]} min={360}>
-              {d.next.map((b, i) => (
+              {d.next.slice(0, 6 + extraNext).map((b, i) => (
                 <Tr key={i}>
                   <Td className="font-bold text-white">{i === 0 ? "Next (~10 min)" : `+${i}`}</Td>
                   <Td r>{b.n.toLocaleString("en-US")}</Td>
@@ -416,9 +443,26 @@ function BtcQueue() {
                   <Td r className="text-emerald-200/60">{b.lo}-{b.hi}</Td>
                 </Tr>
               ))}
+              {foundRows > 0 && (
+                <tr className="border-t border-emerald-900/60">
+                  <td colSpan={4} className="pt-3 pb-1.5 text-[11.5px] font-bold text-emerald-200/55">Last blocks found: miner, payments, typical fee, when</td>
+                </tr>
+              )}
+              {foundRows > 0 &&
+                d.recent.slice(0, foundRows).map((b) => (
+                  <Tr key={b.h}>
+                    <Td className="font-bold text-white">
+                      <span className="tabular-nums">{b.h.toLocaleString("en-US")}</span>
+                      {b.pool && <span className="ml-1.5 font-semibold text-emerald-200/60">{b.pool}</span>}
+                    </Td>
+                    <Td r>{b.n.toLocaleString("en-US")}</Td>
+                    <Td r>{has(b.fee) ? `${b.fee} sat/vB` : "—"}</Td>
+                    <Td r className="text-emerald-200/60 whitespace-nowrap">{agoText(b.t)}</Td>
+                  </Tr>
+                ))}
             </Table>
           )}
-          <Foot at={q.at}>Bitcoin payments not yet in a block, and the blocks they would fill, from mempool.space.</Foot>
+          <Foot at={q.at}>Bitcoin payments not yet in a block, and the blocks they would fill{foundRows > 0 ? ", then the last blocks miners found" : ""}, from mempool.space.</Foot>
         </>
       )}
     </Need>
@@ -433,6 +477,7 @@ const FutBtn = ({ s, side }) => (
 );
 function OpenBets() {
   const q = useRadar("lighter");
+  const more = useMoreRows(ROW.table, (q.d?.top?.length || 0) - 10);
   return (
     <Need q={q}>
       {(d) => (
@@ -441,7 +486,7 @@ function OpenBets() {
             {usd(d.oi)} open across {d.markets} markets on Lighter, where trading is free here.
           </p>
           <Table head={[["Market"], ["Open bets", "r"], ["24h", "r"], [""]]} min={380}>
-            {d.top.map((m) => (
+            {d.top.slice(0, 10 + more).map((m) => (
               <Tr key={m.id}>
                 <Td className="font-black text-white">{m.s}</Td>
                 <Td r className="font-bold">{usd(m.oi)}</Td>
@@ -496,9 +541,10 @@ function FutMoves() {
 /* ---------- people and tools ---------- */
 const callRow = (c) => ({ ...(c.c ? { chainId: c.c } : {}), baseToken: { address: c.a, name: c.n || c.y, symbol: c.y }, priceUsd: c.p, ...(c.m ? { marketCap: c.m } : {}), info: { imageUrl: c.i || "" } });
 function Searched({ onChart }) {
-  const { data, err } = useShared("/api/world-calls?src=cg&n=12", 60000);
+  const { data, err } = useShared("/api/world-calls?src=cg&n=36", 60000);
+  const more = useMoreRows(ROW.table, (data?.calls?.length || 0) - 12);
   if (!data) return <Wait h={220} text={err ? "This source isn't answering right now. It is asked again on its own." : undefined} />;
-  const l = data.calls || [];
+  const l = (data.calls || []).slice(0, 12 + more);
   return !l.length ? (
     <Nothing>No coin rose into CoinGecko&apos;s most searched in the last 48 hours.</Nothing>
   ) : (
@@ -663,12 +709,13 @@ const Two = ({ a, b, la = "Up most", lb = "Down most" }) => (
 );
 function Fast({ onChart }) {
   const q = useRadar("sol");
+  const more = useMoreRows(ROW.line, Math.max(q.d?.fast?.length || 0, q.d?.drop?.length || 0) - 6);
   const list = (l, up) =>
     !l?.length ? (
       <p className="text-[12px] text-emerald-200/50 py-2">None {up ? "rose" : "fell"} with 6+ trades and $1,500+ traded.</p>
     ) : (
       <ul className="space-y-1.5">
-        {l.map((x) => (
+        {l.slice(0, 6 + more).map((x) => (
           <li key={x.a} className="flex items-center justify-between gap-2 text-[12.5px]">
             <RCoin c={x} onChart={onChart} />
             <span className={`font-black tabular-nums ${up ? "text-emerald-400" : "text-red-400"}`}>{fmtPct(x.ch)}</span>
@@ -691,12 +738,13 @@ const cexRow = (x) => ({ cgId: x.id, baseToken: { address: x.id, name: x.n || x.
 const CCoin = ({ x, onChart }) => <Coin c={cexRow(x)} onOpen={onChart ? () => onChart(cexRow(x)) : null} size="w-5 h-5" />;
 function CexHour({ onChart }) {
   const q = useRadar("cex");
+  const more = useMoreRows(ROW.two, Math.max(q.d?.up?.length || 0, q.d?.down?.length || 0) - 8);
   const list = (l, up) =>
     !l?.length ? (
       <p className="text-[12px] text-emerald-200/50 py-2">None right now.</p>
     ) : (
       <ul className="space-y-1.5">
-        {l.map((x) => (
+        {l.slice(0, 8 + more).map((x) => (
           <li key={x.id} className="flex items-center justify-between gap-2 text-[12.5px]">
             <CCoin x={x} onChart={onChart} />
             <span className="text-right">
@@ -720,15 +768,34 @@ function CexHour({ onChart }) {
 }
 function Listed({ onChart }) {
   const q = useRadar("cex");
+  const n = q.d?.listed?.length ? q.d.listed.length : q.d?.young?.length || 0;
+  const more = useMoreRows(ROW.table, n - 8);
   return (
     <Need q={q}>
       {(d) =>
         !d.listed?.length ? (
-          <Nothing>No new pair on the exchanges we follow in the last days.</Nothing>
+          !d.young?.length ? (
+            <Nothing>No new pair on the exchanges we follow in the last days.</Nothing>
+          ) : (
+            <>
+              <p className="text-[12px] text-emerald-200/60 mb-2">No exchange we follow added a new coin in the last days. The youngest coins they trade:</p>
+              <Table head={[["Coin"], ["Launched", "r"], ["24h", "r"], ["Exchanges", "r"]]} min={380}>
+                {d.young.slice(0, 8 + more).map((x) => (
+                  <Tr key={x.id}>
+                    <Td><CCoin x={x} onChart={onChart} /></Td>
+                    <Td r className="text-[12px] text-emerald-200/70 whitespace-nowrap">{x.born ? agoText(x.born) : "—"}</Td>
+                    <Td r>{x.h24 != null ? <Move v={x.h24} /> : "—"}</Td>
+                    <Td r className="text-[12.5px]">{x.on || "—"}</Td>
+                  </Tr>
+                ))}
+              </Table>
+              <Foot at={q.at}>Launch dates from CoinPaprika and CoinGecko (else the first trading day); exchanges = how many of Binance, OKX, Bybit, KuCoin, Gate, Bitget, MEXC and the Indian ones list it.</Foot>
+            </>
+          )
         ) : (
           <>
             <Table head={[["Coin"], ["Where"], ["When", "r"], ["Since", "r"]]} min={380}>
-              {d.listed.map((x) => (
+              {d.listed.slice(0, 8 + more).map((x) => (
                 <Tr key={`${x.id}${x.ex}`}>
                   <Td><CCoin x={x} onChart={onChart} /></Td>
                   <Td className="text-[12.5px]">{x.ex}</Td>
@@ -738,6 +805,299 @@ function Listed({ onChart }) {
               ))}
             </Table>
             <Foot at={q.at}>Pairs an exchange started trading that it never showed before (each exchange followed for 12+ hours first). &quot;Since&quot; = the price now against the first price seen.</Foot>
+          </>
+        )
+      }
+    </Need>
+  );
+}
+
+/* ---------- Solana: the newest coins that are trading ---------- */
+function Young({ onChart }) {
+  const q = useRadar("sol");
+  const more = useMoreRows(ROW.table, (q.d?.young?.length || 0) - 8);
+  return (
+    <Need q={q}>
+      {(d) =>
+        !d.young?.length ? (
+          <Nothing>No listed coin under 3 hours old traded in the last 15 minutes.</Nothing>
+        ) : (
+          <>
+            <Table head={[["Coin"], ["Age", "r"], ["Trades", "r"], ["Buying", "r"], ["Market cap", "r"]]} min={420}>
+              {d.young.slice(0, 8 + more).map((x) => (
+                <Tr key={x.a}>
+                  <Td><RCoin c={x} onChart={onChart} /></Td>
+                  <Td r className="text-[12px] text-emerald-200/70 whitespace-nowrap">{agoText(x.born).replace(/ ago$/, "")}</Td>
+                  <Td r className="font-bold">{x.n}</Td>
+                  <Td r className={`font-bold ${x.share >= 50 ? "text-emerald-400" : "text-red-400"}`}>{pctPlain(x.share)}</Td>
+                  <Td r className="text-[12.5px]">{usd(x.m)}</Td>
+                </Tr>
+              ))}
+            </Table>
+            <Foot at={q.at}>Listed, scam-checked Solana coins under 3 hours old with real pump.fun trades in the last 15 minutes, busiest first. Buying = share of the money that went into buys.</Foot>
+          </>
+        )
+      }
+    </Need>
+  );
+}
+
+/* ---------- funding on four exchanges ---------- */
+const EXN = { l: "Lighter", b: "Binance", y: "Bybit", h: "Hyperliquid" };
+const fund = (v) => (v == null ? "—" : `${v >= 0 ? "+" : ""}${(v * 100).toFixed(4)}%`);
+function Funding() {
+  const q = useRadar("funding");
+  const more = useMoreRows(ROW.table, (q.d?.rows?.length || 0) - 9);
+  return (
+    <Need q={q}>
+      {(d) =>
+        !d.rows?.length ? (
+          <Nothing>Lighter&apos;s funding list has none of its biggest markets right now.</Nothing>
+        ) : (
+          <>
+            <Table head={[["Market"], ["Lighter", "r"], ["Binance", "r"], ["Bybit", "r"], ["Hyperliquid", "r"], [""]]} min={560}>
+              {d.rows.slice(0, 9 + more).map((m) => {
+                const vals = ["l", "b", "y", "h"].filter((k) => m[k] != null);
+                const low = vals.reduce((a, k) => (a == null || m[k] < m[a] ? k : a), null);
+                return (
+                  <Tr key={m.s}>
+                    <Td className="font-black text-white">{m.s}</Td>
+                    {["l", "b", "y", "h"].map((k) => (
+                      <Td key={k} r className={`text-[12px] tabular-nums whitespace-nowrap ${k === low ? "font-black text-emerald-300" : m[k] == null ? "text-emerald-200/35" : "text-white/85"}`}>
+                        {k === low && <span className="mr-1 inline-block w-1.5 h-1.5 rounded-full bg-emerald-400 align-middle" />}
+                        {fund(m[k])}
+                      </Td>
+                    ))}
+                    <Td r>
+                      <span className="inline-flex gap-1">
+                        <FutBtn s={m.s} side="long" />
+                        <FutBtn s={m.s} side="short" />
+                      </span>
+                    </Td>
+                  </Tr>
+                );
+              })}
+            </Table>
+            <Foot at={q.at}>Funding per 8 hours, from Lighter&apos;s own list of every exchange&apos;s current rate. Positive: long bets pay short ones; negative: shorts pay longs. Green dot = the cheapest of the four to hold a long bet now. Lighter&apos;s biggest markets by open bets; trading on Lighter is free here.</Foot>
+          </>
+        )
+      }
+    </Need>
+  );
+}
+function FundGaps() {
+  const q = useRadar("funding");
+  const more = useMoreRows(ROW.table, (q.d?.gaps?.length || 0) - 7);
+  return (
+    <Need q={q}>
+      {(d) =>
+        !d.gaps?.length ? (
+          <Nothing>No market has a funding rate on three exchanges right now.</Nothing>
+        ) : (
+          <>
+            <Table head={[["Market"], ["Pays least", "r"], ["Pays most", "r"], ["Gap", "r"]]} min={420}>
+              {d.gaps.slice(0, 7 + more).map((g) => (
+                <Tr key={g.s}>
+                  <Td className="font-black text-white">{g.s}</Td>
+                  <Td r className="text-[12px] whitespace-nowrap">
+                    <span className="text-emerald-300 font-bold">{fund(g.lo[1])}</span> <span className="text-emerald-200/55">{EXN[g.lo[0]]}</span>
+                  </Td>
+                  <Td r className="text-[12px] whitespace-nowrap">
+                    <span className="text-red-300 font-bold">{fund(g.hi[1])}</span> <span className="text-emerald-200/55">{EXN[g.hi[0]]}</span>
+                  </Td>
+                  <Td r className="font-black text-white tabular-nums">{(g.gap * 100).toFixed(4)}%</Td>
+                </Tr>
+              ))}
+            </Table>
+            <Foot at={q.at}>For a long bet, per 8 hours: where holding it costs least and most right now, among Lighter, Binance, Bybit and Hyperliquid (markets with 3+ of them). Rates change every hour.</Foot>
+          </>
+        )
+      }
+    </Need>
+  );
+}
+
+/* ---------- the biggest options trades of the last hour (Deribit) ---------- */
+const dayMon = (ms) => new Date(ms).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+function Options() {
+  const q = useRadar("opts");
+  const ink = useInk();
+  const more = useMoreRows(ROW.table, (q.d?.top?.length || 0) - 8);
+  return (
+    <Need q={q}>
+      {(d) => {
+        const s = d.sum || {};
+        const calls = s.callBuy || 0;
+        const puts = s.putBuy || 0;
+        const tot = calls + puts;
+        return !d.top?.length ? (
+          <Nothing>No BTC or ETH option traded on Deribit in the last hour.</Nothing>
+        ) : (
+          <>
+            {tot > 0 && (
+              <div className="mb-3">
+                <div className="flex justify-between text-[12px] font-bold mb-1">
+                  <span className="text-emerald-300">Calls bought {usd(calls)}</span>
+                  <span className="text-red-300">Puts bought {usd(puts)}</span>
+                </div>
+                <span className="flex h-3 rounded overflow-hidden gap-[2px]" title="Money paid by buyers of calls (bets on a rise) and of puts (bets on a fall or protection), last hour">
+                  <span style={{ width: `${(calls / tot) * 100}%`, background: ink.up }} />
+                  <span style={{ width: `${(puts / tot) * 100}%`, background: ink.down }} />
+                </span>
+              </div>
+            )}
+            <Table head={[["Option"], ["Side"], ["Paid", "r"], ["Size", "r"], ["When", "r"]]} min={460}>
+              {d.top.slice(0, 8 + more).map((t, i) => (
+                <Tr key={`${t.ms}${i}`}>
+                  <Td className="whitespace-nowrap">
+                    <span className="font-black text-white text-[13px]">{t.coin} ${t.strike.toLocaleString("en-US")} {t.put ? "put" : "call"}</span>
+                    <span className="block text-[11px] text-emerald-200/55">ends {dayMon(t.exp)}{t.blk ? " · block trade" : ""}{t.iv ? ` · IV ${t.iv}%` : ""}</span>
+                  </Td>
+                  <Td className={`text-[12px] font-bold ${t.side === "b" ? "text-emerald-400" : "text-red-400"}`}>{t.side === "b" ? "Bought" : "Sold"}</Td>
+                  <Td r className="font-black">{usd(t.prem)}</Td>
+                  <Td r className="text-[12px] text-emerald-200/70 whitespace-nowrap">{t.amt} {t.coin}</Td>
+                  <Td r className="text-[12px] text-emerald-200/60 whitespace-nowrap">{agoText(t.ms)}</Td>
+                </Tr>
+              ))}
+            </Table>
+            <Foot at={q.at}>Deribit&apos;s BTC and ETH options traded in the last hour ({d.trades.toLocaleString("en-US")} trades), biggest money paid first (fills of one order at the same moment added together). Side = what the one who started the trade did. Call = the right to buy at that price, put = to sell.</Foot>
+          </>
+        );
+      }}
+    </Need>
+  );
+}
+
+/* ---------- other chains ---------- */
+const chRow = (x) => ({ chainId: x.c, baseToken: { address: x.a, name: x.n || x.y, symbol: x.y }, info: { imageUrl: x.i || "" }, priceUsd: x.p });
+const ChCoin = ({ x, onChart }) => <Coin c={chRow(x)} onOpen={onChart ? () => onChart(chRow(x)) : null} sub={chainName(x.c)} size="w-5 h-5" />;
+function ChainMoves({ onChart }) {
+  const q = useRadar("chains");
+  const more = useMoreRows(ROW.two, Math.max(q.d?.up?.length || 0, q.d?.down?.length || 0) - 7);
+  const list = (l, up) =>
+    !l?.length ? (
+      <p className="text-[12px] text-emerald-200/50 py-2">None right now.</p>
+    ) : (
+      <ul className="space-y-1.5">
+        {l.slice(0, 7 + more).map((x) => (
+          <li key={`${x.c}${x.a}`} className="flex items-center justify-between gap-2 text-[12.5px]">
+            <ChCoin x={x} onChart={onChart} />
+            <span className="text-right">
+              <span className={`block font-black tabular-nums ${up ? "text-emerald-400" : "text-red-400"}`}>{fmtPct(x.h1)}</span>
+              <span className="block text-[10.5px] text-emerald-200/50">{price(x.p)}</span>
+            </span>
+          </li>
+        ))}
+      </ul>
+    );
+  return (
+    <Need q={q}>
+      {(d) => (
+        <>
+          <Two a={list(d.up, true)} b={list(d.down, false)} la="Up most this hour" lb="Down most this hour" />
+          <Foot at={q.at}>Coins on Ethereum, Base, BNB Chain, Arbitrum and 30+ other chains that passed the scam check, with $50K+ traded in 24 hours and $20K+ in their main pool: the change over the last hour in that pool.</Foot>
+        </>
+      )}
+    </Need>
+  );
+}
+function ChainFresh({ onChart }) {
+  const q = useRadar("chains");
+  const more = useMoreRows(ROW.table, (q.d?.fresh?.length || 0) - 8);
+  return (
+    <Need q={q}>
+      {(d) =>
+        !d.fresh?.length ? (
+          <Nothing>No scam-checked pool under 6 hours old has $10K+ in it right now.</Nothing>
+        ) : (
+          <>
+            <Table head={[["Coin"], ["Age", "r"], ["In pool", "r"], ["Traded 24h", "r"], ["1h", "r"]]} min={440}>
+              {d.fresh.slice(0, 8 + more).map((x) => (
+                <Tr key={`${x.c}${x.a}`}>
+                  <Td><ChCoin x={x} onChart={onChart} /></Td>
+                  <Td r className="text-[12px] text-emerald-200/70 whitespace-nowrap">{x.t ? agoText(x.t).replace(/ ago$/, "") : "—"}</Td>
+                  <Td r className="text-[12.5px]">{usd(x.l)}</Td>
+                  <Td r className="text-[12.5px]">{usd(x.v)}</Td>
+                  <Td r>{x.h1 != null ? <Move v={x.h1} /> : "—"}</Td>
+                </Tr>
+              ))}
+            </Table>
+            <Foot at={q.at}>Pools that opened in the last 6 hours on every chain but Solana, that passed the scam check, with $10K+ in the pool and $10K+ traded; busiest first.</Foot>
+          </>
+        )
+      }
+    </Need>
+  );
+}
+function ChainMood() {
+  const q = useRadar("chains");
+  const more = useMoreRows(ROW.bars, (q.d?.chains?.length || 0) - 9);
+  return (
+    <Need q={q}>
+      {(d) =>
+        !d.chains?.length ? (
+          <Nothing>Not enough coins on any chain yet.</Nothing>
+        ) : (
+          <>
+            <BarList items={d.chains.slice(0, 9 + more).map((x) => ({ key: x.c, name: chainName(x.c), v: x.h1, note: `${x.n} coins · ${x.up}% rising` }))} signed fmt={(v) => fmtPct(v)} />
+            <Foot at={q.at}>Each chain&apos;s middle coin over the last hour, among its scam-checked coins with $20K+ traded in 24 hours (chains with 8+ such coins).</Foot>
+          </>
+        )
+      }
+    </Need>
+  );
+}
+
+/* ---------- callouts ---------- */
+const srcName = (s) => SOURCES[s]?.name || s;
+function CallsHour({ onChart }) {
+  const q = useRadar("calls");
+  const more = useMoreRows(ROW.table, (q.d?.last?.length || 0) - 8);
+  return (
+    <Need q={q}>
+      {(d) =>
+        !d.last?.length ? (
+          <Nothing>No coin was called in the last hour.</Nothing>
+        ) : (
+          <>
+            <Table head={[["Coin"], ["Called by"], ["When", "r"], ["Since", "r"]]} min={420}>
+              {d.last.slice(0, 8 + more).map((x) => (
+                <Tr key={`${x.s}${x.a}${x.t}`}>
+                  <Td><Coin c={callRow(x)} onOpen={onChart ? () => onChart(callRow(x)) : null} sub={x.c && x.c !== "solana" ? chainName(x.c) : null} size="w-5 h-5" /></Td>
+                  <Td className="text-[12px]">{srcName(x.s)}</Td>
+                  <Td r className="text-[12px] text-emerald-200/60 whitespace-nowrap">{agoText(x.t)}</Td>
+                  <Td r>{x.d ? <span className="text-[12px] text-emerald-200/50">Gone</span> : x.p0 > 0 && x.p > 0 ? <Move v={(x.p / x.p0 - 1) * 100} /> : "—"}</Td>
+                </Tr>
+              ))}
+            </Table>
+            <Foot at={q.at}>Coins called in the last hour by the scanners, exchanges and people Community follows (scam-checked, $1,000+ in their pool). Since = the price now against the price at the call.</Foot>
+          </>
+        )
+      }
+    </Need>
+  );
+}
+function CallsBest({ onChart }) {
+  const q = useRadar("calls");
+  const more = useMoreRows(ROW.table, (q.d?.best?.length || 0) - 8);
+  return (
+    <Need q={q}>
+      {(d) =>
+        !d.best?.length ? (
+          <Nothing>No call of the last 24 hours can be priced right now.</Nothing>
+        ) : (
+          <>
+            <Table head={[["Coin"], ["Called by"], ["Called", "r"], ["Since the call", "r"]]} min={420}>
+              {d.best.slice(0, 8 + more).map((x) => (
+                <Tr key={`${x.s}${x.a}${x.t}`}>
+                  <Td><Coin c={callRow(x)} onOpen={onChart ? () => onChart(callRow(x)) : null} sub={x.c && x.c !== "solana" ? chainName(x.c) : null} size="w-5 h-5" /></Td>
+                  <Td className="text-[12px]">{srcName(x.s)}</Td>
+                  <Td r className="text-[12px] text-emerald-200/60 whitespace-nowrap">{agoText(x.t)}</Td>
+                  <Td r><Move v={(x.p / x.p0 - 1) * 100} /></Td>
+                </Tr>
+              ))}
+            </Table>
+            <Foot at={q.at}>Calls of the last 24 hours that are up most right now against their price at the call. Coins that lost their market count in each source&apos;s record on Community, not here.</Foot>
           </>
         )
       }
@@ -769,4 +1129,13 @@ export const SET = {
   rsearch: Searched,
   rclock: Clock,
   rconv: Convert,
+  rnewc: Young,
+  rfund: Funding,
+  rfgap: FundGaps,
+  ropt: Options,
+  rchup: ChainMoves,
+  rchnew: ChainFresh,
+  rchmood: ChainMood,
+  rcall: CallsHour,
+  rcbest: CallsBest,
 };

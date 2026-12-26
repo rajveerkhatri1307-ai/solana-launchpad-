@@ -22,6 +22,8 @@
 //   mood      the Fear & Greed index every day since 2018 (alternative.me)
 //   hours     Bitcoin's move by hour of the day in India (Binance hourly candles)
 //   solnet    Solana's network now (its own RPC)
+//   eth       Ethereum's network: gas, blob fees, how full blocks are and the ETH burnt, block by block over the last
+//             24 hours (public Ethereum servers: eth_feeHistory, 1,024 blocks a call, and the blocks' own times)
 import { json, post, num, rd, sig, whole, sum } from "./hubJson";
 import { cexRow } from "./cexCoins";
 import { lighterMarkets } from "./lighterMarkets";
@@ -486,6 +488,115 @@ async function solnet() {
   return { own, min: t.map((x) => rd((own ? x.s : x.all) / x.sec, 0)), slotMs: whole(slot * 1000), epoch: e?.epoch ?? null, done: e ? rd((e.slotIndex / e.slotsInEpoch) * 100, 0) : null, left: e ? whole((e.slotsInEpoch - e.slotIndex) * slot) : null, height: e?.blockHeight ?? null };
 }
 
+/* ---------- Ethereum's network, block by block over the last 24 hours ---------- */
+const ETH_RPC = ["https://ethereum-rpc.publicnode.com", "https://eth.drpc.org"];
+async function ethCall(method, params) {
+  let last = null;
+  for (const u of ETH_RPC) {
+    const j = await post(u, { jsonrpc: "2.0", id: 1, method, params }, 12000).catch((e) => ((last = e), null));
+    if (j?.result != null) return j.result;
+    last = j?.error?.message || last;
+  }
+  throw new Error(`Ethereum servers aren't answering${last ? ` (${String(last).slice(0, 60)})` : ""}`);
+}
+const hx = (v) => (typeof v === "string" ? parseInt(v, 16) : Number(v));
+async function eth() {
+  const top = await ethCall("eth_getBlockByNumber", ["latest", false]);
+  const latest = hx(top.number);
+  // 8 pages of 1,024 blocks ≈ 27 hours; each page's first block gives the real time and gas limit there
+  const pages = [];
+  let end = latest;
+  for (let i = 0; i < 8; i++) {
+    const fh = await ethCall("eth_feeHistory", ["0x400", "0x" + end.toString(16), [10, 50, 90]]);
+    const from = hx(fh.oldestBlock);
+    const at = await ethCall("eth_getBlockByNumber", ["0x" + from.toString(16), false]);
+    pages.push({ from, fh, t: hx(at.timestamp) * 1000, limit: hx(at.gasLimit) });
+    end = from - 1;
+  }
+  // block times: each page's own first block and the next page's first block (or the newest block), in between in step
+  const anchors = [...pages.map((p) => [p.from, p.t, p.limit]), [latest, hx(top.timestamp) * 1000, hx(top.gasLimit)]].sort((a, b) => a[0] - b[0]);
+  const timeOf = (n) => {
+    for (let i = 0; i < anchors.length - 1; i++) {
+      const [a, ta] = anchors[i];
+      const [b, tb] = anchors[i + 1];
+      if (n >= a && n <= b) return ta + ((n - a) / Math.max(1, b - a)) * (tb - ta);
+    }
+    return null;
+  };
+  const limitOf = (n) => {
+    let l = anchors[0][2];
+    for (const [a, , lim] of anchors) if (n >= a) l = lim;
+    return l;
+  };
+  const blocks = [];
+  for (const p of pages) {
+    const f = p.fh;
+    const n = f.gasUsedRatio.length; // baseFeePerGas has one more: the next block's
+    for (let i = 0; i < n; i++) {
+      const num_ = p.from + i;
+      const t = timeOf(num_);
+      if (t == null) continue;
+      blocks.push({
+        n: num_,
+        t,
+        base: hx(f.baseFeePerGas[i]), // wei per gas
+        used: f.gasUsedRatio[i],
+        tip: f.reward?.[i] ? hx(f.reward[i][1]) : null,
+        blob: f.baseFeePerBlobGas ? hx(f.baseFeePerBlobGas[i]) : null,
+        blobUsed: f.blobGasUsedRatio ? f.blobGasUsedRatio[i] : null,
+        limit: limitOf(num_),
+      });
+    }
+  }
+  blocks.sort((a, b) => a.n - b.n);
+  const now = Date.now();
+  const day = blocks.filter((b) => now - b.t <= 24 * 3600e3);
+  if (day.length < 1000) throw new Error("too few blocks read");
+  // hour by hour (start of each hour, UTC ms)
+  const hours = new Map();
+  for (const b of day) {
+    const h = Math.floor(b.t / 3600e3) * 3600e3;
+    if (!hours.has(h)) hours.set(h, { t: h, n: 0, base: 0, used: 0, tip: [], blob: 0, blobUsed: 0, burn: 0 });
+    const x = hours.get(h);
+    x.n++;
+    x.base += b.base;
+    x.used += b.used;
+    if (b.tip != null) x.tip.push(b.tip);
+    x.blob += b.blob || 0;
+    x.blobUsed += b.blobUsed || 0;
+    x.burn += (b.base * b.used * b.limit) / 1e18; // ETH: base fee × gas used (burnt by every block since 2021)
+  }
+  const mid = (l) => {
+    const s2 = [...l].sort((a, b) => a - b);
+    return s2.length ? s2[s2.length >> 1] : null;
+  };
+  const gw = (wei) => (wei == null ? null : sig(wei / 1e9, 4));
+  const hourly = [...hours.values()]
+    .sort((a, b) => a.t - b.t)
+    .map((x) => ({ t: x.t, n: x.n, base: gw(x.base / x.n), tip: gw(mid(x.tip)), used: rd((x.used / x.n) * 100, 1), blob: gw(x.blob / x.n), blobUsed: rd((x.blobUsed / x.n) * 100, 1), burn: rd(x.burn, 3) }));
+  const last = blocks.slice(-25);
+  const ethUsd = num((await binanceJson("/api/v3/ticker/price?symbol=ETHUSDT").catch(() => null))?.price);
+  const baseNow = blocks.at(-1).base;
+  const tipNow = mid(last.map((b) => b.tip).filter((v) => v != null)) || 0;
+  const cost = (gas) => (ethUsd > 0 ? sig(((baseNow + tipNow) * gas * ethUsd) / 1e18, 3) : null);
+  const span = (day.at(-1).t - day[0].t) / 1000;
+  return {
+    block: latest,
+    base: gw(baseNow),
+    tip: gw(tipNow),
+    blob: gw(blocks.at(-1).blob),
+    used: rd((last.reduce((a, b) => a + b.used, 0) / last.length) * 100, 1),
+    blobUsed: rd((last.reduce((a, b) => a + (b.blobUsed || 0), 0) / last.length) * 100, 1),
+    limit: hx(top.gasLimit),
+    every: rd(span / Math.max(1, day.length - 1), 2), // seconds between blocks, last 24 hours
+    blocks24: day.length,
+    burn24: rd(day.reduce((a, b) => a + (b.base * b.used * b.limit) / 1e18, 0), 2),
+    ethUsd: ethUsd || null,
+    costs: { send: cost(21000), token: cost(65000), swap: cost(180000) },
+    hourly,
+  };
+}
+
 // kind -> [reader, read again after (ms), how long an old answer may still be shown (ms), how much slower when nobody has
 // asked for it lately (0 = not at all)]
 const H = 3600000;
@@ -512,4 +623,5 @@ export const MORE = {
   hacks: [hacks, 12 * H, 7 * 24 * H, 2],
   mood: [mood, 6 * H, 7 * 24 * H, 2],
   solnet: [solnet, 60000, 30 * 60000, 0],
+  eth: [eth, 5 * 60000, 3 * H, 0],
 };

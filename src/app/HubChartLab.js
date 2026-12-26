@@ -142,6 +142,19 @@ export default function HubChartLab({ coins = [], onChart, onAddAlert }) {
   const [lang, setLang] = useLang();
   const hand = useRef(null); // the chart's own switches and drawings (AnalyzerChart `control`)
   const chartBox = useRef(null);
+  // the chart and the box under it stay in view beside the tools only while both fit on the screen
+  const leftBox = useRef(null);
+  const [leftFits, setLeftFits] = useState(true);
+  useEffect(() => {
+    const el = leftBox.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const fit = () => setLeftFits(el.getBoundingClientRect().height <= window.innerHeight - 96);
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    window.addEventListener("resize", fit);
+    return () => (ro.disconnect(), window.removeEventListener("resize", fit));
+  }, [!coin]); // eslint-disable-line react-hooks/exhaustive-deps -- the box exists once a coin is there
   const group = GROUP_OF[tool];
 
   /* ---------- the coin and its candles ---------- */
@@ -749,13 +762,10 @@ export default function HubChartLab({ coins = [], onChart, onAddAlert }) {
         </div>
       </div>
 
-      {/* on phones the box sits under the chart, so an order and what it did are seen together */}
-      <div className="min-w-0 xl:col-span-2 order-3 xl:order-none">
-        <LabAI sym={sym} ask={ask} answer={answer} close={() => setAnswer(null)} undo={undo} canUndo={backs.current.length > 0} lang={lang} setLang={answerLang} />
-      </div>
-
-        {/* the chart */}
-        <div ref={chartBox} className="min-w-0 order-2 xl:order-none xl:sticky xl:top-20 scroll-mt-20 bg-[#08130e] border border-emerald-900/60 rounded-2xl p-2 sm:p-3 space-y-2">
+      {/* the chart, and right under it the box that tells the chart what to do (an order and what it did are seen
+          together); the two stay in view while the tools beside them scroll, when both fit on the screen */}
+      <div ref={leftBox} className={`min-w-0 order-2 xl:order-none space-y-3 ${leftFits ? "xl:sticky xl:top-20" : ""}`}>
+        <div ref={chartBox} className="min-w-0 scroll-mt-20 bg-[#08130e] border border-emerald-900/60 rounded-2xl p-2 sm:p-3 space-y-2">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <span className="inline-flex items-center gap-2 min-w-0">
               <TokenLogo src={coin.info?.imageUrl} mint={addr} symbol={sym} sizeClass="w-7 h-7 rounded-lg text-[10px]" />
@@ -856,6 +866,8 @@ export default function HubChartLab({ coins = [], onChart, onAddAlert }) {
             )}
           </div>
         </div>
+        <LabAI sym={sym} ask={ask} answer={answer} close={() => setAnswer(null)} undo={undo} canUndo={backs.current.length > 0} lang={lang} setLang={answerLang} />
+      </div>
 
         {/* the tools */}
         <div className="min-w-0 order-4 xl:order-none bg-[#08130e] border border-emerald-900/60 rounded-2xl p-3 space-y-3">

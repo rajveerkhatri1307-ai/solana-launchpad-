@@ -36,11 +36,11 @@ export function Panel({ title, note, right, children, className = "" }) {
     <section className={`bg-[#08130e] border border-emerald-900/60 rounded-2xl p-3 sm:p-4 min-w-0 ${className}`}>
       {(title || right) && (
         <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2 mb-3">
-          <div className="min-w-0">
+          <div className="min-w-[12rem] flex-1 basis-0">
             <h3 className="text-[15px] font-black text-white leading-tight">{title}</h3>
             {note && <p className="text-[12px] text-emerald-200/60 mt-0.5 max-w-2xl leading-snug">{note}</p>}
           </div>
-          {right && <div className="flex flex-wrap items-center gap-1.5">{right}</div>}
+          {right && <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0 max-w-full">{right}</div>}
         </div>
       )}
       {children}

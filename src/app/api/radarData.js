@@ -7,6 +7,8 @@ import { readCurves } from "./curveState";
 import { withRpc } from "./solanaRpc";
 import { getSolUsd } from "./solUsd";
 import { cexAll, cexNew } from "./cexCoins";
+import { chainRows } from "./chainCoins";
+import { worldFeed } from "./worldCalls";
 
 const R = (globalThis.__prRadar ||= { cache: new Map(), busy: new Map() });
 const MIN = 60000;
@@ -22,7 +24,13 @@ function solMeta(mint) {
   if (!c?.baseToken?.symbol) return null;
   const v = globalThis.__ccSafety?.map?.get(mint);
   if (!v?.ok || v.sell === "no") return null;
-  return { a: mint, y: c.baseToken.symbol, n: c.baseToken.name || "", i: c.info?.imageUrl || "", m: num(c.marketCap) || null, curve: c.onCurve ? 1 : undefined };
+  return { a: mint, y: c.baseToken.symbol, n: c.baseToken.name || "", i: c.info?.imageUrl || "", m: num(c.marketCap) || null, curve: c.onCurve ? 1 : undefined, born: msOf(c.createdAt || c.pairCreatedAt) || undefined };
+}
+// a time in ms (lists give seconds or ms)
+function msOf(v) {
+  const t = Number(v);
+  if (!(t > 0)) return 0;
+  return t < 1e12 ? t * 1000 : t;
 }
 async function solNow() {
   const coins = globalThis.__prTradeStore?.coins;
@@ -62,19 +70,23 @@ async function solNow() {
     trades += n;
     per.push({ ...meta, n, nb, b: whole(bUsd), s: whole(sUsd), net: whole(bUsd - sUsd), share: bUsd + sUsd > 0 ? rd((bUsd / (bUsd + sUsd)) * 100, 0) : null, ch: p0 > 0 && p1 > 0 ? rd((p1 / p0 - 1) * 100, 1) : null });
   }
-  const top = (l, f, k = 8) => l.sort((a, b) => f(b) - f(a)).slice(0, k);
+  // more rows than a card shows at first: a card with room beside a longer one shows more of them (hub/room.js)
+  const top = (l, f, k = 16) => l.sort((a, b) => f(b) - f(a)).slice(0, k);
+  const now = Date.now();
   return {
     coins: per.length,
     trades,
     buys: top(buys, (x) => x.usd),
     sells: top(sells, (x) => x.usd),
-    busy: top([...per], (x) => x.n),
-    inflow: top(per.filter((x) => x.net > 0), (x) => x.net, 6),
-    outflow: top(per.filter((x) => x.net < 0), (x) => -x.net, 6),
-    pressure: top(per.filter((x) => x.b + x.s >= 3000 && x.n >= 8), (x) => x.share ?? 0),
+    busy: top([...per], (x) => x.n, 14),
+    inflow: top(per.filter((x) => x.net > 0), (x) => x.net, 12),
+    outflow: top(per.filter((x) => x.net < 0), (x) => -x.net, 12),
+    pressure: top(per.filter((x) => x.b + x.s >= 3000 && x.n >= 8), (x) => x.share ?? 0, 14),
     // the price from the first to the last real trade of the 15 minutes (coins with 6+ trades and $1,500+ traded)
-    fast: top(per.filter((x) => x.ch > 0 && x.n >= 6 && x.b + x.s >= 1500), (x) => x.ch, 6),
-    drop: top(per.filter((x) => x.ch < 0 && x.n >= 6 && x.b + x.s >= 1500), (x) => -x.ch, 6),
+    fast: top(per.filter((x) => x.ch > 0 && x.n >= 6 && x.b + x.s >= 1500), (x) => x.ch, 10),
+    drop: top(per.filter((x) => x.ch < 0 && x.n >= 6 && x.b + x.s >= 1500), (x) => -x.ch, 10),
+    // coins under 3 hours old (their list's own creation time) that traded in the last 15 minutes, busiest first
+    young: top(per.filter((x) => x.born > 0 && now - x.born < 3 * 3600e3 && now - x.born >= 0), (x) => x.n, 12),
   };
 }
 
@@ -103,7 +115,7 @@ async function curvesNow() {
     const mcap = s.priceSol > 0 && sol > 0 ? s.priceSol * s.supply * sol : null;
     rows.push({ ...meta, done: rd(done, 1), sol: rd(s.realSol, 2), m: mcap ? whole(mcap) : meta.m, v: whole(v) });
   }
-  return { rows: rows.sort((a, b) => b.done - a.done).slice(0, 10), read: st.size };
+  return { rows: rows.sort((a, b) => b.done - a.done).slice(0, 16), read: st.size };
 }
 
 /* ---------- big coins on Binance: trades, the book, today's sessions ---------- */
@@ -195,8 +207,24 @@ async function dayNow() {
     });
   }
   if (!out.length) throw new Error("Binance isn't answering");
-  return { coins: out };
+  // more big coins' parts of today (a short read: today's hourly candles only), shown when the card has room
+  const dayStart = Math.floor(Date.now() / 86400000) * 86400000;
+  const extra = [];
+  for (const [c, sym] of DAY_MORE) {
+    const k = await binanceJson(`/api/v3/klines?symbol=${sym}&interval=1h&limit=30`).catch(() => null);
+    if (!Array.isArray(k) || !k.length) continue;
+    const bars = k.map((x) => ({ t: x[0], o: Number(x[1]), c: Number(x[4]) })).filter((x) => x.t >= dayStart);
+    if (!bars.length) continue;
+    const parts = PARTS.map(([name, a, b]) => {
+      const inPart = bars.filter((x) => x.t >= dayStart + a * 3600000 && x.t < dayStart + b * 3600000);
+      if (!inPart.length) return { name, a, b, move: null };
+      return { name, a, b, move: rd((inPart[inPart.length - 1].c / inPart[0].o - 1) * 100, 2), live: inPart[inPart.length - 1].t + 3600000 > Date.now() || undefined };
+    });
+    extra.push({ c, parts, day: rd((bars[bars.length - 1].c / bars[0].o - 1) * 100, 2) });
+  }
+  return { coins: out, extra };
 }
+const DAY_MORE = [["BNB", "BNBUSDT"], ["XRP", "XRPUSDT"], ["DOGE", "DOGEUSDT"], ["ADA", "ADAUSDT"], ["LINK", "LINKUSDT"], ["AVAX", "AVAXUSDT"], ["TRX", "TRXUSDT"], ["SUI", "SUIUSDT"]];
 
 /* ---------- what it costs to send money on each network right now ---------- */
 const EVM = [
@@ -265,7 +293,7 @@ async function lighterNow() {
   return {
     markets: l.length,
     oi: whole(l.reduce((s, m) => s + m.oi, 0)),
-    top: [...l].sort((a, b) => b.oi - a.oi).slice(0, 10),
+    top: [...l].sort((a, b) => b.oi - a.oi).slice(0, 16),
     up: [...busy].sort((a, b) => b.ch - a.ch).slice(0, 5),
     down: [...busy].sort((a, b) => a.ch - b.ch).slice(0, 5),
   };
@@ -280,29 +308,176 @@ async function cexNow() {
   const { listed } = cexNew();
   return {
     coins: live.length,
-    up: live.filter((r) => r.priceChange.h1 > 0).sort((a, b) => b.priceChange.h1 - a.priceChange.h1).slice(0, 8).map(face),
-    down: live.filter((r) => r.priceChange.h1 < 0).sort((a, b) => a.priceChange.h1 - b.priceChange.h1).slice(0, 8).map(face),
-    listed: [...listed].sort((a, b) => b.t - a.t).slice(0, 8).map((x) => ({ id: x.id, y: x.sym, n: x.name, i: x.image || "", ex: x.ex, t: x.t, then: x.then, p: x.price, since: x.since })),
+    up: live.filter((r) => r.priceChange.h1 > 0).sort((a, b) => b.priceChange.h1 - a.priceChange.h1).slice(0, 12).map(face),
+    down: live.filter((r) => r.priceChange.h1 < 0).sort((a, b) => a.priceChange.h1 - b.priceChange.h1).slice(0, 12).map(face),
+    listed: [...listed].sort((a, b) => b.t - a.t).slice(0, 12).map((x) => ({ id: x.id, y: x.sym, n: x.name, i: x.image || "", ex: x.ex, t: x.t, then: x.then, p: x.price, since: x.since })),
+    // while no exchange added a coin lately: the youngest coins the exchanges trade (their real launch dates)
+    young: cexNew()
+      .young.filter((x) => x?.id && x.price > 0)
+      .slice(0, 12)
+      .map((x) => ({ id: x.id, y: x.sym, n: x.name, i: x.image || "", p: x.price, h24: x.h24, born: x.born, on: x.on?.length || 0 })),
   };
 }
 
 /* ---------- Bitcoin's waiting room (mempool.space) ---------- */
 async function btcqNow() {
   const get = (u) => fetch(`https://mempool.space/api${u}`, { cache: "no-store", signal: AbortSignal.timeout(8000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-  const [m, blocks, fees] = await Promise.all([get("/mempool"), get("/v1/fees/mempool-blocks"), get("/v1/fees/recommended")]);
+  const [m, blocks, fees, found] = await Promise.all([get("/mempool"), get("/v1/fees/mempool-blocks"), get("/v1/fees/recommended"), get("/v1/blocks")]);
   if (!m?.count) throw new Error("mempool.space isn't answering");
   return {
     count: m.count,
     vmb: rd(m.vsize / 1e6, 1),
-    next: (Array.isArray(blocks) ? blocks : []).slice(0, 6).map((b) => ({ n: b.nTx, fee: rd(b.medianFee, 2), lo: rd(b.feeRange?.[0], 2), hi: rd(b.feeRange?.[b.feeRange.length - 1], 1) })),
+    next: (Array.isArray(blocks) ? blocks : []).slice(0, 8).map((b) => ({ n: b.nTx, fee: rd(b.medianFee, 2), lo: rd(b.feeRange?.[0], 2), hi: rd(b.feeRange?.[b.feeRange.length - 1], 1) })),
     fast: fees?.fastestFee ?? null,
     hour: fees?.hourFee ?? null,
+    // the last blocks found: when, by which miner, how many payments, their typical fee
+    recent: (Array.isArray(found) ? found : []).slice(0, 10).map((b) => ({
+      h: b.height,
+      t: b.timestamp * 1000,
+      n: b.tx_count,
+      fee: rd(b.extras?.medianFee, 2),
+      pool: b.extras?.pool?.name || null,
+    })),
   };
+}
+
+
+/* ---------- funding on four exchanges (Lighter's own funding list: Lighter, Binance, Bybit, Hyperliquid) ---------- */
+// Lighter publishes every exchange's current funding for the markets it lists, all per 8 hours (checked: Hyperliquid's
+// own hourly figure × 8 matches it). Positive = holders of long bets pay those of short ones.
+async function fundingNow() {
+  const [j, lt] = await Promise.all([
+    fetch("https://mainnet.zklighter.elliot.ai/api/v1/funding-rates", { cache: "no-store", signal: AbortSignal.timeout(9000) })
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null),
+    radarKind("lighter"),
+  ]);
+  const rows = j?.funding_rates || [];
+  if (!rows.length) throw new Error("Lighter's funding list isn't answering");
+  const by = new Map();
+  for (const x of rows) {
+    const r = num(x.rate);
+    if (r == null || !x.symbol) continue;
+    const k = { lighter: "l", binance: "b", bybit: "y", hyperliquid: "h" }[x.exchange];
+    if (!k) continue;
+    if (!by.has(x.symbol)) by.set(x.symbol, {});
+    by.get(x.symbol)[k] = r;
+  }
+  const markets = lt?.d?.top || [];
+  const out = [];
+  for (const m of markets) {
+    const f = by.get(m.s);
+    if (!f || f.l == null) continue;
+    const others = ["b", "y", "h"].filter((k) => f[k] != null);
+    if (!others.length) continue;
+    out.push({ s: m.s, oi: m.oi, px: m.px, l: f.l, b: f.b ?? null, y: f.y ?? null, h: f.h ?? null });
+  }
+  // the widest gaps between exchanges among every market Lighter lists with 3+ exchanges
+  const gaps = [];
+  for (const [s, f] of by) {
+    const v = ["l", "b", "y", "h"].filter((k) => f[k] != null).map((k) => [k, f[k]]);
+    if (v.length < 3) continue;
+    v.sort((a, b) => a[1] - b[1]);
+    gaps.push({ s, lo: v[0], hi: v[v.length - 1], gap: v[v.length - 1][1] - v[0][1] });
+  }
+  gaps.sort((a, b) => b.gap - a.gap);
+  return { rows: out.slice(0, 14), gaps: gaps.slice(0, 10), markets: by.size };
+}
+
+/* ---------- the biggest options trades of the last hour (Deribit, BTC and ETH) ---------- */
+const MON = { JAN: 0, FEB: 1, MAR: 2, APR: 3, MAY: 4, JUN: 5, JUL: 6, AUG: 7, SEP: 8, OCT: 9, NOV: 10, DEC: 11 };
+function optName(n) {
+  // BTC-27DEC26-47500-P
+  const m = /^([A-Z]+)-(\d{1,2})([A-Z]{3})(\d{2})-([\d.]+)-([CP])$/.exec(n || "");
+  if (!m || MON[m[3]] == null) return null;
+  return { coin: m[1], exp: Date.UTC(2000 + Number(m[4]), MON[m[3]], Number(m[2]), 8), strike: Number(m[5]), put: m[6] === "P" };
+}
+async function optsNow() {
+  const from = Date.now() - 60 * MIN;
+  const get = (cur) =>
+    fetch(`https://www.deribit.com/api/v2/public/get_last_trades_by_currency_and_time?currency=${cur}&kind=option&start_timestamp=${from}&end_timestamp=${Date.now()}&count=1000&sorting=desc`, { cache: "no-store", signal: AbortSignal.timeout(9000) })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => j?.result?.trades || [])
+      .catch(() => null);
+  const [btc, eth] = await Promise.all([get("BTC"), get("ETH")]);
+  if (!btc && !eth) throw new Error("Deribit isn't answering");
+  const sum = { callBuy: 0, callSell: 0, putBuy: 0, putSell: 0 };
+  // one order filled against several sellers at the same moment comes as several trades: added together here
+  const orders = new Map();
+  let n = 0;
+  for (const t of [...(btc || []), ...(eth || [])]) {
+    const o = optName(t.instrument_name);
+    const idx = num(t.index_price);
+    const px = num(t.price);
+    const amt = num(t.amount);
+    if (!o || !(idx > 0) || !(px >= 0) || !(amt > 0)) continue;
+    n++;
+    const prem = px * idx * amt; // the option's price is in the coin itself
+    const side = t.direction === "buy" ? "Buy" : "Sell";
+    sum[(o.put ? "put" : "call") + side] += prem;
+    const k = `${t.timestamp}|${t.instrument_name}|${t.direction}`;
+    const had = orders.get(k);
+    if (had) {
+      had.amt += amt;
+      had.prem += prem;
+      had.size += amt * idx;
+    } else orders.set(k, { ...o, side: t.direction === "buy" ? "b" : "s", amt, prem, size: amt * idx, iv: rd(num(t.iv), 1), ms: t.timestamp, blk: t.block_trade_id ? 1 : undefined, idx: whole(idx) });
+  }
+  const all = [...orders.values()].map((x) => ({ ...x, amt: rd(x.amt, 2), prem: whole(x.prem), size: whole(x.size) })).sort((a, b) => b.prem - a.prem);
+  return { trades: n, top: all.slice(0, 14), sum: Object.fromEntries(Object.entries(sum).map(([k, v]) => [k, whole(v)])) };
+}
+
+/* ---------- other chains this hour (the all-chains robot's rows: scam-checked coins on every chain but Solana) ---------- */
+async function chainsNow() {
+  const rows = chainRows().filter((r) => r.chainSafe && r.chainId && r.chainId !== "solana" && Number(r.priceUsd) > 0);
+  if (!rows.length) throw new Error("the all-chains robot is starting");
+  const now = Date.now();
+  const face = (r) => ({ c: r.chainId, a: r.baseToken?.address, y: r.baseToken?.symbol || "", n: r.baseToken?.name || "", i: r.info?.imageUrl || "", p: num(r.priceUsd), h1: num(r.priceChange?.h1), h24: num(r.priceChange?.h24), v: whole(num(r.volume?.h24) || 0), l: whole(num(r.liquidity?.usd) || 0), t: msOf(r.createdAt || r.pairCreatedAt) || null });
+  const busy = rows.filter((r) => num(r.volume?.h24) >= 50000 && num(r.liquidity?.usd) >= 20000 && num(r.priceChange?.h1) != null);
+  const fresh = rows
+    .filter((r) => {
+      const t = msOf(r.createdAt || r.pairCreatedAt);
+      return t > 0 && now - t < 6 * 3600e3 && now - t >= 0 && num(r.liquidity?.usd) >= 10000 && num(r.volume?.h24) >= 10000;
+    })
+    .sort((a, b) => num(b.volume?.h24) - num(a.volume?.h24));
+  // each chain's typical coin this hour (coins with $20K+ traded in 24 hours, chains with 8+ of them)
+  const per = new Map();
+  for (const r of rows) {
+    const h1 = num(r.priceChange?.h1);
+    if (h1 == null || !(num(r.volume?.h24) >= 20000)) continue;
+    if (!per.has(r.chainId)) per.set(r.chainId, []);
+    per.get(r.chainId).push({ h1, h24: num(r.priceChange?.h24), v: num(r.volume?.h24) || 0 });
+  }
+  const mid = (l) => {
+    const s = l.filter((x) => Number.isFinite(x)).sort((a, b) => a - b);
+    if (!s.length) return null;
+    const k = s.length >> 1;
+    return s.length % 2 ? s[k] : (s[k - 1] + s[k]) / 2;
+  };
+  const chains = [...per]
+    .filter(([, l]) => l.length >= 8)
+    .map(([c, l]) => ({ c, n: l.length, h1: rd(mid(l.map((x) => x.h1)), 2), h24: rd(mid(l.map((x) => x.h24)), 1), up: rd((l.filter((x) => x.h1 > 0).length / l.length) * 100, 0), v: whole(l.reduce((s, x) => s + x.v, 0)) }))
+    .sort((a, b) => b.h1 - a.h1);
+  return {
+    coins: busy.length,
+    up: busy.filter((r) => num(r.priceChange.h1) > 0).sort((a, b) => num(b.priceChange.h1) - num(a.priceChange.h1)).slice(0, 12).map(face),
+    down: busy.filter((r) => num(r.priceChange.h1) < 0).sort((a, b) => num(a.priceChange.h1) - num(b.priceChange.h1)).slice(0, 12).map(face),
+    fresh: fresh.slice(0, 14).map(face),
+    chains: chains.slice(0, 16),
+  };
+}
+
+/* ---------- callouts: the last hour's, and the best of the day since their call (world callout robot) ---------- */
+async function callsNow() {
+  const last = worldFeed({ sort: "new", within: 60 * MIN, n: 16 }).calls;
+  const best = worldFeed({ sort: "now", within: 24 * 60 * MIN, n: 14 }).calls;
+  const face = (x) => ({ s: x.s, t: x.t, p0: x.p0, p: x.p, c: x.c, a: x.a, y: x.y, n: x.n, i: x.i, m: x.m, d: x.d });
+  return { last: last.map(face), best: best.filter((x) => !x.d && x.p > 0 && x.p0 > 0).map(face) };
 }
 
 /* ---------- cache ---------- */
 // kind -> [reader, fresh for (ms)]
-const KINDS = { cex: [cexNow, 30000], sol: [solNow, 8000], curves: [curvesNow, 30000], tape: [tapeNow, 15000], walls: [wallsNow, 15000], day: [dayNow, 120000], fees: [feesNow, 30000], lighter: [lighterNow, 30000], btcq: [btcqNow, 30000] };
+const KINDS = { cex: [cexNow, 30000], sol: [solNow, 8000], curves: [curvesNow, 30000], tape: [tapeNow, 15000], walls: [wallsNow, 15000], day: [dayNow, 120000], fees: [feesNow, 30000], lighter: [lighterNow, 30000], btcq: [btcqNow, 30000], funding: [fundingNow, 60000], opts: [optsNow, 60000], chains: [chainsNow, 30000], calls: [callsNow, 20000] };
 export const RADAR_KINDS = Object.keys(KINDS);
 export async function radarKind(k) {
   const job = KINDS[k];
