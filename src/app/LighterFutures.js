@@ -10,7 +10,7 @@ import FuturesMoney, { noteDeposit, noteWithdraw } from "./FuturesMoney";
 import { SideSwitch, MarkSlider, levMarks, LEV_GRADIENT, riskOf } from "./futuresControls";
 import { ethUsdc, ethBalance } from "./cctp";
 import { UPI_ON, openUpi } from "./onmeta";
-import { isUsd, curRate, money as moneyCur, cs as curSym, shortNum } from "./currency";
+import { isUsd, curRate, money as moneyCur, cs as curSym, shortNum, decimalsOf, curCode } from "./currency";
 // the second figure beside a USDC amount: the visitor's own currency (currency.js); prices keep their significant digits
 const inr = (usdV, _rate, d = 0) => (d >= 2 ? moneyCur(usdV, { price: true }) : moneyCur(usdV));
 import {
@@ -47,7 +47,9 @@ const TABS_KEY = "pr_lt_tabs_v1";
 const RES_SEC = { "1m": 60, "5m": 300, "15m": 900, "30m": 1800, "1h": 3600, "4h": 14400, "12h": 43200, "1d": 86400 };
 const SORTS = [["vol", "Volume"], ["up", "Gainers"], ["down", "Losers"], ["oi", "Open interest"], ["funding", "Funding"]];
 const KINDS = [["limit", "Limit"], ["market", "Market"], ["stopMarket", "Stop market"], ["stopLimit", "Stop limit"]];
-const UNITS = [["margin", "Margin $"], ["usd", "USD"], ["coin", "COIN"], ["inr", "₹"]];
+// Size is typed in the visitor's own currency (Lighter itself counts in USDC, written under the box), or in coins
+const UNITS = [["margin", "Margin"], ["value", "Value"], ["coin", "COIN"]];
+const usdc = (n) => `${Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USDC`;
 
 // Market icons: Hyperliquid's own icon set (crypto by ticker, stocks/metals under xyz:), else a letter
 const HL_ICON = "https://app.hyperliquid.xyz/coins/";
@@ -1112,7 +1114,8 @@ export default function LighterFutures() {
   const isLong = side === "long";
   const refPx = kind === "limit" || kind === "stopLimit" ? num(limitPx) : kind === "stopMarket" ? num(stopPx) : isLong ? bestAsk || mark : bestBid || mark;
   const amount = num(sizeIn);
-  const posValue = !(refPx > 0) ? 0 : unit === "margin" ? amount * lev : unit === "usd" ? amount : unit === "inr" ? (rate > 0 ? amount / rate : 0) : amount * refPx;
+  const fxNow = curRate() || 1; // visitor's currency per dollar (1 until a rate is known; USDC counts as dollars)
+  const posValue = !(refPx > 0) ? 0 : unit === "margin" ? (amount / fxNow) * lev : unit === "value" ? amount / fxNow : amount * refPx;
   const size = m && refPx > 0 ? roundSize(m, posValue / refPx) : 0;
   const notional = size * refPx;
   const marginNeed = lev > 0 ? notional / lev : 0;
@@ -1126,7 +1129,9 @@ export default function LighterFutures() {
   const setPctOf = (p) => {
     const v = (maxValue * p) / 100;
     if (!(v > 0)) return;
-    setSizeIn(unit === "margin" ? (v / lev).toFixed(2) : unit === "usd" ? v.toFixed(2) : unit === "inr" ? (rate > 0 ? (v * rate).toFixed(0) : "") : refPx > 0 ? String(roundSize(m, v / refPx)) : "");
+    // rounded down, so 100% never asks for more than is free
+    const inBox = (x) => (x >= 1000 || !decimalsOf(curCode()) ? String(Math.floor(x)) : (Math.floor(x * 100) / 100).toFixed(2));
+    setSizeIn(unit === "margin" ? inBox((v / lev) * fxNow) : unit === "value" ? inBox(v * fxNow) : refPx > 0 ? String(roundSize(m, v / refPx)) : "");
   };
   const tp = tpslOn && (kind === "market" || kind === "limit") && !reduceOnly ? num(tpPx) : 0;
   const sl = tpslOn && (kind === "market" || kind === "limit") && !reduceOnly ? num(slPx) : 0;
@@ -1180,7 +1185,8 @@ export default function LighterFutures() {
   const quick = (long) => {
     if (!m || !keyOk) return;
     const ref = long ? bestAsk || mark : bestBid || mark;
-    const s = ref > 0 ? roundSize(m, (num(quickAmt) * lev) / ref) : 0;
+    // the margin box is in the visitor's currency; Lighter counts in USDC
+    const s = ref > 0 ? roundSize(m, ((num(quickAmt) / (curRate() || 1)) * lev) / ref) : 0;
     const n = s * ref, mg = n / lev;
     const prob = sizeProblem(m, s, ref) || (mg > available + 1e-6 ? `Needs ${usd(mg)} margin; ${usd(available)} is free.` : "");
     if (prob) return say(false, prob);
@@ -1404,7 +1410,9 @@ export default function LighterFutures() {
     const lbl = compact ? "text-[10px]" : "text-[11px]";
     const inputCls = `w-full bg-black/40 border border-emerald-900/70 rounded-lg ${compact ? "px-2 py-1.5 text-[12.5px]" : "px-3 py-2 text-sm"} font-mono text-white outline-none focus:border-emerald-500`;
     const maxHere = isLong ? maxLong : maxShort;
-    const unitList = UNITS.filter(([u]) => u !== "inr" || rate > 0).map(([u, l]) => [u, u === "inr" ? curSym().trim() : l]);
+    const symNow = curSym().trim();
+    const unitList = UNITS.map(([u, l]) => [u, u === "coin" ? l : `${l} ${symNow}`]);
+    const holder = unit === "margin" ? `Margin in ${symNow}` : unit === "value" ? `Position value in ${symNow}` : `Amount of ${m?.sym || "coin"}`;
     return (
       <div className={compact ? "space-y-2" : "space-y-2.5"}>
         {/* margin mode + leverage */}
@@ -1501,9 +1509,10 @@ export default function LighterFutures() {
         <div>
           {compact ? (
             <div className="flex items-stretch bg-black/40 border border-emerald-900/70 focus-within:border-emerald-500 rounded-lg">
-              <input value={sizeIn} onChange={(e) => setSizeIn(e.target.value.replace(/[^0-9.]/g, ""))} inputMode="decimal" placeholder={unit === "margin" ? "Margin in $" : unit === "coin" ? "Quantity" : unit === "inr" ? `Value in ${curSym().trim()}` : "Value in $"} aria-label="Size" className="flex-1 min-w-0 bg-transparent px-2 py-1.5 text-[12.5px] font-mono text-white outline-none" />
+              {unit !== "coin" && <span className="self-center pl-2 text-[12.5px] font-black text-emerald-300">{symNow}</span>}
+              <input value={sizeIn} onChange={(e) => setSizeIn(e.target.value.replace(/[^0-9.]/g, ""))} inputMode="decimal" placeholder={unit === "coin" ? "Quantity" : unit === "margin" ? "Margin" : "Value"} aria-label={holder} className="flex-1 min-w-0 bg-transparent px-2 py-1.5 text-[12.5px] font-mono text-white outline-none" />
               <select value={unit} onChange={(e) => { setUnit(e.target.value); setSizeIn(""); }} aria-label="Size unit" className="bg-transparent text-[10.5px] font-black text-emerald-200 outline-none pr-1">
-                {unitList.map(([u, l]) => <option key={u} value={u}>{u === "coin" ? m?.sym || "COIN" : u === "margin" ? "Margin" : l}</option>)}
+                {unitList.map(([u, l]) => <option key={u} value={u}>{u === "coin" ? m?.sym || "COIN" : l}</option>)}
               </select>
             </div>
           ) : (
@@ -1516,10 +1525,21 @@ export default function LighterFutures() {
                   ))}
                 </div>
               </div>
-              <input value={sizeIn} onChange={(e) => setSizeIn(e.target.value.replace(/[^0-9.]/g, ""))} inputMode="decimal" placeholder={unit === "margin" ? "Margin in $" : unit === "coin" ? `Amount of ${m?.sym || "coin"}` : unit === "inr" ? `Value in ${curSym().trim()}` : "Position value in $"} className={`${inputCls} mt-0.5`} />
+              <div className="relative mt-0.5">
+                {unit !== "coin" && <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm font-black text-emerald-300 pointer-events-none">{symNow}</span>}
+                <input value={sizeIn} onChange={(e) => setSizeIn(e.target.value.replace(/[^0-9.]/g, ""))} inputMode="decimal" placeholder={holder} aria-label={holder} className={`${inputCls} ${unit !== "coin" ? (symNow.length > 1 ? "!pl-12" : "!pl-7") : ""}`} />
+              </div>
             </>
           )}
-          <div className="mt-2">
+          {/* what it comes to on Lighter, which counts in USDC */}
+          <p className={`mt-1 px-0.5 ${compact ? "text-[10px]" : "text-[10.5px]"} font-mono text-emerald-200/60 min-h-[14px] truncate`}>
+            {size > 0 && notional > 0
+              ? unit === "coin"
+                ? <>≈ <b className="text-emerald-100">{moneyCur(notional)}</b>{!isUsd() && <> = {usdc(notional)}</>} position · {usdc(marginNeed)} margin</>
+                : <>= <b className="text-emerald-100">{usdc(marginNeed)}</b> margin{!compact && <> · {usdc(notional)} position</>}</>
+              : null}
+          </p>
+          <div className="mt-1.5">
             <MarkSlider value={sizePct} min={0} max={100} onChange={(v) => (v > 0 ? setPctOf(v) : setSizeIn(""))} marks={[0, 25, 50, 75, 100]} color={isLong ? LONG : SHORT} format={(v) => `${v}%`} markLabel={(v) => `${v}%`} disabled={!(available > 0)} ariaLabel="Size as % of buying power" />
           </div>
         </div>
@@ -1545,7 +1565,7 @@ export default function LighterFutures() {
 
         {/* cost / max / liquidation / fee */}
         <div className={`${lbl} font-mono space-y-0.5`}>
-          <p className="flex justify-between"><span className="text-emerald-200/50 font-sans font-bold">{compact ? "Cost" : "Margin"}</span><span className="text-white">{marginNeed > 0 ? usd(marginNeed) : "—"}</span></p>
+          <p className="flex justify-between"><span className="text-emerald-200/50 font-sans font-bold">{compact ? "Cost" : "Margin"}</span><span className="text-white">{marginNeed > 0 ? (isUsd() ? usd(marginNeed) : <>{moneyCur(marginNeed)} <span className="text-emerald-200/50">· {usdc(marginNeed)}</span></>) : "—"}</span></p>
           {compact ? (
             <p className="flex justify-between"><span className="text-emerald-200/50 font-sans font-bold">Max</span><span className="text-white">{usd(maxHere)}</span></p>
           ) : (
@@ -1983,7 +2003,7 @@ export default function LighterFutures() {
               <button type="button" onClick={() => quick(false)} disabled={!keyOk || !(num(quickAmt) > 0) || Boolean(busy)} title="Sell / Short at market" className="w-[84px] rounded-md py-0.5 text-white font-black text-[10.5px] leading-tight disabled:opacity-60" style={{ background: SHORT }}>
                 <span className="block font-mono text-[11.5px]">{px(bestBid)}</span>Sell
               </button>
-              <input value={quickAmt} onChange={(e) => setQuickAmt(e.target.value.replace(/[^0-9.]/g, ""))} inputMode="decimal" placeholder={keyOk ? "Margin $" : "Enable first"} title={`Margin in $ · ${lev}× ${isolated ? "isolated" : "cross"}`} aria-label="Quick trade margin" className="w-[78px] bg-black/40 border border-emerald-900/70 focus:border-emerald-500 rounded-md text-[12px] font-mono font-black text-white text-center outline-none placeholder:text-[10px] placeholder:font-sans placeholder:font-bold" />
+              <input value={quickAmt} onChange={(e) => setQuickAmt(e.target.value.replace(/[^0-9.]/g, ""))} inputMode="decimal" placeholder={keyOk ? `Margin ${curSym().trim()}` : "Enable first"} title={`Margin in ${curSym().trim()} · ${lev}× ${isolated ? "isolated" : "cross"}`} aria-label="Quick trade margin" className="w-[78px] bg-black/40 border border-emerald-900/70 focus:border-emerald-500 rounded-md text-[12px] font-mono font-black text-white text-center outline-none placeholder:text-[10px] placeholder:font-sans placeholder:font-bold" />
               <button type="button" onClick={() => quick(true)} disabled={!keyOk || !(num(quickAmt) > 0) || Boolean(busy)} title="Buy / Long at market" className="w-[84px] rounded-md py-0.5 text-white font-black text-[10.5px] leading-tight disabled:opacity-60" style={{ background: LONG }}>
                 <span className="block font-mono text-[11.5px]">{px(bestAsk)}</span>Buy
               </button>
@@ -2106,7 +2126,7 @@ export default function LighterFutures() {
                 <button type="button" onClick={() => quick(false)} disabled={!keyOk || !(num(quickAmt) > 0) || Boolean(busy)} title="Sell / Short at market" className="w-[84px] rounded-md py-0.5 text-white font-black text-[10.5px] leading-tight disabled:opacity-60" style={{ background: SHORT }}>
                   <span className="block font-mono text-[11.5px]">{px(bestBid)}</span>Sell
                 </button>
-                <input value={quickAmt} onChange={(e) => setQuickAmt(e.target.value.replace(/[^0-9.]/g, ""))} inputMode="decimal" placeholder={keyOk ? "Margin $" : "Enable first"} title={`Margin in $ · ${lev}× ${isolated ? "isolated" : "cross"}`} aria-label="Quick trade margin" className="w-[78px] bg-black/40 border border-emerald-900/70 focus:border-emerald-500 rounded-md text-[12px] font-mono font-black text-white text-center outline-none placeholder:text-[10px] placeholder:font-sans placeholder:font-bold" />
+                <input value={quickAmt} onChange={(e) => setQuickAmt(e.target.value.replace(/[^0-9.]/g, ""))} inputMode="decimal" placeholder={keyOk ? `Margin ${curSym().trim()}` : "Enable first"} title={`Margin in ${curSym().trim()} · ${lev}× ${isolated ? "isolated" : "cross"}`} aria-label="Quick trade margin" className="w-[78px] bg-black/40 border border-emerald-900/70 focus:border-emerald-500 rounded-md text-[12px] font-mono font-black text-white text-center outline-none placeholder:text-[10px] placeholder:font-sans placeholder:font-bold" />
                 <button type="button" onClick={() => quick(true)} disabled={!keyOk || !(num(quickAmt) > 0) || Boolean(busy)} title="Buy / Long at market" className="w-[84px] rounded-md py-0.5 text-white font-black text-[10.5px] leading-tight disabled:opacity-60" style={{ background: LONG }}>
                   <span className="block font-mono text-[11.5px]">{px(bestAsk)}</span>Buy
                 </button>
@@ -2265,8 +2285,8 @@ export default function LighterFutures() {
                 ["Size", `${review.size} ${review.sym}`],
                 [review.kind === "market" ? "Price now" : review.kind === "stopMarket" ? "Trigger" : "Price", px(review.refPx)],
                 ...(review.kind === "stopLimit" ? [["Trigger", px(review.trigger)]] : []),
-                ["Position value", usd(review.notional)],
-                ["Margin", `${usd(review.marginNeed)} at ${review.lev}× ${review.isolated ? "isolated" : "cross"}`],
+                ["Position value", isUsd() ? usd(review.notional) : `${moneyCur(review.notional)} · ${usdc(review.notional)}`],
+                ["Margin", `${isUsd() ? usd(review.marginNeed) : `${moneyCur(review.marginNeed)} · ${usdc(review.marginNeed)}`} at ${review.lev}× ${review.isolated ? "isolated" : "cross"}`],
                 ...(review.liq > 0 ? [["Est. liquidation", px(review.liq)]] : []),
                 ...(review.tp ? [["Take profit", px(review.tp)]] : []),
                 ...(review.sl ? [["Stop loss", px(review.sl)]] : []),

@@ -955,10 +955,14 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   (`pr_fx_v1`, 1 h) and asked for in the first script. No rate yet = dollars. `page.js` keys its outer box by the currency, so a change redraws everything.
 - Write amounts with `money`, `moneyShort`, `moneyAny`, `priceWith(write, usd)` (currency.js) or `formatExactPrice` (chartHelpers, converts); rupees use
   L / Cr and Indian grouping. Typed prices are turned back with `toUsd` (alerts, analyst targets). Keep dollars (`dollars`, `formatUsdPrice`) where the
-  market is quoted in USDC: Futures (its chart `usdOnly`, the visitor's currency as the second figure and the "my money" size unit) and Options, the
+  market is quoted in USDC: Futures (its chart `usdOnly`, the visitor's currency as the second figure; the size box takes Margin / Value in the visitor's
+  currency or coins, with the USDC it comes to written under it, and the one-tap box's margin too) and Options, the
   launch rules ($1 first buy, $5,000 graduation), Polymarket and options strikes, and every text sent to an AI (analyst briefs) or written by the
   server. Charts draw in the visitor's currency through `AnalyzerChart`'s `mult` (drawings and alert lines stay dollars underneath). A server-drawn
   part must not change with the currency in the first frame (React error #418): gate it on `mounted` or on data that only arrives in the browser.
+- Trade boxes take money in the visitor's currency: `TradePanel` (market buy amount and limit total: `lcl` / `lclT` typed, `amount` / `lTotal` stay
+  the SOL really sent, written under the box; presets ≈ $1/$5/$10/$50 as round local amounts (`nice`); "INR ⇄" switches to typing SOL; a typed
+  amount keeps its value when SOL's price moves, never while a review is open), Futures as above.
 
 ## Light / dark mode
 

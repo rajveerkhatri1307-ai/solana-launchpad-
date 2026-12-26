@@ -13,7 +13,7 @@ import { placeLimitOrder, cancelLimitOrder, openLimitOrders, MIN_ORDER_USD } fro
 import { LivePrice, RobotChecks, fmtPrice, priceCheck, useDesk, useTick } from "./TradeDesk";
 import { followTrade, forgetLimit, letGo, noteLimits, tradeResult, watchLimit } from "./tradeWatch";
 import { askPermission } from "./PriceAlerts";
-import { cv, cs, groupNum, priceWith } from "./currency";
+import { cv, cs, groupNum, priceWith, curRate, decimalsOf, curCode } from "./currency";
 
 // Buy and sell any Solana coin from its page, laid out like an exchange order box: Buy/Sell,
 // Market/Limit, price, amount, a % slider, total. Jupiter routes market trades (plus the site's
@@ -68,6 +68,15 @@ const toRaw = (ui, dec) => {
 const rawToUi = (raw, dec) => Number(raw) / 10 ** dec;
 const clean = (v) => v.replace(/[^0-9.]/g, "").replace(/(\..*)\./g, "$1");
 const dec9 = (n) => (Number.isFinite(n) && n > 0 ? n.toFixed(9).replace(/\.?0+$/, "") : "");
+// an amount in the visitor's currency as it goes in a box: whole numbers from 100 up (or for yen, won…), else 2 decimals
+const localBox = (v) => (Number.isFinite(v) && v > 0 ? (v >= 100 || !decimalsOf(curCode()) ? String(Math.round(v)) : v.toFixed(2).replace(/\.?0+$/, "")) : "");
+// round amounts near $1, $5, $10 and $50 in the visitor's currency: ₹100 ₹500 ₹1,000 ₹5,000, €1 €5 €10 €50, ¥200 ¥1,000…
+const nice = (usdV) => {
+  const want = usdV * curRate();
+  for (let k = -2; k < 12; k++) for (const m of [1, 2, 5]) if (m * 10 ** k >= want * 0.9) return m * 10 ** k;
+  return want;
+};
+const localPlain = (v) => `${cs()}${groupNum(v, 0, decimalsOf(curCode()) && v < 100 ? 2 : 0)}`;
 
 // Coins no market can buy back (pump.fun "Mayhem mode" curves with no real SOL, tokens Jupiter
 // won't trade) stay listed with their real figures, but get no buy or sell box: buying them
@@ -144,6 +153,13 @@ function TradeBox({ mint, symbol, priceUsd = 0, solanaVersion = false, wrapped =
   const [lPrice, setLPrice] = useState(""); // limit: SOL per coin
   const [lAmt, setLAmt] = useState(""); // limit: coins
   const [lTotal, setLTotal] = useState(""); // limit: SOL
+  // Amounts to pay are typed in the visitor's own currency (₹, $, €…), the SOL they come to is written under the box.
+  // `amount` / `lTotal` stay the SOL that is really sent; `lcl` / `lclT` are what the visitor typed. "Type SOL" switches back.
+  const [inSol, setInSol] = useState(false);
+  const [lcl, setLcl] = useState("");
+  const [lclT, setLclT] = useState("");
+  const fromLocal = useRef(false);
+  const fromLocalT = useRef(false);
   const [expiry, setExpiry] = useState("0"); // days, 0 = never
   const [decimals, setDecimals] = useState(null);
   const [solBal, setSolBal] = useState(null);
@@ -294,10 +310,40 @@ function TradeBox({ mint, symbol, priceUsd = 0, solanaVersion = false, wrapped =
   const midSol = open && liveQ?.mid > 0 && Date.now() - liveQ.at < 15000 ? liveQ.mid : 0;
   const curUsd = midSol > 0 && solUsd > 0 ? midSol * solUsd : priceUsd > 0 ? priceUsd : desk?.price > 0 ? desk.price : px.coin;
   const curSol = midSol > 0 ? midSol : solUsd > 0 && curUsd > 0 ? curUsd / solUsd : 0;
+  // one SOL in the visitor's currency; until it is known the boxes take SOL
+  const solLocal = solUsd > 0 ? solUsd * curRate() : 0;
+  const localMode = !inSol && solLocal > 0;
+  const solLocalKnown = solLocal > 0;
+  // a SOL amount set any other way (presets, % slider, a finished trade) is shown in the visitor's currency too
+  useEffect(() => {
+    if (fromLocal.current) return void (fromLocal.current = false);
+    setLcl(Number(amount) > 0 && solLocal > 0 ? localBox(Number(amount) * solLocal) : "");
+  }, [amount, solLocalKnown]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (fromLocalT.current) return void (fromLocalT.current = false);
+    setLclT(Number(lTotal) > 0 && solLocal > 0 ? localBox(Number(lTotal) * solLocal) : "");
+  }, [lTotal, solLocalKnown]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---------- Market ----------
   const reviewing = useRef(false);
   reviewing.current = open;
+  // ₹1,000 stays ₹1,000 when SOL's price moves: the SOL it comes to follows (never while a review is open)
+  useEffect(() => {
+    if (!localMode || open || side !== "buy" || kind !== "market") return;
+    const n = Number(lcl);
+    if (!(n > 0)) return;
+    const sol = n / solLocal;
+    if (Math.abs(sol / (Number(amount) || 1e-18) - 1) > 0.003) {
+      fromLocal.current = true;
+      setAmount(dec9(sol));
+    }
+  }, [solLocal]); // eslint-disable-line react-hooks/exhaustive-deps
+  const onLocal = (v) => {
+    setLcl(v);
+    const n = Number(v);
+    fromLocal.current = true;
+    setAmount(n > 0 && solLocal > 0 ? dec9(n / solLocal) : "");
+  };
   const inRaw = useMemo(() => {
     if (!amount || !(Number(amount) > 0)) return 0n;
     if (side === "buy") return toRaw(amount, 9);
@@ -370,6 +416,12 @@ function TradeBox({ mint, symbol, priceUsd = 0, solanaVersion = false, wrapped =
     setLTotal(v);
     const t = Number(v) || 0;
     setLAmt(lp > 0 && t > 0 ? String(Number((t / lp).toPrecision(10))) : "");
+  };
+  const onLocalT = (v) => {
+    setLclT(v);
+    const n = Number(v);
+    fromLocalT.current = true;
+    onLTotal(n > 0 && solLocal > 0 ? dec9(n / solLocal) : "");
   };
   const limitUsd = lt * solUsd;
   const limitVsNow = curSol > 0 && lp > 0 ? (lp / curSol - 1) * 100 : null;
@@ -526,7 +578,7 @@ function TradeBox({ mint, symbol, priceUsd = 0, solanaVersion = false, wrapped =
       return setReview({ kind: "market", side, ...marketRow(quote, fig), n: Date.now() });
     }
     if (!(lp > 0 && la > 0 && lt > 0) || decimals == null || limTooMuch) return;
-    if (solUsd > 0 && limitUsd < MIN_ORDER_USD) return setResult({ ok: false, text: `Limit orders must be worth at least $${MIN_ORDER_USD} (this one is ${usd(limitUsd)}).` });
+    if (solUsd > 0 && limitUsd < MIN_ORDER_USD) return setResult({ ok: false, text: `Limit orders must be worth at least ${usd(MIN_ORDER_USD)} (this one is ${usd(limitUsd)}).` });
     if (side === "buy") {
       const coinsRaw = toRaw(dec9(la) || lAmt, decimals);
       if ((await sellRoute(mint, coinsRaw.toString())) === "no") return setResult({ ok: false, text: NO_SELL_MSG });
@@ -785,7 +837,7 @@ function TradeBox({ mint, symbol, priceUsd = 0, solanaVersion = false, wrapped =
       <div className="flex justify-between mt-1 mb-1.5 text-[10px]">
         <span className="text-emerald-200/50">Avbl</span>
         <span className="font-mono text-emerald-100">
-          {!wallet.publicKey ? "—" : isBuy ? (solBal == null ? "…" : `${fmt(solBal, 4)} SOL`) : tokBal == null ? "…" : `${fmt(tokBal.ui)} ${symbol}`}
+          {!wallet.publicKey ? "—" : isBuy ? (solBal == null ? "…" : `${fmt(solBal, 4)} SOL${solLocal > 0 ? ` · ${localPlain(solBal * solLocal)}` : ""}`) : tokBal == null ? "…" : `${fmt(tokBal.ui)} ${symbol}`}
         </span>
       </div>
 
@@ -793,16 +845,50 @@ function TradeBox({ mint, symbol, priceUsd = 0, solanaVersion = false, wrapped =
         <>
           <div className={field}>
             <span className="text-[10px] text-emerald-200/50 mr-2 shrink-0">{isBuy ? "Total" : "Amount"}</span>
-            <input inputMode="decimal" value={amount} onChange={(e) => setAmount(clean(e.target.value))} placeholder="0.0" className={input} />
-            <span className={unit}>{isBuy ? "SOL" : symbol}</span>
+            {isBuy && localMode ? (
+              <>
+                <span className="text-sm font-black text-emerald-300 mr-1 shrink-0">{cs().trim()}</span>
+                <input inputMode="decimal" value={lcl} onChange={(e) => onLocal(clean(e.target.value))} placeholder="0" aria-label={`Amount to pay in ${curCode()}`} className={input} />
+              </>
+            ) : (
+              <input inputMode="decimal" value={amount} onChange={(e) => setAmount(clean(e.target.value))} placeholder="0.0" aria-label={isBuy ? "Amount to pay in SOL" : `Amount of ${symbol} to sell`} className={input} />
+            )}
+            {isBuy && solLocal > 0 ? (
+              <button type="button" onClick={() => setInSol((v) => !v)} title={localMode ? "Type the amount in SOL" : `Type the amount in ${curCode()}`} className="ml-2 shrink-0 px-1.5 py-0.5 rounded-md border border-emerald-900/70 text-[10px] font-black text-emerald-200 hover:text-white hover:border-emerald-500">
+                {localMode ? curCode() : "SOL"} ⇄
+              </button>
+            ) : (
+              <span className={unit}>{isBuy ? "SOL" : symbol}</span>
+            )}
           </div>
+          {/* what the amount comes to: the SOL really paid under a typed rupee/dollar amount, and the other way round */}
+          <p className="mt-1 px-0.5 text-[10.5px] font-mono text-emerald-200/60 min-h-[15px]">
+            {isBuy
+              ? Number(amount) > 0
+                ? localMode
+                  ? <>= <b className="text-emerald-100">{fmt(Number(amount), 6)} SOL</b> paid from your wallet</>
+                  : solLocal > 0 ? <>≈ <b className="text-emerald-100">{localPlain(Number(amount) * solLocal)}</b></> : null
+                : null
+              : Number(amount) > 0 && (fig?.sol > 0 || curSol > 0) && solLocal > 0
+              ? <>≈ <b className="text-emerald-100">{localPlain((fig?.sol > 0 ? fig.sol : Number(amount) * curSol) * solLocal)}</b>{fig?.sol > 0 ? ` · ${fmt(fig.sol, 6)} SOL` : ""}</>
+              : null}
+          </p>
           {isBuy && (
-            <div className="flex gap-1.5 mt-1.5">
-              {[0.05, 0.1, 0.5, 1].map((v) => (
-                <button key={v} type="button" onClick={() => setAmount(String(v))} className="flex-1 py-1 rounded-md bg-emerald-500/10 border border-emerald-900/70 text-[10px] font-bold text-emerald-200 hover:bg-emerald-500/20">
-                  {v} SOL
-                </button>
-              ))}
+            <div className="flex gap-1.5 mt-1">
+              {localMode
+                ? [1, 5, 10, 50].map((u) => {
+                    const v = nice(u);
+                    return (
+                      <button key={u} type="button" onClick={() => onLocal(String(v))} className="flex-1 py-1 rounded-md bg-emerald-500/10 border border-emerald-900/70 text-[10px] font-bold text-emerald-200 hover:bg-emerald-500/20">
+                        {localPlain(v)}
+                      </button>
+                    );
+                  })
+                : [0.05, 0.1, 0.5, 1].map((v) => (
+                    <button key={v} type="button" onClick={() => setAmount(String(v))} className="flex-1 py-1 rounded-md bg-emerald-500/10 border border-emerald-900/70 text-[10px] font-bold text-emerald-200 hover:bg-emerald-500/20">
+                      {v} SOL
+                    </button>
+                  ))}
             </div>
           )}
         </>
@@ -865,11 +951,26 @@ function TradeBox({ mint, symbol, priceUsd = 0, solanaVersion = false, wrapped =
         <div className="space-y-1.5 mt-1.5">
           <div className={field}>
             <span className="text-[10px] text-emerald-200/50 mr-2 shrink-0">Total</span>
-            <input inputMode="decimal" value={lTotal} onChange={(e) => onLTotal(clean(e.target.value))} placeholder="0.0" className={input} />
-            <span className={unit}>SOL</span>
+            {localMode ? (
+              <>
+                <span className="text-sm font-black text-emerald-300 mr-1 shrink-0">{cs().trim()}</span>
+                <input inputMode="decimal" value={lclT} onChange={(e) => onLocalT(clean(e.target.value))} placeholder="0" aria-label={`Order total in ${curCode()}`} className={input} />
+              </>
+            ) : (
+              <input inputMode="decimal" value={lTotal} onChange={(e) => onLTotal(clean(e.target.value))} placeholder="0.0" aria-label="Order total in SOL" className={input} />
+            )}
+            {solLocal > 0 ? (
+              <button type="button" onClick={() => setInSol((v) => !v)} title={localMode ? "Type the total in SOL" : `Type the total in ${curCode()}`} className="ml-2 shrink-0 px-1.5 py-0.5 rounded-md border border-emerald-900/70 text-[10px] font-black text-emerald-200 hover:text-white hover:border-emerald-500">
+                {localMode ? curCode() : "SOL"} ⇄
+              </button>
+            ) : (
+              <span className={unit}>SOL</span>
+            )}
           </div>
           <div className="flex items-center justify-between text-[10px] px-0.5">
-            <span className="text-emerald-200/50">≈ {usd(limitUsd)} · min ${MIN_ORDER_USD}</span>
+            <span className="text-emerald-200/50 font-mono">
+              {localMode ? (lt > 0 ? <>= <b className="text-emerald-100">{fmt(lt, 6)} SOL</b></> : "") : <>≈ {usd(limitUsd)}</>} · min {usd(MIN_ORDER_USD)}
+            </span>
             <label className="flex items-center gap-1 text-emerald-200/60">
               <Clock className="w-3 h-3" />
               <select value={expiry} onChange={(e) => setExpiry(e.target.value)} className="bg-black/40 border border-emerald-900/70 rounded px-1 py-0.5 text-emerald-100 outline-none">
