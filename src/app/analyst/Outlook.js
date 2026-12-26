@@ -29,7 +29,7 @@ export function Fan({ o, days, height = 280 }) {
   return <LineChart series={series} bands={bands} split={now} splitName="last close" height={height} fmt={m.about} log={days >= 180} label={`${o.name}: price range over the next ${SPAN[days]}`} />;
 }
 
-export default function Outlook({ id, name, sym }) {
+export default function Outlook({ id, name, sym, price }) {
   const { data: o, err } = useOutlook(id);
   const [days, setDays] = useState(30);
   const [more, setMore] = useState(false);
@@ -48,11 +48,11 @@ export default function Outlook({ id, name, sym }) {
   const strong = o.rank?.[30] && o.rankOf ? o.rank[30] / o.rankOf : null;
   return (
     <Panel
-      title={`${name || o.name} price outlook`}
-      note={`Learned from ${o.record.coins} coins' full daily history (${o.record.candles.toLocaleString("en-US")} days of prices) and checked on past dates it had never seen.`}
+      title={`${name || o.name} long term: weeks to a year`}
+      note={`From the last daily close (${m.fmt(o.close)}, ${dateOf(o.day * 86400)})${price > 0 ? `; the price now is ${m.fmt(price)}` : ""}. Learned from ${o.record.coins} coins' full daily history (${o.record.candles.toLocaleString("en-US")} days of prices) and checked on past dates it had never seen.`}
       right={
         <>
-          <Seg label="How far ahead" value={String(days)} onChange={(v) => setDays(Number(v))} options={[["7", "1 week"], ["30", "1 month"], ["90", "3 months"], ["365", "1 year"]]} />
+          <Seg label="How far ahead" value={String(days)} onChange={(v) => setDays(Number(v))} options={[["7", "1 week"], ["30", "1 month"], ["90", "3 months"], ["180", "6 months"], ["365", "1 year"]]} />
           <MoneySeg />
         </>
       }
@@ -68,7 +68,7 @@ export default function Outlook({ id, name, sym }) {
       <Fan o={o} days={days} />
       <div className="mt-3">
         <Table min={680} head={[["When"], ["1 in 10 lower than", "r"], ["Middle case", "r"], ["1 in 10 higher than", "r"], ["Chance of being higher", "r"], ["Range held in tests", "r"], [`${sym}'s own past`, "r"]]}>
-          {o.horizons.map((x) => (
+          {o.horizons.filter((x) => x.h >= 7).map((x) => (
             <Tr key={x.h}>
               <Td><b className="text-white">{SPAN[x.h]}</b></Td>
               <Td r>{at(x.q[0])} <span className="text-emerald-200/50">{signed(x.q[0])}</span></Td>

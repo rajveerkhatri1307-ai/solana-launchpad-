@@ -4,6 +4,7 @@
 // not a promise of what happens next.
 import { binanceJson } from "./binance";
 import { ema, sma, rsi, atr, technicalRead, volumeProfile } from "./analyzerMath";
+import { shortTerm } from "./analyst/shortTerm";
 
 const DAY = 86400;
 
@@ -75,6 +76,23 @@ export async function collect(coin, onStep = () => {}) {
     .then((r) => (r.ok ? r.json() : null))
     .catch(() => null);
   const btcP = sym === "BTCUSDT" ? Promise.resolve(null) : klines("BTCUSDT", "1d").catch(() => null);
+  // the hourly candles, order book and trades don't wait for the daily history: all of it is read at the same time
+  const intradayP = coin.binance ? Promise.all([klines(sym, "4h"), klines(sym, "1h")]) : Promise.all([otherCandles(coin.id, "4h", 800), otherCandles(coin.id, "1h", 800)]).then((l) => l.map((x) => x.all));
+  intradayP.catch(() => {});
+  const bookP = coin.binance
+    ? Promise.all([
+        binanceJson(`/api/v3/depth?symbol=${sym}&limit=1000`, 8000).catch(() => null),
+        binanceJson(`/api/v3/aggTrades?symbol=${sym}&limit=1000`, 8000).catch(() => null),
+        binanceJson(`/api/v3/ticker/24hr?symbol=${sym}`, 8000).catch(() => null),
+      ])
+    : Promise.all([other(coin.id, "").catch(() => null), fetch(`/api/cex-coins?id=${encodeURIComponent(coin.id)}`, { cache: "no-store" }).then((r) => r.json()).catch(() => null)]).then(([m, c]) => {
+        const row = c?.coin;
+        return [
+          m?.book || null,
+          [...(m?.trades || [])].sort((x, y) => x.t - y.t).map((t) => ({ p: t.price, q: t.size, m: t.side === "sell", T: t.t })),
+          row ? { lastPrice: row.priceUsd, priceChangePercent: row.priceChange?.h24, quoteVolume: row.volume?.h24 } : null,
+        ];
+      });
   let exName = "Binance";
   let daily, weekly;
   if (coin.binance) {
@@ -92,24 +110,11 @@ export async function collect(coin, onStep = () => {}) {
   onStep("history", `Read ${daily.length.toLocaleString("en-US")} daily + ${weekly.length.toLocaleString("en-US")} weekly candles`, true);
 
   onStep("intraday", "Reading 4-hour and 1-hour candles…");
-  const [h4, h1] = coin.binance ? await Promise.all([klines(sym, "4h"), klines(sym, "1h")]) : (await Promise.all([otherCandles(coin.id, "4h", 800), otherCandles(coin.id, "1h", 800)])).map((x) => x.all);
+  const [h4, h1] = await intradayP;
   onStep("intraday", `Read ${h4.length.toLocaleString("en-US")} 4h + ${h1.length.toLocaleString("en-US")} 1h candles`, true);
 
   onStep("book", "Reading the live order book and latest trades…");
-  const [depth, trades, ticker] = coin.binance
-    ? await Promise.all([
-        binanceJson(`/api/v3/depth?symbol=${sym}&limit=1000`, 8000).catch(() => null),
-        binanceJson(`/api/v3/aggTrades?symbol=${sym}&limit=1000`, 8000).catch(() => null),
-        binanceJson(`/api/v3/ticker/24hr?symbol=${sym}`, 8000).catch(() => null),
-      ])
-    : await Promise.all([other(coin.id, "").catch(() => null), fetch(`/api/cex-coins?id=${encodeURIComponent(coin.id)}`, { cache: "no-store" }).then((r) => r.json()).catch(() => null)]).then(([m, c]) => {
-        const row = c?.coin;
-        return [
-          m?.book || null,
-          [...(m?.trades || [])].sort((x, y) => x.t - y.t).map((t) => ({ p: t.price, q: t.size, m: t.side === "sell", T: t.t })),
-          row ? { lastPrice: row.priceUsd, priceChangePercent: row.priceChange?.h24, quoteVolume: row.volume?.h24 } : null,
-        ];
-      });
+  const [depth, trades, ticker] = await bookP;
   const bookLevels = (depth?.bids?.length || 0) + (depth?.asks?.length || 0);
   onStep("book", `Read ${bookLevels.toLocaleString("en-US")} order-book levels + ${(trades?.length || 0).toLocaleString("en-US")} latest trades`, true);
 
@@ -732,6 +737,9 @@ export function analyse(data) {
       ms: data.ms,
     },
     candles: daily.slice(-365),
+    // the next 1 hour to 3 days, from the hourly and 4-hour candles (analyst/shortTerm.js)
+    short: shortTerm({ h1, h4, price }),
+    hourly: h1.slice(-96).map((c) => [c.time, c.close]),
   };
 }
 
@@ -773,6 +781,24 @@ function xrLines(x, f, fmt) {
   return out.join("\n");
 }
 
+/** The short-term ranges in the AI's brief: sizes and reach, never a direction. */
+function shortBrief(s, fmt) {
+  if (!s?.list?.length) return "";
+  const hour = (h) => `${String(h).padStart(2, "0")}:00 UTC`;
+  const f = s.hours ? s.hours.map((v, h) => ({ v, h })).sort((x, y) => y.v - x.v) : null;
+  return [
+    `Short-term outlook from the price now (the coin's own hourly and 4-hour candles; each range is where the price ended in 8 of 10 past cases like now, checked on later candles the engine never learned from):`,
+    ...s.list.map(
+      (h) =>
+        `- next ${h.name}: ${fmt(h.q[0])} to ${fmt(h.q[4])} (half of the cases ${fmt(h.q[1])} to ${fmt(h.q[3])}); a typical move is about ${h.move.toFixed(1)}% either way; the highest price stayed under ${fmt(h.reachHi)} and the lowest above ${fmt(h.reachLo)} in 9 of 10 cases${h.held != null ? `; on later candles this range held ${h.held.toFixed(0)}% of ${h.tests} tests` : ""}.`
+    ),
+    `Up or down over these few hours is close to a coin toss; use the ranges for stops, targets and position size.`,
+    f ? `Hours of the day (UTC) when it moves most: ${f.slice(0, 3).map((x) => hour(x.h)).join(", ")}; calmest: ${f.slice(-3).map((x) => hour(x.h)).join(", ")}.` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
 export function brief(a, name, fmt, outlook = "") {
   const f = (x, d = 1) => (x == null || !Number.isFinite(x) ? "n/a" : x.toFixed(d));
   const z = (list, side) =>
@@ -789,6 +815,7 @@ export function brief(a, name, fmt, outlook = "") {
     `Coin: ${name} (${a.sym} on ${a.exName}). Price ${fmt(a.price)}, ${ud(a.chg24, 2)} in 24h, 24h volume ${usd(a.vol24)}.`,
     `Data read: ${a.stats.daily} daily candles since ${new Date(a.stats.since * 1000).toISOString().slice(0, 10)}, ${a.stats.weekly} weekly, ${a.stats.h4} 4h, ${a.stats.h1} 1h, ${a.stats.book} order-book levels, ${a.stats.trades} latest trades.`,
     outlook,
+    shortBrief(a.short, fmt),
     `Computed bias: ${a.bias} (research score ${f(a.score, 2)} on -1..1, confidence ${a.confidence}%).`,
     `Research scorecard (each pillar -1 bearish … +1 bullish):\n${a.pillars.map((p) => `- ${p.label}: ${p.score >= 0 ? "+" : ""}${f(p.score, 2)} (${p.note})`).join("\n")}`,
     `Timeframes: ${a.tfs.map((t) => `${t.id} ${t.verdict} (RSI ${f(t.rsi)})`).join("; ")}.`,

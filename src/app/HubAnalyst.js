@@ -248,7 +248,8 @@ export default function HubAnalyst({ alerts, onAddAlert, onDeleteAlert, onChart 
   // ready-made questions: each opens the page that answers it
   const byId = (id) => rows?.find((r) => r.id === id);
   const asks = [
-    byId("bitcoin") && ["Where could Bitcoin be in a month?", () => run(byId("bitcoin"))],
+    byId("bitcoin") && ["Bitcoin in the next 24 hours?", () => run(byId("bitcoin"))],
+    byId("ethereum") && ["Where could Ethereum be in a year?", () => run(byId("ethereum"))],
     byId("solana") && ["Is Solana near a buy zone?", () => run(byId("solana"))],
     ["Today's market in one minute", () => (setMode("coins"), setBriefing(true))],
     ["Bitcoin, Ethereum or Solana: which is stronger?", () => (save("pr_ai_vs_v1", ["bitcoin", "ethereum", "solana"]), setMode("vs"))],

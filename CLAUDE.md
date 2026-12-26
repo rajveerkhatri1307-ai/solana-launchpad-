@@ -431,6 +431,14 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
     big coin. One job at a time, kept for the UTC day, refused while the server is very busy.
   - `AnalyzerChart` props for it: `control` (a ref: look, setLook, view, between, last, zoom, drawings, setDrawings, picture…), `autoShapes`, `room`, `onCandle`, `overlayLines`, `overlayMarkers`.
 
+- Short-term engine (`analyst/shortTerm.js`, pure; shown by `analyst/Short.js` in every coin report, before the long-term outlook): the next 1 h / 4 h / 12 h (hourly
+  candles) and 24 h / 3 days (4-hour candles) from the price now. Size = the coin's moves of the last day, week and month (weights 0.2 / 0.45 / 0.35), each hour of the day
+  weighted by how much that hour usually moves (shrunk to the average until 30 cases); shape = the real spread of past moves next to that size (fat tails kept). Each range is
+  learned on the first half of the candles and tested on the second, and the page says how often it held. Walk-forward test on 20 big coins (every 25 h over ~120 days,
+  only earlier candles): the 8-in-10 range held 78.7-81.1% from 1 h to 3 days; the 9-in-10 high/low reach held 85-93%. "Can it reach my price?" (`touchChance`) was within
+  ~5 points (that stretch fell, so down-touches came more often): never corrected toward a trend. Up or down is never shown. Also the busiest / calmest hours (local time).
+  The plain-words box shows "Next 24 hours" beside today's read; the long-term panel (`Outlook.js`) is "weeks to a year" (1 week-1 year, with 6 months), from the last
+  daily close, and the brief (`shortBrief` in `aiAnalyst.js`) gives the AI the short-term ranges. The ask box shows on every report tab once the AI's report is done.
 - `HubAnalyst.js` (AI Analyst tab; link `?hub=ai&ai=coins|report|vs|port|sip`, kept for the visit in `pr_ai_mode`): search box, a row of ready-made questions (`asks`: each opens the page
   that answers it: a coin report, the one-minute briefing, Compare with BTC/ETH/SOL, the SIP tester on Ethereum, My portfolio) + five pages from `analyst/`. Every coin report opens with
   "<coin> in plain words" (`Plain` in `Report.js`: today's read with timeframes up/down, the tested 1-month 8-in-10 range, nearest buy and sell zone with their past tests, the

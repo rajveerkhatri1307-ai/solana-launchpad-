@@ -13,6 +13,7 @@ import { HeatGrid } from "../vizKit";
 import { Panel, Move, Table, Td, Tr } from "../hub/ui";
 import { monthName, usd } from "../aiAnalyst";
 import Outlook from "./Outlook";
+import Short from "./Short";
 import Target from "./Target";
 import { MoneySeg, dateOf, signed, useMoney, useOutlook } from "./common";
 import { AlertBtn, LangSeg, Listen, SharePicture } from "./ReportTools";
@@ -94,7 +95,14 @@ function FollowUps({ rep, asking, ask, value, setValue, lang }) {
   const chat = rep.chat || [];
   const lastDone = [...chat].reverse().find((c) => c.state === "done");
   const fromAI = splitFollow(lastDone ? lastDone.a : rep.ai).sug;
-  const defaults = [`Is now a good time to buy ${rep.sym}?`, "What could go wrong?", "Explain the ranges simply", lang === "hi" ? "Explain this in English" : "Explain this report in Hindi"];
+  const defaults = [
+    `Where could ${rep.sym} be in 24 hours?`,
+    `Where could ${rep.sym} be in a year?`,
+    `Is now a good time to buy ${rep.sym}?`,
+    "Where should I put my stop-loss?",
+    "What could go wrong?",
+    lang === "hi" ? "Explain this in English" : "Explain this report in Hindi",
+  ];
   // "Is now a good time to buy?" and "…to buy BTC?" are the same question
   const key = (q) => q.toLowerCase().split(rep.sym.toLowerCase()).join("").split(rep.name.toLowerCase()).join("").replace(/[^a-z\u0900-\u097f]/g, "");
   const asked = new Set(chat.map((c) => key(c.q)));
@@ -174,13 +182,27 @@ function Plain({ rep, onTab }) {
     buy && { k: "buy", label: "Nearest buy zone", value: m.about(buy.mid), cls: "text-emerald-400", sub: `${f1(away(buy.mid))} below${buy.tests?.tests ? ` · held ${buy.tests.held} of ${buy.tests.tests} times` : ""}`, tab: "plan" },
     sell && { k: "sell", label: "Nearest sell zone", value: m.about(sell.mid), cls: "text-red-400", sub: `${f1(away(sell.mid))} above${sell.tests?.tests ? ` · turned price ${sell.tests.held} of ${sell.tests.tests} times` : ""}`, tab: "plan" },
     a.stop > 0 && { k: "stop", label: "The read is wrong below", value: m.about(a.stop), cls: "text-amber-300", sub: `${f1(away(a.stop))} under today's price`, tab: "plan" },
-    a.atrPct > 0 && { k: "swing", label: "A normal day's swing", value: `about ${a.atrPct.toFixed(1)}%`, sub: a.fromAth != null ? `${Math.abs(a.fromAth).toFixed(0)}% under its all-time high` : "Average daily high-low range", tab: "past" },
   ].filter(Boolean);
+  // the next 24 hours, from the short-term engine (second, beside today's read)
+  const day = a.short?.list?.find((h) => h.id === "24h");
+  if (day)
+    tiles.splice(1, 0, {
+      k: "day",
+      label: "Next 24 hours, 8 in 10 cases",
+      value: `${m.about(day.q[0])} to ${m.about(day.q[4])}`,
+      sub: day.held != null ? `Held ${day.held.toFixed(0)}% on its later candles · moves about ${day.move.toFixed(1)}%` : `A typical day moves about ${day.move.toFixed(1)}%`,
+      go: "short",
+    });
+  else if (a.atrPct > 0) tiles.push({ k: "swing", label: "A normal day's swing", value: `about ${a.atrPct.toFixed(1)}%`, sub: a.fromAth != null ? `${Math.abs(a.fromAth).toFixed(0)}% under its all-time high` : "Average daily high-low range", tab: "past" });
+  if (tiles.length > 6) tiles.length = 6;
+  const month0 = tiles.find((t) => t.k === "month");
+  if (month0) month0.go = "long";
+  const open = (t) => (t.tab ? onTab(t.tab) : t.go ? document.getElementById(`ai-${t.go}`)?.scrollIntoView({ behavior: "smooth", block: "start" }) : null);
   return (
     <Panel title={`${rep.name} in plain words`} note="The six figures that matter most, from the real data below. Tap one for the details.">
       <div className="grid gap-2 grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6">
         {tiles.map((t) => (
-          <button key={t.k} type="button" onClick={t.tab ? () => onTab(t.tab) : undefined} className={`text-left rounded-xl border border-emerald-900/60 bg-[#040a07] px-3 py-2.5 min-w-0 ${t.tab ? "hover:border-emerald-500/50" : "cursor-default"}`}>
+          <button key={t.k} type="button" onClick={t.tab || t.go ? () => open(t) : undefined} className={`text-left rounded-xl border border-emerald-900/60 bg-[#040a07] px-3 py-2.5 min-w-0 ${t.tab || t.go ? "hover:border-emerald-500/50" : "cursor-default"}`}>
             <span className="block text-[10.5px] font-black uppercase tracking-wide text-emerald-200/50 truncate">{t.label}</span>
             <span className={`block mt-1 text-[16px] sm:text-[17px] font-black leading-tight tabular-nums ${t.cls || "text-white"}`}>{t.value}</span>
             <span className="block mt-1 text-[11.5px] text-emerald-100/55 leading-snug">{t.sub}</span>
@@ -195,7 +217,14 @@ function Summary({ rep, lang, setLang, followUps, onTab }) {
   return (
     <>
       <Plain rep={rep} onTab={onTab} />
-      <Outlook id={rep.id} name={rep.name} sym={rep.sym} />
+      {rep.a?.short && (
+        <div id="ai-short" className="scroll-mt-24">
+          <Short rep={rep} />
+        </div>
+      )}
+      <div id="ai-long" className="scroll-mt-24">
+        <Outlook id={rep.id} name={rep.name} sym={rep.sym} price={rep.a?.price} />
+      </div>
       <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_340px] gap-3">
         <Panel
           title="The AI's report"
@@ -567,6 +596,11 @@ export default function Report({ rep, coin, asking, ask, followQ, setFollowQ, la
       {tab === "plan" && <Plan rep={rep} coin={{ id: rep.id || rep.sym, sym: rep.sym, name: rep.name, img: rep.img }} onAddAlert={rep.id ? onAddAlert : null} />}
       {tab === "big" && <BigTraders rep={rep} />}
       {tab === "past" && <Past rep={rep} />}
+      {tab !== "sum" && rep.aiState === "done" && (
+        <Panel>
+          <FollowUps rep={rep} asking={asking} ask={ask} value={followQ} setValue={setFollowQ} lang={lang} />
+        </Panel>
+      )}
 
       <p className="px-1 text-[12px] text-emerald-100/50 leading-relaxed">
         Read {num(a.stats.points)} real figures in {(a.stats.ms / 1000).toFixed(1)} seconds.{" "}
