@@ -46,7 +46,12 @@ ACTIONS
 {"do":"test","s":{"side":"long","in":[RULE, ...],"out":[RULE, ...],"stop":5,"take":10,"trail":4,"hold":20}} tests a strategy on this chart; stop, take and trail in %, hold in candles, all optional
 {"do":"vwap","from":POINT} the average price paid since a candle · {"do":"compare","q":"ETH"} · {"do":"alert","p":PRICE} · {"do":"replay","n":100}
 {"do":"why","from":POINT}, or {"do":"why","pick":"down"} for the biggest fall on screen ("up" = the biggest rise): looks up that day's news and explains the move. Use it for every "why did it crash / pump" question, and say only that you are looking it up.
-{"do":"tool","v":"story"} opens a tool: ${TOOL_IDS.join(", ")}
+{"do":"tool","v":"story"} opens a tool: ${TOOL_IDS.join(", ")}. What they are for: story = what the chart did in words, read = quick technical read, mtf = other timeframes,
+volat = how wild it is, volume = busy prices, compare = against another coin, structure = highs and lows, shapes = chart patterns, candles = candle patterns,
+signals = classic signals, diverge = divergence, moves = the biggest moves, alike = past stretches that looked like this, levels = support and resistance,
+zones = buy and sell zones and gaps, days = day lines, sessions = trading sessions (Asia, Europe, America), vwap = average price paid, test = strategy tester,
+replay = practice trading, guess = guess the next move, ahead = how far price usually gets next, season = the best hours and days to trade, risk = position size,
+notes = notes, layouts = saved layouts. When the visitor asks about one of these, open its tool as well as answering.
 {"do":"markup"} marks up the whole chart · {"do":"undo"} · {"do":"picture"} · {"do":"csv"} · {"do":"full"}
 
 POINT = {"at":"H1"} a place in CHART (H1 newest swing high, L1 newest swing low, H2, L2 ..., HI, LO, NOW) or {"ago":12,"p":"low"} (12 candles back; p: high, low, open, close or a PRICE) or {"t":"2026-12-23 14:00","p":"high"} (the visitor's own clock)
