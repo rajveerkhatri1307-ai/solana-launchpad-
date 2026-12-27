@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { promises as fs } from "fs";
 import os from "os";
 import path from "path";
+import { pickWrapped } from "../../wrappedPick";
 
 // Where an exchange-listed coin (CoinGecko id) can be traded from a visitor's own wallet:
 // - mint: its Solana token, traded through Jupiter. CoinGecko's official "solana" address first;
@@ -10,7 +11,10 @@ import path from "path";
 // - platforms: its token address on the other blockchains the cross-chain box (LI.FI) trades on.
 // - native: the blockchain whose own coin it is (BTC on Bitcoin, ETH on Ethereum…), or null.
 // CoinGecko's full list (with platforms) is fetched at most once every 12 h, kept in memory and in
-// a temp file across restarts; Jupiter look-ups are kept 1 h per coin.
+// a temp file across restarts; Jupiter look-ups are kept 1 h per coin (10 min when none matched).
+// A look-up Jupiter refused or didn't answer is never kept: Hostinger's shared address is often
+// refused for a moment, and keeping that as "no Solana version" hid the trade box of XRP and ETH
+// for an hour. Then the answer says `pending` and the coin page asks again a few seconds later.
 export const dynamic = "force-dynamic";
 
 const FILE = path.join(os.tmpdir(), "pr_cg_platforms_v2.json");
@@ -27,7 +31,6 @@ const NATIVE = {
 };
 const B58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const HEX = /^0x[0-9a-fA-F]{40}$/;
-const WSOL = "So11111111111111111111111111111111111111112";
 
 let map = null; // { id: { s?: mint, p?: { chain: address } } }
 let at = 0;
@@ -82,29 +85,29 @@ async function load() {
 // The coin's wrapped Solana version on Jupiter: same ticker (or wTICKER / cbTICKER…), verified,
 // priced like the coin, and the deepest pools.
 const WRAPPED = new Map(); // id -> { mint, at }
+async function searchJup(q) {
+  for (let i = 0; i < 2; i++) {
+    try {
+      const r = await fetch(`https://lite-api.jup.ag/tokens/v2/search?query=${encodeURIComponent(q)}`, { cache: "no-store", signal: AbortSignal.timeout(12000) });
+      const list = r.ok ? await r.json() : null;
+      if (Array.isArray(list)) return list;
+    } catch {}
+    if (!i) await new Promise((res) => setTimeout(res, 1200));
+  }
+  return null; // refused or no answer: not the same as "nothing found"
+}
+/** -> { mint } (mint null = Jupiter has no matching wrapped version) or { failed: true } */
 async function wrappedMint(id, sym, price) {
   const c = WRAPPED.get(id);
-  if (c && Date.now() - c.at < 3600e3) return c.mint;
+  if (c && Date.now() - c.at < (c.mint ? 3600e3 : 600e3)) return { mint: c.mint };
   let mint = null;
-  try {
-    const r = await fetch(`https://lite-api.jup.ag/tokens/v2/search?query=${encodeURIComponent(sym)}`, { cache: "no-store", signal: AbortSignal.timeout(12000) });
-    const list = await r.json();
-    const S = sym.toUpperCase();
-    const names = new Set([S, `W${S}`, `CB${S}`, `X${S}`, `SO${S}`]);
-    const ok = (Array.isArray(list) ? list : []).filter(
-      (t) =>
-        t?.id !== WSOL &&
-        t?.isVerified &&
-        names.has(String(t.symbol || "").toUpperCase()) &&
-        Number(t.liquidity || 0) >= 100000 &&
-        Number(t.usdPrice) > 0 &&
-        Math.abs(Number(t.usdPrice) / price - 1) <= 0.03
-    );
-    ok.sort((a, b) => Number(b.liquidity || 0) - Number(a.liquidity || 0));
-    mint = ok[0]?.id || null;
+  {
+    const list = await searchJup(sym);
+    if (!list) return { failed: true };
+    mint = pickWrapped(list, sym, price);
     WRAPPED.set(id, { mint, at: Date.now() });
-  } catch {}
-  return mint;
+  }
+  return { mint };
 }
 
 export async function GET(req) {
@@ -117,12 +120,16 @@ export async function GET(req) {
   const e = m?.[id] || {};
   let mint = e.s || null;
   let wrapped = false;
+  let failed = false;
   if (!mint && id !== "solana" && sym && price > 0) {
-    mint = await wrappedMint(id, sym, price);
+    const w = await wrappedMint(id, sym, price);
+    failed = Boolean(w.failed);
+    mint = w.mint || null;
     wrapped = Boolean(mint);
   }
+  const pending = !m || failed;
   return NextResponse.json(
-    { id, mint, wrapped, platforms: e.p || {}, native: NATIVE[id] || null, pending: !m || undefined },
-    { headers: { "Cache-Control": m ? "public, max-age=600" : "no-store" } }
+    { id, mint, wrapped, platforms: e.p || {}, native: NATIVE[id] || null, pending: pending || undefined },
+    { headers: { "Cache-Control": pending ? "no-store" : "public, max-age=600" } }
   );
 }

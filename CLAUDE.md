@@ -911,7 +911,10 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   it trades the Solana version. Coins with no Solana version (BTC, ETH, XRP…) have no trade box.
 - Exchange coins with no official Solana token trade their wrapped Solana version (`/api/solana-mint?id=&sym=&price=`:
   Jupiter-verified, same ticker or wTICKER/cbTICKER…, price within 3%, $100K+ liquidity; e.g. BTC→WBTC Portal, ETH→ETH Portal,
-  XRP→wXRP). The route also returns `platforms` (EVM addresses) and `native` (bitcoin/ethereum/bsc…).
+  XRP→wXRP; the rule is `pickWrapped` in `wrappedPick.js`). A Jupiter look-up that was refused or got no answer is never kept
+  (Hostinger's address is often refused for a moment; keeping it as "none" hid XRP's and ETH's trade box for an hour): the answer
+  says `pending`, and after two tries the coin page asks Jupiter itself with the same rule. A real "none" is kept 10 min, a match 1 h.
+  The route also returns `platforms` (EVM addresses) and `native` (bitcoin/ethereum/bsc…).
 - Cross-chain box (`CrossChainPanel.js`, `lifi.js`, LI.FI `li.quest/v1` advanced/routes + stepTransaction, single-step routes only):
   other-chain DEX coins and the real BTC/ETH/BNB. Pay SOL (Solana wallet) or the chain's coin (EVM wallet via EIP-6963); sell
   EVM coins to the chain's coin or SOL. Review, re-price (1.5%), Solana simulation / `eth_estimateGas` before the wallet, exact

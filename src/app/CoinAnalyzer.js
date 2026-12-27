@@ -33,6 +33,7 @@ import { useUsdInr } from "./fx";
 import { useCexMarket, CexStrip, CexBook, CexInfo, FuturesCard, CEX_RANGES, CANDLE_WORDS } from "./CexTrade";
 import { useOlderCandles } from "./olderCandles";
 import { moneyShort } from "./currency";
+import { pickWrapped } from "./wrappedPick";
 
 // Full-screen Coin Analyzer: opens when any coin is clicked. Every figure is real:
 // candles from Binance / GeckoTerminal / pump.fun / on-chain swaps, pool stats from
@@ -209,9 +210,19 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
     const ask = () =>
       fetch(`/api/solana-mint?id=${addr}&sym=${encodeURIComponent(sym)}&price=${coinPrice0 || ""}`)
         .then((r) => r.json())
-        .then((d) => {
+        .then(async (d) => {
           if (off) return;
-          if (d?.pending && tries++ < 4) return setTimeout(ask, 4000);
+          // The server couldn't reach Jupiter just now: after two tries the browser asks Jupiter
+          // itself, with the same rule (wrappedPick.js), so BTC/ETH/XRP never lose their trade box.
+          if (d?.pending && !d.mint && tries >= 2 && sym && coinPrice0 > 0) {
+            try {
+              const list = await fetch(`https://lite-api.jup.ag/tokens/v2/search?query=${encodeURIComponent(sym)}`).then((r) => (r.ok ? r.json() : null));
+              const m = pickWrapped(list, sym, coinPrice0);
+              if (m && !off) d = { ...d, mint: m, wrapped: true, pending: false };
+            } catch {}
+          }
+          if (off) return;
+          if (d?.pending && !d.mint && tries++ < 4) return setTimeout(ask, 4000);
           if (d?.mint) {
             setCexMint(d.mint);
             setCexWrapped(Boolean(d.wrapped));
