@@ -485,11 +485,11 @@ function MarketPicker({ markets, cur, onPick, favs, toggleFav, onClose, rate }) 
         </div>
         <div className="overflow-y-auto flex-1">
           {list.map((m) => (
-            <div key={m.id} className={`flex items-center gap-2 px-3 py-2 border-b border-emerald-900/30 hover:bg-emerald-500/5 ${m.sym === cur ? "bg-emerald-500/10" : ""}`}>
-              <button type="button" onClick={() => toggleFav(m.sym)} aria-label="Favourite" className="shrink-0">
+            <div key={m.id} onClick={() => onPick(m.sym)} className={`flex items-center gap-2 px-3 py-2 border-b border-emerald-900/30 hover:bg-emerald-500/5 cursor-pointer ${m.sym === cur ? "bg-emerald-500/10" : ""}`}>
+              <button type="button" onClick={(e) => { e.stopPropagation(); toggleFav(m.sym); }} aria-label="Favourite" className="shrink-0">
                 <Star className={`w-4 h-4 ${favs.includes(m.sym) ? "fill-yellow-400 text-yellow-400" : "text-emerald-200/30"}`} />
               </button>
-              <button type="button" onClick={() => onPick(m.sym)} className="flex-1 flex items-center gap-2 min-w-0 text-left">
+              <button type="button" onClick={(e) => { e.stopPropagation(); onPick(m.sym); }} className="flex-1 flex items-center gap-2 min-w-0 text-left">
                 <LtLogo sym={m.sym} group={m.group} size={22} />
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm font-black text-white truncate">
@@ -552,10 +552,10 @@ function FuturesBoard({ markets, favs, toggleFav, rate, onOpen, err, positions, 
   const counts = useMemo(() => ({ ...groupCounts(priced), fav: favs.filter((f) => priced.some((m) => m.sym === f)).length }), [priced, favs]);
   const Btns = ({ m, small }) => (
     <span className="flex gap-1 justify-end shrink-0">
-      <button type="button" onClick={() => onOpen(m.sym, "long")} className={`${small ? "px-2.5 py-1 text-[11.5px]" : "px-3 py-1.5 text-[12px]"} rounded-lg font-black text-white`} style={{ background: LONG }}>
+      <button type="button" onClick={(e) => { e.stopPropagation(); onOpen(m.sym, "long"); }} className={`${small ? "px-2.5 py-1 text-[11.5px]" : "px-3 py-1.5 text-[12px]"} rounded-lg font-black text-white`} style={{ background: LONG }}>
         Long
       </button>
-      <button type="button" onClick={() => onOpen(m.sym, "short")} className={`${small ? "px-2.5 py-1 text-[11.5px]" : "px-3 py-1.5 text-[12px]"} rounded-lg font-black text-white`} style={{ background: SHORT }}>
+      <button type="button" onClick={(e) => { e.stopPropagation(); onOpen(m.sym, "short"); }} className={`${small ? "px-2.5 py-1 text-[11.5px]" : "px-3 py-1.5 text-[12px]"} rounded-lg font-black text-white`} style={{ background: SHORT }}>
         Short
       </button>
     </span>
@@ -700,14 +700,14 @@ function FuturesBoard({ markets, favs, toggleFav, rate, onOpen, err, positions, 
             </thead>
             <tbody>
               {list.map((m) => (
-                <tr key={m.id} className="border-b border-emerald-900/30 last:border-0 hover:bg-emerald-500/[0.04]">
+                <tr key={m.id} onClick={() => onOpen(m.sym)} className="border-b border-emerald-900/30 last:border-0 hover:bg-emerald-500/[0.07] cursor-pointer">
                   <td className="py-2 pl-3">
-                    <button type="button" onClick={() => toggleFav(m.sym)} aria-label="Favourite">
+                    <button type="button" onClick={(e) => { e.stopPropagation(); toggleFav(m.sym); }} aria-label="Favourite">
                       <Star className={`w-4 h-4 ${favs.includes(m.sym) ? "fill-yellow-400 text-yellow-400" : "text-emerald-200/30"}`} />
                     </button>
                   </td>
                   <td className="py-2">
-                    <button type="button" onClick={() => onOpen(m.sym)} className="flex items-center gap-2.5 text-left min-w-0">
+                    <button type="button" onClick={(e) => { e.stopPropagation(); onOpen(m.sym); }} className="flex items-center gap-2.5 text-left min-w-0">
                       <LtLogo sym={m.sym} group={m.group} size={28} />
                       <span className="min-w-0">
                         <span className="block font-black text-white">{m.sym}-USD</span>
@@ -740,11 +740,11 @@ function FuturesBoard({ markets, favs, toggleFav, rate, onOpen, err, positions, 
       {priced.length > 0 && (
         <div className="md:hidden rounded-2xl border border-emerald-900/70 bg-[#06100b] divide-y divide-emerald-900/40">
           {list.map((m) => (
-            <div key={m.id} className="flex items-center gap-2 px-2.5 py-2">
-              <button type="button" onClick={() => toggleFav(m.sym)} aria-label="Favourite" className="shrink-0">
+            <div key={m.id} onClick={() => onOpen(m.sym)} className="flex items-center gap-2 px-2.5 py-2 cursor-pointer active:bg-emerald-500/[0.07]">
+              <button type="button" onClick={(e) => { e.stopPropagation(); toggleFav(m.sym); }} aria-label="Favourite" className="shrink-0">
                 <Star className={`w-3.5 h-3.5 ${favs.includes(m.sym) ? "fill-yellow-400 text-yellow-400" : "text-emerald-200/30"}`} />
               </button>
-              <button type="button" onClick={() => onOpen(m.sym)} className="flex-1 flex items-center gap-2 min-w-0 text-left">
+              <button type="button" onClick={(e) => { e.stopPropagation(); onOpen(m.sym); }} className="flex-1 flex items-center gap-2 min-w-0 text-left">
                 <LtLogo sym={m.sym} group={m.group} size={26} />
                 <span className="min-w-0 flex-1">
                   <span className="block text-[13px] font-black text-white truncate">
@@ -1946,12 +1946,12 @@ export default function LighterFutures() {
         {openTabs.map((s) => {
           const t = markets.find((x) => x.sym === s);
           return (
-            <span key={s} className={`shrink-0 flex items-center gap-1 pl-2 pr-1 py-1 rounded-lg text-[12px] font-black ${s === sym ? "bg-white/10 text-white" : "bg-black/30 text-emerald-200/70"}`}>
-              <button type="button" onClick={() => setSym(s)} className="flex items-center gap-1">
+            <span key={s} className={`shrink-0 flex items-center rounded-lg text-[12px] font-black ${s === sym ? "bg-white/10 text-white" : "bg-black/30 text-emerald-200/70 hover:text-white"}`}>
+              <button type="button" onClick={() => setSym(s)} className="flex items-center gap-1 pl-2 pr-1 py-1">
                 {s}
                 {t && <span className={`font-mono text-[10.5px] ${(t.change ?? 0) >= 0 ? "text-emerald-400" : "text-red-400"}`}>{pct(t.change, 1)}</span>}
               </button>
-              <button type="button" onClick={() => closeTab(s)} aria-label={`Close ${s}`} className="text-emerald-200/40 hover:text-white"><X className="w-3 h-3" /></button>
+              <button type="button" onClick={() => closeTab(s)} aria-label={`Close ${s}`} className="pl-0.5 pr-1.5 py-1.5 text-emerald-200/40 hover:text-white"><X className="w-3 h-3" /></button>
             </span>
           );
         })}
@@ -2032,7 +2032,7 @@ export default function LighterFutures() {
             </div>
           </div>
           {m ? (
-            <AnalyzerChart usdOnly key={`lt:${m.id}:${res}:${range || ""}`} candles={candles} loading={loading} intervalSec={RES_SEC[res]} visibleBars={range ? RANGES[range][1] : 0} onNeedOlder={loadOlder} height={phone ? 320 : 540} storageKey={`lab:lt:${m.sym}`} title={`${m.sym}-USD${m.name ? ` (${m.name})` : ""} · Lighter`} emptyText="Loading Lighter candles…" />
+            <AnalyzerChart usdOnly strayScale key={`lt:${m.id}:${res}:${range || ""}`} candles={candles} loading={loading} intervalSec={RES_SEC[res]} visibleBars={range ? RANGES[range][1] : 0} onNeedOlder={loadOlder} height={phone ? 320 : 540} storageKey={`lab:lt:${m.sym}`} title={`${m.sym}-USD${m.name ? ` (${m.name})` : ""} · Lighter`} emptyText="Loading Lighter candles…" />
           ) : (
             <p className="text-sm text-emerald-200/50 p-6">Loading Lighter markets…</p>
           )}
@@ -2155,7 +2155,7 @@ export default function LighterFutures() {
               </div>
             </div>
             {m ? (
-              <AnalyzerChart usdOnly key={`lt:${m.id}:${res}:${range || ""}`} candles={candles} loading={loading} intervalSec={RES_SEC[res]} visibleBars={range ? RANGES[range][1] : 0} onNeedOlder={loadOlder} height={phone ? 320 : 540} storageKey={`lab:lt:${m.sym}`} title={`${m.sym}-USD${m.name ? ` (${m.name})` : ""} · Lighter`} emptyText="Loading Lighter candles…" />
+              <AnalyzerChart usdOnly strayScale key={`lt:${m.id}:${res}:${range || ""}`} candles={candles} loading={loading} intervalSec={RES_SEC[res]} visibleBars={range ? RANGES[range][1] : 0} onNeedOlder={loadOlder} height={phone ? 320 : 540} storageKey={`lab:lt:${m.sym}`} title={`${m.sym}-USD${m.name ? ` (${m.name})` : ""} · Lighter`} emptyText="Loading Lighter candles…" />
             ) : (
               <p className="text-sm text-emerald-200/50 p-6">Loading Lighter markets…</p>
             )}

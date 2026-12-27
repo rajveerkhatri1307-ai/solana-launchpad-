@@ -9,6 +9,7 @@ import { formatExactPrice, exact } from "./chartHelpers";
 import { cv, cs, curCode, curRate, shortNum } from "./currency";
 import { cleanCandles, ema, sma, bollinger, vwap, rsi, macd, keyLevels, stochastic, heikinAshi } from "./analyzerMath";
 import { useTheme, chartTheme } from "./theme";
+import { strayBounds } from "./strayScale";
 
 // Pro chart for the Coin Analyzer: real candles drawn as candles, hollow candles, Heikin Ashi, bars,
 // line, area or baseline; auto, log or percent price scale; EMA/SMA, Bollinger, VWAP, volume MA,
@@ -195,7 +196,7 @@ function PreviewLine({ pts }) {
   );
 }
 
-export default function AnalyzerChart({ usdOnly = false, candles: rawCandles, loading, supplyMultiplier = 0, intervalSec = 60, showPanes = false, emptyText = "", storageKey = "", title = "", onAlertAt, height = 420, visibleBars = 0, visibleSecs = 0, onNeedOlder, overlayLines = null, overlayMarkers = null, previewLine = null, autoShapes = null, control = null, onCandle = null, room = 0 }) {
+export default function AnalyzerChart({ usdOnly = false, candles: rawCandles, loading, supplyMultiplier = 0, intervalSec = 60, showPanes = false, emptyText = "", storageKey = "", title = "", onAlertAt, height = 420, visibleBars = 0, visibleSecs = 0, onNeedOlder, overlayLines = null, overlayMarkers = null, previewLine = null, autoShapes = null, control = null, onCandle = null, room = 0, strayScale = false }) {
   const [style, setStyle] = useState("candles");
   const [typeOpen, setTypeOpen] = useState(false);
   const [scaleMode, setScaleMode] = useState(0);
@@ -248,6 +249,25 @@ export default function AnalyzerChart({ usdOnly = false, candles: rawCandles, lo
   const spacingRef = useRef(0); // average seconds between candles, to notice a change of candle size
   const candlesRef = useRef(candles);
   candlesRef.current = candles;
+  // Futures: a lone trade far outside every other candle in view doesn't stretch the price scale (strayScale.js); the candle
+  // stays drawn as it traded and the high/low label names its price
+  const strayRef = useRef(strayScale);
+  strayRef.current = strayScale;
+  const strayMemo = useRef({ key: "", b: null });
+  const strayFit = useCallback((orig) => {
+    const r = orig();
+    if (!strayRef.current || !r || !r.priceRange) return r;
+    const list = candlesRef.current;
+    const range = charts.current.main?.timeScale().getVisibleLogicalRange();
+    if (!range || list.length < 12) return r;
+    const n = list[list.length - 1];
+    const key = `${Math.floor(range.from)}:${Math.ceil(range.to)}:${list.length}:${n.time}:${n.high}:${n.low}:${list[0].time}`;
+    if (strayMemo.current.key !== key) strayMemo.current = { key, b: strayBounds(list, range.from, range.to) };
+    const b = strayMemo.current.b;
+    if (!b) return r;
+    const lo = Math.max(r.priceRange.minValue, b.lo), hi = Math.min(r.priceRange.maxValue, b.hi);
+    return hi > lo ? { ...r, priceRange: { minValue: lo, maxValue: hi } } : r;
+  }, []);
   // Price-scale labels far below every real price (the space kept for volume bars) stay blank
   const lowRef = useRef(0);
   lowRef.current = candles.length ? Math.min(...candles.slice(-1000).map((c) => c.low)) * 0.01 : 0;
@@ -304,8 +324,8 @@ export default function AnalyzerChart({ usdOnly = false, candles: rawCandles, lo
       [main, r, m, st].forEach((c) => c.applyOptions({ ...t, rightPriceScale: { ...t.rightPriceScale }, timeScale: { ...t.timeScale } }));
     }
 
-    const hidden = { visible: false, priceLineStyle: LineStyle.Dotted };
-    s.current.candle = main.addCandlestickSeries({ upColor: UP, downColor: DOWN, borderUpColor: UP, borderDownColor: DOWN, wickUpColor: UP, wickDownColor: DOWN, priceLineStyle: LineStyle.Dotted });
+    const hidden = { visible: false, priceLineStyle: LineStyle.Dotted, autoscaleInfoProvider: strayFit };
+    s.current.candle = main.addCandlestickSeries({ autoscaleInfoProvider: strayFit, upColor: UP, downColor: DOWN, borderUpColor: UP, borderDownColor: DOWN, wickUpColor: UP, wickDownColor: DOWN, priceLineStyle: LineStyle.Dotted });
     s.current.bars = main.addBarSeries({ upColor: UP, downColor: DOWN, thinBars: false, ...hidden });
     s.current.line = main.addLineSeries({ color: UP, lineWidth: 2, ...hidden });
     s.current.area = main.addAreaSeries({ lineColor: UP, topColor: "rgba(14,203,129,0.28)", bottomColor: "rgba(14,203,129,0.01)", lineWidth: 2, ...hidden });
@@ -636,13 +656,16 @@ export default function AnalyzerChart({ usdOnly = false, candles: rawCandles, lo
       const ts = main.timeScale();
       const paneW = ts.width();
       const H = mainHRef.current;
-      const place = (i, price, text, above) => {
+      const paneH = H - (ts.height ? ts.height() : 28); // the time axis sits under the candles
+      const place = (i, price, label, above) => {
         const cx = ts.timeToCoordinate(list[i].time);
         const cy = target.priceToCoordinate(price);
         if (cx == null || cy == null) return null;
+        // a stray trade the scale doesn't stretch to: the label sits at the edge and says so
+        const text = cy < 0 ? `${label} ↑ off scale` : cy > paneH ? `${label} ↓ off scale` : label;
         const w = text.length * 6.7 + 6;
         let left = Math.max(2, Math.min(paneW - w - 2, cx - w / 2));
-        const top = Math.max(0, Math.min(H - 18, above ? cy - 30 : cy + 16));
+        const top = Math.max(0, Math.min(paneH - 18, above ? cy - 30 : cy + 16));
         if (top < 44 && left < 50) left = 50; // clear of the corner full-screen button
         return { text, left, top, key: above ? "h" : "l" };
       };

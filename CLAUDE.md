@@ -566,9 +566,16 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   button shows margin, leverage and mode.
 - First screen = the market list like Spot (`FuturesBoard` in `LighterFutures.js`, `view` "board"; not saved, a new visit starts there): four cards
   (top gainer / loser 24h and most traded among markets with $100K+ volume, biggest funding), the visitor's positions when connected, a trust line with
-  "How it works", categories (All, Favourites, `LT_GROUPS`), sorts, search, every market of the category, Long / Short on every row. A row
-  opens the trading screen (`openFromBoard`, Long/Short preset); its "All markets" button comes back. The chart, book and trades streams run only on the
-  trading screen. A coin page's "Open futures" link still goes straight to that market's trading screen.
+  "How it works", categories (All, Favourites, `LT_GROUPS`), sorts, search, every market of the category, Long / Short on every row. A click anywhere on
+  a row (table row, phone card, picker row; star and Long / Short keep their own action with `stopPropagation`) opens the trading screen (`openFromBoard`,
+  Long/Short preset), and an open-market tab switches from anywhere on it; only the name used to react. Its "All markets" button comes back. The chart,
+  book and trades streams run only on the trading screen. A coin page's "Open futures" link still goes straight to that market's trading screen.
+- Stray trades on Futures charts (`strayScale.js`, `AnalyzerChart` prop `strayScale`, only Futures turns it on): thin Lighter books get swept now and then
+  (palladium, 27 Dec 2026: one sell at $470.6 with the price at $941; copper: one buy at $16.57 at $5.51), and that one wick squashed every other candle
+  into a flat line. A wick 5%+ of the price beyond every other candle in view, 12+ typical candle ranges and more than the whole spread of the others is
+  left out of the price scale (`autoscaleInfoProvider` on the main series); the candle is still drawn exactly as it traded and the H / L label names it at the
+  pane's edge ("L $470.60 ↓ off scale"). Of the newest candle only the wick can be left out. Tested on all 182 Lighter markets at 15m / 1h / 1d: only those two
+  prints (and STBL's single October launch-day wick) qualify; Lighter's candles are otherwise sound every day, weekends included.
 - `LighterFutures.js` + `lighter.js`: perpetuals on Lighter (zk-rollup on Ethereum, API `mainnet.zklighter.elliot.ai`, CORS open) from the visitor's own
   EVM wallet. **Free**: Lighter Standard accounts pay 0% maker / 0% taker and the site adds NO fee (every order's integrator fields are 0; the owner
   asked to keep Lighter free for now). Market orders on Standard accounts wait ~300 ms (Lighter's rule; shown in the box).
