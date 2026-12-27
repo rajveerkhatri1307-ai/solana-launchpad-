@@ -444,4 +444,25 @@ html[data-ease] .soc-shine { animation: none; }
 .ccv-btn:disabled { opacity: 0.6; cursor: default; }
 .ccv-main { color: #07080c !important; background: linear-gradient(135deg, #ffffff, #d1d5db); border-color: transparent; }
 .ccv-compact .ccv-btn { padding: 8px 13px; font-size: 13px; }
+.ccp { display: grid; gap: 28px; grid-template-columns: minmax(0, 420px) minmax(0, 1fr); align-items: start; margin-top: 18px; }
+@media (max-width: 860px) { .ccp { grid-template-columns: 1fr; } }
+.ccp-player { display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 420px; margin: 0 auto; }
+.ccp-box { position: relative; width: 100%; aspect-ratio: 1 / 1; border-radius: 24px; overflow: hidden; background: #05060a; border: 1px solid rgba(255, 255, 255, 0.1); box-shadow: 0 30px 80px -30px rgba(0, 0, 0, 0.85); cursor: pointer; }
+.ccp-tall { aspect-ratio: 9 / 16; max-height: 74vh; margin: 0 auto; }
+.ccp-big { position: absolute; inset: 0; margin: auto; width: 74px; height: 74px; border-radius: 50%; border: 0; background: rgba(0, 0, 0, 0.6); color: #fff; font-size: 28px; cursor: pointer; }
+.ccp-bar { height: 8px; border-radius: 8px; background: rgba(255, 255, 255, 0.12); overflow: hidden; cursor: pointer; }
+.ccp-fill { height: 100%; width: 100%; transform-origin: left; background: linear-gradient(90deg, #ffffff, #9ca3af); }
+.ccp-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.ccp-chip { padding: 7px 11px; border-radius: 999px; font: 700 12px system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color: rgba(255, 255, 255, 0.75); background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.12); cursor: pointer; }
+.ccp-chip.ccp-on, .ccp-shape .ccp-on { color: #07080c; background: #fff; border-color: #fff; }
+.ccp-side { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.ccp-shape { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.ccp-shape button { display: flex; flex-direction: column; gap: 2px; padding: 12px; border-radius: 14px; text-align: left; font: 800 14px system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color: #fff; background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.14); cursor: pointer; }
+.ccp-shape small { font-weight: 600; font-size: 12px; opacity: 0.65; }
+.ccp-script { padding: 16px; border-radius: 18px; background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.1); }
+.ccp-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; font-size: 16px; }
+.ccp-script ol { margin: 0 0 10px; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.ccp-script li { padding: 9px 11px; border-radius: 12px; font-size: 14px; line-height: 1.45; color: rgba(255, 255, 255, 0.8); cursor: pointer; border: 1px solid transparent; }
+.ccp-script li span { display: block; font-size: 11px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: rgba(255, 255, 255, 0.45); }
+.ccp-script li.ccp-now { background: rgba(255, 255, 255, 0.07); border-color: rgba(255, 255, 255, 0.16); color: #fff; }
 .ccv-note { margin: 0; text-align: center; font-size: 12px; color: rgba(255, 255, 255, 0.55); }

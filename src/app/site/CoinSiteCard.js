@@ -53,6 +53,9 @@ export default function CoinSiteCard({ mint, name, symbol, logo, isCreator }) {
           <a href={path} target="_blank" rel="noopener" className={btn}>
             <ExternalLink className="w-3.5 h-3.5" /> Open
           </a>
+          <a href={`${path}#video`} target="_blank" rel="noopener" className={btn}>
+            Promo video
+          </a>
           <button type="button" onClick={copy} className={btn}>
             {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />} {copied ? "Copied" : "Copy link"}
           </button>

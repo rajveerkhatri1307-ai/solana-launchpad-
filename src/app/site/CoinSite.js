@@ -8,6 +8,7 @@ import { loadRates, money } from "../currency";
 import { useCurrency } from "../useCurrency";
 import { fmtPct } from "../pctFormat";
 import CoinVideo, { paletteFor } from "./CoinVideo";
+import PromoVideo from "./PromoVideo";
 import s from "./site.module.css";
 
 const short = (a) => (a ? `${a.slice(0, 5)}…${a.slice(-5)}` : "");
@@ -261,12 +262,26 @@ export default function CoinSite({ coin, main = "", siteUrl }) {
       </section>
 
       <section id="video" className={s.section}>
-        <h2>{ex ? "Share this example" : `Share $${coin.symbol}`}</h2>
+        <h2>{`$${coin.symbol} promo video`}</h2>
         <p className={s.lead}>
           {ex
-            ? "Every coin's website has its logo as a 6-second video, ready for X, Instagram and WhatsApp. Try it above, or send this page to someone launching a coin."
-            : `Make a 6-second video of $${coin.symbol}'s logo above and post it anywhere, or send this page.`}
+            ? "Every coin's website comes with a 15-second promo video written from its own details and live figures. Play it, jump between scenes, pick vertical or square, and save it as an MP4."
+            : `A 15-second promo of $${coin.symbol}, written from its launch details and live figures. Play it, pick vertical (Reels, Shorts, Status) or square (X), save it as an MP4 and post it with the script.`}
         </p>
+        {mounted && (
+          <PromoVideo
+            mint={coin.mint}
+            image={coin.image}
+            name={coin.name}
+            symbol={coin.symbol}
+            description={coin.description}
+            priceUsd={live.priceUsd}
+            mcapUsd={live.mcapUsd}
+            siteUrl={siteUrl}
+            example={ex}
+          />
+        )}
+        <h3 className={s.shareHead}>{ex ? "Share this example" : `Share $${coin.symbol}'s website`}</h3>
         <div className={s.shareRow}>
           <a className={s.ghost} href={`https://wa.me/?text=${enc(`${shareText}: ${siteUrl}`)}`} target="_blank" rel="noopener noreferrer">
             WhatsApp

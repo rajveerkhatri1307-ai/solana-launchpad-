@@ -27,7 +27,7 @@ const pair = (h) => [hslToRgb(h, 0.78, 0.55), hslToRgb(h + 0.12, 0.85, 0.63)];
 export const paletteFor = (seed) => pair((hash(seed) % 360) / 360);
 
 // The logo's main colour: the saturated pixels' average hue
-function colorsOf(img) {
+export function colorsOf(img) {
   try {
     const c = document.createElement("canvas");
     c.width = c.height = 24;
@@ -55,7 +55,7 @@ function colorsOf(img) {
   }
 }
 
-function sparksFor(seed) {
+export function sparksFor(seed) {
   let a = hash(seed) || 1;
   const rnd = () => {
     a = (a + 0x6d2b79f5) | 0;
@@ -66,8 +66,8 @@ function sparksFor(seed) {
   return Array.from({ length: 46 }, () => ({ x: rnd(), k: 1 + Math.floor(rnd() * 2), p: rnd(), r: 2 + rnd() * 5, w: rnd() * 6.28, white: rnd() < 0.35 }));
 }
 
-const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
-function fitFont(ctx, text, weight, start, maxW) {
+export const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+export function fitFont(ctx, text, weight, start, maxW) {
   let size = start;
   ctx.font = `${weight} ${size}px system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif`;
   while (size > 12 && ctx.measureText(text).width > maxW) {
@@ -222,26 +222,27 @@ export function paint(ctx, W, t, img, cols, sym, name, sparks, tag = "Launched o
   ctx.fillText(tag, cx, H * 0.945);
 }
 
-const FPS = 30;
+export const FPS = 30;
 
 // The video, made frame by frame with the browser's own video encoder (WebCodecs) into a real MP4 (H.264, fast start) that
 // WhatsApp, Instagram and X accept: every frame is drawn at its exact time, so a slow phone makes the same smooth 6 seconds,
 // only a little later. Mediabunny (the MP4 writer) loads only when someone makes a video. null = this browser can't.
-async function makeMp4(draw, size, onProgress) {
+export async function makeMp4(draw, size, onProgress, height = size, secs = LOOP) {
   if (typeof VideoEncoder === "undefined" || typeof document === "undefined") return null;
   const mb = await import("mediabunny");
-  const ok = await mb.canEncodeVideo("avc", { width: size, height: size }).catch(() => false);
+  const ok = await mb.canEncodeVideo("avc", { width: size, height }).catch(() => false);
   if (!ok) return null;
   const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = size;
+  canvas.width = size;
+  canvas.height = height;
   const ctx = canvas.getContext("2d");
   const output = new mb.Output({ format: new mb.Mp4OutputFormat({ fastStart: "in-memory" }), target: new mb.BufferTarget() });
   const source = new mb.CanvasSource(canvas, { codec: "avc", bitrate: mb.QUALITY_HIGH, keyFrameInterval: 2 });
   output.addVideoTrack(source, { frameRate: FPS });
   await output.start();
-  const frames = LOOP * FPS;
+  const frames = Math.round(secs * FPS);
   for (let i = 0; i < frames; i++) {
-    draw(ctx, size, i / FPS);
+    draw(ctx, size, i / FPS, height);
     await source.add(i / FPS, 1 / FPS);
     if (i % 10 === 0) onProgress?.(i / frames);
   }
@@ -250,7 +251,7 @@ async function makeMp4(draw, size, onProgress) {
   return buf && buf.byteLength > 2000 ? new Blob([buf], { type: "video/mp4" }) : null;
 }
 
-function recordType() {
+export function recordType() {
   if (typeof MediaRecorder === "undefined") return null;
   for (const [type, ext] of [
     ["video/mp4;codecs=avc1.42E01E", "mp4"],
@@ -294,7 +295,16 @@ export default function CoinVideo({ mint, image, name, symbol, onColors, shareTe
       onColors?.(cols.current);
       setLoaded(true);
     };
+    let retried = false;
     i.onerror = () => {
+      if (!retried) {
+        retried = true;
+        const q2 = new URLSearchParams();
+        if (mint) q2.set("mint", mint);
+        if (image) q2.set("url", image);
+        i.src = `/api/logo-proxy?${q2.toString()}`;
+        return;
+      }
       onColors?.(cols.current);
       setLoaded(true);
     };
@@ -404,7 +414,9 @@ export default function CoinVideo({ mint, image, name, symbol, onColors, shareTe
         keep(blob, "mp4");
         ok = true;
       }
-    } catch {}
+    } catch (e) {
+      console.warn("logo video", e?.message || e);
+    }
     if (!ok) ok = await recordLive();
     setState(ok ? "" : fmt.current || typeof VideoEncoder !== "undefined" ? "err" : "nosupport");
   }, [state, symbol, name]); // eslint-disable-line react-hooks/exhaustive-deps
