@@ -83,8 +83,10 @@ async function load() {
 }
 
 // The coin's wrapped Solana version on Jupiter: same ticker (or wTICKER / cbTICKER…), verified,
-// priced like the coin, and the deepest pools.
-const WRAPPED = new Map(); // id -> { mint, at }
+// priced like the coin, and the deepest pools. Jupiter's list is kept per ticker (10 min) and every
+// request checks it against its OWN price: keeping the pick made one request's odd price (a stale
+// tick, a typo) hide the coin's trade box from everyone for 10 minutes.
+const LISTS = new Map(); // ticker -> { list, at }
 async function searchJup(q) {
   for (let i = 0; i < 2; i++) {
     try {
@@ -97,15 +99,21 @@ async function searchJup(q) {
   return null; // refused or no answer: not the same as "nothing found"
 }
 /** -> { mint } (mint null = Jupiter has no matching wrapped version) or { failed: true } */
-async function wrappedMint(id, sym, price) {
-  const c = WRAPPED.get(id);
-  if (c && Date.now() - c.at < (c.mint ? 3600e3 : 600e3)) return { mint: c.mint };
-  let mint = null;
-  {
+async function wrappedMint(sym, price) {
+  const key = sym.toUpperCase();
+  let c = LISTS.get(key);
+  let mint = c && Date.now() - c.at < 600e3 ? pickWrapped(c.list, sym, price) : null;
+  // nothing in a list over a minute old: its prices may have moved past the 3% check, read it again
+  if (!mint && (!c || Date.now() - c.at > 60e3)) {
     const list = await searchJup(sym);
-    if (!list) return { failed: true };
-    mint = pickWrapped(list, sym, price);
-    WRAPPED.set(id, { mint, at: Date.now() });
+    if (!list) {
+      const old = c ? pickWrapped(c.list, sym, price) : null;
+      return old ? { mint: old } : { failed: true }; // never a "none" that wasn't read
+    }
+    c = { list: list.slice(0, 40), at: Date.now() };
+    LISTS.set(key, c);
+    if (LISTS.size > 500) LISTS.delete(LISTS.keys().next().value);
+    mint = pickWrapped(c.list, sym, price);
   }
   return { mint };
 }
@@ -122,7 +130,7 @@ export async function GET(req) {
   let wrapped = false;
   let failed = false;
   if (!mint && id !== "solana" && sym && price > 0) {
-    const w = await wrappedMint(id, sym, price);
+    const w = await wrappedMint(sym, price);
     failed = Boolean(w.failed);
     mint = w.mint || null;
     wrapped = Boolean(mint);
