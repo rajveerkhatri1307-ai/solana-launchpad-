@@ -2,6 +2,7 @@
 
 import { UpiButton } from "./BuyWithUpi";
 import CopyText from "./CopyText";
+import { wordsFlag } from "./site/siteWords";
 import React, { useEffect, useRef, useState } from "react";
 import LiveCoinPreview from "./LiveCoinPreview";
 import { getTreasuryPubkey as getSiteTreasury } from "./treasury";
@@ -110,6 +111,8 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
   const [createdMint, setCreatedMint] = useState("");
   // the new coin's website name (its ticker, or ticker + the start of its address when the ticker is taken)
   const [siteSlug, setSiteSlug] = useState("");
+  // the content check's verdict for the new coin's website: "ok", "no" (flagged: no website), "wait"
+  const [siteCheck, setSiteCheck] = useState("");
   useEffect(() => {
     if (!createdMint) return;
     let stop = false;
@@ -117,9 +120,10 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
       setTimeout(async () => {
         if (stop) return;
         const j = await fetch(`/api/coin-site?mint=${createdMint}`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+        if (j?.check && !stop) setSiteCheck(j.check);
         if (j?.slug && !stop) {
           setSiteSlug(j.slug);
-          stop = true;
+          if (j.check && j.check !== "wait") stop = true;
         }
       }, ms)
     );
@@ -439,6 +443,12 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
               <div className="text-emerald-200/60 text-[10px]">CONTRACT ADDRESS (CA)</div>
               <div className="text-emerald-300 break-all font-bold">{createdMint}</div>
             </div>
+            {siteCheck === "no" ? (
+              <div className="rounded-xl border border-amber-500/50 bg-amber-500/10 p-3 text-left text-[11.5px] text-amber-100 leading-relaxed">
+                <span className="block text-[10px] font-black uppercase tracking-wide text-amber-300">No free website for this coin</span>
+                Your coin is live and trades like any other, but its name, description or picture didn&apos;t pass the check for adult, sexual, hateful or violent content, so CreateCrypto won&apos;t make a website for it.
+              </div>
+            ) : (
             <a
               href={siteSlug ? `/${siteSlug}` : `/site/${createdMint}`}
               target="_blank"
@@ -449,6 +459,7 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
               <span className="block text-sm font-black text-white mt-0.5 break-all">createcrypto.in/{siteSlug || `site/${createdMint.slice(0, 6)}…`}</span>
               <span className="block text-[11px] text-emerald-200/70 mt-0.5">Its own page with your logo come alive as a video, live price and a Buy button. Open it →</span>
             </a>
+            )}
             <div className="bg-emerald-500/10 border border-emerald-500/40 rounded-xl p-3 text-left text-[11px] text-emerald-100 leading-relaxed space-y-1">
               <div>• It graduates to a Meteora pool automatically at a ~${GRADUATION_MCAP_USD.toLocaleString("en-US")} market cap.</div>
               <div>• You earn {CREATOR_FEE_SPLIT_PCT}% of every trading fee from now on, and {CREATOR_SHARE_PCT}% of the supply unlocks for you at graduation.</div>
@@ -541,6 +552,11 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
                 placeholder="Project story, utility or community links..."
                 className="w-full mt-1 bg-[#040a07] border border-emerald-900/70 focus:border-emerald-400 rounded-lg px-3 py-1.5 text-xs text-white outline-none"
               />
+              {wordsFlag(`${name} ${symbol} ${description}`) && (
+                <p className="mt-1.5 text-[11px] text-amber-200 bg-amber-500/10 border border-amber-500/40 rounded-lg px-2.5 py-1.5 leading-snug">
+                  You can still launch, but this coin won&apos;t get a free website: its name, ticker or description has adult, sexual, hateful or violent words.
+                </p>
+              )}
             </div>
 
             {/* Social Links with (Optional) labels */}

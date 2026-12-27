@@ -8,6 +8,8 @@ import { withRpc } from "../solanaRpc";
 import { addMeta, cached, findConfig, poolView } from "../curveData";
 import { TREASURY_ADDRESS } from "../../treasury";
 import { botKeypair } from "../feeBot";
+import { siteVerdict } from "../../site/siteCheck";
+
 
 export const dynamic = "force-dynamic";
 const DBC_PROGRAM = "dbcij3LWUppWqq96dh6gJWwBifmcGfLSB5D4DuSMaqN";
@@ -56,7 +58,7 @@ export async function GET(req) {
             name: v.name || null,
             symbol: v.symbol || null,
             image: v.image || null,
-            website: `${base}/site/${v.mint}`,
+            website: siteVerdict(v.mint) === "no" ? null : `${base}/site/${v.mint}`,
             curvePool: v.pool,
             config: v.config,
             creator: v.creator,

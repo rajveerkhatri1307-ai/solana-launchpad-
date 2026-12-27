@@ -7,12 +7,17 @@ import CoinVideo from "./CoinVideo";
 
 export default function CoinSiteCard({ mint, name, symbol, logo, isCreator }) {
   const [slug, setSlug] = useState("");
+  const [check, setCheck] = useState("");
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     let stop = false;
     fetch(`/api/coin-site?mint=${mint}`, { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
-      .then((j) => !stop && j?.slug && setSlug(j.slug))
+      .then((j) => {
+        if (stop || !j) return;
+        if (j.slug) setSlug(j.slug);
+        if (j.check) setCheck(j.check);
+      })
       .catch(() => {});
     return () => {
       stop = true;
@@ -31,6 +36,16 @@ export default function CoinSiteCard({ mint, name, symbol, logo, isCreator }) {
       setTimeout(() => setCopied(false), 1500);
     } catch {}
   };
+  // flagged by the content check: the coin trades as usual but has no website (nothing to open or share)
+  if (check === "no")
+    return isCreator ? (
+      <div className="bg-amber-500/10 border border-amber-500/40 rounded-2xl p-3 sm:p-4 text-[12.5px] text-amber-100 leading-relaxed">
+        <p className="flex items-center gap-1.5 font-black text-amber-200 text-[14px]">
+          <Globe className="w-4 h-4" /> No free website for this coin
+        </p>
+        <p className="mt-1">Your coin trades like any other, but its name, description or picture didn&apos;t pass the check for adult, sexual, hateful or violent content, so CreateCrypto doesn&apos;t make a website or promo video for it.</p>
+      </div>
+    ) : null;
   const btn = "inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-[12.5px] font-black border border-emerald-800 bg-black/30 text-emerald-100 hover:border-emerald-500";
   return (
     <div className="bg-[#08130e] border border-emerald-900/70 rounded-2xl p-3 sm:p-4 grid gap-4 md:grid-cols-[240px_1fr] items-start">

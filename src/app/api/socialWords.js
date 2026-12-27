@@ -3,7 +3,7 @@
 const BAD = new RegExp(
   [
     "n[i1!]+gg+(?:a|er|uh|az|let)", "nigg", "f[a@4]gg?(?:ot)?s?\\b", "\\bkike", "\\bchink", "\\bspic\\b", "\\btrann(?:y|ies)", "retard", "\\bcoon\\b", "\\bgoy(?:im|slop|s|m\\w*)?\\b", "\\bjews?\\b", "jewish", "zionis", "holocaust", "hitler", "adolf", "\\bnazi", "\\bheil\\b", "1488", "\\bkkk\\b", "white power",
-    "porn", "\\bsex(?:y|ual)?\\b", "onlyfans", "\\bnudes?\\b", "naked", "\\bnsfw", "\\bxxx\\b", "\\btits?\\b", "titt(?:y|ies)", "\\bboobs?", "puss(?:y|ies)", "\\bdicks?\\b", "\\bcocks?\\b", "\\bcum(?:ming|shot)?\\b", "\\bpenis", "vagina", "\\bwhores?\\b", "\\bsluts?\\b", "\\bbitch", "\\bfuck", "\\bfuk", "motherf", "\\bpedo", "epstein", "diddy", "\\brape", "\\brapist", "hentai", "\\bgoon(?:er|ing)?s?\\b", "blow ?job", "\\banal\\b",
+    "porn", "\\bsex(?:y|ual)?\\b", "onlyfans", "\\bnudes?\\b", "naked", "\\bnsfw", "\\bxxx\\b", "\\btits?\\b", "titt(?:y|ies)", "\\bboobs?", "puss(?:y|ies)(?!cat)", "\\bdicks?\\b", "\\bcocks?\\b", "\\bcum(?:ming|shot)?\\b", "\\bpenis", "vagina", "\\bwhores?\\b", "\\bsluts?\\b", "\\bbitch", "\\bfuck", "\\bfuk", "motherf", "\\bpedo", "epstein", "diddy", "\\brape", "\\brapist", "hentai", "\\bgoon(?:er|ing)?s?\\b", "blow ?job", "\\banal\\b",
     "\\bsuicid", "\\bmurder", "massacre", "behead", "terroris", "school shoot", "\\bisis\\b", "\\bhamas\\b", "\\bcunt", "\\bkys\\b",
   ].join("|"),
   "i"
@@ -13,6 +13,8 @@ const SCAM = /\b(claim|get|grab)\s+(your\s+|ur\s+|the\s+)?(free\s+)?(airdrop|rew
 const ADVERT = /\b[1-9A-HJ-NP-Za-km-z]{32,44}\b|0x[a-fA-F0-9]{40}|pump\.fun|dexscreener\.com|bonk\.fun|\bCA\s*[:=-]|contract address|\blaunch(ing|ed)? (now|soon|today|on pump)/i;
 const CRYPTO = /\b(bitcoin|btc|ethereum|eth|solana|sol|crypto(currency|currencies)?|blockchain|web3|defi|nfts?|altcoins?|memecoins?|meme coins?|shitcoins?|stablecoins?|tokens?|coins?|binance|coinbase|dogecoin|doge|xrp|bnb|satoshi|hodl|bull ?run|bear market|onchain|on-chain|airdrop|wallets?|ledger|dex|cex|trenches|degens?|market ?cap|mcap|usdt|usdc|tether|pumpfun|hyperliquid|staking|validators?|mainnet|testnet)\b|\$[a-z][a-z0-9]{1,9}\b/i;
 
+// sexual, hateful or violent words only (no scam wording): the coin-site check (site/siteCheck.js)
+export const harmful = (s) => BAD.test(String(s || ""));
 export const badWords = (s) => BAD.test(String(s || "")) || SCAM.test(String(s || ""));
 export const isAdvert = (s, tickers = []) => ADVERT.test(String(s || "")) || tickers.some((y) => y && y.length > 1 && String(s || "").toLowerCase().includes(`$${y.toLowerCase()}`));
 export const isCrypto = (s) => CRYPTO.test(String(s || ""));

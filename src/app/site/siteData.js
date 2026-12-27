@@ -14,6 +14,7 @@ import { addMeta, metaMore, findConfig, poolView, cached, isAddr } from "../api/
 import { badWords } from "../api/socialWords";
 import { checkCoins } from "../api/coinSafety";
 import { coinInfo } from "../c/coinInfo";
+import { checkSite } from "./siteCheck";
 
 export const slugBase = (sym) => String(sym || "").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 24) || "coin";
 export const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,40}$/;
@@ -245,7 +246,10 @@ export async function siteFor(key) {
   const [live, safe] = await Promise.all([liveJob, safeJob]);
   const name = String(view.name || view.symbol).slice(0, 40);
   const symbol = String(view.symbol).slice(0, 12);
+  // the content check (siteCheck.js): sexual, hateful or violent coins launch but get no website
+  const check = example ? { v: "ok" } : await checkSite({ mint, name, symbol, description: String(more.description || ""), image: view.image || "" }).catch(() => ({ v: "wait" }));
   return {
+    check: { v: check.v, why: check.why || "" },
     mint,
     slug: example ? "example" : hit?.slug || (view.test ? slugBase(symbol) : null),
     name,

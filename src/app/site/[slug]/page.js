@@ -7,6 +7,7 @@ import { notFound, redirect } from "next/navigation";
 import { siteFor } from "../siteData";
 import { money, priceText } from "../../c/coinInfo";
 import CoinSite from "../CoinSite";
+import SiteHeld from "../SiteHeld";
 
 export const dynamic = "force-dynamic";
 
@@ -25,6 +26,7 @@ export async function generateMetadata({ params }) {
   const c = await load(decodeURIComponent(String(params.slug || ""))).catch(() => null);
   const { base } = where();
   if (!c) return { title: "Coin website | CreateCrypto", robots: { index: false } };
+  if (c.check?.v !== "ok") return { title: "Coin website | CreateCrypto", robots: { index: false, follow: false } };
   if (c.example) {
     const t = "Example coin website | CreateCrypto";
     const d = "Every coin launched on CreateCrypto gets a free website like this one: its logo as a video, live price and a Buy button.";
@@ -54,5 +56,7 @@ export default async function CoinWebsite({ params }) {
   const { base } = where();
   // an address in the link: send it on to the coin's short, readable address
   if (c.slug && key !== c.slug && !c.test && !c.example) redirect(`/${c.slug}`);
+  // flagged by the content check (no name, logo or text of the coin is shown), or still being checked
+  if (c.check?.v !== "ok") return <SiteHeld state={c.check?.v === "no" ? "no" : "wait"} />;
   return <CoinSite coin={c} siteUrl={`${base}${pathOf(c)}`} />;
 }
