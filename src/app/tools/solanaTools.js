@@ -582,9 +582,10 @@ export async function holderSnapshot(connection, mintStr) {
   const rows = [...byOwner]
     .map(([owner, raw]) => ({ owner, amount: Number(raw) / 10 ** m.decimals, pct: (Number(raw) / Number(m.supplyRaw || 1n)) * 100 }))
     .sort((a, b) => b.amount - a.amount);
-  // a list of one "holder" for a coin with many accounts is a wrong answer, not a fact: try another server
-  if (rows.length <= 1 && accs.length > 2) throw new Error(`The Solana server sent ${accs.length} accounts that read as one holder. Try again in a minute.`);
-  return { meta: m, rows };
+  // every balance read as held by the coin's own address = a misread answer, not a fact: try another server
+  // (a coin can truly have one holder: an unbought launch has only its bonding curve)
+  if (rows.length === 1 && rows[0].owner === m.mint.toBase58()) throw new Error("The Solana server's holder list couldn't be read. Try again in a minute.");
+  return { meta: m, rows, accounts: accs.length };
 }
 
 // Every pool of a coin on DexScreener. Throws when it can't be read, so a busy source is never shown as "no pool".

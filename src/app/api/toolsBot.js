@@ -178,7 +178,9 @@ async function findExamples() {
   const big = await safeOnes(all.filter((c) => Number(c.marketCap) > 3e7 && Number(c.liquidity?.usd) > 7e5 && !c.onCurve && c.priceChange?.h24 != null && !STEADY.test(c.baseToken.symbol)).sort((a, b) => volOf(b) - volOf(a)), 3);
   if (big[0]) out.coin = ex(big[0]);
   // young enough for its whole history to be read, old enough to have one
-  const youngs = await safeOnes(all.filter((c) => bornOf(c) && hours(bornOf(c)) > 0.7 && hours(bornOf(c)) < 20 && volOf(c) > 3000 && !STEADY.test(c.baseToken.symbol)).sort((a, b) => Number(a.marketCap || 0) - Number(b.marketCap || 0)), 24);
+  // over $6K market cap: spam batches of coins nobody bought sit at the launch price (~$1.7K) with only the curve holding
+  // them, which made the holder tools look broken ("Baby": 25 trades, the curve held 100%)
+  const youngs = await safeOnes(all.filter((c) => bornOf(c) && hours(bornOf(c)) > 0.7 && hours(bornOf(c)) < 20 && volOf(c) > 3000 && Number(c.marketCap || 0) > 6000 && !STEADY.test(c.baseToken.symbol)).sort((a, b) => Number(a.marketCap || 0) - Number(b.marketCap || 0)), 24);
   const curves = await safeOnes(all.filter((c) => c.onCurve && c.baseToken.address.endsWith("pump")).sort((a, b) => volOf(b) - volOf(a)), 3);
   if (curves[0]) out.curve = ex(curves[0]);
   if (!out.coin) out.coin = { mint: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", sym: "BONK", pool: "" };
@@ -253,8 +255,9 @@ const simCurve = async () => {
 
 // The full holder list is the one read a server may answer with an empty list or refuse: when every server
 // fails, the robot's note says which server answered what (only the last server's error reached it before).
-const HT = { at: 0, l: [] };
-async function holderRead(c, fn) {
+const HTS = {};
+async function holderRead(c, fn, key) {
+  const HT = (HTS[key] ||= { at: 0, l: [] });
   if (Date.now() - HT.at > 120000) HT.l = [];
   HT.at = Date.now();
   let host = "a server";
@@ -399,8 +402,11 @@ const TRY = {
   }],
   11: [180, async (c, e) => {
     const y = has(e.young, "young coin");
-    const r = await holderRead(c, () => sol.holderSnapshot(c, y.mint));
-    need(r.rows.length > 1, "no holders were read");
+    const r = await holderRead(c, async () => {
+      const x = await sol.holderSnapshot(c, y.mint);
+      need(x.rows.length > 1, `${x.rows.length} holder from ${x.accounts} accounts`);
+      return x;
+    }, 11);
     return `${y.sym}: ${n0(r.rows.length)} wallets listed`;
   }],
   12: [60, async (c, e) => {
@@ -431,8 +437,11 @@ const TRY = {
   }],
   40: [180, async (c, e) => {
     const y = has(e.young, "young coin");
-    const d = await holderRead(c, () => pro.holderDistribution(c, y.mint));
-    need(d.holders > 0, "no holders were read");
+    const d = await holderRead(c, async () => {
+      const x = await pro.holderDistribution(c, y.mint);
+      need(x.holders > 0, `no wallets among ${x.programCount} holders`);
+      return x;
+    }, 40);
     return `${y.sym}: ${n0(d.holders)} wallets, the top 10 hold ${d.top10.toFixed(1)}%`;
   }],
   41: [180, async (c, e) => {
