@@ -287,7 +287,7 @@ export default function HomeLaunchpad({ onOpenCreate, onOpenLogo, onChart }) {
             <p className="text-[12.5px] text-emerald-100/70">{king ? "The throne is free right now: the banner shows the day's top gainer." : "Checking the throne…"}</p>
           )}
           {king?.queue?.length > 0 && <p className="mt-2 text-[11.5px] text-emerald-200/55">{king.queue.length} more coin{king.queue.length > 1 ? "s" : ""} waiting in line, 24 hours each.</p>}
-          <p className="mt-2 text-[11.5px] text-emerald-200/55 leading-snug">Tick &quot;King of the Hill&quot; in the launch form to claim it in the same transaction. The coin must pass the scam check.</p>
+          <p className="mt-2 text-[11.5px] text-emerald-200/55 leading-snug">Tick &quot;King of the Hill&quot; in the launch form to claim it in the same transaction, or crown a coin you launched later from My Coins. The coin must pass the scam check.</p>
         </Card>
 
         {/* ---------- after the launch ---------- */}

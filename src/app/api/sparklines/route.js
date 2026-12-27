@@ -11,6 +11,7 @@ import { last24h, combine, finish, gtTradeRows, fillHoles, DAY_SEC } from "../..
 import { sound, badPool } from "../../feedTruth";
 import { noteTop } from "../chartBot";
 import { noteFeedCoin, inTradeFeed } from "../feedCoins";
+import { tradeCoin } from "../tradeStore";
 import { chainSpark, noteWanted } from "../chainCoins";
 
 export const dynamic = "force-dynamic";
@@ -61,6 +62,13 @@ const ROBOT_DIFF = new Map(); // mint -> since when the price robot's pool (the 
 const DROP = new Map(); // mint -> when its line was withdrawn (moved to another pool, or found off its coin's price): browsers drop their copy
 const POOL_DEX = new Map(); // mint -> DexScreener dexId of its line pool (pumpfun, pumpswap, meteora...)
 const ASKED = new Map(); // addr -> { pair, at }
+// coins the first screen robot keeps ready before anyone opens their tab (the newest coins, the biggest movers):
+// addr -> when it last asked. They come first in ?recent=1, so a visitor's browser holds their lines from the start
+const WARM = new Map();
+// Which coins pump.fun's trade feed carries: feedCoins.js knows "pump" addresses and PumpSwap coins; a coin the chain
+// shows with a pump.fun curve (live or finished) is a pump.fun coin too, whatever its address ends in
+const inFeed = (m) => inTradeFeed(m) || Boolean(peekCurve(m));
+const WARM_TRADES_TTL = 120000; // young coins the robot keeps warm: newest trades every 2 min (on a visitor's screen: 30 s), so they leave pump.fun's allowance to visitors
 const QUEUE = new Map(); // addr -> { addr, pair, order }
 const PAUSED = new Map(); // origin -> until
 const HOST_LOG = new Map(); // origin -> { status, at }
@@ -201,6 +209,18 @@ async function choosePools(mints) {
   );
 }
 
+// A pump.fun coin minutes old is often not on DexScreener yet (or DexScreener refused this server for a moment):
+// while the chain says its curve is live, its line is the curve's own trades ("*"). Not marked as checked, so the
+// next pool check (DexScreener) confirms or moves it; moving to its curve pair keeps the line (the same market).
+function provisionalCurve(m) {
+  if (POOLS.has(m)) return;
+  const st = peekCurve(m);
+  if (st && !st.complete) {
+    POOLS.set(m, "*");
+    stats.provisional = (stats.provisional || 0) + 1;
+  }
+}
+
 // Moves a coin's line to another pool. The old pool's recorded prices, candles and trades go (two
 // pools of one coin trade at different prices) and browsers drop their copy; a curve coin moving
 // from "*" to its own curve pair keeps them (the same market)
@@ -217,7 +237,7 @@ function setPool(m, pool, dexId, cur) {
   DROP.set(m, Date.now());
   if (ASKED.has(m)) {
     if (pool !== "*") QUEUE.set(m, { addr: m, pair: pool, order: 0 });
-    if (inTradeFeed(m)) TRADE_QUEUE.set(m, 0);
+    if (inFeed(m)) TRADE_QUEUE.set(m, 0);
   }
 }
 
@@ -250,7 +270,7 @@ function flagPoolChecks(mints) {
 const CATCHUP = new Map(); // addr -> last catch-up read
 async function catchUpTrades(addr) {
   const now = Date.now();
-  if (!inTradeFeed(addr) || !POOLS.has(addr) || now - (CATCHUP.get(addr) || 0) < 20000) return;
+  if (!inFeed(addr) || !POOLS.has(addr) || now - (CATCHUP.get(addr) || 0) < 20000) return;
   CATCHUP.set(addr, now);
   if (CATCHUP.size > 3000) CATCHUP.delete(CATCHUP.keys().next().value);
   const rows = await pumpTrades(addr, 1).catch(() => []);
@@ -409,7 +429,39 @@ async function runBackfill() {
 }
 
 // ---------- 3. pump.fun trades ----------
-async function pumpTrades(addr, maxPages = 3, startCursor = "") {
+// The shared trade store (tradeStore.js) often holds a coin's newest trades already (the chart robot reads the
+// tables' top rows and open charts, the trade tape reads more): a coin with no line yet takes them from there
+// instead of asking pump.fun again, the same way pumpTrades picks the line pool's trades
+function fromStore(addr) {
+  if (TRADES.get(addr)?.pts?.length) return false;
+  const c = tradeCoin(addr);
+  if (!c?.trades?.length || !(Date.now() - (c.ts || 0) < 5 * 60000)) return false;
+  const pool = POOLS.get(addr);
+  const dex = POOL_DEX.get(addr) || "";
+  const venue = pool === "*" || dex === "pumpfun" ? "pump" : dex === "pumpswap" ? "pump_amm" : "";
+  if (!venue) return false;
+  const nowS = nowSec();
+  const cutoff = nowS - DAY_SEC;
+  const rows = c.trades
+    .filter((t) => (venue === "pump_amm" && t.pool ? t.pool === pool : t.venue === venue) && t.time >= cutoff)
+    .map((t) => ({ t: t.time, c: t.price }));
+  if (!rows.length) return false;
+  const byBucket = new Map();
+  for (const r of last24h(rows)) byBucket.set(bucketOf(r.t, nowS), r);
+  const covered = Boolean(c.done) || c.trades[0].time < cutoff; // the store's trades reach back a whole day (or the coin's birth)
+  TRADES.set(addr, {
+    pts: [...byBucket.values()].sort((a, b) => a.t - b.t).map((r) => [r.t, r.c]),
+    ts: c.ts,
+    back: covered ? "" : c.back || "", // pump.fun's own cursor: the read back through the day carries on from the store's
+    backDone: covered,
+  });
+  stats.fromStore = (stats.fromStore || 0) + 1;
+  return true;
+}
+
+// first: the priority of the first page. A coin's very first read (no line yet, a waiting row on someone's screen) goes
+// "warm", like the chart robot's reads: as "line" it waited behind them when pump.fun's allowance was busy
+async function pumpTrades(addr, maxPages = 3, startCursor = "", first = "line") {
   const pool = POOLS.get(addr);
   // pump.fun's feed names its venues, not DexScreener's pool ids: "pump" is the bonding curve,
   // "pump_amm" is PumpSwap. Other DEX pools (Meteora, Raydium...) are not in this feed.
@@ -423,7 +475,7 @@ async function pumpTrades(addr, maxPages = 3, startCursor = "") {
   for (let page = 0; page < maxPages; page++) {
     // the pump.fun gate (src/pumpGate.js) serves open charts first: newest pages are "line",
     // reading back through the day is "back"
-    const prio = cursor || maxPages > 3 ? "back" : "line";
+    const prio = cursor || maxPages > 3 ? "back" : page === 0 ? first : "line";
     let status = 0;
     const j = await getJson(`${PUMP_TRADES}${encodeURIComponent(addr)}?limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`, { ...PUMP_HEADERS, "x-pr-prio": prio }, (st) => (status = st));
     // pump.fun serves only the newest 5 pages without a login (page 6 answers 401): the read back
@@ -444,7 +496,10 @@ async function pumpTrades(addr, maxPages = 3, startCursor = "") {
       const own = venue === "pump_amm" && t?.pool?.address ? t.pool.address === pool : t?.venue === venue;
       if (own && time >= cutoff && price > 0 && Number.isFinite(price)) out.push({ t: time, c: price });
     }
-    if (!j) break; // refused: keep the cursor so the next pass carries on from here
+    if (!j) {
+      if (page === 0) out.refused = true; // refused (gate or pump.fun busy): nothing was read
+      break; // keep the cursor so the next pass carries on from here
+    }
     cursor = j?.cursor || "";
     if (!cursor || rows.length < 100 || oldest < cutoff) {
       reachedStart = true;
@@ -473,7 +528,13 @@ async function tradeWorker() {
       if (!POOLS.has(addr) || (POOLS.get(addr) !== "*" && !POOL_DEX.has(addr))) {
         POOL_CHECKED.delete(addr); // pool picked before this restart: look up its DEX again
         await choosePools([addr]);
+        provisionalCurve(addr);
         if (!POOLS.has(addr)) continue;
+      }
+      // the shared trade store has this coin's newest trades already: no request
+      if (!TRADES.get(addr)?.pts?.length && fromStore(addr)) {
+        stats.tradeFills++;
+        continue;
       }
       let entry = TRADES.get(addr);
       // Not looked at for 30+ min: the read back through the day starts again from now
@@ -482,7 +543,15 @@ async function tradeWorker() {
       // previous one stopped, repeated until the whole day is covered (busy coins: 10,000+ trades)
       const back = Boolean(entry?.pts?.length) && !entry.backDone;
       // a coin whose whole day is read already: its newest page (100 trades) brings it up to date
-      const rows = await pumpTrades(addr, back ? 30 : entry?.backDone ? 1 : 3, back ? entry.back || "" : "").catch(() => []);
+      const rows = await pumpTrades(addr, back ? 30 : entry?.backDone ? 1 : 3, back ? entry.back || "" : "", entry?.pts?.length ? "line" : "warm").catch(() => []);
+      // refused before a single page came back: not a read (a new coin would wait a whole re-read time with no line);
+      // asked again in a few seconds, the coins already holding trades first
+      // (a coin that has a line already keeps it: its re-read or read back simply waits its usual time)
+      if (rows.refused && !rows.length && !entry?.pts?.length) {
+        if (!TRADE_QUEUE.has(addr)) TRADE_QUEUE.set(addr, Date.now() + 5000);
+        await sleep(400);
+        continue;
+      }
       const quickDone = !back && rows.reachedStart; // a young or quiet coin: 300 trades were its whole day
       // keep earlier fetched trades too, so the line grows instead of shrinking to the last pages.
       // One real price per minute (that minute's last trade) for older hours, every 10 s for the
@@ -515,10 +584,11 @@ async function quickTrades(addrs) {
   if (!addrs.length) return;
   const todo = addrs.filter((a) => !POOLS.has(a));
   if (todo.length) await choosePools(todo).catch(() => {});
+  todo.forEach(provisionalCurve);
   await Promise.all(
     addrs.map(async (addr) => {
-      if (!POOLS.has(addr) || TRADES.get(addr)?.pts?.length) return;
-      const rows = await pumpTrades(addr, 1).catch(() => []);
+      if (!POOLS.has(addr) || TRADES.get(addr)?.pts?.length || fromStore(addr)) return;
+      const rows = await pumpTrades(addr, 1, "", "warm").catch(() => []);
       if (!rows.length || TRADES.get(addr)?.pts?.length) return;
       const nowS = nowSec();
       const byBucket = new Map();
@@ -639,6 +709,8 @@ export async function POST(request) {
         return;
       }
       ASKED.set(addr, { pair, at: now });
+      if (Number(item?.warm) === 1) WARM.set(addr, now);
+      if (POOLS.has(addr)) fromStore(addr); // a new coin the trade store already read: its line at once
       const line = servedLine(addr);
       if (line) sparks[addr] = line;
       // Earlier hours not filled in yet: the visitor's browser may fill them for rows on screen
@@ -646,19 +718,22 @@ export async function POST(request) {
       const bf = BACKFILL.get(addr);
       if ((!bf || now - bf.ts > BACKFILL_TTL) && !QUEUE.has(addr)) QUEUE.set(addr, { addr, pair, order: now + idx });
       const tr = TRADES.get(addr);
-      // vis: on the visitor's screen; born: the coin's creation (ms)
-      const young = Number(item?.born) > 0 && now - Number(item.born) < 3600000 && Number(item?.vis) === 1;
-      if (inTradeFeed(addr) && (!tr || now - tr.ts > (young ? YOUNG_TRADES_TTL : TRADES_TTL)) && !TRADE_QUEUE.has(addr)) TRADE_QUEUE.set(addr, now + idx);
+      // vis: on the visitor's screen; warm: kept ready by the first screen robot; born: the coin's creation (ms)
+      const young = Number(item?.born) > 0 && now - Number(item.born) < 3600000;
+      const ttl = young && Number(item?.vis) === 1 ? YOUNG_TRADES_TTL : young && Number(item?.warm) === 1 ? WARM_TRADES_TTL : TRADES_TTL;
+      if (inFeed(addr) && (!tr || now - tr.ts > ttl) && !TRADE_QUEUE.has(addr)) TRADE_QUEUE.set(addr, now + idx);
     });
 
     // New pump.fun coins with no line yet get their newest trades now (capped in time); only
     // in the browser's follow-up request (fill: true), so the first answer stays instant
+    // (the first screen robot's "warm" pass waits longer: nobody is waiting for its answer)
+    const robot = body?.fill === "warm";
     const missing = items
       .map((i) => String(i?.addr || "").trim())
-      .filter((a) => inTradeFeed(a) && isSolana(a) && !sparks[a] && !TRADES.get(a)?.pts?.length)
-      .slice(0, 16);
+      .filter((a) => inFeed(a) && isSolana(a) && !sparks[a] && !TRADES.get(a)?.pts?.length)
+      .slice(0, robot ? 24 : 16);
     if (missing.length && body?.fill) {
-      await Promise.race([quickTrades(missing), sleep(2500)]);
+      await Promise.race([quickTrades(missing), sleep(robot ? 9000 : 2500)]);
       for (const a of missing) {
         const line = servedLine(a);
         if (line) sparks[a] = line;
@@ -714,9 +789,12 @@ export async function GET(request) {
   if (searchParams.get("recent")) {
     if (!RECENT.body || Date.now() - RECENT.at > 30000) {
       const now = Date.now();
-      const recent = [...ASKED.entries()]
-        .filter(([a, v]) => isSolana(a) && now - v.at < ASKED_WINDOW)
-        .sort((x, y) => y[1].at - x[1].at)
+      for (const [a, t] of WARM) if (now - t > 5 * 60000) WARM.delete(a);
+      // the coins kept ready for the other tabs first (newest, movers), then what visitors looked at last
+      const warm = [...WARM.keys()].filter(isSolana);
+      const recent = [...warm.map((a) => [a]), ...[...ASKED.entries()]
+        .filter(([a, v]) => isSolana(a) && now - v.at < ASKED_WINDOW && !WARM.has(a))
+        .sort((x, y) => y[1].at - x[1].at)]
         .slice(0, 300);
       const sparks = {};
       const pools = {};
@@ -747,6 +825,31 @@ export async function GET(request) {
     }
     return NextResponse.json(out);
   }
+  // ?status=1&mint=a,b: why each coin has (or hasn't) a line yet
+  if (searchParams.get("mint")) {
+    const now = Date.now();
+    const out = {};
+    for (const a of searchParams.get("mint").split(",").slice(0, 40)) {
+      const m = a.trim();
+      if (!isSolana(m)) continue;
+      const tr = TRADES.get(m);
+      out[m] = {
+        askedSecondsAgo: ASKED.has(m) ? Math.round((now - ASKED.get(m).at) / 1000) : null,
+        warm: WARM.has(m),
+        pool: POOLS.get(m) || null,
+        dex: POOL_DEX.get(m) || null,
+        tradeFeed: inFeed(m),
+        curve: peekCurve(m) ? (peekCurve(m).complete ? "finished" : "live") : "not read",
+        trades: tr?.pts?.length || 0,
+        tradesSecondsAgo: tr ? Math.round((now - tr.ts) / 1000) : null,
+        recorded: HISTORY.get(m)?.length || 0,
+        candles: BACKFILL.get(m)?.pts?.length || 0,
+        line: servedLine(m)?.length || 0,
+        queued: TRADE_QUEUE.has(m),
+      };
+    }
+    return NextResponse.json(out);
+  }
   const withLine = [...ASKED.keys()].filter((a) => isSolana(a) && solanaLine(a)).length;
   return NextResponse.json({
     coinsBeingViewed: [...ASKED.keys()].filter(isSolana).length,
@@ -756,6 +859,8 @@ export async function GET(request) {
     backfillQueue: QUEUE.size,
     tradeQueue: TRADE_QUEUE.size,
     tradeCoins: [...TRADES.values()].filter((t) => t.pts.length).length,
+    warmCoins: WARM.size, // kept ready for other tabs by the first screen robot
+    warmWithLine: [...WARM.keys()].filter((a) => isSolana(a) && solanaLine(a)).length,
     workerRunning,
     stats,
     pausedHosts: Object.fromEntries(
@@ -774,7 +879,7 @@ globalThis.__sparkHooks = {
     const out = [];
     for (const [a, v] of ASKED) {
       if (out.length >= n) break;
-      if (isSolana(a) && inTradeFeed(a) && now - v.at < 5 * 60000 && !TRADES.get(a)?.pts?.length && !solanaLine(a)) out.push(a);
+      if (isSolana(a) && inFeed(a) && now - v.at < 5 * 60000 && !TRADES.get(a)?.pts?.length && !solanaLine(a)) out.push(a);
     }
     return out;
   },

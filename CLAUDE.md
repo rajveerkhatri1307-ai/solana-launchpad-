@@ -55,6 +55,11 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   ends ≥1.8x away from the robot's price is withheld (`servable`); both are sent to browsers as `drop: {addr: time}`, and the browser forgets every copy it holds of those lines
   (`applyDrops` in `CoinTable.js`, `forgetSparks` in `sparkStore.js`). Long no-trade gaps are drawn as a faint dotted break, never a solid slope. Visitors' browsers fill the full day
   for rows on screen (`browserSparklines.js`). Shared math is in `sparkMath.js`.
+  Ready before a tab opens: `page.js` asks for every tab's first rows (newest, top gainers, 1h movers, losers, big caps; `prefetchSparks`, newest first, `fill` on
+  the first request) as soon as the coin list is here, whatever page is open, every 30 s; the first screen robot (`warmTabs` in `firstScreen.js`) keeps the 60 newest
+  coins, 30 biggest 1h movers and 15 losers warm with nobody on the site (items `warm: 1`: a young one re-read every 2 min, on a visitor's screen every 30 s; `fill: "warm"` reads up to 24 new coins' trades,
+  waiting 9 s; they come first in `?recent=1`, which every visitor loads at start). A pump.fun coin DexScreener doesn't list yet (or refused for a moment) uses its
+  live curve while the chain says it is live (`provisionalCurve`, re-checked at the next pool check). A coin the chain shows with a pump.fun curve is in the trade feed whatever its address ends in (`inFeed`), and a read pump.fun or its gate refused is tried again in seconds, not counted as "no trades". A coin with no line yet takes the trades the shared trade store already holds (`fromStore`: no request), and its first read goes at gate priority `warm` (as `line` it waited behind the chart robot). `?status=1&mint=a,b` says why each coin has (or hasn't) a line.
 - pump.fun's old candle endpoints (`frontend-api-v3.pump.fun/candlesticks`,
   `swap-api.pump.fun/v2/coins/{mint}/candles`) no longer work (404/410).
   Its trade feed is now `frontend-api-v3.pump.fun/trades/solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/{mint}?limit=100`
@@ -276,7 +281,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 - First screen robot (`api/firstScreen.js`): the coin table's first 40 rows in one ~20 KB answer (`/api/first-screen`: safe rows by true 24h gain, the price robot's
   figures and reference prices, scam-check verdicts, thinned small charts, logos on a first visit), kept ready even with nobody on the site; `earlyScript.js` asks for it
   in the page's first script, `takeHome()` hands it to `page.js` (rows drawn ~0.4 s after opening on a fast line, before ~2-3 s). List rows arriving later keep the checked
-  references (`withCheckedRefs`), so a gain never flips to another list's figure.
+  references (`withCheckedRefs`), so a gain never flips to another list's figure. It also keeps the other tabs' small charts ready (`warmTabs`, see Table sparklines).
 - A finished launch curve is never a coin's market: `pickTradingPool` skips a curve pair that went quiet while a real pool opened after it trades (`leftCurve`), the
   all-chains robot also reads the curve's on-chain finished flag; a pool that opened well after the coin never gives its 24h change (`no24h`).
 - Logos (`TokenLogo.js`): the logo robot (`api/logoBot.js`, started in `instrumentation.js`) hears every coin list the server serves (`noteLogos`, called by
@@ -630,8 +635,9 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 
 ## King of the Hill
 
-- `KingSpotlight.js` (Home page, Markets page and Pro Hub). A claim is a 1 SOL payment to the treasury with the memo
-  `pumproyal-throne:<mint>` (also added to the launch transaction when "King of the Hill" is ticked).
+- `KingSpotlight.js` (Home page, Markets page and Pro Hub) only shows the king: it has no claim button (the owner's choice). A claim is a 1 SOL
+  payment to the treasury with the memo `pumproyal-throne:<mint>`, made only for a creator's own coins: ticked in the launch form (same
+  transaction) or with "King of the Hill · 1 SOL" on the coin in My Coins and on its coin page (`KingClaim.js`, which also holds `throneMemoIx`).
   `/api/king-throne` reads claims from the treasury's on-chain history, queues them 24h each and returns the current
   king for every visitor; `?mint=` checks a coin is real before paying. With no paid claim the banner shows the top
   genuine 24h gainer among Solana coins (a coin under a day old shows its change since launch tagged with its age, `lifeAge.js`, as does

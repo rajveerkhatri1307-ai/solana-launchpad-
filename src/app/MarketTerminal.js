@@ -11,7 +11,7 @@ import { markRows } from "./speedWatch";
 import { putQuotes, withLiveQuote, useLiveQuotesVersion, keptPrice } from "./liveQuotes";
 import MarketPulseBar from "./MarketPulseBar";
 import KingSpotlight from "./KingSpotlight";
-import CoinTable, { prefetchSparks } from "./CoinTable";
+import CoinTable from "./CoinTable";
 import CoinGrid from "./CoinGrid";
 import PriceVerifiedBadge from "./PriceVerifiedBadge";
 import { usePriceVerifier } from "./priceVerifier";
@@ -438,32 +438,7 @@ export default function MarketTerminal({
     return [...active, ...inactive];
   }, [baseCoins, remoteHits, filter, query, watchlist, getTrueMcap, chainOn, exSel]);
 
-  // Every tab's first rows get their real 24h lines in the background, so switching tabs
-  // shows each mini chart at once (one request per 120 coins to the server's line cache)
-  const prefetchRef = useRef({ coins: baseCoins, mcap: getTrueMcap });
-  prefetchRef.current = { coins: baseCoins, mcap: getTrueMcap };
-  const hasCoins = (baseCoins?.length || 0) > 0;
-  useEffect(() => {
-    if (!hasCoins) return undefined;
-    const run = () => {
-      const { coins, mcap } = prefetchRef.current;
-      const live = (coins || []).filter((c) => Number(c.priceUsd || 0) > 0 && (c.isRoyalVerified || c.isLocalPool || isGenuine(c)));
-      const ts = (c) => (c.createdAt ? (typeof c.createdAt === "number" ? c.createdAt : Date.parse(c.createdAt)) : 0);
-      const top = (arr, f) => [...arr].sort(f).slice(0, 60);
-      prefetchSparks([
-        ...top(live, (a, b) => Number(b.priceChange?.h24 || 0) - Number(a.priceChange?.h24 || 0)),
-        ...top(live, (a, b) => ts(b) - ts(a)),
-        ...top(live, (a, b) => Math.abs(Number(b.priceChange?.h1 || 0)) - Math.abs(Number(a.priceChange?.h1 || 0))),
-        ...top(live, (a, b) => mcap(b) - mcap(a)),
-      ]);
-    };
-    const first = setTimeout(run, 800);
-    const id = setInterval(run, 30000); // new coins keep arriving: their lines load ahead too
-    return () => {
-      clearTimeout(first);
-      clearInterval(id);
-    };
-  }, [hasCoins]);
+  // Every tab's first rows get their real 24h lines ahead of time from page.js (prefetchSparks), whatever page is open
 
   const pageSlice = filtered.slice(0, shownRows);
   const hasMoreRows = filtered.length > shownRows;

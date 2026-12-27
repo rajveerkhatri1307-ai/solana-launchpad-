@@ -9,6 +9,7 @@ import BN from "bn.js";
 import { DynamicBondingCurveClient } from "@meteora-ag/dynamic-bonding-curve-sdk";
 import MyCoinPage, { meteoraLink } from "./MyCoinPage";
 import WalletHoldings from "./WalletHoldings";
+import KingClaim from "./KingClaim";
 import { CREATOR_SHARE_PCT, GRADUATION_MCAP_USD } from "./curveSettings";
 import { buildClaimPoolFeeTxs } from "./poolFees";
 import { buildClaimCreatorLockTx } from "./creatorLock";
@@ -575,6 +576,7 @@ export default function CreatedCoinsPage({ onOpenCreate, onChart }) {
                         {meteoraLink(cv).label} <ExternalLink className="w-3 h-3" />
                       </a>
                     )}
+                    {hasPool && <KingClaim mint={c.mint} name={c.name} symbol={c.symbol} small />}
                     <button
                       type="button"
                       onClick={() => openPage(c.mint)}

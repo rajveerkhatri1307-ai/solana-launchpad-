@@ -1,10 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Crown, Flame, BarChart2, X, Sparkles, CheckCircle2, AlertCircle, Clock } from "lucide-react";
-import { useConnection, useWallet } from "@solana/wallet-adapter-react";
-import { PublicKey, SystemProgram, Transaction, TransactionInstruction, LAMPORTS_PER_SOL, ComputeBudgetProgram } from "@solana/web3.js";
-import { TREASURY_ADDRESS } from "./treasury";
+import { Crown, Flame, BarChart2, Clock } from "lucide-react";
 import { genuineNow } from "./liveQuotes";
 import TokenLogo from "./TokenLogo";
 import { coinChain } from "./chains";
@@ -13,19 +10,9 @@ import { useCoinCheck } from "./priceVerifier";
 import { fmtPct } from "./pctFormat";
 import { moneyShort } from "./currency";
 
-// King of the Hill: the #1 banner on the Market page and the Pro Hub.
-// A paid claim (1 SOL, verified on-chain by /api/king-throne) shows to every visitor for 24h;
-// with no paid claim, the banner shows the top real 24h gainer.
-export const CLAIM_FEE_SOL = 1;
-const MEMO_PROGRAM = new PublicKey("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr");
-
-export function throneMemoIx(payer, mint) {
-  return new TransactionInstruction({
-    programId: MEMO_PROGRAM,
-    keys: [{ pubkey: payer, isSigner: true, isWritable: false }],
-    data: new TextEncoder().encode(`pumproyal-throne:${mint}`),
-  });
-}
+// King of the Hill: the #1 banner on the Home page, Markets and the Pro Hub. It only shows the king: a paid claim
+// (1 SOL, verified on-chain by /api/king-throne) shows to every visitor for 24h; with no paid claim, the banner shows the
+// top real 24h gainer. Claims are made only for a creator's own coins, in the launch form and on My Coins (KingClaim.js).
 
 const fmtUsd = (n) => {
   const v = Number(n);
@@ -54,17 +41,8 @@ function useThrone() {
 }
 
 export default function KingSpotlight({ allCoins = [], onChart }) {
-  const { connection } = useConnection();
-  const { publicKey, sendTransaction } = useWallet();
-  const [throne, setThrone] = useThrone();
+  const [throne] = useThrone();
   const [now, setNow] = useState(() => Date.now());
-
-  const [showClaimModal, setShowClaimModal] = useState(false);
-  const [caInput, setCaInput] = useState("");
-  const [preview, setPreview] = useState(null);
-  const [claiming, setClaiming] = useState(false);
-  const [claimError, setClaimError] = useState("");
-  const [claimSuccess, setClaimSuccess] = useState("");
 
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 30000);
@@ -98,73 +76,6 @@ export default function KingSpotlight({ allCoins = [], onChart }) {
 
   const placeholder = <div className="h-[106px] sm:h-[62px] rounded-2xl border border-yellow-500/20 bg-gradient-to-r from-[#0a1c14] via-[#0d261b] to-[#08130e] animate-pulse" />;
 
-  const openClaim = (e) => {
-    e?.stopPropagation();
-    setClaimError("");
-    setClaimSuccess("");
-    setPreview(null);
-    setShowClaimModal(true);
-  };
-
-  const handleClaimThrone = async (e) => {
-    e.preventDefault();
-    setClaimError("");
-    setClaimSuccess("");
-    const mint = caInput.trim();
-    if (!publicKey) return setClaimError("Connect your wallet first (Select Wallet, top right).");
-    if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint)) return setClaimError("Enter a valid Solana token contract address (CA).");
-
-    setClaiming(true);
-    try {
-      // 1. The coin must be real: a live market, or an on-chain name and logo
-      const chk = await fetch(`/api/king-throne?mint=${encodeURIComponent(mint)}`, { cache: "no-store" }).then((r) => r.json()).catch(() => null);
-      if (!chk?.coin) throw new Error(chk?.error || "No real Solana coin found at that address. Check the CA and try again.");
-      setPreview(chk.coin);
-
-      // 2. Enough SOL for 1 SOL + network fee
-      const bal = await connection.getBalance(publicKey, "confirmed");
-      const need = CLAIM_FEE_SOL * LAMPORTS_PER_SOL + 15000;
-      if (bal < need) throw new Error(`You need at least ${(need / LAMPORTS_PER_SOL).toFixed(4)} SOL. Your wallet has ${(bal / LAMPORTS_PER_SOL).toFixed(4)} SOL.`);
-
-      // 3. Pay 1 SOL to the fee wallet with the throne memo, so the claim is on-chain
-      const tx = new Transaction().add(
-        ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 50000 }),
-        SystemProgram.transfer({ fromPubkey: publicKey, toPubkey: new PublicKey(TREASURY_ADDRESS), lamports: CLAIM_FEE_SOL * LAMPORTS_PER_SOL }),
-        throneMemoIx(publicKey, mint)
-      );
-      const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash("confirmed");
-      tx.recentBlockhash = blockhash;
-      tx.feePayer = publicKey;
-      const sim = await connection.simulateTransaction(tx);
-      if (sim.value.err) throw new Error("This payment would fail on Solana: " + JSON.stringify(sim.value.err));
-
-      const sig = await sendTransaction(tx, connection, { skipPreflight: false });
-      const res = await connection.confirmTransaction({ signature: sig, blockhash, lastValidBlockHeight }, "confirmed");
-      if (res.value.err) throw new Error("The payment failed on Solana, so nothing was charged except the network fee.");
-
-      // 4. Register it now (the server checks the transaction itself)
-      const reg = await fetch("/api/king-throne", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sig }) })
-        .then((r) => r.json())
-        .catch(() => null);
-      if (reg?.king || reg?.claim) setThrone(reg);
-      const startsAt = reg?.claim?.startsAt;
-      const name = chk.coin.baseToken?.name || "Your coin";
-      setClaimSuccess(
-        startsAt && startsAt > Date.now() + 60000
-          ? `Paid! ${name} is queued and takes the throne in ${fmtLeft(startsAt - Date.now())}, for 24 hours.`
-          : `${name} is now King of the Hill for 24 hours!`
-      );
-      setTimeout(() => {
-        setShowClaimModal(false);
-        setCaInput("");
-      }, 2500);
-    } catch (err) {
-      setClaimError(/reject|cancel/i.test(err?.message || "") ? "You cancelled the payment. Nothing was charged." : err?.message || "The payment didn't go through.");
-    } finally {
-      setClaiming(false);
-    }
-  };
-
   if (!king) return placeholder;
 
   const sym = king.baseToken?.symbol || "";
@@ -175,8 +86,6 @@ export default function KingSpotlight({ allCoins = [], onChart }) {
   const life = h24 != null && !king.pcWin?.h24 ? lifeAge(king) : null;
   const mc = king.marketCap ?? king.fdv;
   const vol = king.volume?.h24;
-  // Only when someone holds the throne (or is queued) does a new claim wait
-  const nextFree = (throne?.king || throne?.queue?.length) && throne.nextFreeAt > Date.now() + 60000 ? throne.nextFreeAt : null;
 
   return (
     <>
@@ -232,13 +141,6 @@ export default function KingSpotlight({ allCoins = [], onChart }) {
               </div>
             )}
             <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={openClaim}
-                className="king-btn inline-flex items-center gap-1.5 text-black font-black text-[10px] sm:text-xs px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-lg"
-              >
-                <Crown className="w-3.5 h-3.5" /> Claim Throne · {CLAIM_FEE_SOL} SOL
-              </button>
               {!king.noMarket && (
                 <button
                   type="button"
@@ -256,74 +158,6 @@ export default function KingSpotlight({ allCoins = [], onChart }) {
         </div>
       </div>
 
-      {showClaimModal && (
-        <div onClick={() => !claiming && setShowClaimModal(false)} className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-3">
-          <div onClick={(e) => e.stopPropagation()} className="king-aura rounded-2xl w-full max-w-md shadow-2xl text-xs">
-            <div className="king-inner rounded-[15px] overflow-hidden">
-              <div className="flex items-center justify-between px-4 py-3 border-b border-yellow-500/30">
-                <span className="inline-flex items-center gap-1.5 font-black text-sm text-yellow-300">
-                  <Crown className="w-4 h-4" /> Claim King of the Hill · {CLAIM_FEE_SOL} SOL
-                </span>
-                <button type="button" onClick={() => !claiming && setShowClaimModal(false)} className="text-gray-400 hover:text-white">
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-
-              <form onSubmit={handleClaimThrone} className="p-4 space-y-3">
-                <p className="text-[11px] text-yellow-50/80 leading-relaxed">
-                  Pin your Solana coin to the <b>#1 King of the Hill</b> banner on the Market page and Pro Hub for <b>24 hours</b>. Every visitor sees it.
-                  The payment is checked on Solana, so the crown works on every device.
-                </p>
-                <div className="rounded-xl bg-black/30 border border-yellow-500/20 px-3 py-2 text-[11px] text-yellow-100/80">
-                  {nextFree ? (
-                    <>
-                      The throne is taken. A new claim joins the queue and starts in <b className="text-yellow-300">{fmtLeft(nextFree - now)}</b>, for a full 24 hours.
-                    </>
-                  ) : (
-                    <>The throne is open: your coin is crowned the moment the payment confirms.</>
-                  )}
-                </div>
-
-                {claimError && (
-                  <div className="bg-red-500/15 border border-red-500/40 text-red-300 rounded-xl p-2.5 flex items-center gap-2 text-[11px]">
-                    <AlertCircle className="w-4 h-4 shrink-0" />
-                    <span>{claimError}</span>
-                  </div>
-                )}
-                {claimSuccess && (
-                  <div className="bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 rounded-xl p-2.5 flex items-center gap-2 text-[11px]">
-                    <CheckCircle2 className="w-4 h-4 shrink-0" />
-                    <span>{claimSuccess}</span>
-                  </div>
-                )}
-
-                <div>
-                  <label className="text-[10px] font-bold text-yellow-100/80 block mb-1">Solana token contract address (CA)</label>
-                  <input
-                    value={caInput}
-                    onChange={(e) => setCaInput(e.target.value)}
-                    placeholder="Paste the coin's mint address..."
-                    className="w-full bg-[#040a07] border border-yellow-900/70 focus:border-yellow-400 rounded-xl px-3 py-2 text-white font-mono text-[11px] outline-none"
-                  />
-                </div>
-                {preview && (
-                  <div className="flex items-center gap-2 rounded-xl bg-black/30 border border-emerald-500/30 px-3 py-2">
-                    {preview.info?.imageUrl ? <img src={preview.info.imageUrl} alt="" className="w-7 h-7 rounded-lg object-cover" /> : <Crown className="w-5 h-5 text-yellow-300" />}
-                    <span className="font-black text-white truncate">
-                      {preview.baseToken?.name} <span className="text-yellow-300">${preview.baseToken?.symbol}</span>
-                    </span>
-                  </div>
-                )}
-
-                <button type="submit" disabled={claiming} className="king-btn w-full disabled:opacity-60 text-black font-black text-xs py-3 rounded-xl flex items-center justify-center gap-1.5">
-                  <Sparkles className="w-4 h-4" />
-                  <span>{claiming ? "Confirming on Solana..." : `Pay ${CLAIM_FEE_SOL} SOL & Claim the Throne`}</span>
-                </button>
-              </form>
-            </div>
-          </div>
-        </div>
-      )}
     </>
   );
 }

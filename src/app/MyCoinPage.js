@@ -6,6 +6,7 @@ import CoinLaunchDetails from "./CoinLaunchDetails";
 import SupplyBox from "./SupplyBox";
 import FirstBuyersKit from "./FirstBuyersKit";
 import XKitBox from "./xkit/XKitBox";
+import KingClaim from "./KingClaim";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { refLink, REF_SHARE_BPS } from "./referral";
 import { makeShareCard } from "./shareCard";
@@ -253,6 +254,16 @@ export default function MyCoinPage({ coin, cv, solUsd, held, isCreator, onBack, 
             </div>
           </div>
           {claimMsg && <p className="text-[11px] text-emerald-200/80">{claimMsg}</p>}
+        </div>
+      )}
+
+      {isCreator && (
+        <div className="bg-[#08130e] border border-yellow-500/25 rounded-2xl p-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0">
+            <p className="font-black text-white text-[14px]">Put your coin on the King of the Hill banner</p>
+            <p className="text-[12px] text-emerald-100/60">24 hours at the top of the Home page, Markets and Pro Hub, seen by every visitor.</p>
+          </div>
+          <KingClaim mint={mint} name={coin.name} symbol={coin.symbol} />
         </div>
       )}
 

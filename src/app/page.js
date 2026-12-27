@@ -1,5 +1,5 @@
 "use client";
-import { preloadSparks, seedSparks } from "./CoinTable";
+import { preloadSparks, prefetchSparks, seedSparks } from "./CoinTable";
 import { isGenuine } from "./coinQuality";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -532,6 +532,42 @@ export default function HomePage() {
 
   // every list on the site gets only coins that passed the safety check (coinSafety.js)
   const safeCoins = useSafeCoins(allCoins);
+
+  // Every tab's first rows (Markets and Trade → Spot: newest, top gainers, 1h movers, losers, big caps) get their real
+  // small charts as soon as the coin list is here, whatever page is open, so opening New shows its lines at once.
+  // The newest coins go first, and those the server holds no line for yet get their trades read right away (fill).
+  const sparkCoinsRef = useRef(safeCoins);
+  sparkCoinsRef.current = safeCoins;
+  const haveCoins = safeCoins.length > 0;
+  useEffect(() => {
+    if (!haveCoins) return undefined;
+    const run = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      const live = (sparkCoinsRef.current || []).filter((c) => Number(c.priceUsd || 0) > 0 && (c.isRoyalVerified || c.isLocalPool || isGenuine(c)));
+      const ts = (c) => {
+        const n = typeof c.createdAt === "number" ? c.createdAt : Date.parse(c.createdAt || "");
+        return Number.isFinite(n) && n > 0 ? (n < 1e12 ? n * 1000 : n) : 0;
+      };
+      const top = (arr, f, n = 60) => [...arr].sort(f).slice(0, n);
+      const num = (v) => Number(v || 0);
+      prefetchSparks(
+        [
+          ...top(live.filter((c) => ts(c) > 0), (a, b) => ts(b) - ts(a)),
+          ...top(live, (a, b) => num(b.priceChange?.h24) - num(a.priceChange?.h24)),
+          ...top(live, (a, b) => Math.abs(num(b.priceChange?.h1)) - Math.abs(num(a.priceChange?.h1))),
+          ...top(live, (a, b) => num(a.priceChange?.h24) - num(b.priceChange?.h24), 40),
+          ...top(live, (a, b) => num(b.marketCap || b.fdv) - num(a.marketCap || a.fdv), 40),
+        ],
+        { fill: true }
+      );
+    };
+    const first = setTimeout(run, 700);
+    const id = setInterval(run, 30000); // new coins keep arriving: their lines load ahead too
+    return () => {
+      clearTimeout(first);
+      clearInterval(id);
+    };
+  }, [haveCoins]);
   const quotesVersion = useLiveQuotesVersion();
   const hotCoins = useMemo(
     () =>

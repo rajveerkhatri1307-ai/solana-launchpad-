@@ -81,7 +81,7 @@ const FAQS = [
   },
   {
     q: "What is King of the Hill?",
-    a: "Pay 1 SOL to put a coin on the throne banner on the Market page and Pro Hub for 24 hours. Claims are read from the blockchain and queued, so every visitor sees the current king.",
+    a: "Pay 1 SOL to put a coin you launched here on the King of the Hill banner (Home page, Markets and Pro Hub) for 24 hours: tick it in the launch form, or press King of the Hill on the coin in My Coins. Claims are read from the blockchain and queued, so every visitor sees the current king.",
   },
   {
     q: "How does the Tools pass work?",

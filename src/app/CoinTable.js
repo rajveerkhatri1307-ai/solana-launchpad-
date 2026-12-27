@@ -71,10 +71,11 @@ const notifySparks = (map) => SPARK_LISTENERS.forEach((fn) => fn(map));
 const DROP_LISTENERS = new Set();
 const notifyDrops = (fn) => DROP_LISTENERS.forEach((l) => l(fn));
 
-// Loads the real 24h lines of coins that are not on screen yet (the other tabs' first rows),
-// so switching tabs shows every chart at once
+// Loads the real 24h lines of coins that are not on screen yet (every tab's first rows, from page.js as soon as the
+// coin list is here), so switching tabs shows every chart at once. fill: the first request also has the server read
+// the newest trades of up to 16 coins it holds no line for yet (new coins), which waits a couple of seconds at most
 let prefetching = false;
-export async function prefetchSparks(coins) {
+export async function prefetchSparks(coins, { fill = false } = {}) {
   if (prefetching || typeof window === "undefined") return;
   hydrateSparks();
   const items = [];
@@ -87,13 +88,14 @@ export async function prefetchSparks(coins) {
     const cached = SPARKLINE_CACHE.get(addr);
     if (cached && cached.ts && Date.now() - cached.ts < 60000) continue;
     // a coin on another chain: the server's line from the real prices the all-chains robot reads
-    items.push({ addr, sym: c.baseToken?.symbol || "", pair: SERVER_POOL.get(addr) || c.pairAddress || "", ...(chain && chain !== "solana" ? { chain } : {}) });
+    const born = toMs(c.createdAt);
+    items.push({ addr, sym: c.baseToken?.symbol || "", pair: SERVER_POOL.get(addr) || c.pairAddress || "", ...(born ? { born } : {}), ...(chain && chain !== "solana" ? { chain } : {}) });
   }
   if (!items.length) return;
   prefetching = true;
   try {
     for (let i = 0; i < items.length; i += 120) {
-      const res = await fetch("/api/sparklines", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items: items.slice(i, i + 120) }) });
+      const res = await fetch("/api/sparklines", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items: items.slice(i, i + 120), ...(fill && i === 0 ? { fill: true } : {}) }) });
       if (!res.ok) continue;
       const json = await res.json();
       applyDrops(json?.drop, (fn) => notifyDrops(fn));

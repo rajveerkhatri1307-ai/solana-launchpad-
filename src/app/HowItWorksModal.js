@@ -20,7 +20,7 @@ export default function HowItWorksModal({ open, onClose, onOpenCreate }) {
     {
       icon: Crown,
       title: "3. Manage & Claim Spotlight",
-      desc: "Use free Burn, Airdrop, Safety Scanner & SOL Rent Reclaimer tools in 'Tools', or claim the 24h King of the Hill crown.",
+      desc: "Use free Burn, Airdrop, Safety Scanner & SOL Rent Reclaimer tools in 'Tools', or crown your coin King of the Hill for 24h (in the launch form or My Coins).",
     },
   ];
 

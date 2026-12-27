@@ -6,6 +6,8 @@
 //   - Rows carry the price robot's checked figures, each coin's scam-check result, its small chart (its own
 //     recorded points, thinned) and its logo. Nothing is made up for it: a line or logo not held yet is left out.
 //   - Answer: /api/first-screen (firstScreenBody), asked for in the page's first script (earlyScript.js).
+//   - It also keeps the other tabs ready before anyone opens them (warmTabs): the newest coins, the biggest 1h movers and
+//     losers get their real trades read and their small charts built every turn, so New / Movers draw their lines at once.
 import { gzipSync } from "node:zlib";
 import { isGenuine } from "../coinQuality";
 import { withCheckedChanges, verifiedQuote, recentQuote, notePriceView, checkedRefsOf } from "./priceBot";
@@ -60,6 +62,52 @@ function candidates() {
   return withCheckedChanges([...map.values()].map(atCheckedPrice))
     .filter((c) => Number(c.priceUsd) > 0 && c.priceChange?.h24 != null && isGenuine(c))
     .sort((a, b) => gain(b) - gain(a));
+}
+
+// The first rows of the other tabs (New, Movers 1h, Top losers): every genuine Solana coin of the lists that hasn't
+// failed the scam check (a coin minutes old may not be checked yet), with or without a 24h figure
+const msOf = (v) => {
+  const n = typeof v === "number" ? v : Date.parse(v || "");
+  return Number.isFinite(n) && n > 0 ? (n < 1e12 ? n * 1000 : n) : 0;
+};
+function tabRows() {
+  const map = new Map();
+  const add = (list) => {
+    for (const c of list || []) {
+      const a = c?.baseToken?.address || "";
+      if (!isSol(a) || map.has(a) || (c.chainId && c.chainId !== "solana")) continue;
+      map.set(a, c);
+    }
+  };
+  for (const name of ["exact", "live"]) if (ageOf(name) < 5 * 60000) add(F.lists.get(name).coins);
+  if (ageOf("jup") < 5 * 60000) add(F.lists.get("jup").coins);
+  const all = [...map.values()].filter((c) => Number(c.priceUsd) > 0 && verdictOf(c.baseToken.address)?.ok !== false && isGenuine(c));
+  const pick = (arr, f, n) => [...arr].sort(f).slice(0, n);
+  const out = new Map();
+  for (const c of [
+    ...pick(all.filter((c) => msOf(c.createdAt) > 0), (a, b) => msOf(b.createdAt) - msOf(a.createdAt), 60),
+    ...pick(all.filter((c) => c.priceChange?.h1 != null), (a, b) => Math.abs(Number(b.priceChange.h1)) - Math.abs(Number(a.priceChange.h1)), 30),
+    ...pick(all.filter((c) => c.priceChange?.h24 != null), (a, b) => Number(a.priceChange.h24) - Number(b.priceChange.h24), 15),
+  ])
+    out.set(c.baseToken.address, c);
+  return [...out.values()];
+}
+let warmTurn = 0;
+async function warmTabs() {
+  const rows = tabRows();
+  if (!rows.length) return;
+  warmTurn++;
+  // the newest coins get their scam check ahead too (a young coin's verdict is kept 5 minutes)
+  if (warmTurn % 3 === 1) await checkCoins(rows.slice(0, 30).map((c) => ({ mint: c.baseToken.address, price: Number(c.priceUsd) || 0 }))).catch(() => {});
+  await askSelf("/api/sparklines", {
+    method: "POST",
+    timeoutMs: 20000,
+    body: {
+      fill: "warm", // coins with no line yet: their newest real trades are read now
+      items: rows.map((c) => ({ addr: c.baseToken.address, pair: c.pairAddress || "", sym: c.baseToken.symbol || "", born: msOf(c.createdAt), warm: 1 })),
+    },
+  });
+  F.stats.warmed = rows.length;
 }
 
 // A row at the price robot's newest checked price (market cap moves with it)
@@ -162,6 +210,8 @@ async function tick() {
       });
       build();
     }
+    // the other tabs' first rows (New, Movers, losers): lines ready before anyone opens them; only while the server isn't busy
+    if (ease === 0 || F.turn % 2 === 0) await warmTabs().catch(() => {});
     beat("first");
   } catch (e) {
     beat("first", e);
@@ -180,7 +230,7 @@ export function startFirstScreen() {
   };
   go();
   setTimeout(tick, 4000);
-  registerRobot({ id: "first", name: "First screen robot", job: "Keeps the coin table's first screen ready (rows, gains, small charts, logos) so a new visitor sees it at once", everyMs: EVERY, restart: go });
+  registerRobot({ id: "first", name: "First screen robot", job: "Keeps the coin table's first screen ready (rows, gains, small charts, logos), and the newest coins' and biggest movers' small charts, so every tab opens at once", everyMs: EVERY, restart: go });
 }
 
 export const firstScreenStatus = () => ({

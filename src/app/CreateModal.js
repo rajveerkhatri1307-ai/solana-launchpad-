@@ -5,7 +5,7 @@ import CopyText from "./CopyText";
 import React, { useEffect, useRef, useState } from "react";
 import LiveCoinPreview from "./LiveCoinPreview";
 import { getTreasuryPubkey as getSiteTreasury } from "./treasury";
-import { throneMemoIx } from "./KingSpotlight";
+import { throneMemoIx } from "./KingClaim";
 import { lazyPart } from "./lazyPart";
 import XKitBox from "./xkit/XKitBox";
 import { restDecor } from "./speedWatch";
