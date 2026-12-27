@@ -130,11 +130,12 @@ export async function poolInspect(pairStr) {
 // 70, 71, 74, 75, 80, 81 all read the coin's pools
 export async function tokenPools(mintStr) {
   const mint = toPubkey(mintStr, "token mint (CA)").toBase58();
-  const all = await dexPairs(mint);
+  const [all, jup] = await Promise.all([dexPairs(mint), coinInfo([mint]).then((r) => r[mint] || null, () => null)]);
   // the pool the site prices the coin from (pickPool.js): its busiest one, never a finished launch curve
   const { main, own } = ownPools(all, mint);
   if (!main) throw new Error("No trading pool found for this coin.");
-  return { pairs: own, main };
+  // all its pools together: Jupiter's figure (every pool), else DexScreener's real pools (at most 30 listed)
+  return { pairs: own, main, allLiquidity: jup?.liquidityUsd > 0 ? jup.liquidityUsd : null };
 }
 
 // 72

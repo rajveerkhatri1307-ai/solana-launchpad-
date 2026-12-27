@@ -5,6 +5,7 @@ import React, { useEffect, useState } from "react";
 import { useConnection } from "@solana/wallet-adapter-react";
 import { ToolCard, ToolLink, CoinField, Field, RunButton, Result, Box, Row, Bar, Stats, Note, Acct, useTask, useTools, usd, short, fmt, price, pct, pctCls, ago, capText } from "./ui";
 import { trendingTokens, newPools, priceCheck, poolInspect, tokenPools, compareTokens, recentTrades, bigCoinLookup, solMarket, bigMovers, burnedSupply, curveProgress } from "./moreEngine";
+import { poolTotals } from "./solanaTools";
 
 const Move = ({ v }) => <span className={pctCls(v)}>{pct(v)}</span>;
 const cap = (p) => Number(p?.marketCap || p?.fdv || 0);
@@ -46,6 +47,8 @@ export default function MarketIntelTools() {
   const mine = tp.data?.mint === ca ? tp.data : null;
   const main = mine?.main;
   const pools = mine?.pairs || [];
+  const sum = main ? poolTotals(pools, main) : null; // liquidity and volume over all the coin's real pools
+  const tot = sum && mine?.allLiquidity > 0 ? { ...sum, liquidity: mine.allLiquidity, count: Math.max(sum.count, 2) } : sum;
   const LoadCoin = ({ children }) => (
     <>
       <CoinField />
@@ -153,13 +156,18 @@ export default function MarketIntelTools() {
           <>
             <Stats
               items={[
-                ["Liquidity", main.liquidity?.usd != null ? capText(main.liquidity.usd) || "$0" : "On its curve"],
+                [tot?.count > 1 ? "Liquidity, all pools" : "Liquidity", tot ? capText(tot.liquidity) || "$0" : main.liquidity?.usd != null ? capText(main.liquidity.usd) || "$0" : "On its curve"],
                 ["Market cap", capText(cap(main)) || "—"],
-                main.liquidity?.usd > 0 && cap(main) > 0 && main.liquidity.usd <= cap(main) * 2 && ["Liquidity / cap", `${((main.liquidity.usd / cap(main)) * 100).toFixed(2)}%`, main.liquidity.usd / cap(main) < 0.05 ? "text-red-400" : "text-emerald-400"],
-                main.liquidity?.usd > 0 && ["Volume / liquidity", `${(Number(main.volume?.h24 || 0) / main.liquidity.usd).toFixed(2)}x`],
+                tot?.liquidity > 0 && cap(main) > 0 && tot.liquidity <= cap(main) * 2 && ["Liquidity / cap", `${((tot.liquidity / cap(main)) * 100).toFixed(2)}%`, tot.liquidity / cap(main) < 0.05 ? "text-red-400" : "text-emerald-400"],
+                tot?.liquidity > 0 && ["Volume / liquidity", `${(tot.volume24 / tot.liquidity).toFixed(2)}x`],
               ]}
             />
-            {main.liquidity?.usd > cap(main) * 2 && cap(main) > 0 && (
+            {tot?.count > 1 && (
+              <Note>
+                Busiest pool: {main.dexId} with {capText(Number(main.liquidity?.usd || 0)) || "$0"}. Every pool of the coin together{mine?.allLiquidity > 0 ? ", as Jupiter routes trades" : ", against SOL or a dollar coin"}; one by one: <ToolLink n={33}>All Pools Finder</ToolLink>.
+              </Note>
+            )}
+            {tot?.liquidity > cap(main) * 2 && cap(main) > 0 && (
               <Note>This market cap can't be right: the pool alone holds more than the whole supply would be worth. DexScreener counts only part of this coin's supply, so no share is shown.</Note>
             )}
             <Note>

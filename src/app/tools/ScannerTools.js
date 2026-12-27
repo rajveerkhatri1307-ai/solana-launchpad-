@@ -106,7 +106,7 @@ export default function ScannerTools() {
                 ["Price", price(m.priceUsd), "text-yellow-300"],
                 ["24h change", pct(m.change24), pctCls(m.change24)],
                 ["Market cap", capText(m.marketCap) || "—"],
-                ["Liquidity", m.liquidityUsd > 0 ? capText(m.liquidityUsd) : m.onCurve ? "On its curve" : "—"],
+                [m.liquidityPools > 1 ? "Liquidity, all pools" : "Liquidity", m.liquidityUsd > 0 ? capText(m.liquidityUsd) : m.onCurve ? "On its curve" : "—"],
               ]}
             />
             <Box tall>

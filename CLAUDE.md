@@ -881,6 +881,13 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   trader's wallet, a transaction), checks the answer and keeps a one-line proof. Transactions go up to the wallet's signature with a stand-in wallet that has no key: only Solana's
   test run happens, nothing is signed or sent. Two misses in a row = "being repaired" on the page, `/admin` and the site doctor. A new tool needs a line in `TRY` (else it counts as
   "local"). GET `/api/tools-bot` = results, examples for "Try it with", most used tools; POST `{n}` counts an opening (no visitor data). Wallet addresses never appear in a proof.
+- Shared readers in `solanaTools.js`: `readCoinMetadata` = a coin's name and logo from its Metaplex record or, for Token-2022 coins (PUMP, newer
+  pump.fun coins), from the token's own metadata extension (`token2022Metadata`; `token2022Note` says who can still change or lock it, tools 3 and 28
+  explain it instead of "no metadata"). `marketInfo` and Liquidity Health (71) give liquidity over all the coin's pools (Jupiter's figure, else
+  `poolTotals`: DexScreener's pools against SOL or a dollar coin; PUMP's busiest pool held $36K of its $34M), the price stays the busiest pool's.
+  `closableBy`: Rent Reclaimer and Dust Sweeper leave alone accounts another key can close or that hold withheld fees (Solana refused the whole
+  transaction). Creator Wallet Finder (34) reads a coin with a long history from its pump.fun curve (bytes 49-80), else Jupiter's `dev`. An empty
+  holder list counts as a failed read (some servers answer one), and the robot's note names what each server answered (`holderRead`).
 - `ToolsGate.js` (`usePass`, `PassCard`): without a pass every tool shows what it does and the robot's last real result, but isn't mounted. Nothing is free: the launch simulators need the pass too.
 - Solana cut its account deposit in 2026 (2,575 lamports a byte instead of 6,960): a new coin account locks 0.00075 SOL, not 0.002. Read it (`accountRent`), don't write it down.
 - The pass is verified on-chain by `/api/tools-pass`: a payment of exactly 0.015 SOL

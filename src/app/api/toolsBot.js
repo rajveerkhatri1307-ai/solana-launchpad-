@@ -251,6 +251,26 @@ const simCurve = async () => {
   return c;
 };
 
+// The full holder list is the one read a server may answer with an empty list or refuse: when every server
+// fails, the robot's note says which server answered what (only the last server's error reached it before).
+const HT = { at: 0, l: [] };
+async function holderRead(c, fn) {
+  if (Date.now() - HT.at > 120000) HT.l = [];
+  HT.at = Date.now();
+  let host = "a server";
+  try {
+    host = new URL(c.rpcEndpoint).hostname.split(".").slice(-2).join(".");
+  } catch {}
+  try {
+    const out = await fn();
+    HT.l = [];
+    return out;
+  } catch (e) {
+    HT.l.push(`${host}: ${String(e?.message || e).replace(/https?:\/\/\S+/g, "").slice(0, 70)}`);
+    throw new Error(HT.l.slice(-3).join(" · "));
+  }
+}
+
 // tool -> [minutes between tries, (Solana connection, examples) => proof in words]
 const TRY = {
   119: [60, async () => {
@@ -379,7 +399,7 @@ const TRY = {
   }],
   11: [180, async (c, e) => {
     const y = has(e.young, "young coin");
-    const r = await sol.holderSnapshot(c, y.mint);
+    const r = await holderRead(c, () => sol.holderSnapshot(c, y.mint));
     need(r.rows.length > 1, "no holders were read");
     return `${y.sym}: ${n0(r.rows.length)} wallets listed`;
   }],
@@ -411,7 +431,7 @@ const TRY = {
   }],
   40: [180, async (c, e) => {
     const y = has(e.young, "young coin");
-    const d = await pro.holderDistribution(c, y.mint);
+    const d = await holderRead(c, () => pro.holderDistribution(c, y.mint));
     need(d.holders > 0, "no holders were read");
     return `${y.sym}: ${n0(d.holders)} wallets, the top 10 hold ${d.top10.toFixed(1)}%`;
   }],

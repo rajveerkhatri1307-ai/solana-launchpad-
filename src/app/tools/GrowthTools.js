@@ -7,14 +7,14 @@ import bs58 from "bs58";
 import { Copy, Check, Download } from "lucide-react";
 import { generateTickerLogo } from "../logoMaker";
 import { ToolCard, ToolLink, CoinField, Field, RunButton, Result, Box, Two, Note, useTask, useTools, fmt } from "./ui";
-import { getMintMeta, readMetadata, downloadText } from "./solanaTools";
+import { getMintMeta, readCoinMetadata, downloadText } from "./solanaTools";
 
 const BASE58 = /^[1-9A-HJ-NP-Za-km-z]*$/;
 
 /** A coin's name, ticker and the safety facts the blockchain confirms (the texts claim nothing else). */
 export async function coinFacts(connection, ca) {
   const m = await getMintMeta(connection, ca);
-  const meta = await readMetadata(connection, m.mint).catch(() => null);
+  const meta = await readCoinMetadata(connection, m.mint).catch(() => null);
   return { ca, name: meta?.name || "", symbol: (meta?.symbol || "").toUpperCase(), supply: m.supply, mintRevoked: !m.mintAuthority, freezeRevoked: !m.freezeAuthority, immutable: meta ? !meta.isMutable : false };
 }
 

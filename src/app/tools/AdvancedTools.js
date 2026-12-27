@@ -4,7 +4,7 @@ import CopyText from "../CopyText";
 import React, { useState } from "react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { ToolCard, ToolLink, CoinField, Field, RunButton, Result, Box, Row, Two, Stats, Checks, Mark, Note, Acct, useRunner, useTask, useTools, useGiven, useSolPrice, usd, short, fmt, price, num, capText } from "./ui";
-import { getMintMeta, readMetadata, marketInfo } from "./solanaTools";
+import { getMintMeta, readCoinMetadata, token2022Note, marketInfo } from "./solanaTools";
 import { updateMetadata, currentMetadataJson, listDust, sweepDust, wsolBalance, wrapSol, unwrapSol, listApprovals, revokeApprovals, inspectTx, allPools, devWallet, bulkCheck, launchChecklist } from "./advancedEngine";
 import { tradeProfit, burnImpact, rawUnits } from "./calc";
 
@@ -71,9 +71,13 @@ export default function AdvancedTools() {
           onClick={() =>
             run("mdload", async () => {
               const m = await getMintMeta(connection, ca);
-              const meta = await readMetadata(connection, m.mint);
-              if (!meta) throw new Error("This coin has no details stored on-chain.");
+              const meta = await readCoinMetadata(connection, m.mint);
+              if (!meta) throw new Error("This coin has no name and logo record on Solana.");
               const json = await currentMetadataJson(meta.uri, ca);
+              if (meta.kind === "token2022") {
+                setMdNow({ ...meta, image: json?.image || "" });
+                return { text: token2022Note(meta) };
+              }
               setMdNow({ ...meta, image: json?.image || "" });
               return { text: meta.isMutable ? `${meta.name} (${meta.symbol}) can still be changed.` : "This coin's details are locked forever: nobody can change them." };
             })
@@ -266,7 +270,7 @@ export default function AdvancedTools() {
       </ToolCard>
 
       <ToolCard n={34}>
-        <CoinField hint="Works for coins with fewer than about 8,000 transactions." />
+        <CoinField hint="Read from the coin's first transaction; for busy coins, from its pump.fun curve or Jupiter's record." />
         <RunButton busy={dev.busy} disabled={!ca} onClick={() => dev.go((s) => devWallet(connection, ca, s))}>
           Find the creator
         </RunButton>
@@ -274,6 +278,7 @@ export default function AdvancedTools() {
         {d && (
           <Box>
             <Row k="Creator" v={<Acct a={d.creator} />} />
+            {d.source && <Row k="Found in" v={d.source} />}
             <Row k="Made the coin on" v={date(d.createdAt)} />
             <Row k="Still holds" v={`${d.held} (${d.heldPct.toFixed(2)}%)`} cls={d.heldPct > 10 ? "text-yellow-300" : "text-emerald-400"} />
             <Row k="SOL in that wallet" v={`${fmt(d.sol, 3)} SOL`} />

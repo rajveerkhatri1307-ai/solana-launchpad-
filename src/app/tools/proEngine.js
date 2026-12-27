@@ -1,7 +1,7 @@
 // Engine for the Pro Utilities tab (40-47). Real Solana mainnet data only.
 import { PublicKey, TransactionInstruction, LAMPORTS_PER_SOL } from "@solana/web3.js";
 import { TOKEN_PROGRAM_ID, TOKEN_2022_PROGRAM_ID, getAssociatedTokenAddressSync, unpackAccount } from "@solana/spl-token";
-import { toPubkey, getMintMeta, needWallet, newTx, sendAll, readMetadata, holderSnapshot } from "./solanaTools";
+import { toPubkey, getMintMeta, needWallet, newTx, sendAll, readCoinMetadata, holderSnapshot } from "./solanaTools";
 import { currentMetadataJson } from "./advancedEngine";
 
 const isWallet = (o) => {
@@ -230,7 +230,7 @@ function parseCreators(bytes) {
 
 export async function metadataView(connection, mintStr) {
   const m = await getMintMeta(connection, mintStr);
-  const meta = await readMetadata(connection, m.mint);
+  const meta = await readCoinMetadata(connection, m.mint);
   const json = meta ? await currentMetadataJson(meta.uri, m.mint.toBase58()) : null;
   return {
     mint: m.mint.toBase58(),
@@ -248,6 +248,7 @@ export async function metadataView(connection, mintStr) {
           updateAuthority: meta.updateAuthority,
           royaltyPct: (meta.sellerFeeBps || 0) / 100,
           creators: parseCreators(meta.creators),
+          inToken: meta.kind === "token2022", // stored inside the token (Token-2022), not in a Metaplex record
         }
       : null,
     json,

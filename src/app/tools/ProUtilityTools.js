@@ -182,9 +182,9 @@ export default function ProUtilityTools() {
             {v.meta && (
               <>
                 <Row k="Name and logo" v={v.meta.isMutable ? "Can still be changed" : "Locked"} cls={v.meta.isMutable ? "text-yellow-300" : "text-emerald-400"} />
-                <Row k="Who can change them" v={<Acct a={v.meta.updateAuthority} />} />
-                <Row k="Royalty" v={`${v.meta.royaltyPct}%`} />
-                {v.meta.creators.map((c) => (
+                <Row k="Who can change them" v={v.meta.updateAuthority ? <Acct a={v.meta.updateAuthority} /> : "Nobody"} />
+                {v.meta.inToken ? <Row k="Stored" v="Inside the token (Token-2022)" /> : <Row k="Royalty" v={`${v.meta.royaltyPct}%`} />}
+                {(v.meta.creators || []).map((c) => (
                   <Row key={c.address} k={`Creator${c.verified ? " (verified)" : ""}`} v={<><Acct a={c.address} /> · {c.share}%</>} />
                 ))}
               </>

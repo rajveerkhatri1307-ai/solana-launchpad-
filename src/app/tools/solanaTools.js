@@ -250,10 +250,22 @@ async function emptyAccounts(connection, owner) {
       connection.getParsedTokenAccountsByOwner(owner, { programId }).then((r) => r.value.map((a) => ({ ...a, programId })))
     )
   );
+  const me = owner.toBase58();
   return lists.flat().filter((a) => {
     const info = a.account.data.parsed?.info;
-    return info && info.tokenAmount?.amount === "0" && info.state !== "frozen" && !info.isNative;
+    return info && info.tokenAmount?.amount === "0" && info.state !== "frozen" && !info.isNative && closableBy(info, me);
   });
+}
+
+/** Whether `owner` can close this token account (parsed info): its own close authority, no withheld transfer fees,
+ *  no confidential balance. One account another key controls made a whole batch fail its test run. */
+export function closableBy(info, owner) {
+  if (info?.closeAuthority && info.closeAuthority !== owner) return false;
+  for (const x of info?.extensions || []) {
+    if (x?.extension === "transferFeeAmount" && Number(x.state?.withheldAmount || 0) > 0) return false;
+    if (x?.extension === "confidentialTransferAccount") return false;
+  }
+  return true;
 }
 
 export async function previewReclaim(connection, owner) {
@@ -353,11 +365,70 @@ export async function readMetadata(connection, mint) {
   return { pda, updateAuthority, name, symbol, uri, isMutable, sellerFeeBps, creators, collection, uses };
 }
 
+// A Token-2022 coin's own metadata (the TokenMetadata extension inside the mint account), or null.
+// Mint layout: 82 bytes, padding to 165, account type at 165, then [type u16][length u16][value] entries.
+export function token2022Metadata(data) {
+  const d = data instanceof Uint8Array ? data : null;
+  if (!d || d.length < 170) return null;
+  const view = new DataView(d.buffer, d.byteOffset, d.byteLength);
+  let o = 166;
+  while (o + 4 <= d.length) {
+    const type = view.getUint16(o, true);
+    const len = view.getUint16(o + 2, true);
+    const v = o + 4;
+    if (v + len > d.length) return null;
+    if (type === 19 && len >= 76) {
+      let p = v + 64; // update authority, then the mint
+      const str = () => {
+        const n = view.getUint32(p, true);
+        p += 4;
+        const x = new TextDecoder().decode(d.subarray(p, p + n)).replace(/\0/g, "").trim();
+        p += n;
+        return x;
+      };
+      const ua = d.subarray(v, v + 32);
+      const name = str();
+      const symbol = str();
+      const uri = str();
+      return { updateAuthority: ua.every((b) => b === 0) ? null : new PublicKey(ua).toBase58(), name, symbol, uri };
+    }
+    if (type === 0) return null;
+    o = v + len;
+  }
+  return null;
+}
+
+/** A coin's name, ticker, logo address and whether they can still change: its Metaplex record, else (Token-2022
+ *  coins, e.g. pump.fun's newer ones and PUMP itself) the metadata stored inside the token. kind: "metaplex" | "token2022".
+ *  Only the Metaplex kind can be edited or locked with tools 3 and 28. */
+export async function readCoinMetadata(connection, mint) {
+  const meta = await readMetadata(connection, mint).catch(() => null);
+  if (meta) return { ...meta, kind: "metaplex" };
+  const acc = await connection.getAccountInfo(mint, "confirmed");
+  if (!acc?.owner?.equals?.(TOKEN_2022_PROGRAM_ID)) return null;
+  const t = token2022Metadata(acc.data);
+  if (!t) return null;
+  return { kind: "token2022", pda: mint, ...t, isMutable: Boolean(t.updateAuthority), sellerFeeBps: 0, creators: null, collection: null, uses: null };
+}
+
+// Plain words for a Token-2022 coin whose details tools 3 and 28 can't change
+export const token2022Note = (meta) =>
+  meta.updateAuthority
+    ? `${meta.name || "This coin"} keeps its name, ticker and logo inside the token (Token-2022). Only its update authority (${meta.updateAuthority.slice(0, 4)}...${meta.updateAuthority.slice(-4)}) can change or lock them, with the tool of the site that made it.`
+    : `${meta.name || "This coin"}'s name, ticker and logo are stored inside the token (Token-2022) and are already locked: nobody can change them.`;
+
 export async function lockMetadata(connection, wallet, mintStr, onStatus) {
   const owner = needWallet(wallet);
   const m = await getMintMeta(connection, mintStr);
   const meta = await readMetadata(connection, m.mint);
-  if (!meta) throw new Error("This token has no Metaplex metadata account.");
+  if (!meta) {
+    const own = await readCoinMetadata(connection, m.mint).catch(() => null);
+    if (own?.kind === "token2022") {
+      if (!own.updateAuthority) return { text: token2022Note(own) };
+      throw new Error(token2022Note(own));
+    }
+    throw new Error("This coin has no name and logo record on Solana to lock.");
+  }
   if (!meta.isMutable) return { text: "Metadata is already immutable." };
   if (meta.updateAuthority !== owner.toBase58()) throw new Error("Your connected wallet is not this token's metadata update authority.");
   // UpdateMetadataAccountV2: data=None, newUpdateAuthority=None, primarySaleHappened=None, isMutable=Some(false)
@@ -484,6 +555,8 @@ export async function holderSnapshot(connection, mintStr) {
   const json = await jsonUpTo(res, MAX_LIST_BYTES, tooManyHolders(count));
   if (!res.ok || !json || json.error) throw new Error(json?.error?.message || `The Solana server refused the holder list (HTTP ${res.status}). Try again in a minute.`);
   const accs = json.result || [];
+  // some servers answer an empty list instead of an error: try another (a coin always has a holder)
+  if (!accs.length) throw new Error("The Solana server sent back an empty holder list. Try again in a minute.");
   const byOwner = new Map();
   const b64 = (str) => {
     const bin = atob(str);
@@ -599,11 +672,32 @@ export async function coinInfo(mints) {
 
 // The coin's figures now: its pools (DexScreener) with the site's own verified quote on top (the price robot's:
 // on-chain for a coin on its bonding curve), so a tool shows the same price as the coin's page. null = no market.
+// quote tokens whose dollar value pools can't fake: SOL, USDC, USDT, USD1, PYUSD
+const DEEP_QUOTES = new Set([
+  "So11111111111111111111111111111111111111112",
+  "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+  "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB",
+  "USD1ttGY1N17NEEHLmELoaybftRBUSErhqYiQzvEmuB",
+  "2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo",
+]);
+
+/** A coin's liquidity, 24h volume and trades over all its real pools (DexScreener pairs of the coin, `main` = its
+ *  busiest one). A coin's price is where it trades most right now, but its liquidity is all its pools together:
+ *  PUMP's busiest pool by trades held $36K of its $28M. Only pools against SOL or a dollar coin count (a pool
+ *  against a token with a made-up price can claim any liquidity), plus the main pool itself. null = no figure. */
+export function poolTotals(own, main) {
+  const real = (own || []).filter((x) => (x === main || DEEP_QUOTES.has(x.quoteToken?.address)) && x.liquidity?.usd != null && Number(x.liquidity.usd) >= 500);
+  if (!real.length) return null;
+  const total = (f) => real.reduce((s, x) => s + (Number(f(x)) || 0), 0);
+  return { count: real.length, liquidity: total((x) => x.liquidity.usd), volume24: total((x) => x.volume?.h24), buys24: total((x) => x.txns?.h24?.buys), sells24: total((x) => x.txns?.h24?.sells) };
+}
+
 export async function marketInfo(mintStr) {
   const mint = toPubkey(mintStr, "token mint (CA)").toBase58();
-  const [pairs, q] = await Promise.all([
+  const [pairs, q, jup] = await Promise.all([
     coinPairs(mint).catch((e) => e),
     siteJson(`/api/quote?mint=${mint}`, { ms: 9000 }).then((d) => d?.quote || null, () => null),
+    coinInfo([mint]).then((r) => r[mint] || null, () => null),
   ]);
   if (pairs instanceof Error && !q) throw pairs;
   const { main: p, own } = ownPools(pairs instanceof Error ? [] : pairs, mint);
@@ -611,20 +705,26 @@ export async function marketInfo(mintStr) {
   const sure = q?.price > 0 && ["verified", "exact"].includes(q.status);
   const pick = (a, b) => (sure && a != null ? Number(a) : b != null ? Number(b) : a != null ? Number(a) : null);
   const born = [Number(q?.born) || 0, ...own.map((x) => Number(x.pairCreatedAt) || 0)].filter((t) => t > 0);
+  const onCurve = Boolean(q?.onCurve);
+  const tot = onCurve ? null : poolTotals(own, p);
+  // Jupiter's figure covers every pool of the coin; DexScreener lists at most 30 of them (BONK: $0.6M of $5.5M)
+  const allLiq = onCurve ? null : jup?.liquidityUsd > 0 ? jup.liquidityUsd : tot ? tot.liquidity : null;
   return {
     pools: own.length,
-    dex: q?.onCurve ? "pump.fun curve" : p?.dexId || "",
+    dex: onCurve ? "pump.fun curve" : p?.dexId || "",
     pair: q?.pool || p?.pairAddress || "",
-    onCurve: Boolean(q?.onCurve),
+    onCurve,
     checked: sure,
     priceUsd: pick(q?.price, p?.priceUsd) || 0,
-    liquidityUsd: pick(q?.liq, p?.liquidity?.usd) || 0,
+    liquidityUsd: allLiq ?? (pick(q?.liq, p?.liquidity?.usd) || 0),
+    mainLiquidityUsd: pick(q?.liq, p?.liquidity?.usd) || 0,
+    liquidityPools: allLiq != null ? Math.max(tot?.count || 0, 2) : 1, // 2+ = "across its pools"
     marketCap: pick(q?.mcap, p?.marketCap || p?.fdv) || 0,
-    volume24: pick(q?.vol, p?.volume?.h24) || 0,
+    volume24: tot ? Math.max(tot.volume24, Number(p?.volume?.h24) || 0) : pick(q?.vol, p?.volume?.h24) || 0,
     change24: pick(q?.pc?.h24, p?.priceChange?.h24),
     change1: pick(q?.pc?.h1, p?.priceChange?.h1),
-    buys24: p?.txns?.h24?.buys ?? null,
-    sells24: p?.txns?.h24?.sells ?? null,
+    buys24: tot ? tot.buys24 : p?.txns?.h24?.buys ?? null,
+    sells24: tot ? tot.sells24 : p?.txns?.h24?.sells ?? null,
     createdAt: born.length ? Math.min(...born) : null,
     name: p?.baseToken?.name || "",
     symbol: p?.baseToken?.symbol || "",
@@ -635,7 +735,7 @@ export async function rugReport(connection, mintStr) {
   const m = await getMintMeta(connection, mintStr);
   const [holders, meta, market] = await Promise.all([
     topHolders(connection, m).catch(() => []),
-    readMetadata(connection, m.mint).catch(() => null),
+    readCoinMetadata(connection, m.mint).catch(() => null),
     marketInfo(mintStr).catch(() => undefined), // undefined: couldn't be read (never shown as "no pool")
   ]);
   // Exclude accounts owned by programs/pools (off-curve owners) from "whale" concentration
@@ -656,7 +756,7 @@ export async function rugReport(connection, mintStr) {
     {
       label: "Liquidity over $5k",
       ok: market ? market.liquidityUsd >= 5000 : market === undefined ? null : false,
-      detail: market ? `$${Math.round(market.liquidityUsd).toLocaleString("en-US")} ${market.onCurve ? "in its bonding curve" : "in the main pool"}` : market === undefined ? "Couldn't read its pools right now" : "No trading pool found",
+      detail: market ? `$${Math.round(market.liquidityUsd).toLocaleString("en-US")} ${market.onCurve ? "in its bonding curve" : market.liquidityPools > 1 ? "across all its pools" : "in its pool"}` : market === undefined ? "Couldn't read its pools right now" : "No trading pool found",
     },
     { label: "Standard SPL token", ok: !m.is2022 || null, detail: m.is2022 ? "Token-2022: check its extensions (transfer fees, hooks)" : "Classic SPL token" },
   ];

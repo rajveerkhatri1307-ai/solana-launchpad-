@@ -20,6 +20,9 @@ import {
   newTx,
   sendAll,
   readMetadata,
+  readCoinMetadata,
+  token2022Note,
+  closableBy,
   formatRaw,
   coinInfo,
   coinPairs,
@@ -82,7 +85,10 @@ export async function updateMetadata(connection, wallet, mintStr, fields, onStat
   const owner = needWallet(wallet);
   const m = await getMintMeta(connection, mintStr);
   const meta = await readMetadata(connection, m.mint);
-  if (!meta) throw new Error("This token has no Metaplex metadata account.");
+  if (!meta) {
+    const own = await readCoinMetadata(connection, m.mint).catch(() => null);
+    throw new Error(own?.kind === "token2022" ? token2022Note(own) : "This coin has no name and logo record on Solana to change.");
+  }
   if (!meta.isMutable) throw new Error("This token's metadata is immutable, so it can never be changed.");
   if (meta.updateAuthority !== owner.toBase58()) throw new Error("Your connected wallet is not this token's metadata update authority.");
 
@@ -137,6 +143,7 @@ async function tokenAccounts(connection, owner) {
       native: Boolean(info.isNative),
       delegate: info.delegate || null,
       delegatedUi: Number(info.delegatedAmount?.uiAmountString || 0),
+      closable: closableBy(info, owner.toBase58()),
     };
   });
 }
@@ -158,13 +165,15 @@ export async function listDust(connection, walletStr) {
 export async function sweepDust(connection, wallet, selected, onStatus) {
   const owner = needWallet(wallet);
   if (!selected.length) throw new Error("Select at least one token to sweep.");
-  const ixs = selected.flatMap((a) => [
+  // each coin's burn and close stay in the same transaction (8 coins a transaction); an account the wallet can't
+  // close (another close authority, withheld fees) is only burned
+  const groups = selected.map((a) => [
     createBurnCheckedInstruction(a.pubkey, new PublicKey(a.mint), owner, a.raw, a.decimals, [], a.programId),
-    createCloseAccountInstruction(a.pubkey, owner, owner, [], a.programId),
+    ...(a.closable === false ? [] : [createCloseAccountInstruction(a.pubkey, owner, owner, [], a.programId)]),
   ]);
   const txs = [];
-  for (let i = 0; i < ixs.length; i += 16) txs.push(newTx(...ixs.slice(i, i + 16)));
-  const lamports = selected.reduce((s, a) => s + a.lamports, 0);
+  for (let i = 0; i < groups.length; i += 8) txs.push(newTx(...groups.slice(i, i + 8).flat()));
+  const lamports = selected.reduce((s, a) => s + (a.closable === false ? 0 : a.lamports), 0);
   const sigs = await sendAll(connection, wallet, txs, onStatus);
   return { sig: sigs.at(-1), text: `Burned ${selected.length} dust balances and got back ${(lamports / LAMPORTS_PER_SOL).toFixed(5)} SOL of rent.` };
 }
@@ -291,6 +300,29 @@ export async function allPools(mintStr) {
 
 // ---------- 34. Dev wallet finder ----------
 
+const PUMP_PROGRAM = new PublicKey("6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P");
+// The creator a pump.fun coin's bonding curve keeps (bytes 49-80 of the curve account), or ""
+async function curveCreator(connection, mint) {
+  try {
+    const [pda] = PublicKey.findProgramAddressSync([new TextEncoder().encode("bonding-curve"), mint.toBytes()], PUMP_PROGRAM);
+    const acc = await connection.getAccountInfo(pda, "confirmed");
+    if (!acc?.owner?.equals?.(PUMP_PROGRAM) || acc.data.length < 81) return "";
+    const key = acc.data.subarray(49, 81);
+    return key.every((b) => b === 0) ? "" : new PublicKey(key).toBase58();
+  } catch {
+    return "";
+  }
+}
+// Jupiter's record of a coin (its creator "dev" and "createdAt"), or null
+async function jupiterToken(mint) {
+  try {
+    const r = await fetch(`https://lite-api.jup.ag/tokens/v2/search?query=${mint}`, { cache: "no-store", signal: AbortSignal.timeout(8000) });
+    return ((await r.json()) || []).find((t) => t?.id === mint) || null;
+  } catch {
+    return null;
+  }
+}
+
 export async function devWallet(connection, mintStr, onStatus) {
   const m = await getMintMeta(connection, mintStr);
   let before;
@@ -311,10 +343,24 @@ export async function devWallet(connection, mintStr, onStatus) {
     }
   }
   if (!oldest) throw new Error("No transactions found for this token.");
-  if (!reachedStart) throw new Error("This token has over 8,000 transactions, too many to trace its creator here. Try a newer coin.");
-  const tx = await connection.getParsedTransaction(oldest.signature, { maxSupportedTransactionVersion: 0 });
-  const first = tx?.transaction.message.accountKeys[0];
-  const creator = first?.pubkey ? first.pubkey.toBase58() : String(first || "");
+  let creator = "";
+  let createdAt = oldest.blockTime ? new Date(oldest.blockTime * 1000) : null;
+  let createSig = oldest.signature;
+  let source = "its first transaction";
+  if (reachedStart) {
+    const tx = await connection.getParsedTransaction(oldest.signature, { maxSupportedTransactionVersion: 0 });
+    const first = tx?.transaction.message.accountKeys[0];
+    creator = first?.pubkey ? first.pubkey.toBase58() : String(first || "");
+  } else {
+    // Too long a history to read back to the start: the creator kept in its pump.fun curve, else Jupiter's record
+    onStatus?.("Reading the creator from the coin's own records...");
+    const [curve, jup] = await Promise.all([curveCreator(connection, m.mint), jupiterToken(m.mint.toBase58())]);
+    creator = curve || jup?.dev || "";
+    source = curve ? "its pump.fun curve" : "Jupiter's record of the coin";
+    createdAt = jup?.createdAt ? new Date(jup.createdAt) : null;
+    createSig = null;
+    if (!creator) throw new Error("This token has over 8,000 transactions and no record of its creator, too many to trace it here.");
+  }
   if (!creator) throw new Error("Couldn't read the token's first transaction.");
   const owner = new PublicKey(creator);
   const [bal, accs] = await Promise.all([
@@ -324,8 +370,9 @@ export async function devWallet(connection, mintStr, onStatus) {
   const heldRaw = accs.value.reduce((s, a) => s + BigInt(a.account.data.parsed?.info?.tokenAmount?.amount || "0"), 0n);
   return {
     creator,
-    createdAt: oldest.blockTime ? new Date(oldest.blockTime * 1000) : null,
-    createSig: oldest.signature,
+    source,
+    createdAt,
+    createSig,
     sol: bal / LAMPORTS_PER_SOL,
     held: formatRaw(heldRaw, m.decimals),
     heldPct: m.supplyRaw > 0n ? (Number(heldRaw) / Number(m.supplyRaw)) * 100 : 0,
@@ -366,7 +413,7 @@ export async function bulkCheck(connection, text) {
 
 export async function launchChecklist(connection, mintStr) {
   const m = await getMintMeta(connection, mintStr);
-  const meta = await readMetadata(connection, m.mint).catch(() => null);
+  const meta = await readCoinMetadata(connection, m.mint).catch(() => null);
   const mint = m.mint.toBase58();
   const [json, infos, pairs, largest] = await Promise.all([
     meta ? currentMetadataJson(meta.uri, mint) : null,
@@ -385,11 +432,15 @@ export async function launchChecklist(connection, mintStr) {
     {
       label: "Name, ticker and logo on-chain",
       ok: meta ? (json ? Boolean(meta.name && meta.symbol && json.image) : null) : false,
-      detail: !meta ? "No metadata account" : !json ? `${meta.name} ($${meta.symbol}); couldn't load the logo file to check it` : json.image ? `${meta.name} ($${meta.symbol})` : "Logo missing from metadata: " + fix(28),
+      detail: !meta ? "No name and logo record found" : !json ? `${meta.name} ($${meta.symbol}); couldn't load the logo file to check it` : json.image ? `${meta.name} ($${meta.symbol})` : "Logo missing from metadata: " + fix(28),
     },
     { label: "Mint authority revoked", ok: !m.mintAuthority, detail: m.mintAuthority ? fix(1) : "Supply is fixed" },
     { label: "Freeze authority revoked", ok: !m.freezeAuthority, detail: m.freezeAuthority ? fix(2) + " (needed for pools)" : "Holders can't be frozen" },
-    { label: "Metadata locked", ok: meta ? !meta.isMutable : false, detail: meta?.isMutable ? `Do this last, once name and logo are final: ${fix(3)}` : "Name and logo locked" },
+    {
+      label: "Metadata locked",
+      ok: meta ? !meta.isMutable : false,
+      detail: !meta ? "No name and logo record to lock" : !meta.isMutable ? (meta.kind === "token2022" ? "Name and logo locked (stored inside the token)" : "Name and logo locked") : meta.kind === "token2022" ? "Stored inside the token: only its update authority can lock it" : `Do this last, once name and logo are final: ${fix(3)}`,
+    },
     { label: "Trading now", ok: live, detail: live ? `${main?.dexId || "On Jupiter"}${liq != null ? `, $${Math.round(liq).toLocaleString("en-US")} liquidity` : ""}` : live === null ? "Couldn't read its pools right now" : "No pool yet (curve coins trade on their bonding curve until graduation)" },
     { label: "Liquidity over $1k", ok: liq != null ? liq >= 1000 : live ? null : live, detail: liq != null ? `$${Math.round(liq).toLocaleString("en-US")}` : live ? "On its bonding curve: no pool figure yet" : "No pool yet" },
     { label: "Website or socials on DexScreener", ok: Boolean((info.websites || []).length || (info.socials || []).length), detail: (info.socials || []).length || (info.websites || []).length ? "Profile links found" : "Claim your token's DexScreener profile and add links" },
