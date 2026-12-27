@@ -387,7 +387,9 @@ export default function CrossChainPanel({ target, priceUsd = 0, heading = "", si
         return;
       }
       setBusy("Building the transaction…");
-      const { route, step, tx } = await lifiStepTx(fresh);
+      // only a route delivering what was reviewed (within the same 1.5% the price check allows)
+      const least = (seen.toAmount * BigInt(Math.round((100 - MOVE_LIMIT) * 10))) / 1000n;
+      const { route, step, tx } = await lifiStepTx(fresh, { least });
       let hash;
       if (from.w === "sol") {
         hash = await runSolana({ tx, wallet, connection, onStep: setBusy, inRaw: inRaw.toString(), step });

@@ -107,23 +107,76 @@ async function refAllowed(connection, addr) {
   return ok;
 }
 
-async function buildWithFee({ quote, taker, feeLamports, refLamports = 0n, referrer = null, connection }) {
+// Deposits back in the same trade (no new cost, only SOL the wallet would otherwise leave locked):
+// - a multi-step route (SOL > USDC > coin) opens an account in the wallet for each in-between coin and
+//   leaves it empty, locking ~0.00075 SOL each; those that didn't exist before the trade are closed at its end.
+// - selling the whole balance closes the coin's own account too, so its deposit comes back.
+// A close is only added where the account ends empty; if Solana's test run says otherwise the trade is
+// built again without the closes (never fails because of them).
+const ATA_PROGRAM = "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL";
+const TOKEN_PROGRAMS = new Set(["TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA", "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"]);
+const closeIx = (account, owner, programId) =>
+  new TransactionInstruction({
+    programId: new PublicKey(programId),
+    keys: [
+      { pubkey: account, isSigner: false, isWritable: true },
+      { pubkey: owner, isSigner: false, isWritable: true },
+      { pubkey: owner, isSigner: true, isWritable: false },
+    ],
+    data: Buffer.from([9]), // CloseAccount (same for Token and Token-2022)
+  });
+async function depositCloses({ s, quote, user, connection, sellAll }) {
+  const out = [];
+  try {
+    const skip = new Set([SOL_MINT, quote.inputMint, quote.outputMint]);
+    const mids = (s.setupInstructions || [])
+      .filter((i) => i.programId === ATA_PROGRAM && i.accounts?.length >= 6 && i.accounts[2].pubkey === user.toBase58() && !skip.has(i.accounts[3].pubkey) && TOKEN_PROGRAMS.has(i.accounts[5].pubkey))
+      .map((i) => ({ acct: new PublicKey(i.accounts[1].pubkey), prog: i.accounts[5].pubkey }));
+    if (mids.length) {
+      const pre = await connection.getMultipleAccountsInfo(mids.map((m) => m.acct), "confirmed");
+      mids.forEach((m, k) => !pre[k] && out.push(closeIx(m.acct, user, m.prog))); // opened by this trade: empty again at its end
+    }
+    if (sellAll && quote.inputMint !== SOL_MINT) {
+      const info = await connection.getAccountInfo(new PublicKey(quote.inputMint), "confirmed");
+      const prog = info?.owner?.toBase58();
+      if (TOKEN_PROGRAMS.has(prog)) {
+        const [ata] = PublicKey.findProgramAddressSync([user.toBuffer(), new PublicKey(prog).toBuffer(), new PublicKey(quote.inputMint).toBuffer()], new PublicKey(ATA_PROGRAM));
+        out.push(closeIx(ata, user, prog));
+      }
+    }
+  } catch {
+    return [];
+  }
+  return out;
+}
+
+// The "go faster" (priority) fee: Jupiter's "high" estimate, never more than 0.2% of the trade
+// (0.00015 SOL at least, 0.001 SOL at most), so a small order isn't charged a big order's rush fee.
+const rushCap = (quote) => {
+  const solSide = BigInt(quote.inputMint === SOL_MINT ? quote.inAmount || 0 : quote.outAmount || 0);
+  const cap = Number(solSide / 500n);
+  return Math.max(150000, Math.min(1000000, cap));
+};
+
+async function buildWithFee({ quote, taker, feeLamports, refLamports = 0n, referrer = null, connection, sellAll = false, closes = true }) {
   const s = await jpost("/swap/v1/swap-instructions", {
     quoteResponse: quote,
     userPublicKey: taker,
     wrapAndUnwrapSol: true,
     dynamicComputeUnitLimit: true,
     dynamicSlippage: true,
-    prioritizationFeeLamports: { priorityLevelWithMaxLamports: { maxLamports: 1000000, priorityLevel: "high" } },
+    prioritizationFeeLamports: { priorityLevelWithMaxLamports: { maxLamports: rushCap(quote), priorityLevel: "high" } },
   });
   if (!s?.swapInstruction) throw new Error(s?.error || "Jupiter couldn't build this trade");
   const user = new PublicKey(taker);
+  const back = closes ? await depositCloses({ s, quote, user, connection, sellAll }) : [];
   const list = [
     ...(s.computeBudgetInstructions || []).map(roomierLimit),
     ...(s.setupInstructions || []).map(ix),
     ix(s.swapInstruction),
     ...(s.cleanupInstruction ? [ix(s.cleanupInstruction)] : []),
     ...(s.otherInstructions || []).map(ix),
+    ...back,
   ];
   if (feeLamports > 0n) {
     const toRef = referrer && refLamports > 0n && refLamports < feeLamports ? refLamports : 0n;
@@ -135,7 +188,13 @@ async function buildWithFee({ quote, taker, feeLamports, refLamports = 0n, refer
   ).filter(Boolean);
   const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash("confirmed");
   const msg = new TransactionMessage({ payerKey: user, recentBlockhash: blockhash, instructions: list }).compileToV0Message(alts);
-  return { tx: new VersionedTransaction(msg), lastValidBlockHeight };
+  const tx = new VersionedTransaction(msg);
+  if (back.length) {
+    // the closes must never be why a trade fails: if Solana's test run refuses it, build it without them
+    const v = await connection.simulateTransaction(tx, { sigVerify: false, replaceRecentBlockhash: true, commitment: "processed" }).then((r) => r?.value).catch(() => null);
+    if (!v || v.err) return buildWithFee({ quote, taker, feeLamports, refLamports, referrer, connection, sellAll, closes: false });
+  }
+  return { tx, lastValidBlockHeight, depositsBack: back.length };
 }
 
 // Can `coinsRaw` of `mint` be sold back for SOL right now? Some coins can be bought but not sold
@@ -168,7 +227,7 @@ export async function sellRoute(mint, coinsRaw) {
 
 // A price for `amount` (smallest units) of inputMint, the site fee included. With `taker` (the
 // wallet) and `connection`, also builds the transaction for that wallet to sign.
-export async function getQuote({ inputMint, outputMint, amount, taker, connection, referrer = null }) {
+export async function getQuote({ inputMint, outputMint, amount, taker, connection, referrer = null, sellAll = false }) {
   const buying = inputMint === SOL_MINT;
   const total = BigInt(amount);
   const buyFee = buying ? siteFee(total) : 0n;
@@ -198,6 +257,7 @@ export async function getQuote({ inputMint, outputMint, amount, taker, connectio
     const canSell = buying ? await sellRoute(outputMint, quote.outAmount) : "yes";
     if (canSell === "no" && taker) throw new Error(NO_SELL_MSG);
     let transaction = null;
+    let depositsBack = 0;
     let fee = feeLamports;
     let refFee = 0n;
     let refTo = null;
@@ -208,7 +268,9 @@ export async function getQuote({ inputMint, outputMint, amount, taker, connectio
         refFee = (fee * BigInt(REF_SHARE_BPS)) / BigInt(SITE_FEE_BPS);
         refTo = refFee > 0n ? referrer : null;
       }
-      transaction = (await buildWithFee({ quote, taker, feeLamports: fee, refLamports: refFee, referrer: refTo, connection })).tx;
+      const built = await buildWithFee({ quote, taker, feeLamports: fee, refLamports: refFee, referrer: refTo, connection, sellAll });
+      transaction = built.tx;
+      depositsBack = built.depositsBack || 0;
     }
     return {
       via: "swap",
@@ -225,6 +287,7 @@ export async function getQuote({ inputMint, outputMint, amount, taker, connectio
       sellBack: canSell, // "yes" | "no" | "unknown"
       route: routeOf(quote),
       transaction,
+      depositsBack, // accounts this trade closes again, each giving its ~0.00075 SOL deposit back
       requestId: null,
     };
   }

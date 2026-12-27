@@ -484,7 +484,9 @@ function TradeBox({ mint, symbol, priceUsd = 0, solanaVersion = false, wrapped =
   // While a review is open: Jupiter's price for exactly this trade, again and again (also while the wallet is open)
   const reviewKey = review ? `${review.n}:${review.kind}` : "";
   const askRaw = kind === "market" ? inRaw : side === "buy" ? toRaw(dec9(lt), 9) : toRaw(dec9(la) || lAmt, decimals ?? 0);
-  const ask = { inputMint: side === "buy" ? SOL_MINT : mint, outputMint: side === "buy" ? mint : SOL_MINT, amount: askRaw.toString() };
+  // selling the whole balance also closes the coin's account in the same trade: its deposit (~0.00075 SOL) comes back
+  const sellAll = side === "sell" && kind === "market" && askRaw > 0n && tokBal?.raw > 0n && askRaw === tokBal.raw;
+  const ask = { inputMint: side === "buy" ? SOL_MINT : mint, outputMint: side === "buy" ? mint : SOL_MINT, amount: askRaw.toString(), ...(sellAll ? { sellAll: true } : {}) };
   const askRef = useRef(null);
   askRef.current = { ask, figures };
   useEffect(() => {

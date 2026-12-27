@@ -902,6 +902,12 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
     filled or expired (Jupiter's order history, every 30 s), show a card; the exact amounts replace the estimates in `pr_trades_v1` (`exact`, `filled`), so P&L counts filled limit orders.
   - Coin pages take the price of the newest real trades from the price robot (`q.src === "trades"`, under 20 s old, same pool) before DexScreener's tick (`tradeAt` in `useLiveCandleStream.js`):
     typically 0.3% off the real trade price instead of 1.2%.
+- Deposits come back in the same trade (`depositCloses` in `jupiterSwap.js`): a multi-step route (SOL > USDC > coin) opens an
+  account in the wallet for each in-between coin and leaves it empty (~0.00075 SOL locked each); those that didn't exist before
+  the trade are closed at its end, and selling the whole balance (`sellAll` from `TradePanel`, 100% of the coin) closes the coin's
+  own account too. If Solana's test run refuses a trade with the closes, it is built again without them. The priority ("go faster")
+  fee is Jupiter's "high" estimate capped at 0.2% of the trade (`rushCap`: 0.00015 to 0.001 SOL), so a small order never pays a big
+  one's rush fee. Measured on a ₹1,000 buy: Chrome Dino and wrapped BTC each keep ~₹4.3 more in the wallet; a full sell gets ~₹4.3 back.
 - Before any buy (market or limit) `sellRoute()` in `jupiterSwap.js` checks Jupiter can sell the coins back (Swap API, then
   Ultra; cached 60 s). When Jupiter says there's no route, buying is blocked (`NO_SELL_MSG`): pump.fun "Mayhem mode" curves
   can hold ~0 real SOL, so they can be bought but not sold anywhere. The safety check now hides such coins (`curveUnsellable`); opened by link, `TradePanel` shows no trade box
@@ -918,7 +924,9 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 - Cross-chain box (`CrossChainPanel.js`, `lifi.js`, LI.FI `li.quest/v1` advanced/routes + stepTransaction, single-step routes only):
   other-chain DEX coins and the real BTC/ETH/BNB. Pay SOL (Solana wallet) or the chain's coin (EVM wallet via EIP-6963); sell
   EVM coins to the chain's coin or SOL. Review, re-price (1.5%), Solana simulation / `eth_estimateGas` before the wallet, exact
-  ERC-20 approvals (an approval left open by a trade that didn't go through is remembered in `pr_xapprovals_v1`, re-checked on-chain
+  ERC-20 approvals; at the tap only a route delivering what was reviewed (within 1.5%) is built (`lifiStepTx(routes, { least })`:
+  when the best route can't be built right now, some others deliver 30% less after their relay fees, so the trade stops instead)
+  (an approval left open by a trade that didn't go through is remembered in `pr_xapprovals_v1`, re-checked on-chain
   on load and offered for cancelling: approve 0), delivery tracked by `/v1/status` (`pr_xtrades_v1`). LI.FI takes 0.25%; a site fee needs
   `NEXT_PUBLIC_LIFI_INTEGRATOR` + `NEXT_PUBLIC_LIFI_FEE` (integrator registered on portal.li.fi with a fee wallet).
 - My Coins starts with My portfolio (`WalletHoldings.js`, CoinDCX-style: total value in ₹/$ (spot + Futures + Options) with today's change, three account cards

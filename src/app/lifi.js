@@ -112,10 +112,14 @@ export async function lifiRoutes({ fromChain, toChain, fromToken, toToken, fromA
   return routes;
 }
 
-// The transaction of the first route LI.FI can build right now
-export async function lifiStepTx(routes) {
+// The transaction of the first route LI.FI can build right now. `least` (smallest units of the coin
+// received): a route delivering less is never used, so when the best route can't be built the trade
+// doesn't quietly move to a much worse one (some deliver 30% less after their relay fees).
+export async function lifiStepTx(routes, { least = 0n } = {}) {
   let last = null;
-  for (const r of routes.slice(0, 4)) {
+  const ok = routes.slice(0, 4).filter((r) => BigInt(r.toAmount || "0") >= BigInt(least));
+  if (!ok.length) throw new Error("The best route for this trade can't be used right now, and the others deliver less than you reviewed. Nothing was sent; try again in a minute.");
+  for (const r of ok) {
     try {
       const s = await post("/advanced/stepTransaction", r.steps[0]);
       if (s?.transactionRequest) return { route: r, step: s, tx: s.transactionRequest };
