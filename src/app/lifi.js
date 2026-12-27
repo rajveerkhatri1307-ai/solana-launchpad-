@@ -6,18 +6,20 @@ import { WC_ON, wcWallet } from "./walletConnect";
 // signed by the Solana wallet (Phantom, Solflare, Trust…); EVM-side ones by an EVM wallet found
 // through EIP-6963 (Phantom, Trust, MetaMask, Coinbase…). Every transaction is test-run first
 // (Solana simulation / eth_estimateGas); a failing one never reaches the wallet. LI.FI charges its
-// own 0.25%. A site fee is added only when NEXT_PUBLIC_LIFI_INTEGRATOR (registered on LI.FI's
-// portal with a fee wallet) and NEXT_PUBLIC_LIFI_FEE (e.g. 0.0025) are set.
+// own 0.25%. CreateCrypto adds no fee now (`CROSS_FEE_ON` in siteFees.js is false); with it true,
+// a site fee is added when NEXT_PUBLIC_LIFI_INTEGRATOR (registered on LI.FI's portal with a fee
+// wallet) and NEXT_PUBLIC_LIFI_FEE (e.g. 0.0025) are set.
 
 import { VersionedTransaction } from "@solana/web3.js";
 import { executeTrade } from "./jupiterSwap";
+import { CROSS_FEE_ON } from "./siteFees";
 
 const API = "https://li.quest/v1";
 export const ZERO = "0x0000000000000000000000000000000000000000";
 export const SOL_NATIVE = "11111111111111111111111111111111";
 const INTEGRATOR = process.env.NEXT_PUBLIC_LIFI_INTEGRATOR || "";
 const FEE = Number(process.env.NEXT_PUBLIC_LIFI_FEE || 0);
-export const SITE_FEE_ON = Boolean(INTEGRATOR && FEE > 0 && FEE < 0.03);
+export const SITE_FEE_ON = CROSS_FEE_ON && Boolean(INTEGRATOR && FEE > 0 && FEE < 0.03);
 
 // The site's chain ids (DexScreener's, plus CoinGecko platform names) -> LI.FI chain ids
 export const LIFI_CHAIN = {

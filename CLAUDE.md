@@ -371,7 +371,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   - Launchpad (`home/Launchpad.js`, `lazyPart`): launch status (`/api/curve`), cost and creator-earnings arithmetic on typed figures, who owns
     the coins, every coin launched here (`/api/curve?all=1`), King of the Hill (`/api/king-throne`), creator tools, the fixed rules.
   - Start here (`home/StartHere.js`, `lazyPart`): five beginner steps (wallet, money in: UPI when `UPI_ON`, find, trade, track), what
-    everything costs (our fee 0% unless `NEXT_PUBLIC_LIFI_FEE` / `NEXT_PUBLIC_DERIVE_FEE_PCT` are on; partners' own fees in the note), staying
+    everything costs (our fee 0% unless `CROSS_FEE_ON` + `NEXT_PUBLIC_LIFI_FEE` / `NEXT_PUBLIC_DERIVE_FEE_PCT` are on; partners' own fees in the note), staying
     safe, India tax basics (with "check with your CA"), FAQ, `ContactEmail`. Keep its fee table in step with the code.
 - The launch figures live in `curveFacts.js` (plain numbers, re-exported by `curveSettings.js`), so pages that only show them don't load
   Meteora's SDK.
@@ -928,8 +928,9 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   ERC-20 approvals; at the tap only a route delivering what was reviewed (within 1.5%) is built (`lifiStepTx(routes, { least })`:
   when the best route can't be built right now, some others deliver 30% less after their relay fees, so the trade stops instead)
   (an approval left open by a trade that didn't go through is remembered in `pr_xapprovals_v1`, re-checked on-chain
-  on load and offered for cancelling: approve 0), delivery tracked by `/v1/status` (`pr_xtrades_v1`). LI.FI takes 0.25%; a site fee needs
-  `NEXT_PUBLIC_LIFI_INTEGRATOR` + `NEXT_PUBLIC_LIFI_FEE` (integrator registered on portal.li.fi with a fee wallet).
+  on load and offered for cancelling: approve 0), delivery tracked by `/v1/status` (`pr_xtrades_v1`). LI.FI takes 0.25%. **The site's cross-chain fee is off (0%, the owner's choice)**:
+  `CROSS_FEE_ON` = false in `siteFees.js`, so `NEXT_PUBLIC_LIFI_INTEGRATOR` + `NEXT_PUBLIC_LIFI_FEE` (integrator registered on portal.li.fi with a fee
+  wallet) are ignored even while set on Hostinger; `CROSS_FEE_ON` true uses them again. Keep the Copilot facts in step.
 - My Coins starts with My portfolio (`WalletHoldings.js`, CoinDCX-style: total value in ₹/$ (spot + Futures + Options) with today's change, three account cards
   Spot / Futures / Options (tap = that tab), Invested / Unrealised P&L / Realised P&L / Futures + options P&L, an allocation bar, tabs Holdings (search, sort by
   value/P&L/24h/name, table on md+ with Asset, Holdings, Price·24h, Avg buy, Invested, Current value, P&L, Buy/Sell; cards on phones), Futures (the Lighter account

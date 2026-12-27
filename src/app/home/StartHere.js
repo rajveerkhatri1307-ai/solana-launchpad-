@@ -11,9 +11,10 @@ import ContactEmail from "../ContactEmail";
 import { UPI_ON, openUpi } from "../onmeta";
 import { LAUNCH_FEE_SOL, ACCOUNT_COSTS_SOL, MIN_FIRST_BUY_USD } from "../curveFacts";
 import { openTrade, openSection } from "./kit";
+import { CROSS_FEE_ON } from "../siteFees";
 
 // Partners' own fees and any site fee switched on in Hostinger (read the same way as lifi.js and derive.js)
-const LIFI_SITE_PCT = process.env.NEXT_PUBLIC_LIFI_INTEGRATOR && Number(process.env.NEXT_PUBLIC_LIFI_FEE || 0) > 0 ? Number(process.env.NEXT_PUBLIC_LIFI_FEE) * 100 : 0;
+const LIFI_SITE_PCT = CROSS_FEE_ON && process.env.NEXT_PUBLIC_LIFI_INTEGRATOR && Number(process.env.NEXT_PUBLIC_LIFI_FEE || 0) > 0 ? Number(process.env.NEXT_PUBLIC_LIFI_FEE) * 100 : 0;
 const DV_SITE_PCT =
   String(process.env.NEXT_PUBLIC_DERIVE_REFERRAL || "").trim() && Number(process.env.NEXT_PUBLIC_DERIVE_FEE_PCT || 0) > 0 ? Math.min(Number(process.env.NEXT_PUBLIC_DERIVE_FEE_PCT), 5) : 0;
 const pctText = (v) => `${Number(v.toFixed(3))}%`;
