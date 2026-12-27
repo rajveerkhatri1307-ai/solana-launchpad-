@@ -108,6 +108,26 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
   const [statusMsg, setStatusMsg] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
   const [createdMint, setCreatedMint] = useState("");
+  // the new coin's website name (its ticker, or ticker + the start of its address when the ticker is taken)
+  const [siteSlug, setSiteSlug] = useState("");
+  useEffect(() => {
+    if (!createdMint) return;
+    let stop = false;
+    const tries = [3000, 12000, 30000].map((ms) =>
+      setTimeout(async () => {
+        if (stop) return;
+        const j = await fetch(`/api/coin-site?mint=${createdMint}`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+        if (j?.slug && !stop) {
+          setSiteSlug(j.slug);
+          stop = true;
+        }
+      }, ms)
+    );
+    return () => {
+      stop = true;
+      tries.forEach(clearTimeout);
+    };
+  }, [createdMint]);
   const [txSig, setTxSig] = useState("");
   const [launchInfo, setLaunchInfo] = useState(null); // first buy, for the success screen
 
@@ -195,6 +215,11 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
       const connection = new Connection(rpcEndpoint, "confirmed");
 
       setStatusMsg("Uploading metadata...");
+      // the coin's address is made first: with no website of its own, its free CreateCrypto website (/site/<address>, which
+      // forwards to /site/<ticker>) is the website in its metadata, so wallets, DexScreener and Jupiter link to it
+      const mintKeypair = Keypair.generate();
+      const mintPubkey = mintKeypair.publicKey;
+      const ownSite = `${window.location.origin}/site/${mintPubkey.toBase58()}`;
       let logoForUpload = effectiveLogo;
       if (/^data:image\/svg/i.test(logoForUpload)) {
         logoForUpload = await svgToPngDataUrl(logoForUpload).catch(() => "");
@@ -208,7 +233,7 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
           symbol: cleanSym,
           description: description.trim() || `${cleanName} ($${cleanSym}) launched on CreateCrypto`,
           image: logoForUpload,
-          website: website.trim(),
+          website: website.trim() || ownSite,
           twitter: twitter.trim(),
           telegram: telegram.trim(),
         }),
@@ -229,8 +254,6 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
       const buyUsd = Math.max(MIN_FIRST_BUY_USD, Number(firstBuyUsd) || MIN_FIRST_BUY_USD);
       const buyLamports = Math.ceil((buyUsd / liveSolUsd) * LAMPORTS_PER_SOL);
 
-      const mintKeypair = Keypair.generate();
-      const mintPubkey = mintKeypair.publicKey;
       const client = new DynamicBondingCurveClient(connection, "confirmed");
       // One transaction: the curve program creates the coin (name, logo, 1B supply, no mint
       // authority, 5% reserved for CreateCrypto, 5% locked for the creator), charges the 0.01 SOL
@@ -416,6 +439,16 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
               <div className="text-emerald-200/60 text-[10px]">CONTRACT ADDRESS (CA)</div>
               <div className="text-emerald-300 break-all font-bold">{createdMint}</div>
             </div>
+            <a
+              href={`/site/${siteSlug || createdMint}`}
+              target="_blank"
+              rel="noopener"
+              className="block rounded-xl border border-emerald-500/50 bg-gradient-to-r from-emerald-500/15 to-cyan-500/10 p-3 text-left hover:border-emerald-400"
+            >
+              <span className="block text-[10px] font-black uppercase tracking-wide text-emerald-300">Your free coin website is ready</span>
+              <span className="block text-sm font-black text-white mt-0.5 break-all">createcrypto.in/site/{siteSlug || `${createdMint.slice(0, 6)}…`}</span>
+              <span className="block text-[11px] text-emerald-200/70 mt-0.5">Its own page with your logo come alive as a video, live price and a Buy button. Open it →</span>
+            </a>
             <div className="bg-emerald-500/10 border border-emerald-500/40 rounded-xl p-3 text-left text-[11px] text-emerald-100 leading-relaxed space-y-1">
               <div>• It graduates to a Meteora pool automatically at a ~${GRADUATION_MCAP_USD.toLocaleString("en-US")} market cap.</div>
               <div>• You earn {CREATOR_FEE_SPLIT_PCT}% of every trading fee from now on, and {CREATOR_SHARE_PCT}% of the supply unlocks for you at graduation.</div>

@@ -433,3 +433,15 @@ html[data-ease] .soc-shine { animation: none; }
 .soc-behind { position: absolute; left: 0; right: 0; top: 0; height: 0; overflow: hidden; visibility: hidden; pointer-events: none; }
 .soc-first { min-height: 70vh; }
 @media (prefers-reduced-motion: reduce) { .soc-in, .soc-shine { animation: none; } }
+
+/* A coin's animated logo video (site/CoinVideo.js): on its website and on the creator's coin page */
+.ccv { display: flex; flex-direction: column; gap: 12px; }
+.ccv-box { position: relative; width: 100%; aspect-ratio: 1 / 1; border-radius: 28px; overflow: hidden; background: #06070b; border: 1px solid rgba(255, 255, 255, 0.09); box-shadow: 0 30px 80px -30px rgba(0, 0, 0, 0.8); }
+.ccv-canvas { display: block; width: 100%; height: 100%; }
+.ccv-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.ccv-btn { display: inline-flex; align-items: center; justify-content: center; padding: 10px 16px; border-radius: 12px; font: 700 14px system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color: #fff !important; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.16); cursor: pointer; text-decoration: none; }
+.ccv-btn:hover { border-color: rgba(255, 255, 255, 0.4); }
+.ccv-btn:disabled { opacity: 0.6; cursor: default; }
+.ccv-main { color: #07080c !important; background: linear-gradient(135deg, #ffffff, #d1d5db); border-color: transparent; }
+.ccv-compact .ccv-btn { padding: 8px 13px; font-size: 13px; }
+.ccv-note { margin: 0; text-align: center; font-size: 12px; color: rgba(255, 255, 255, 0.55); }

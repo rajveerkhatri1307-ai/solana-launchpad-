@@ -5,7 +5,7 @@
 // progress and market cap (/api/curve?all=1), and King of the Hill (/api/king-throne). Calculators only do arithmetic
 // on the figures the visitor types; nothing here is a forecast.
 import React, { useMemo, useState } from "react";
-import { Rocket, Wand2, Crown, Coins, Lock, PieChart, Calculator, ShieldCheck, Users, Send, ChevronRight, CheckCircle2, Clock, Wallet } from "lucide-react";
+import { Rocket, Wand2, Crown, Coins, Lock, PieChart, Calculator, ShieldCheck, Users, Send, ChevronRight, CheckCircle2, Clock, Wallet, Globe } from "lucide-react";
 import TokenLogo from "../TokenLogo";
 import { useUsdInr } from "../fx";
 import {
@@ -294,6 +294,7 @@ export default function HomeLaunchpad({ onOpenCreate, onOpenLogo, onChart }) {
         <Card icon={Users} title="After you launch" note="Tools for creators, all free">
           <ul className="space-y-2 text-[12.5px]">
             {[
+              [Globe, "Your coin's own website", "createcrypto.in/site/your-ticker, made at launch: your logo as an animated video, live price, Buy button"],
               [Wallet, "Claim everything", "Your trading fees, pool fees and your 5% in one approval, on My Coins"],
               [Users, "Get your first 10 buyers", "A step-by-step kit on your coin's page until it graduates"],
               [Send, "Share kit", "A picture with your coin's real market cap for WhatsApp, Telegram and X"],

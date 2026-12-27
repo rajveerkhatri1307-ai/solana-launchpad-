@@ -577,6 +577,17 @@ export default function CreatedCoinsPage({ onOpenCreate, onChart }) {
                       </a>
                     )}
                     {hasPool && <KingClaim mint={c.mint} name={c.name} symbol={c.symbol} small />}
+                    {cv && (
+                      <a
+                        href={`/site/${c.mint}`}
+                        target="_blank"
+                        rel="noopener"
+                        title="The coin's free one-page website"
+                        className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-[#040a07] border border-emerald-800 text-emerald-300 hover:text-white font-bold text-xs"
+                      >
+                        Website <ExternalLink className="w-3 h-3" />
+                      </a>
+                    )}
                     <button
                       type="button"
                       onClick={() => openPage(c.mint)}

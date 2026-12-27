@@ -7,10 +7,14 @@ import { publicFetch, bytesOf } from "./publicFetch";
 
 const SIZE = 96;
 const CACHE_MAX = 3000;
+// coin websites' animated video draws the logo big: 512 px copies, few of them (BIG_MAX), kept apart
+export const BIG = 512;
+const BIG_MAX = 200;
 const MAX_BYTES = 8 * 1024 * 1024;
 const G = globalThis;
 G.__prLogoCache = G.__prLogoCache || new Map(); // key -> { body, type } | { miss: t }
 G.__prLogoInflight = G.__prLogoInflight || new Map();
+G.__prLogoBig = G.__prLogoBig || new Map();
 const CACHE = G.__prLogoCache;
 const INFLIGHT = G.__prLogoInflight;
 const MISS_TTL = 10 * 60 * 1000;
@@ -45,18 +49,18 @@ function rasterType(b) {
   return "";
 }
 
-async function shrink(buf) {
+async function shrink(buf, size = SIZE) {
   const sharp = await getSharp();
   if (sharp) {
     try {
-      const body = await sharp(buf, { animated: false, limitInputPixels: 40e6 }).resize(SIZE, SIZE, { fit: "cover" }).webp({ quality: 74, effort: 3 }).toBuffer();
+      const body = await sharp(buf, { animated: false, limitInputPixels: 40e6 }).resize(size, size, { fit: "cover" }).webp({ quality: size > SIZE ? 86 : 74, effort: 3 }).toBuffer();
       return { body, type: "image/webp" };
     } catch {
       return null;
     }
   }
   const type = rasterType(buf);
-  return type && buf.length < 400000 ? { body: buf, type } : null;
+  return type && buf.length < (size > SIZE ? 3000000 : 400000) ? { body: buf, type } : null;
 }
 
 // Every place the same image can be fetched from. IPFS images are asked from several
@@ -83,23 +87,26 @@ export function candidatesFor(rawUrl, mint) {
   return [...new Set(out)];
 }
 
-async function fetchImage(url, signal) {
+async function fetchImage(url, signal, size = SIZE) {
   const res = await publicFetch(url, { headers: { "User-Agent": "Mozilla/5.0", Accept: "image/*,*/*;q=0.8" }, signal });
   if (!res.ok) throw new Error("status " + res.status);
   const type = res.headers.get("content-type") || "";
   if (!(type.startsWith("image/") || type.includes("octet-stream"))) throw new Error("not image");
   const buf = await bytesOf(res, MAX_BYTES);
   if (buf.byteLength <= 100) throw new Error("empty");
-  const img = await shrink(buf);
+  const img = await shrink(buf, size);
   if (!img) throw new Error("not a picture");
   return img;
 }
 
 // Returns { body, type } or null. De-duplicated: many visitors asking for the same new
 // logo share one download.
-export async function getLogo(rawUrl, mint, timeoutMs = 12000) {
-  const key = `${mint}|${rawUrl}`;
-  const hit = CACHE.get(key);
+export async function getLogo(rawUrl, mint, timeoutMs = 12000, size = SIZE) {
+  const big = size === BIG;
+  const store = big ? G.__prLogoBig : CACHE;
+  const max = big ? BIG_MAX : CACHE_MAX;
+  const key = `${big ? "b|" : ""}${mint}|${rawUrl}`;
+  const hit = store.get(key);
   if (hit && hit.body) return hit;
   if (hit && hit.miss && Date.now() - hit.miss < MISS_TTL) return null;
   if (INFLIGHT.has(key)) return INFLIGHT.get(key);
@@ -109,13 +116,13 @@ export async function getLogo(rawUrl, mint, timeoutMs = 12000) {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), timeoutMs);
     try {
-      const img = await Promise.any(urls.map((u) => fetchImage(u, ctrl.signal)));
+      const img = await Promise.any(urls.map((u) => fetchImage(u, ctrl.signal, big ? BIG : SIZE)));
       ctrl.abort(); // stop the slower gateways
-      if (CACHE.size >= CACHE_MAX) CACHE.delete(CACHE.keys().next().value);
-      CACHE.set(key, img);
+      if (store.size >= max) store.delete(store.keys().next().value);
+      store.set(key, img);
       return img;
     } catch {
-      CACHE.set(key, { miss: Date.now() });
+      store.set(key, { miss: Date.now() });
       return null;
     } finally {
       clearTimeout(timer);

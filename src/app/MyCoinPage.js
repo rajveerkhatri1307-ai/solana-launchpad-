@@ -7,6 +7,7 @@ import SupplyBox from "./SupplyBox";
 import FirstBuyersKit from "./FirstBuyersKit";
 import XKitBox from "./xkit/XKitBox";
 import KingClaim from "./KingClaim";
+import CoinSiteCard from "./site/CoinSiteCard";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { refLink, REF_SHARE_BPS } from "./referral";
 import { makeShareCard } from "./shareCard";
@@ -266,6 +267,8 @@ export default function MyCoinPage({ coin, cv, solUsd, held, isCreator, onBack, 
           <KingClaim mint={mint} name={coin.name} symbol={coin.symbol} />
         </div>
       )}
+
+      {cv && <CoinSiteCard mint={mint} name={coin.name} symbol={coin.symbol} logo={coin.logoUrl} isCreator={isCreator} />}
 
       {isCreator && (
         <XKitBox title="Your coin's X kit" sub="Bio, pictures and first posts with your coin's link, written by AI." name={coin.name} symbol={coin.symbol} logo={coin.logoUrl} mint={mint} />

@@ -17,11 +17,39 @@ const CACHE = new Map(); // key -> { ts, data }
 // then the logo from the uri's JSON. Kept for the server's life (they never change).
 const META_PROGRAM = new PublicKey("metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s");
 const META = new Map();
+// the rest of a coin's launch details (description and its own links), for its website (site/siteData.js); kept apart so
+// coin lists stay small
+const MORE = new Map();
+export const metaMore = (mint) => MORE.get(mint) || null;
+const link = (v) => (typeof v === "string" && /^https:\/\/[^\s"<>]{3,300}$/.test(v.trim()) ? v.trim() : "");
 function str(buf, at, max) {
   const len = buf.readUInt32LE(at);
   return { v: buf.subarray(at + 4, at + 4 + Math.min(len, max)).toString("utf8").replace(/\0/g, "").trim(), next: at + 4 + len };
 }
 const IPFS = (u) => String(u || "").replace(/^ipfs:\/\//, "https://ipfs.io/ipfs/");
+// a metadata file on IPFS: several gateways at once, the first real answer wins (one gateway is often slow or refused)
+const GATEWAYS = ["https://ipfs.io/ipfs/", "https://gateway.pinata.cloud/ipfs/", "https://dweb.link/ipfs/", "https://w3s.link/ipfs/"];
+async function metaJson(uri) {
+  const u = IPFS(uri);
+  const path = u.includes("/ipfs/") ? u.split("/ipfs/")[1] : "";
+  const urls = [...new Set([u, ...(path ? GATEWAYS.map((g) => g + path) : [])])].filter((x) => /^https:\/\//.test(x));
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 6000);
+  try {
+    return await Promise.any(
+      urls.map(async (x) => {
+        const r = await fetch(x, { signal: ctrl.signal });
+        if (!r.ok) throw new Error(String(r.status));
+        const j = await r.json();
+        if (!j || typeof j !== "object") throw new Error("not json");
+        return j;
+      })
+    );
+  } finally {
+    clearTimeout(timer);
+    ctrl.abort();
+  }
+}
 export async function addMeta(connection, list) {
   const need = list.map((c) => c.mint).filter((m) => !META.has(m));
   for (let i = 0; i < need.length; i += 100) {
@@ -38,8 +66,15 @@ export async function addMeta(connection, list) {
           const uri = str(d, symbol.next, 200).v;
           let image = "";
           try {
-            const j = await (await fetch(IPFS(uri), { signal: AbortSignal.timeout(5000) })).json();
+            const j = await metaJson(uri);
             image = IPFS(j?.image || "");
+            const x = j?.extensions || {};
+            MORE.set(m, {
+              description: typeof j?.description === "string" ? j.description.slice(0, 1000) : "",
+              website: link(j?.website || x.website || j?.external_url),
+              twitter: link(j?.twitter || x.twitter),
+              telegram: link(j?.telegram || x.telegram),
+            });
           } catch {}
           META.set(m, { name: name.v, symbol: symbol.v, uri, image });
         } catch {}

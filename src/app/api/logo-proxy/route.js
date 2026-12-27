@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getLogo } from "../logoCache";
+import { getLogo, BIG } from "../logoCache";
 
 export const dynamic = "force-dynamic";
 
@@ -7,7 +7,8 @@ export async function GET(request) {
   const { searchParams } = new URL(request.url);
   const rawUrl = String(searchParams.get("url") || "").trim();
   const mint = String(searchParams.get("mint") || "").trim();
-  const img = await getLogo(rawUrl, mint);
+  // size=512: the coin websites' video (a few coins); anything else is the usual 96 px copy
+  const img = await getLogo(rawUrl, mint, 12000, searchParams.get("size") === String(BIG) ? BIG : undefined);
   if (!img) return new NextResponse(null, { status: 404, headers: { "Cache-Control": "no-store" } });
   return new NextResponse(img.body, {
     headers: {

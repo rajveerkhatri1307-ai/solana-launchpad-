@@ -37,6 +37,7 @@ export async function GET(req) {
     leftoverReceiver: TREASURY_ADDRESS,
     graduatesTo: "Meteora DAMM v2",
     coinLink: `${base}/c/{mint}`,
+    coinWebsite: `${base}/site/{mint}`, // every coin launched here has a free one-page website (also at /site/<its ticker>)
     configs: [],
     coins: [],
   };
@@ -55,6 +56,7 @@ export async function GET(req) {
             name: v.name || null,
             symbol: v.symbol || null,
             image: v.image || null,
+            website: `${base}/site/${v.mint}`,
             curvePool: v.pool,
             config: v.config,
             creator: v.creator,

@@ -122,7 +122,8 @@ const subscribeGlow = (cb) => {
 };
 const getGlow = () => (typeof document === "undefined" ? "" : document.documentElement.dataset.glow || "");
 
-// Pages pick the site's lighting: "community" (purple), "home" (the standard palette with a fire blast) or "" (standard)
+// Pages pick the site's lighting: "community" (purple), "home" (the standard palette with a fire blast), "none" (a coin's own
+// website, which has its own look: nothing drawn) or "" (standard)
 export function setGlow(name) {
   const el = document.documentElement;
   if ((el.dataset.glow || "") === (name || "")) return;
@@ -141,6 +142,7 @@ export default function AmbientGlow() {
   const fl = flames(p, k);
   const heat = home ? 1.35 : 1;
   const embers = home ? [...EMBERS, ...EMBERS_MORE] : EMBERS;
+  if (glow === "none") return null;
 
   return (
     <div key={comm ? "comm" : home ? "home" : "std"} aria-hidden="true" className={`amb-root amb-in pointer-events-none fixed inset-0 z-[1] overflow-hidden ${comm ? "amb-comm" : ""}`}>

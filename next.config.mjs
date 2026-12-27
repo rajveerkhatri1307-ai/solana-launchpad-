@@ -11,6 +11,19 @@ const nextConfig = {
       },
     ];
   },
+  // A coin's free website on its own subdomain (dogwif.createcrypto.in) once a wildcard DNS record points there: only the
+  // address "/" is turned into its page (/site/dogwif); its scripts and the API answer as usual. www stays the main site.
+  async rewrites() {
+    return {
+      beforeFiles: [
+        {
+          source: "/",
+          has: [{ type: "host", value: "(?<coinsite>(?!www\\.)[a-z0-9][a-z0-9-]*)\\.createcrypto\\.in" }],
+          destination: "/site/:coinsite",
+        },
+      ],
+    };
+  },
   experimental: {
     instrumentationHook: true,
     serverComponentsExternalPackages: [
