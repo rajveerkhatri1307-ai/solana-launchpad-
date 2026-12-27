@@ -9,6 +9,7 @@ import { putQuotes, keptPrice, liveQuote } from "./liveQuotes";
 import { isOnScreen } from "./browserSparklines";
 import { stakeOf, cs, curCode, groupNum, shortNum, moneyShort } from "./currency";
 import { formatExactPrice } from "./chartHelpers";
+import { fmtPct, pctTitle } from "./pctFormat";
 import { ArrowRight, Skull } from "lucide-react";
 
 // rows: [{ a: address or exchange id, c: chain ("" = exchange coin), y: ticker, p: last price }]
@@ -140,6 +141,44 @@ export function CallMove({ then, now, cap = true, dead = false, labels = ["At ca
         )}
         {cap && !dead && tone !== "flat" && <p className={`text-[10.5px] font-black tabular-nums whitespace-nowrap ${text}`}>{diff > 0 ? "+" : "−"}{moneyShort(Math.abs(diff))}</p>}
       </div>
+    </div>
+  );
+}
+
+// A robot's callout: nobody bought anything, so the card shows the coin's real gain since the call (big, green or red, flashing
+// on each move) with its real price then and now under it. Never a made-up amount of money.
+export function CallGain({ ratio, p0, now, dead = false, className = "" }) {
+  const ch = dead ? -100 : Number.isFinite(ratio) && ratio > 0 ? (ratio - 1) * 100 : null;
+  const prev = useRef(ch);
+  const [flash, setFlash] = useState("");
+  useEffect(() => {
+    if (ch == null || prev.current == null) {
+      prev.current = ch;
+      return undefined;
+    }
+    if (Math.abs(ch - prev.current) < 0.05) return undefined;
+    setFlash(ch > prev.current ? "pnl-up" : "pnl-down");
+    prev.current = ch;
+    const t = setTimeout(() => setFlash(""), 700);
+    return () => clearTimeout(t);
+  }, [ch]);
+  if (ch == null) return null;
+  const tone = dead || ch <= -0.2 ? "down" : ch >= 0.2 ? "up" : "flat";
+  const text = { up: "text-emerald-400", down: "text-red-400", flat: "text-white/80" }[tone];
+  const box = { up: "border-emerald-500/35 bg-emerald-500/[0.07]", down: "border-red-500/35 bg-red-500/[0.07]", flat: "border-purple-500/25 bg-white/[0.03]" }[tone];
+  return (
+    <div className={`rounded-xl border px-3 py-1.5 text-right ${box} ${className}`} title={dead ? "The coin lost its market after it was called" : `${pctTitle(ch)} since it was called, from the real price then (${formatExactPrice(p0)}) and now`}>
+      <p className="text-[10px] font-black uppercase tracking-wide text-purple-100/45">Since called</p>
+      {dead ? (
+        <p className="inline-flex items-center gap-1 font-black text-[16px] text-red-400"><Skull className="w-3.5 h-3.5" /> Gone</p>
+      ) : (
+        <p className={`font-black text-[18px] sm:text-[20px] leading-tight tabular-nums whitespace-nowrap rounded px-0.5 ${text} ${flash}`}>{fmtPct(ch)}</p>
+      )}
+      {p0 > 0 && !dead && (
+        <p className="text-[10.5px] font-bold tabular-nums whitespace-nowrap text-purple-100/50">
+          {formatExactPrice(p0)} → {now > 0 ? formatExactPrice(now) : "—"}
+        </p>
+      )}
     </div>
   );
 }

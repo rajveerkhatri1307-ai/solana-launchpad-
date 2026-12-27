@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUp, Copy, Check, Share2, LineChart, Crown } from "lucide-react";
 import TokenLogo from "./TokenLogo";
 import { fmtPct } from "./pctFormat";
-import { useLiveCallPrices, CallMove } from "./callLive";
+import { useLiveCallPrices, CallMove, CallGain } from "./callLive";
 import { moneyShort, money as moneyCur } from "./currency";
 import { watchRow } from "./browserSparklines";
 import { liveQuote } from "./liveQuotes";
@@ -170,16 +170,14 @@ export default function CallFeed({ calls = [], sort = "new", me, follows = [], F
             <div className="w-full sm:w-auto flex items-center gap-3 sm:ml-auto">
               {invested != null && position != null ? (
                 // the caller's own holding: what it was worth when they called, and now (read on-chain × real prices)
-                <CallMove className="w-full sm:w-auto" then={invested} now={position} labels={["When called", "Position now"]} title="The caller's holding when they called and now: coins read on-chain × the real price then and now" />
+                <CallMove className="w-full sm:w-auto" then={invested} now={position} labels={["Bought", "Position now"]} title="What the caller held when they called (coins read on-chain × the real price then) and what that holding is worth now" />
               ) : position != null ? (
                 <div className="text-right shrink-0" title="The caller's real holding of this coin now (read on-chain) × its price">
                   <p className="text-[10px] font-black uppercase tracking-wide text-purple-100/45">Position now</p>
                   <p className="font-black text-white text-[15px]">{moneyCur(position)}</p>
                 </div>
-              ) : x.mcapAt > 0 && ratio != null ? (
-                <CallMove className="w-full sm:w-auto" then={x.mcapAt} now={x.mcapAt * ratio} labels={["MC at call", "MC now"]} title={`The coin's market cap when it was called and now (${pct((ratio - 1) * 100)}), from real prices`} />
               ) : x.priceAt > 0 && ratio != null ? (
-                <CallMove className="w-full sm:w-auto" then={x.priceAt} now={x.priceAt * ratio} cap={false} title="The coin's price when it was called and now" />
+                <CallGain className="w-full sm:w-auto" ratio={ratio} p0={x.priceAt} now={x.priceAt * ratio} />
               ) : null}
             </div>
           </div>

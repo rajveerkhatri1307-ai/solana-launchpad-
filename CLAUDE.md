@@ -803,13 +803,12 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   - Thousands of crypto reels would need Meta's Business Discovery API (the owner's own professional account and token); web pages and coin profiles hold very few.
   - `SwipeView.js` = one at a time over the whole screen (a portal on `body`). `CoinPosts.js` = the post behind a coin on its page. `InstaMark.js` = Instagram's current app icon.
   - Callouts is laid out like pump.fun's: one feed box (tabs Callouts / 500%+ club / Most called / Who calls best / Signals / Following / My calls
-    with an underline, sort pills on the right (`WORLD_SORTS`, phones and <xl in a row below), a filter button beside "Callouts" for sources /
-    chain / result), a one-line "Paste a coin address to call it" composer (the note box opens on focus), then posts: icon with a thread line,
-    name, chain badge, time, text, a coin card (logo, name, ticker, the real line, then `CallMove` in `callLive.js`: "MC at call → MC now"
-    (market cap at the call × the real price move, else the price), the money gained or lost under it, green/red box, a dead coin = "Gone", the % in the
-    tooltip; `useLiveCallPrices` prices the callouts on screen every second (Solana through `useEverySecondPrices`, exchange coins `/api/cex-live`
-    every 3 s) and the "now" figure flashes on each move; people's calls show the caller's holding "When called → Position now" when their
-    balance was read (coins on-chain × the real price then and now), else the market cap move. No example stake), then Buy (big: 17 px, like every
+    with an underline, always ordered by the biggest real gain since the call (no sort pills, no filter button, no Signals tab: the owner removed them), a one-line "Paste a coin address to call it" composer (the note box opens on focus), then posts: icon with a thread line,
+    name, chain badge, time, text, a coin card (logo, name, ticker, the real line, then `CallGain` in `callLive.js`: the real gain since the call
+    in % (big, green/red, flashing on each move) with the price then → now under it (a robot's callout has no buyer, so no money amount; the owner
+    asked for no market cap comparison), a dead coin = "Gone"; `useLiveCallPrices` prices the callouts on screen every second (Solana through `useEverySecondPrices`, exchange coins `/api/cex-live`
+    every 3 s) and the "now" figure flashes on each move; people's calls show the caller's holding "Bought → Position now" (`CallMove`) when their
+    balance was read (coins on-chain × the real price then and now), else the gain since the call. No example stake), then Buy (big: 17 px, like every
     Buy / Futures / Long / Short button in Community) / Chart / High / also called, liquidity + share. Side column (`CalloutSide.js`, pinned while the feed scrolls, own scroll): Callouts today (numbers +
     radar), What's happening (Coins = biggest real 24h gainers among listed coins; Perps = Lighter markets with $1M+ volume, read once a minute
     with `ltMarkets` only while that tab is open; 500%+), Who calls best, then `WorldSide`. 500%+ club and Signals use the full width.
@@ -835,7 +834,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   (`CallFeed.js`: Following, My calls) show the caller's real Position (balance read on-chain × price, `/api/calls?pos=wallet:mint,…`, `positionsOf`, cached 60 s)
   and Profit since the call (`balAt`, the balance read when the server saw the call within 15 min, × the price move; else the % move).
   Only callouts of the last 48 hours are shown (feed, records, best calls; `SHOWN` in `worldCalls.js`; people's calls in `callsStore.js` too, their leaderboards keep 24 h / 7 d / 30 d).
-  Tabs: World feed, 500%+ club (coins up 500%+ since launch or in 24 h, biggest first, `CLUB_X`), Most called, Who calls best (each source's record, then the people's podium + table), Signals (`HubCallouts.js`:
+  Tabs: World feed, 500%+ club (coins up 500%+ since launch or in 24 h, biggest first, `CLUB_X`), Most called, Who calls best (each source's record, then the people's podium + table), (Signals tab removed by the owner; `HubCallouts.js` kept unused) Signals (`HubCallouts.js`:
   automatic callouts; `CATS` gives each category its own score from the live figures (Momentum, Buyers, New <24h, Volume surge, Big buyers = volume/trades,
   Bounces = up after an 8-60% drop (never a rug or dust), Steady uptrend, Deep liquidity), each tab ranked by its own score, "All" = the top of every category
   in turn, one coin per ticker, up to 1,000, grows as the visitor scrolls. Browsers report the coins being called to `/api/signal-log` (`api/signalLog.js`): the

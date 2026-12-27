@@ -1,16 +1,15 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Megaphone, Trophy, Users, Bell, BellOff, UserPlus, UserCheck, Send, Flame, Radio, X, Activity, Target, Star, Globe2, Rocket, TrendingUp, Newspaper, SlidersHorizontal, UserRound } from "lucide-react";
+import { Megaphone, Trophy, Users, Bell, BellOff, UserPlus, UserCheck, Send, Flame, X, Activity, Target, Star, Globe2, Rocket, TrendingUp, Newspaper, UserRound } from "lucide-react";
 import { PublicKey, SystemProgram, Transaction, TransactionInstruction } from "@solana/web3.js";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { useWalletModal } from "@solana/wallet-adapter-react-ui";
 import TokenLogo from "./TokenLogo";
 import { formatExactPrice } from "./chartHelpers";
 import { offerRef, refLink } from "./referral";
-import HubCallouts from "./HubCallouts";
 import CallFeed from "./CallFeed";
-import WorldFeed, { coinRow, moveText, WORLD_SORTS } from "./WorldFeed";
+import WorldFeed, { coinRow, moveText } from "./WorldFeed";
 import { CalloutsToday, WhatsHappening, BestCallers } from "./CalloutSide";
 import { useWorldSums, Radar, WinnersClub, MostCalled, SourceBoard, WorldTicker, WorldSide } from "./WorldBoards";
 import { SOURCES, why, times } from "./worldSources";
@@ -29,12 +28,12 @@ import { moneyShort } from "./currency";
 // the server's callout robot (WorldFeed.js, WorldBoards.js, /api/world-calls). And people's calls: anyone calls a coin
 // with their own wallet (a tiny on-chain message, no payment, one call every 2 hours); the real price at each call and
 // the callers' leaderboards come from /api/calls, which reads them from the chain. Visitors follow callers (this
-// browser) and get alerts. The Signals tab is the automatic board (HubCallouts), built only from live market figures.
+// browser) and get alerts. Every list is ordered by the biggest real gain since the call.
 
 const MEMO = new PublicKey("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr");
 const FOLLOW_KEY = "pr_follow_v1";
 const TAB_KEY = "pr_comm_tab_v1";
-const TAB_IDS = ["feed", "club", "hot", "leaders", "signals", "following", "mine"];
+const TAB_IDS = ["feed", "club", "hot", "leaders", "following", "mine"];
 // rising sparks in the header: [left %, seconds to rise, delay]
 const SPARKS = [[5, 4.2, 0], [13, 5.1, 1.6], [22, 3.8, 3.1], [31, 4.6, 0.7], [40, 5.4, 2.4], [49, 4.1, 4.0], [58, 4.9, 1.1], [67, 3.9, 2.9], [76, 5.2, 0.4], [85, 4.4, 3.5], [93, 4.8, 1.9]];
 const short = (a) => `${a.slice(0, 4)}…${a.slice(-4)}`;
@@ -92,9 +91,8 @@ function Callouts({ allCoins = [], onChart }) {
   const me = publicKey?.toBase58() || "";
   const [data, setData] = useState(null);
   const [tab, setTabState] = useState("feed");
-  const [feedSort, setFeedSort] = useState("new");
-  const [worldSort, setWorldSort] = useState("new"); // the world feed's order, picked in the feed box's header
-  const [showFilters, setShowFilters] = useState(false);
+  const feedSort = "best"; // people's calls: the biggest gain first
+  const worldSort = "now"; // the world feed: the biggest gain since the call first
   const [period, setPeriod] = useState("week");
   const [follows, setFollows] = useState([]);
   const [alerts, setAlerts] = useState(false);
@@ -327,7 +325,6 @@ function Callouts({ allCoins = [], onChart }) {
     { id: "club", label: "500%+ club", icon: Rocket },
     { id: "hot", label: "Most called", icon: Flame },
     { id: "leaders", label: "Who calls best", icon: Trophy },
-    { id: "signals", label: "Signals", icon: Radio },
     { id: "following", label: `Following${follows.length ? ` (${follows.length})` : ""}`, icon: Users },
     ...(me ? [{ id: "mine", label: "My calls", icon: UserCheck }] : []),
   ];
@@ -342,19 +339,7 @@ function Callouts({ allCoins = [], onChart }) {
     </div>
   );
 
-  const wideTab = tab === "signals" || tab === "club"; // grids that use the whole width
-  const sorts = tab === "feed" ? WORLD_SORTS : tab === "following" || tab === "mine" ? [["new", "Recent"], ["best", "Best"], ["top", "Top callers"]] : null;
-  const sortNow = tab === "feed" ? worldSort : feedSort;
-  const setSort = tab === "feed" ? setWorldSort : setFeedSort;
-  const sortPills = sorts && (
-    <div className="flex items-center gap-1.5">
-      {sorts.map(([id, label]) => (
-        <button key={id} type="button" onClick={() => setSort(id)} className={`px-3 py-1.5 rounded-lg text-[12.5px] font-black whitespace-nowrap ${sortNow === id ? "bg-white/10 text-white" : "text-purple-100/55 hover:text-white"}`}>
-          {label}
-        </button>
-      ))}
-    </div>
-  );
+  const wideTab = tab === "club"; // grids that use the whole width
   const bell = (
     <button type="button" onClick={toggleAlerts} aria-label={alerts ? "Alerts on" : "Alert me"} title="Browser alerts while CreateCrypto is open: coins up 1,000% or more, coins called by three or more sources, and new calls of people you follow" className={`shrink-0 p-2 rounded-lg ${alerts ? "bg-fuchsia-500 text-black" : "text-purple-100/60 hover:text-white hover:bg-white/5"}`}>
       {alerts ? <Bell className="w-4 h-4" /> : <BellOff className="w-4 h-4" />}
@@ -379,20 +364,12 @@ function Callouts({ allCoins = [], onChart }) {
                     <button type="button" role="tab" aria-selected={on} onClick={() => setTab(t.id)} className={`px-3 xl:px-3.5 pt-4 pb-3.5 text-[14px] sm:text-[15px] font-black whitespace-nowrap ${on ? "text-white" : "text-purple-100/45 hover:text-white"}`}>
                       {t.label}
                     </button>
-                    {t.id === "feed" && on && (
-                      <button type="button" onClick={() => setShowFilters((v) => !v)} aria-pressed={showFilters} aria-label="Filters" title="Filter by source, chain and result" className={`-ml-2.5 mr-1 p-1 rounded-md ${showFilters ? "text-fuchsia-300 bg-fuchsia-500/15" : "text-purple-100/55 hover:text-white"}`}>
-                        <SlidersHorizontal className="w-4 h-4" />
-                      </button>
-                    )}
                     {on && <span aria-hidden="true" className="absolute left-2 right-2 -bottom-px h-[3px] rounded-full bg-fuchsia-400" />}
                   </span>
                 );
               })}
             </div>
-            <div className="hidden xl:flex items-center gap-1 pb-2 shrink-0">
-              {sortPills}
-              {bell}
-            </div>
+            <div className="flex items-center gap-1 pb-2 shrink-0">{bell}</div>
           </div>
 
           {/* call a coin */}
@@ -419,19 +396,8 @@ function Callouts({ allCoins = [], onChart }) {
             )}
             {msg && <div className="mt-1.5 pl-[52px] text-xs text-fuchsia-200/90">{msg}</div>}
           </form>
-          {(
-            <div className="xl:hidden flex items-center gap-1 px-2 py-1.5 border-b border-purple-900/40 overflow-x-auto no-scrollbar">
-              {sortPills}
-              <span className="ml-auto">{bell}</span>
-            </div>
-          )}
 
-          {tab === "feed" && <WorldFeed sums={sums} sort={worldSort} filters={showFilters} onOpen={openWorld} onShare={shareWorld} onCopy={copyWorld} copied={copied} FollowBtn={FollowBtn} follows={follows} onFollow={toggleFollow} me={me} onProfile={setProfile} />}
-          {tab === "signals" && (
-            <div className="p-3 sm:p-4">
-              <HubCallouts coins={coins} onChart={onChart} />
-            </div>
-          )}
+          {tab === "feed" && <WorldFeed sums={sums} sort={worldSort} onOpen={openWorld} onShare={shareWorld} onCopy={copyWorld} copied={copied} FollowBtn={FollowBtn} follows={follows} onFollow={toggleFollow} me={me} onProfile={setProfile} />}
           {tab === "club" && (
             <div className="p-3 sm:p-4">
               <WinnersClub sums={sums} onOpen={openWorld} />

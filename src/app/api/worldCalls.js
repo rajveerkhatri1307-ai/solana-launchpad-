@@ -382,6 +382,16 @@ async function take() {
       W.stats.thin++;
       continue;
     }
+    // a misread price never starts a callout (SKYNET, Dec 2026: one source said $0.00000026 for a coin trading at $0.0038 for days,
+    // a "+1,500,000%" call): a pool can't hold more than twice the coin's market cap, and the price must agree with the coin's own list
+    // row within 3x. Tried again next turn (another read), then dropped.
+    const rowPrice = Number(hit.row?.priceUsd);
+    if (!it.f.given && ((p.mcap > 0 && p.liq > 2.5 * p.mcap) || (rowPrice > 0 && (p.price / rowPrice > 3 || rowPrice / p.price > 3)))) {
+      if (now - it.at < 3 * 60000) continue;
+      inbox.delete(ik);
+      W.stats.badPrice = (W.stats.badPrice || 0) + 1;
+      continue;
+    }
     // a "10x" is said with the price it is called at
     if (it.src === "run" && it.chain === "solana") {
       const ref = checkedRefsOf(it.addr)?.[0];
@@ -704,7 +714,9 @@ function load() {
 function prune(keep = KEEP, max = MAX_CALLS) {
   const from = Date.now() - keep;
   const drop = [];
-  for (const x of W.calls.values()) if (x.t < from) drop.push(x.id);
+  // too old, or a robot's call recorded at a misread price: a market cap under $500 at the call can't be true for a coin that
+  // passed the $1,000 pool check (a pool holds at most twice the market cap)
+  for (const x of W.calls.values()) if (x.t < from || (x.s !== "wallet" && x.s !== "sig" && x.m0 != null && x.m0 < 500)) drop.push(x.id);
   if (W.calls.size - drop.length > max) {
     const left = [...W.calls.values()].filter((x) => x.t >= from).sort((a, b) => a.t - b.t);
     for (const x of left.slice(0, left.length - max)) drop.push(x.id);

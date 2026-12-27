@@ -12,7 +12,7 @@ import { fmtPct } from "./pctFormat";
 import { chainName } from "./chains";
 import { useLiveQuotesVersion, liveQuote } from "./liveQuotes";
 import { SOURCES, SOURCE_IDS, why, ageText } from "./worldSources";
-import { useLiveCallPrices, CallMove } from "./callLive";
+import { useLiveCallPrices, CallMove, CallGain } from "./callLive";
 import { moneyShort } from "./currency";
 import { watchRow } from "./browserSparklines";
 
@@ -234,15 +234,7 @@ const Post = memo(function Post({ x, p, m, fresh, delay, onOpen, onShare, onCopy
             <CallLine coin={x} t={x.t} p0={x.p0} price={p} h={34} />
           </span>
           {/* what the coin was worth when it was called, and now: its market cap (else its price), real prices both */}
-          <CallMove
-            className="w-full sm:w-auto shrink-0"
-            then={x.m0 || x.p0}
-            now={x.m0 ? x.m0 * r : p}
-            cap={Boolean(x.m0)}
-            dead={Boolean(x.d)}
-            labels={x.m0 ? ["MC at call", "MC now"] : ["At call", "Now"]}
-            title={`${x.m0 ? "Market cap" : "Price"} when it was called and now (${moveText(r)}), from the real price then and now. Price at the call: ${formatExactPrice(x.p0)}`}
-          />
+          <CallGain className="w-full sm:w-auto shrink-0" ratio={r} p0={x.p0} now={p} dead={Boolean(x.d)} />
         </div>
 
         {/* actions, then the market cap now on the right */}
@@ -305,7 +297,7 @@ export const WORLD_SORTS = [
   ["now", "Best now"],
   ["peak", "Highest"],
 ];
-export default function WorldFeed({ sums, onOpen, onShare, onCopy, copied, FollowBtn, follows, onFollow, me, onProfile, sort = "new", filters = false }) {
+export default function WorldFeed({ sums, onOpen, onShare, onCopy, copied, FollowBtn, follows, onFollow, me, onProfile, sort = "now", filters = false }) {
   const [src, setSrc] = useState([]);
   const [chain, setChain] = useState("");
   const [min, setMin] = useState(0);
