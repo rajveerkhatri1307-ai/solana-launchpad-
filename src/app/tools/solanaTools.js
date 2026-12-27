@@ -568,10 +568,13 @@ export async function holderSnapshot(connection, mintStr) {
     const enc = accs[i]?.account?.data?.[0];
     const d = enc ? b64(enc) : null;
     if (!d || d.length < 40) continue;
+    // 40 bytes = owner + amount as asked; a server that ignores the slice sends the whole account (165+ bytes:
+    // mint 0-31, owner 32-63, amount 64-71), which read as the slice made every holder the coin itself
+    const o = d.length >= 72 ? 32 : 0;
     let raw = 0n;
-    for (let j = 7; j >= 0; j--) raw = (raw << 8n) | BigInt(d[32 + j]);
+    for (let j = 7; j >= 0; j--) raw = (raw << 8n) | BigInt(d[o + 32 + j]);
     if (raw > 0n) {
-      const owner = new PublicKey(d.subarray(0, 32)).toBase58();
+      const owner = new PublicKey(d.subarray(o, o + 32)).toBase58();
       byOwner.set(owner, (byOwner.get(owner) || 0n) + raw);
     }
     if (i % 5000 === 4999) await new Promise((r) => setTimeout(r, 0)); // keep the page responsive
@@ -579,6 +582,8 @@ export async function holderSnapshot(connection, mintStr) {
   const rows = [...byOwner]
     .map(([owner, raw]) => ({ owner, amount: Number(raw) / 10 ** m.decimals, pct: (Number(raw) / Number(m.supplyRaw || 1n)) * 100 }))
     .sort((a, b) => b.amount - a.amount);
+  // a list of one "holder" for a coin with many accounts is a wrong answer, not a fact: try another server
+  if (rows.length <= 1 && accs.length > 2) throw new Error(`The Solana server sent ${accs.length} accounts that read as one holder. Try again in a minute.`);
   return { meta: m, rows };
 }
 

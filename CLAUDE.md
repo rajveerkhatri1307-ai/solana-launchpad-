@@ -887,7 +887,8 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   `poolTotals`: DexScreener's pools against SOL or a dollar coin; PUMP's busiest pool held $36K of its $34M), the price stays the busiest pool's.
   `closableBy`: Rent Reclaimer and Dust Sweeper leave alone accounts another key can close or that hold withheld fees (Solana refused the whole
   transaction). Creator Wallet Finder (34) reads a coin with a long history from its pump.fun curve (bytes 49-80), else Jupiter's `dev`. An empty
-  holder list counts as a failed read (some servers answer one), and the robot's note names what each server answered (`holderRead`).
+  holder list counts as a failed read (some servers answer one), a server that ignores the account slice sends whole accounts (read too:
+  owner at byte 32, the slice put every holder at the coin's own address), and the robot's note names what each server answered (`holderRead`).
 - `ToolsGate.js` (`usePass`, `PassCard`): without a pass every tool shows what it does and the robot's last real result, but isn't mounted. Nothing is free: the launch simulators need the pass too.
 - Solana cut its account deposit in 2026 (2,575 lamports a byte instead of 6,960): a new coin account locks 0.00075 SOL, not 0.002. Read it (`accountRent`), don't write it down.
 - The pass is verified on-chain by `/api/tools-pass`: a payment of exactly 0.015 SOL
