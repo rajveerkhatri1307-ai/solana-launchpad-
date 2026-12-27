@@ -222,6 +222,34 @@ export function paint(ctx, W, t, img, cols, sym, name, sparks, tag = "Launched o
   ctx.fillText(tag, cx, H * 0.945);
 }
 
+const FPS = 30;
+
+// The video, made frame by frame with the browser's own video encoder (WebCodecs) into a real MP4 (H.264, fast start) that
+// WhatsApp, Instagram and X accept: every frame is drawn at its exact time, so a slow phone makes the same smooth 6 seconds,
+// only a little later. Mediabunny (the MP4 writer) loads only when someone makes a video. null = this browser can't.
+async function makeMp4(draw, size, onProgress) {
+  if (typeof VideoEncoder === "undefined" || typeof document === "undefined") return null;
+  const mb = await import("mediabunny");
+  const ok = await mb.canEncodeVideo("avc", { width: size, height: size }).catch(() => false);
+  if (!ok) return null;
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  const output = new mb.Output({ format: new mb.Mp4OutputFormat({ fastStart: "in-memory" }), target: new mb.BufferTarget() });
+  const source = new mb.CanvasSource(canvas, { codec: "avc", bitrate: mb.QUALITY_HIGH, keyFrameInterval: 2 });
+  output.addVideoTrack(source, { frameRate: FPS });
+  await output.start();
+  const frames = LOOP * FPS;
+  for (let i = 0; i < frames; i++) {
+    draw(ctx, size, i / FPS);
+    await source.add(i / FPS, 1 / FPS);
+    if (i % 10 === 0) onProgress?.(i / frames);
+  }
+  await output.finalize();
+  const buf = output.target.buffer;
+  return buf && buf.byteLength > 2000 ? new Blob([buf], { type: "video/mp4" }) : null;
+}
+
 function recordType() {
   if (typeof MediaRecorder === "undefined") return null;
   for (const [type, ext] of [
@@ -249,6 +277,7 @@ export default function CoinVideo({ mint, image, name, symbol, onColors, shareTe
   const sparks = useRef(sparksFor(mint || symbol));
   const recording = useRef(null); // { t0 }
   const [state, setState] = useState(""); // "" | "rec" | "err" | "nosupport"
+  const [progress, setProgress] = useState(0);
   const [clip, setClip] = useState(null); // { url, file, ext }
   const [loaded, setLoaded] = useState(false);
   const fmt = useRef(null);
@@ -320,17 +349,24 @@ export default function CoinVideo({ mint, image, name, symbol, onColors, shareTe
 
   useEffect(() => () => clip?.url && URL.revokeObjectURL(clip.url), [clip]);
 
-  const record = useCallback(async () => {
+  const fileName = `${String(symbol || "coin").replace(/[^a-z0-9]/gi, "") || "coin"}-createcrypto`;
+  const keep = (blob, ext) => {
+    const name = `${fileName}.${ext}`;
+    const file = typeof File !== "undefined" ? new File([blob], name, { type: blob.type }) : null;
+    setClip((old) => {
+      if (old?.url) URL.revokeObjectURL(old.url);
+      return { url: URL.createObjectURL(blob), file, name, ext };
+    });
+  };
+
+  // the old way, for browsers without a video encoder: record the canvas live for 6 seconds
+  const recordLive = async () => {
     const c = cv.current;
     const f = fmt.current;
-    if (!c || !f || recording.current) {
-      if (!f) setState("nosupport");
-      return;
-    }
-    setState("rec");
+    if (!c || !f || typeof c.captureStream !== "function") return false;
     try {
       c.width = c.height = REC_SIZE;
-      const stream = c.captureStream(30);
+      const stream = c.captureStream(FPS);
       const mr = new MediaRecorder(stream, { mimeType: f.type, videoBitsPerSecond: 8_000_000 });
       const parts = [];
       mr.ondataavailable = (e) => e.data?.size && parts.push(e.data);
@@ -338,26 +374,40 @@ export default function CoinVideo({ mint, image, name, symbol, onColors, shareTe
       recording.current = { t0: performance.now() };
       c.dispatchEvent(new Event("pr-kick"));
       mr.start(250);
+      const t0 = Date.now();
+      const tick = setInterval(() => setProgress(Math.min(0.99, (Date.now() - t0) / (LOOP * 1000))), 250);
       await new Promise((r) => setTimeout(r, LOOP * 1000));
+      clearInterval(tick);
       mr.stop();
       await done;
       stream.getTracks().forEach((t) => t.stop());
       const blob = new Blob(parts, { type: f.type.split(";")[0] });
-      if (blob.size < 2000) throw new Error("empty");
-      const fileName = `${String(symbol || "coin").replace(/[^a-z0-9]/gi, "") || "coin"}-createcrypto.${f.ext}`;
-      const file = typeof File !== "undefined" ? new File([blob], fileName, { type: blob.type }) : null;
-      setClip((old) => {
-        if (old?.url) URL.revokeObjectURL(old.url);
-        return { url: URL.createObjectURL(blob), file, name: fileName, ext: f.ext };
-      });
-      setState("");
+      if (blob.size < 2000) return false;
+      keep(blob, f.ext);
+      return true;
     } catch {
-      setState("err");
+      return false;
     } finally {
       recording.current = null;
       c.dispatchEvent(new Event("pr-kick"));
     }
-  }, [symbol]);
+  };
+
+  const record = useCallback(async () => {
+    if (state === "rec") return;
+    setState("rec");
+    setProgress(0);
+    let ok = false;
+    try {
+      const blob = await makeMp4((ctx, w, t) => paint(ctx, w, t, img.current, cols.current, symbol, name, sparks.current, tagRef.current || undefined), REC_SIZE, setProgress);
+      if (blob) {
+        keep(blob, "mp4");
+        ok = true;
+      }
+    } catch {}
+    if (!ok) ok = await recordLive();
+    setState(ok ? "" : fmt.current || typeof VideoEncoder !== "undefined" ? "err" : "nosupport");
+  }, [state, symbol, name]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const canShare = clip?.file && typeof navigator !== "undefined" && navigator.canShare?.({ files: [clip.file] });
   const share = async () => {
@@ -373,7 +423,7 @@ export default function CoinVideo({ mint, image, name, symbol, onColors, shareTe
       </div>
       <div className={`ccv-actions${compact ? " ccv-compact" : ""}`}>
         <button type="button" className="ccv-btn ccv-main" onClick={record} disabled={state === "rec"}>
-          {state === "rec" ? "Making your video… (6 s)" : clip ? "Make it again" : "Make the video"}
+          {state === "rec" ? `Making your video… ${Math.round(progress * 100)}%` : clip ? "Make it again" : "Make the video"}
         </button>
         {clip && (
           <a className="ccv-btn" href={clip.url} download={clip.name}>
@@ -386,7 +436,7 @@ export default function CoinVideo({ mint, image, name, symbol, onColors, shareTe
           </button>
         )}
       </div>
-      {state === "nosupport" && <p className="ccv-note">This browser can't record video. Try Chrome or Safari.</p>}
+      {state === "nosupport" && <p className="ccv-note">This browser can&apos;t make videos. Open this page in Chrome or Safari (an app&apos;s built-in browser often can&apos;t).</p>}
       {state === "err" && <p className="ccv-note">The video couldn't be made in this browser. Try again, or use Chrome or Safari.</p>}
       {clip?.ext === "webm" && <p className="ccv-note">Saved as WebM, which this browser makes. If an app won't take it, make the video in Chrome or Safari for an MP4.</p>}
     </div>
