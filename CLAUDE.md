@@ -523,7 +523,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   coins a call, 60 s); a coin younger than 24h (or 1h) shows its real change over the longest window it has lived (6h/1h/5m, tagged), and a
   row still missing any figure isn't shown. Top gainers/losers use only true 24h changes, Movers only true 1h ones.
   Each category shows only its top 40 (`CAT_MAX`); any other coin is reached by search (up to 60 hits). The Futures market picker
-  likewise shows the top 50 per group (`BOARD_MAX`; Favourites: all), the rest by search.
+  and board list every market of a group, with each group's count on its button (`groupCounts`).
   The list is drawn by the Market page's own `CoinTable` (`trade` prop: Buy / Sell instead of copy/chart; the change each list is ranked by:
   Top gainers / Top losers Change 24h only, New / Movers 1h Change 1h only, Big market cap and search results both; real 24h lines,
   ATH, age, volume, liquidity/trades or supply/from-ATH on Big market cap); `toRow` passes the verified figures, `pcWin` tags a shorter window.
@@ -566,13 +566,14 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   button shows margin, leverage and mode.
 - First screen = the market list like Spot (`FuturesBoard` in `LighterFutures.js`, `view` "board"; not saved, a new visit starts there): four cards
   (top gainer / loser 24h and most traded among markets with $100K+ volume, biggest funding), the visitor's positions when connected, a trust line with
-  "How it works", categories (All, Favourites, `LT_GROUPS`), sorts, search, top 50 per category (any other by search), Long / Short on every row. A row
+  "How it works", categories (All, Favourites, `LT_GROUPS`), sorts, search, every market of the category, Long / Short on every row. A row
   opens the trading screen (`openFromBoard`, Long/Short preset); its "All markets" button comes back. The chart, book and trades streams run only on the
   trading screen. A coin page's "Open futures" link still goes straight to that market's trading screen.
 - `LighterFutures.js` + `lighter.js`: perpetuals on Lighter (zk-rollup on Ethereum, API `mainnet.zklighter.elliot.ai`, CORS open) from the visitor's own
   EVM wallet. **Free**: Lighter Standard accounts pay 0% maker / 0% taker and the site adds NO fee (every order's integrator fields are 0; the owner
   asked to keep Lighter free for now). Market orders on Standard accounts wait ~300 ms (Lighter's rule; shown in the box).
-- Markets: every active perp from `orderBookDetails`, grouped by `strategy_index` (`LT_GROUPS`: crypto, gold & commodities incl. XAU/XAG/WTI/Brent/
+- Markets: every active zero-fee perp from `orderBookDetails` (the owner's rule: futures only from Lighter and only at 0% brokerage; `free` in
+  `ltMarkets` drops a market whose maker or taker fee Lighter turns on), re-read every minute, grouped by `strategy_index` (`LT_GROUPS`: crypto, gold & commodities incl. XAU/XAG/WTI/Brent/
   natural gas/copper, forex, US stocks & indices, Asian stocks, pre-IPO & more); max leverage = 10000 / `min_initial_margin_fraction`.
   REST is limited to 60 requests/min per IP, so live data comes from ONE shared WebSocket (`ltSubscribe`): `market_stats/all` (partial),
   `order_book/{id}`, `trade/{id}`, `candle/{id}/{res}` (only extends real REST history; scrolling back loads older real pages of 500 (`loadOlder` → `onNeedOlder` on

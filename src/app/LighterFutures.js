@@ -435,7 +435,13 @@ function FuturesCalculator({ m, mark, rate, onClose }) {
   );
 }
 
-const BOARD_MAX = 50; // each category shows its top 50 (favourites: all); any other market is found by search
+// Every category lists all its markets (each one 0% maker / 0% taker), best first by the chosen sort
+const groupCounts = (markets) => {
+  const n = { all: markets.length };
+  for (const m of markets) n[m.group] = (n[m.group] || 0) + 1;
+  return n;
+};
+const Count = ({ n }) => (n > 0 ? <span className="ml-1 opacity-60 font-mono">{n}</span> : null);
 function MarketPicker({ markets, cur, onPick, favs, toggleFav, onClose, rate }) {
   const [q, setQ] = useState("");
   const [group, setGroup] = useState("all");
@@ -445,10 +451,9 @@ function MarketPicker({ markets, cur, onPick, favs, toggleFav, onClose, rate }) 
     let l = markets.filter((m) => (group === "all" ? true : group === "fav" ? favs.includes(m.sym) : m.group === group));
     if (s) l = l.filter((m) => m.sym.toLowerCase().includes(s) || m.name.toLowerCase().includes(s));
     const k = { vol: (m) => -m.vol, up: (m) => -(m.change ?? -1e9), down: (m) => m.change ?? 1e9, oi: (m) => -m.oi, funding: (m) => -Math.abs(m.funding ?? 0) }[sort];
-    const sorted = [...l].sort((a, b) => k(a) - k(b));
-    // each group shows its top BOARD_MAX (favourites: all of them); any other market is found by search
-    return s || group === "fav" ? sorted : sorted.slice(0, BOARD_MAX);
+    return [...l].sort((a, b) => k(a) - k(b));
   }, [markets, q, group, sort, favs]);
+  const counts = useMemo(() => ({ ...groupCounts(markets), fav: favs.filter((f) => markets.some((m) => m.sym === f)).length }), [markets, favs]);
   return (
     <div className="fixed inset-0 z-[80] bg-black/70 flex items-end sm:items-center justify-center sm:p-4" onClick={onClose}>
       <div className="w-full sm:max-w-2xl max-h-[88vh] flex flex-col bg-[#08130e] border border-emerald-900/70 rounded-t-2xl sm:rounded-2xl shadow-2xl" onClick={(e) => e.stopPropagation()}>
@@ -466,6 +471,7 @@ function MarketPicker({ markets, cur, onPick, favs, toggleFav, onClose, rate }) 
             {[["all", "All"], ["fav", "★ Favourites"], ...LT_GROUPS.map((g) => [g.id, g.label])].map(([id, label]) => (
               <button key={id} type="button" onClick={() => setGroup(id)} className={`px-2.5 py-1 rounded-lg text-[11.5px] font-black whitespace-nowrap ${group === id ? "bg-emerald-500 text-black" : "bg-emerald-500/10 text-emerald-200/80 hover:text-white"}`}>
                 {label}
+                <Count n={counts[id]} />
               </button>
             ))}
           </div>
@@ -501,7 +507,6 @@ function MarketPicker({ markets, cur, onPick, favs, toggleFav, onClose, rate }) 
             </div>
           ))}
           {!list.length && <p className="p-6 text-center text-sm text-emerald-200/50">No market matches.</p>}
-          {!q.trim() && group !== "fav" && list.length >= BOARD_MAX && <p className="px-3 py-2.5 text-center text-[11px] text-emerald-200/50">Top {BOARD_MAX} in this group. Search above for any other market.</p>}
         </div>
       </div>
     </div>
@@ -542,9 +547,9 @@ function FuturesBoard({ markets, favs, toggleFav, rate, onOpen, err, positions, 
     let l = priced.filter((m) => (group === "all" ? true : group === "fav" ? favs.includes(m.sym) : m.group === group));
     if (t) l = l.filter((m) => m.sym.toLowerCase().includes(t) || (m.name || "").toLowerCase().includes(t));
     const k = { vol: (m) => -m.vol, up: (m) => -(m.change ?? -1e9), down: (m) => m.change ?? 1e9, oi: (m) => -m.oi, funding: (m) => -Math.abs(m.funding ?? 0) }[sort];
-    const sorted = [...l].sort((a, b) => k(a) - k(b));
-    return t || group === "fav" ? sorted : sorted.slice(0, BOARD_MAX);
+    return [...l].sort((a, b) => k(a) - k(b));
   }, [priced, q, group, sort, favs]);
+  const counts = useMemo(() => ({ ...groupCounts(priced), fav: favs.filter((f) => priced.some((m) => m.sym === f)).length }), [priced, favs]);
   const Btns = ({ m, small }) => (
     <span className="flex gap-1 justify-end shrink-0">
       <button type="button" onClick={() => onOpen(m.sym, "long")} className={`${small ? "px-2.5 py-1 text-[11.5px]" : "px-3 py-1.5 text-[12px]"} rounded-lg font-black text-white`} style={{ background: LONG }}>
@@ -645,6 +650,7 @@ function FuturesBoard({ markets, favs, toggleFav, rate, onOpen, err, positions, 
               className={`shrink-0 px-3 py-1.5 rounded-lg text-[12px] font-black whitespace-nowrap ${group === id ? "bg-emerald-500 text-black" : "bg-emerald-500/10 text-emerald-200/80 hover:text-white"}`}
             >
               {label}
+              <Count n={counts[id]} />
             </button>
           ))}
         </div>
@@ -757,7 +763,6 @@ function FuturesBoard({ markets, favs, toggleFav, rate, onOpen, err, positions, 
         </div>
       )}
       {priced.length > 0 && !list.length && <p className="p-6 text-center text-sm text-emerald-200/50">No market matches.</p>}
-      {!q.trim() && group !== "fav" && list.length >= BOARD_MAX && <p className="text-center text-[11.5px] text-emerald-200/50">Top {BOARD_MAX} in this group. Search above for any other market.</p>}
     </div>
   );
 }

@@ -106,7 +106,10 @@ export async function ltMarkets() {
   // Lighter's docs: a market with a multiplier shows display prices/sizes that differ from the wire values (the most common
   // pricing bug). All markets use 1 today; one that changes is left out rather than shown or traded at the wrong price.
   const one = (v) => v == null || Number(v) === 1;
-  const list = (j.order_book_details || []).filter((m) => m.status === "active" && m.market_type === "perp" && !m.market_config?.hidden && !m.is_frozen && one(m.multiplier) && one(m.quote_multiplier));
+  // Only zero-brokerage markets (the owner's rule): every Lighter perp charges Standard accounts 0% maker and 0% taker
+  // today; a market whose fee Lighter turns on leaves the list (a new one Lighter lists appears at the next minute's read)
+  const free = (m) => !(Number(m.taker_fee) > 0) && !(Number(m.maker_fee) > 0);
+  const list = (j.order_book_details || []).filter((m) => m.status === "active" && m.market_type === "perp" && !m.market_config?.hidden && !m.is_frozen && one(m.multiplier) && one(m.quote_multiplier) && free(m));
   return list.map(normMarket).sort((a, b) => b.vol - a.vol);
 }
 // a market_stats message (full or partial) applied to a market
