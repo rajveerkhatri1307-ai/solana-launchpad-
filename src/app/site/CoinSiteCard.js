@@ -18,9 +18,10 @@ export default function CoinSiteCard({ mint, name, symbol, logo, isCreator }) {
       stop = true;
     };
   }, [mint]);
-  const path = `/site/${slug || mint}`;
+  const path = slug ? `/${slug}` : `/site/${mint}`;
   const url = typeof window !== "undefined" ? `${window.location.origin}${path}` : path;
-  const shown = `${typeof window !== "undefined" ? window.location.host : "createcrypto.in"}/site/${slug || `${mint.slice(0, 6)}…`}`;
+  const host = typeof window !== "undefined" ? window.location.host : "createcrypto.in";
+  const shown = slug ? `${host}/${slug}` : `${host}/site/${mint.slice(0, 6)}…`;
   const text = `${name || symbol} ($${symbol}) is live on Solana`;
   const enc = encodeURIComponent;
   const copy = async () => {

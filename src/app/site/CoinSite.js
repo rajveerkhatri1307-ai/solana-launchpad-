@@ -44,7 +44,7 @@ export default function CoinSite({ coin, main = "", siteUrl }) {
     let stop = false;
     const get = (u) => fetch(u, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
     const tick = async () => {
-      const [q, cv] = await Promise.all([get(`/api/quote?mint=${coin.mint}`), live.graduated ? null : get(`/api/curve?mint=${coin.mint}`)]);
+      const [q, cv] = await Promise.all([get(`/api/quote?mint=${coin.mint}`), live.graduated || coin.example ? null : get(`/api/curve?mint=${coin.mint}`)]);
       const next = {};
       const qq = q?.quote;
       if (qq?.price > 0) {
@@ -73,7 +73,7 @@ export default function CoinSite({ coin, main = "", siteUrl }) {
       stop = true;
       clearInterval(id);
     };
-  }, [coin.mint, live.graduated]);
+  }, [coin.mint, coin.example, live.graduated]);
 
   const copy = async (what, text) => {
     try {
@@ -83,7 +83,8 @@ export default function CoinSite({ coin, main = "", siteUrl }) {
     } catch {}
   };
 
-  const shareText = `${coin.name} ($${coin.symbol}) is live on Solana`;
+  const ex = Boolean(coin.example);
+  const shareText = ex ? "Every coin launched on CreateCrypto gets a free website like this" : `${coin.name} ($${coin.symbol}) is live on Solana`;
   const enc = encodeURIComponent;
   const young = live.born && Date.now() - live.born < 86400000;
   const ageTxt = young ? `${Math.max(1, Math.round((Date.now() - live.born) / 3600000))}h` : "";
@@ -110,6 +111,16 @@ export default function CoinSite({ coin, main = "", siteUrl }) {
         )}
       </header>
 
+      {ex && (
+        <div className={s.example}>
+          <span>
+            <b>Example website.</b> Every coin launched on CreateCrypto gets a free website like this, made from its own logo, description and live
+            figures. This one shows ${coin.symbol}&apos;s real logo and live price as an example; it isn&apos;t ${coin.symbol}&apos;s official site.
+          </span>
+          <a href={`${main}/?create=1`}>Launch your coin</a>
+        </div>
+      )}
+
       {coin.hiddenWhy && (
         <div className={s.warn} role="alert">
           CreateCrypto&apos;s safety check hides this coin: {coin.hiddenWhy}. Trading it is not offered here.
@@ -119,7 +130,7 @@ export default function CoinSite({ coin, main = "", siteUrl }) {
       <section id="top" className={s.hero}>
         <div className={s.heroText}>
           <p className={s.eyebrow}>
-            <span className={s.dot} /> Official website · Solana
+            <span className={s.dot} /> {ex ? "Example website" : "Official website"} · Solana
           </p>
           <h1 className={s.name}>{coin.name}</h1>
           <p className={s.ticker}>${coin.symbol}</p>
@@ -159,7 +170,7 @@ export default function CoinSite({ coin, main = "", siteUrl }) {
           </button>
         </div>
         <div className={s.heroArt}>
-          <CoinVideo mint={coin.mint} image={coin.image} name={coin.name} symbol={coin.symbol} onColors={setCols} shareText={`${shareText}: ${siteUrl}`} compact />
+          <CoinVideo mint={coin.mint} image={coin.image} name={coin.name} symbol={coin.symbol} onColors={setCols} shareText={`${shareText}: ${siteUrl}`} tag={ex ? "Example website on CreateCrypto" : undefined} compact />
         </div>
       </section>
 
@@ -195,7 +206,12 @@ export default function CoinSite({ coin, main = "", siteUrl }) {
         </div>
         <div className={`${s.stat} ${s.wide}`}>
           <span>{live.graduated ? "Graduated" : "Bonding curve"}</span>
-          {live.graduated ? (
+          {ex ? (
+            <>
+              <b>Progress to graduation</b>
+              <i>On a coin launched on CreateCrypto, this shows its live progress on the bonding curve.</i>
+            </>
+          ) : live.graduated ? (
             <>
               <b>Trading in its Meteora pool</b>
               <i>Liquidity locked for ever</i>
@@ -245,8 +261,12 @@ export default function CoinSite({ coin, main = "", siteUrl }) {
       </section>
 
       <section id="video" className={s.section}>
-        <h2>Share ${coin.symbol}</h2>
-        <p className={s.lead}>Make a 6-second video of ${coin.symbol}&apos;s logo above and post it anywhere, or send this page.</p>
+        <h2>{ex ? "Share this example" : `Share $${coin.symbol}`}</h2>
+        <p className={s.lead}>
+          {ex
+            ? "Every coin's website has its logo as a 6-second video, ready for X, Instagram and WhatsApp. Try it above, or send this page to someone launching a coin."
+            : `Make a 6-second video of $${coin.symbol}'s logo above and post it anywhere, or send this page.`}
+        </p>
         <div className={s.shareRow}>
           <a className={s.ghost} href={`https://wa.me/?text=${enc(`${shareText}: ${siteUrl}`)}`} target="_blank" rel="noopener noreferrer">
             WhatsApp
@@ -265,8 +285,17 @@ export default function CoinSite({ coin, main = "", siteUrl }) {
 
       <footer className={s.foot}>
         <p>
-          This website was made from ${coin.symbol}&apos;s launch details on{" "}
-          <a href={`${main}/`}>CreateCrypto</a>. CreateCrypto doesn&apos;t vouch for any coin: memecoins are risky and can lose all their value.
+          {ex ? (
+            <>
+              This is an example of the free website every coin launched on <a href={`${main}/`}>CreateCrypto</a> gets, made from its own launch
+              details. It isn&apos;t ${coin.symbol}&apos;s official site.
+            </>
+          ) : (
+            <>
+              This website was made from ${coin.symbol}&apos;s launch details on <a href={`${main}/`}>CreateCrypto</a>.
+            </>
+          )}{" "}
+          CreateCrypto doesn&apos;t vouch for any coin: memecoins are risky and can lose all their value.
         </p>
         <a className={s.make} href={`${main}/?create=1`}>
           Launch your own coin, with a free website like this

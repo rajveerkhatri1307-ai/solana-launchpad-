@@ -216,7 +216,7 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
 
       setStatusMsg("Uploading metadata...");
       // the coin's address is made first: with no website of its own, its free CreateCrypto website (/site/<address>, which
-      // forwards to /site/<ticker>) is the website in its metadata, so wallets, DexScreener and Jupiter link to it
+      // forwards to its short address, createcrypto.in/<ticker>) is the website in its metadata, so wallets, DexScreener and Jupiter link to it
       const mintKeypair = Keypair.generate();
       const mintPubkey = mintKeypair.publicKey;
       const ownSite = `${window.location.origin}/site/${mintPubkey.toBase58()}`;
@@ -440,13 +440,13 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
               <div className="text-emerald-300 break-all font-bold">{createdMint}</div>
             </div>
             <a
-              href={`/site/${siteSlug || createdMint}`}
+              href={siteSlug ? `/${siteSlug}` : `/site/${createdMint}`}
               target="_blank"
               rel="noopener"
               className="block rounded-xl border border-emerald-500/50 bg-gradient-to-r from-emerald-500/15 to-cyan-500/10 p-3 text-left hover:border-emerald-400"
             >
               <span className="block text-[10px] font-black uppercase tracking-wide text-emerald-300">Your free coin website is ready</span>
-              <span className="block text-sm font-black text-white mt-0.5 break-all">createcrypto.in/site/{siteSlug || `${createdMint.slice(0, 6)}…`}</span>
+              <span className="block text-sm font-black text-white mt-0.5 break-all">createcrypto.in/{siteSlug || `site/${createdMint.slice(0, 6)}…`}</span>
               <span className="block text-[11px] text-emerald-200/70 mt-0.5">Its own page with your logo come alive as a video, live price and a Buy button. Open it →</span>
             </a>
             <div className="bg-emerald-500/10 border border-emerald-500/40 rounded-xl p-3 text-left text-[11px] text-emerald-100 leading-relaxed space-y-1">

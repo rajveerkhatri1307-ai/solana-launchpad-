@@ -1,5 +1,6 @@
-// A coin's free website: /site/<name> (its ticker in small letters) or /site/<address>; <name>.createcrypto.in once the
-// wildcard DNS record exists (next.config.mjs rewrites it here). Made from the coin's launch details and real figures.
+// A coin's free website: createcrypto.in/<name> (its ticker in small letters; next.config.mjs sends a one-word address here),
+// /site/<name> or /site/<address>. Made from the coin's launch details and real figures. /example shows a real coin's logo,
+// description and live figures as an example of it.
 import { cache } from "react";
 import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
@@ -11,27 +12,30 @@ export const dynamic = "force-dynamic";
 
 const load = cache((key) => siteFor(key));
 
-// Where the visitor is: a coin's own subdomain sends its links to the main site; anywhere else they stay relative
+// The site's own address, for links that leave the page (share links, previews)
 function where() {
   const h = headers();
   const host = (h.get("x-forwarded-host") || h.get("host") || "").toLowerCase().split(":")[0];
-  const sub = /^([a-z0-9-]+)\.createcrypto\.in$/.exec(host);
-  const onSub = Boolean(sub && sub[1] !== "www");
   const env = (process.env.SITE_URL || "").replace(/\/+$/, "");
-  const base = env || (host && !/^localhost$|^127\./.test(host) ? `https://${onSub ? "createcrypto.in" : host}` : "https://createcrypto.in");
-  return { base, main: onSub ? "https://createcrypto.in" : "", onSub };
+  return { base: env || (host && !/^localhost$|^127\./.test(host) ? `https://${host}` : "https://createcrypto.in") };
 }
+const pathOf = (c) => (c.example ? "/example" : c.slug && !c.test ? `/${c.slug}` : `/site/${c.mint}`);
 
 export async function generateMetadata({ params }) {
   const c = await load(decodeURIComponent(String(params.slug || ""))).catch(() => null);
   const { base } = where();
   if (!c) return { title: "Coin website | CreateCrypto", robots: { index: false } };
+  if (c.example) {
+    const t = "Example coin website | CreateCrypto";
+    const d = "Every coin launched on CreateCrypto gets a free website like this one: its logo as a video, live price and a Buy button.";
+    return { metadataBase: new URL(base), title: t, description: d, alternates: { canonical: "/example" }, robots: { index: false }, openGraph: { title: t, description: d, url: "/example" } };
+  }
   const title = `${c.name} ($${c.symbol}) | Official website`;
   const bits = [];
   if (c.priceUsd > 0) bits.push(`Price ${priceText(c.priceUsd)}`);
   if (c.mcapUsd > 0) bits.push(`Market cap ${money(c.mcapUsd)}`);
   const description = `${c.description.slice(0, 220)}${bits.length ? ` · ${bits.join(" · ")}` : ""}`;
-  const path = `/site/${c.slug || c.mint}`;
+  const path = pathOf(c);
   return {
     metadataBase: new URL(base),
     title,
@@ -47,8 +51,8 @@ export default async function CoinWebsite({ params }) {
   const key = decodeURIComponent(String(params.slug || ""));
   const c = await load(key);
   if (!c) notFound();
-  const { base, main, onSub } = where();
-  // an address in the link: send it on to the coin's readable name
-  if (!onSub && c.slug && key !== c.slug && !c.test) redirect(`/site/${c.slug}`);
-  return <CoinSite coin={c} main={main} siteUrl={`${base}/site/${c.slug || c.mint}`} />;
+  const { base } = where();
+  // an address in the link: send it on to the coin's short, readable address
+  if (c.slug && key !== c.slug && !c.test && !c.example) redirect(`/${c.slug}`);
+  return <CoinSite coin={c} siteUrl={`${base}${pathOf(c)}`} />;
 }

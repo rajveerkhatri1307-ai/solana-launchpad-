@@ -77,7 +77,7 @@ function fitFont(ctx, text, weight, start, maxW) {
   return size;
 }
 
-export function paint(ctx, W, t, img, cols, sym, name, sparks) {
+export function paint(ctx, W, t, img, cols, sym, name, sparks, tag = "Launched on CreateCrypto") {
   const H = W, u = W / 1080;
   const [c1, c2] = cols;
   const tt = ((t % LOOP) + LOOP) % LOOP;
@@ -217,9 +217,9 @@ export function paint(ctx, W, t, img, cols, sym, name, sparks) {
     ctx.fillStyle = "rgba(255,255,255,0.86)";
     ctx.fillText(name, cx, H * 0.875);
   }
-  fitFont(ctx, "Launched on CreateCrypto", 600, Math.round(30 * u), W * 0.86);
+  fitFont(ctx, tag, 600, Math.round(30 * u), W * 0.86);
   ctx.fillStyle = "rgba(255,255,255,0.55)";
-  ctx.fillText("Launched on CreateCrypto", cx, H * 0.945);
+  ctx.fillText(tag, cx, H * 0.945);
 }
 
 function recordType() {
@@ -239,7 +239,9 @@ function recordType() {
   return null;
 }
 
-export default function CoinVideo({ mint, image, name, symbol, onColors, shareText = "", compact = false }) {
+export default function CoinVideo({ mint, image, name, symbol, onColors, shareText = "", compact = false, tag }) {
+  const tagRef = useRef(tag);
+  tagRef.current = tag;
   const box = useRef(null);
   const cv = useRef(null);
   const img = useRef(null);
@@ -293,7 +295,7 @@ export default function CoinVideo({ mint, image, name, symbol, onColors, shareTe
       raf = 0;
       const r = recording.current;
       const t = r ? (now - r.t0) / 1000 : still ? 1.5 : (now - t0) / 1000;
-      paint(ctx, c.width, t, img.current, cols.current, symbol, name, sparks.current);
+      paint(ctx, c.width, t, img.current, cols.current, symbol, name, sparks.current, tagRef.current || undefined);
       if ((on && !still) || r) raf = requestAnimationFrame(frame);
     };
     const io = new IntersectionObserver(([e]) => {

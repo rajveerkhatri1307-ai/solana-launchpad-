@@ -863,20 +863,24 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 - `shareCard.js`: a 1200x630 PNG (logo via `/api/logo-proxy`, real market cap and progress) for My Coins' share kit (WhatsApp, Telegram, X).
 - Coin links: `refLink(wallet, { coin })` gives `/c/<mint>?ref=` (`src/app/c/[mint]`): server tags (title, real price/market cap/24h, `opengraph-image.js`
   preview card from `c/coinInfo.js`: DexScreener's most-liquid own pool, else the coin's curve on-chain) for WhatsApp/Telegram/X previews; visitors are sent on to `/?coin=`.
-- Free coin websites (`src/app/site/`): every coin launched on CreateCrypto's own launch settings gets a one-page website at `/site/<ticker>`
-  (`siteData.js`: ticker in small letters; when two coins share a ticker the first launched keeps it, later ones add the start of their address,
-  `dogwif-7xkp`; `/site/<address>` always works and forwards to the name). Made from the coin's launch details (name, ticker, logo, and the
-  description / X / Telegram / website its metadata file holds: `metaMore` in `curveData.js`, metadata files read from several IPFS gateways at once)
-  and real figures (server: `coinInfo`; browser every 15 s: `/api/quote` (the price robot), else `/api/curve?mint=` for price and progress). Its own
-  look (`site.module.css`, colours from the logo; `setGlow("none")` hides the site's lighting; not Tailwind, so light mode never touches it), Buy opens
-  the coin on CreateCrypto, a coin the scam check fails shows a red notice and no Buy button, `badWords` descriptions are replaced, a coin not
-  launched here is a 404. `CoinVideo.js`: the coin's logo (512 px copy from `/api/logo-proxy?size=512`, `logoCache.js` `BIG`) animated on a canvas,
-  every movement a whole number of times per 6 s loop; "Make the video" records one loop (1080x1080) in the browser with MediaRecorder, MP4 where the
-  browser can, else WebM, then Download / Share. Shown on the site, on the coin page in My Coins (`CoinSiteCard.js`), and the launch form's finished
-  screen links it. The launch form makes the coin's address before uploading its metadata, so a coin with no website of its own gets
-  `/site/<address>` as its metadata website (wallets, DexScreener, Jupiter link to it). `/api/coin-site?mint=` = its site name; `/api/launchpad`
-  lists each coin's `website`. Subdomains: `next.config.mjs` rewrites `<name>.createcrypto.in/` to `/site/<name>` (not `www`); live once a wildcard
-  DNS record (`*`) points to Hostinger and Hostinger serves those names. Local tests only: `COIN_SITE_ANY=1` lets any Solana coin show a site.
+- Free coin websites (`src/app/site/`): every coin launched on CreateCrypto's own launch settings gets a one-page website at its short address
+  `createcrypto.in/<ticker>` (also `/site/<ticker>`; `next.config.mjs` `afterFiles` rewrite: a one-word address that is no page or file goes to
+  `/site/<word>`, real pages and files come first). `siteData.js`: ticker in small letters; when two coins share a ticker the first launched keeps it,
+  later ones add the start of their address (`dogwif-7xkp`), and so does a ticker in `RESERVED` (the site's own page and folder names plus common
+  words: a new top-level page needs its name there); `/site/<address>` always works and forwards to the short address. `createcrypto.in/example`
+  = a real coin's logo, description and live figures (`COIN_SITE_EXAMPLE`, default Peanut the Squirrel) marked "Example website", never as that
+  coin's official site, noindex. Made from the coin's launch details (name, ticker, logo, and the description / X / Telegram / website its
+  metadata file holds: `metaMore` in `curveData.js`, metadata files read from several IPFS gateways at once) and real figures (server: `coinInfo`;
+  browser every 15 s: `/api/quote` (the price robot), else `/api/curve?mint=` for price and progress). Its own look (`site.module.css`, colours
+  from the logo; `setGlow("none")` hides the site's lighting; not Tailwind, so light mode never touches it), Buy opens the coin on CreateCrypto, a
+  coin the scam check fails shows a red notice and no Buy button, `badWords` descriptions are replaced, any other name shows "No coin website
+  here". `CoinVideo.js`: the coin's logo (512 px copy from `/api/logo-proxy?size=512`, `logoCache.js` `BIG`) animated on a canvas, every
+  movement a whole number of times per 6 s loop; "Make the video" records one loop (1080x1080) in the browser with MediaRecorder, MP4 where the
+  browser can, else WebM, then Download / Share. Shown on the site, on the coin page in My Coins (`CoinSiteCard.js`), and the launch form's
+  finished screen links it. The launch form makes the coin's address before uploading its metadata, so a coin with no website of its own gets
+  `/site/<address>` as its metadata website (wallets, DexScreener, Jupiter link to it). `/api/coin-site?mint=` = its site name and short path;
+  `/api/launchpad` lists each coin's `website`. No subdomains: Hostinger's Web App can't serve wildcard subdomains or a wildcard certificate
+  (Hostinger support, Dec 2026), and the owner keeps DNS on Hostinger. Local tests only: `COIN_SITE_ANY=1` lets any Solana coin show a site.
 - Getting listed elsewhere: the fee robot registers CreateCrypto once as a Meteora partner (`createPartnerMetadata`: name, website, `/logo.png`, tied to the
   fee claimer) so trading apps can label the coins; coin metadata JSON carries `website`, `createdOn`, socials and `showName`; `/launchpad` (page) and
   `/api/launchpad` (CORS-open JSON: program, config(s), fee claimer, every coin with pools and links) are for integrators (Axiom, GMGN, Photon, Jupiter, DexScreener).

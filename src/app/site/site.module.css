@@ -458,3 +458,31 @@
     animation: none;
   }
 }
+
+/* the example site (createcrypto.in/example): a clear note on top */
+.example {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 12px 20px;
+  background: rgba(var(--c2), 0.12);
+  border-bottom: 1px solid rgba(var(--c2), 0.35);
+  color: #f3f4f6;
+  font-size: 14px;
+  line-height: 1.45;
+  text-align: center;
+}
+.example b {
+  color: rgb(var(--c2));
+}
+.example a {
+  flex: none;
+  padding: 7px 14px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, rgb(var(--c2)), rgb(var(--c1)));
+  color: #0b0b0f;
+  font-weight: 800;
+  text-decoration: none;
+}

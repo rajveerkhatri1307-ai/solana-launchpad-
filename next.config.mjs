@@ -11,17 +11,12 @@ const nextConfig = {
       },
     ];
   },
-  // A coin's free website on its own subdomain (dogwif.createcrypto.in) once a wildcard DNS record points there: only the
-  // address "/" is turned into its page (/site/dogwif); its scripts and the API answer as usual. www stays the main site.
+  // A coin's free website at its short address (createcrypto.in/dogwif): a one-word address that is no page or file of the site
+  // is answered by /site/<word> (a coin's site, or "No coin website here"). Real pages (/admin, /launchpad...) and files come
+  // first; siteData.js RESERVED keeps coins off their names.
   async rewrites() {
     return {
-      beforeFiles: [
-        {
-          source: "/",
-          has: [{ type: "host", value: "(?<coinsite>(?!www\\.)[a-z0-9][a-z0-9-]*)\\.createcrypto\\.in" }],
-          destination: "/site/:coinsite",
-        },
-      ],
+      afterFiles: [{ source: "/:name([a-z0-9][a-z0-9-]{0,40})", destination: "/site/:name" }],
     };
   },
   experimental: {

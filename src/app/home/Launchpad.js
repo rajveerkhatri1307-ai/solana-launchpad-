@@ -294,7 +294,7 @@ export default function HomeLaunchpad({ onOpenCreate, onOpenLogo, onChart }) {
         <Card icon={Users} title="After you launch" note="Tools for creators, all free">
           <ul className="space-y-2 text-[12.5px]">
             {[
-              [Globe, "Your coin's own website", "createcrypto.in/site/your-ticker, made at launch: your logo as an animated video, live price, Buy button"],
+              [Globe, "Your coin's own website", "createcrypto.in/your-ticker, made at launch: your logo as an animated video, live price, Buy button"],
               [Wallet, "Claim everything", "Your trading fees, pool fees and your 5% in one approval, on My Coins"],
               [Users, "Get your first 10 buyers", "A step-by-step kit on your coin's page until it graduates"],
               [Send, "Share kit", "A picture with your coin's real market cap for WhatsApp, Telegram and X"],
