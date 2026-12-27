@@ -188,7 +188,7 @@ async function findExamples() {
   let missing = false; // a part Solana's servers refused: asked again in 3 minutes, what was found serves until then
   await withRpc(
     async (con) => {
-      for (const c of youngs.slice(0, 10)) {
+      for (const c of youngs.slice(0, 16)) {
         if (found) break; // kept from the server asked before this one
         const sigs = await con.getSignaturesForAddress(new PublicKey(c.baseToken.address), { limit: 1000 });
         if (sigs.length > 30 && sigs.length < 1000) {
@@ -208,6 +208,10 @@ async function findExamples() {
     },
     { skip: ["publicnode"] }
   ).catch(() => (missing = true));
+  // an old example that no longer qualifies (a coin nobody holds, a dead one) is dropped, not kept for ever
+  if (!found && out.young && !youngs.some((c) => c.baseToken.address === out.young.mint)) out.young = null;
+  // the holder tools need a young coin people hold, not a short history: the smallest real one
+  out.holders = youngs[0] ? ex(youngs[0]) : out.young || null;
   out.missing = missing || !out.trader || !out.young;
   // The "Try it with" buttons: a big coin and a lively new one
   const show = youngs.filter((c) => volOf(c) > 20000).sort((a, b) => volOf(b) - volOf(a))[0];
@@ -401,7 +405,7 @@ const TRY = {
     return `${e.coin.sym}: the 20 biggest accounts hold ${h.reduce((s, x) => s + x.pct, 0).toFixed(1)}%`;
   }],
   11: [180, async (c, e) => {
-    const y = has(e.young, "young coin");
+    const y = has(e.holders || e.young, "young coin");
     const r = await holderRead(c, async () => {
       const x = await sol.holderSnapshot(c, y.mint);
       need(x.rows.length > 1, `${x.rows.length} holder from ${x.accounts} accounts`);
@@ -436,7 +440,7 @@ const TRY = {
     return `${e.coin.sym}: ${l.filter((x) => x.ok).length} of ${l.length} points in place`;
   }],
   40: [180, async (c, e) => {
-    const y = has(e.young, "young coin");
+    const y = has(e.holders || e.young, "young coin");
     const d = await holderRead(c, async () => {
       const x = await pro.holderDistribution(c, y.mint);
       need(x.holders > 0, `no wallets among ${x.programCount} holders`);

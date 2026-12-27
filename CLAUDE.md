@@ -890,6 +890,8 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   holder list counts as a failed read (some servers answer one), a server that ignores the account slice sends whole accounts (read too:
   owner at byte 32, the slice put every holder at the coin's own address), and the robot's note names what each server answered (`holderRead`). The robot's young example coin is over $6K market cap:
   spam batches nobody bought sit at the launch price with only the curve holding them ("Baby": the holder tools looked broken).
+  The holder tools test the smallest such coin (`ex.holders`), the history tools a young coin with 30-1,000 transactions, and an
+  example that no longer qualifies is dropped instead of kept.
 - `ToolsGate.js` (`usePass`, `PassCard`): without a pass every tool shows what it does and the robot's last real result, but isn't mounted. Nothing is free: the launch simulators need the pass too.
 - Solana cut its account deposit in 2026 (2,575 lamports a byte instead of 6,960): a new coin account locks 0.00075 SOL, not 0.002. Read it (`accountRent`), don't write it down.
 - The pass is verified on-chain by `/api/tools-pass`: a payment of exactly 0.015 SOL
