@@ -2,13 +2,15 @@
 
 // Short term: where the price may be in 1 hour to 3 days, from the coin's own hourly and 4-hour candles
 // (analyst/shortTerm.js). Every range says how often it held on later candles the engine never learned from; up or
-// down is a coin toss this short, so the page gives sizes, reach and touch chances, never a direction.
+// down is a coin toss this short, so the page gives sizes, reach and touch chances, never a direction. Under the
+// headline: buy now or wait for a level, sell now or wait (BuyWait.js), each with its tested record.
 import { useMemo, useState } from "react";
 import { Target } from "lucide-react";
 import { LineChart } from "../vizKit";
 import { Panel, Seg, Table, Td, Tr } from "../hub/ui";
 import { MoneySeg, useMoney } from "./common";
 import { SHORT_H, busyHours, touchChance } from "./shortTerm";
+import BuyWait from "./BuyWait";
 
 const HOUR = 3600000;
 const clock = (t) => new Date(t).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
@@ -19,7 +21,7 @@ const localHour = (h) => {
   return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 };
 
-export default function Short({ rep }) {
+export default function Short({ rep, coin, onAddAlert }) {
   const s = rep.a?.short;
   const m = useMoney();
   const have = s?.list || [];
@@ -61,9 +63,15 @@ export default function Short({ rep }) {
         In 8 of 10 past cases like now, the price {h.name} later was between <span className="text-emerald-300">{m.fmt(h.q[0])}</span> and <span className="text-emerald-300">{m.fmt(h.q[4])}</span>.
         <span className="block text-[12.5px] font-medium text-emerald-100/65 mt-1">
           A typical move is about {h.move.toFixed(h.move < 1 ? 2 : 1)}% either way. In 9 of 10 cases the highest price stayed under {m.fmt(h.reachHi)} and the lowest above {m.fmt(h.reachLo)}.
-          {h.held != null ? ` On ${rep.sym}'s later candles this range held ${h.held.toFixed(0)}% of the time (${h.tests.toLocaleString("en-US")} tests).` : ""}
+          {h.held != null
+            ? h.widened && h.held < 80
+              ? ` On ${rep.sym}'s later candles the plain range held only ${h.held.toFixed(0)}% of ${h.tests.toLocaleString("en-US")} tests, so it was widened to keep its 8-in-10 promise.`
+              : ` On ${rep.sym}'s later candles this range held ${h.held.toFixed(0)}% of the time (${h.tests.toLocaleString("en-US")} tests).`
+            : ""}
         </span>
       </p>
+      <BuyWait rep={rep} coin={coin || { id: rep.id || rep.sym, sym: rep.sym, name: rep.name, img: rep.img }} onAddAlert={onAddAlert} />
+      <div className="mt-4" />
       {chart && <LineChart series={chart.series} bands={chart.bands} split={chart.now} splitName="now" height={260} fmt={m.fmt} fmtT={clock} label={`${rep.name}: price range over the next ${h.name}`} />}
 
       <div className="mt-3">
@@ -138,7 +146,7 @@ export default function Short({ rep }) {
           </div>
         )}
       </div>
-      <p className="text-[12px] text-emerald-100/60 mt-2 leading-snug">How to use it: up or down over a few hours is close to a coin toss, so use these ranges to place stops and targets and to size a trade, not to guess the direction.</p>
+      <p className="text-[12px] text-emerald-100/60 mt-2 leading-snug">How to use it: up or down over a few hours is close to a coin toss, so use these ranges to place stops and targets and to size a trade, and the buy-or-wait answer to time a trade you have already decided on, not to guess the direction.</p>
     </Panel>
   );
 }

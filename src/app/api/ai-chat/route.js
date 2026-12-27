@@ -311,6 +311,7 @@ You are writing CreateCrypto's AI Analyst deep-research report on the coin in <a
 - What history says: also give real counts with sample sizes, e.g. "in 23 similar setups since 2018 the price was higher 30 days later 61% of the time (median +4.2%)", the signal track records (crosses, weekly RSI extremes, 200-week average), this month's record in past years, and the deepest past falls with their recovery times. Call these past outcomes, never a prediction or a certainty.
 - News: 2-4 bullets on the headlines that matter and how they could affect sentiment. If <news> is empty, say no major headlines were found.
 - Plan: the buy zones (price ranges, why, and how they held in past tests), the invalidation price, the sell / take-profit zones and the reward/risk, plus the typical 7- and 30-day ranges. Suggest spreading buys across the zones and sizing so a fall to the invalidation costs at most 1-2% of the account.
+- If the brief has a "Short-term plan for the next 24 hours", add one short paragraph to Plan: for someone buying today, buy now or wait for its buy level (with the level, the chance it is touched and the past record); the same for someone selling. Say "leans" where the brief does, and "no tested edge" where it says so. These edges are a fraction of a percent: present them as timing help for a trade already decided, never as a forecast of direction.
 - Risks: 3 short bullets.
 - No links or URLs.
 - End with this line, as plain text (in the report's language): Not financial advice. Past results don't guarantee the future; size every trade so you can afford to be wrong.
@@ -337,6 +338,7 @@ const analystShort = (kind) => `
 ${ANALYST_KINDS[kind]}
 - Use ONLY the numbers in <analyst_brief> and the headlines in <news>. Never invent or work out prices, percentages or names. Don't call any tools.
 - "TESTED PRICE OUTLOOK" ranges are the reliable part (about 8 in 10 held on past dates); up or down is close to a coin toss, so never present the middle case or a chance as what will happen.
+- A "Short-term plan" (buy now or wait for a level) is timing help worth a fraction of a percent, never a forecast.
 - Plain words a beginner understands; no jargon without a word of explanation. No links or URLs.
 - End with this line, as plain text: Not financial advice.`;
 const ANALYST_LANG = {

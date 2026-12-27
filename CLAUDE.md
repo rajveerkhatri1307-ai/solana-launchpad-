@@ -451,11 +451,22 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 - Short-term engine (`analyst/shortTerm.js`, pure; shown by `analyst/Short.js` in every coin report, before the long-term outlook): the next 1 h / 4 h / 12 h (hourly
   candles) and 24 h / 3 days (4-hour candles) from the price now. Size = the coin's moves of the last day, week and month (weights 0.2 / 0.45 / 0.35), each hour of the day
   weighted by how much that hour usually moves (shrunk to the average until 30 cases); shape = the real spread of past moves next to that size (fat tails kept). Each range is
-  learned on the first half of the candles and tested on the second, and the page says how often it held. Walk-forward test on 20 big coins (every 25 h over ~120 days,
-  only earlier candles): the 8-in-10 range held 78.7-81.1% from 1 h to 3 days; the 9-in-10 high/low reach held 85-93%. "Can it reach my price?" (`touchChance`) was within
-  ~5 points (that stretch fell, so down-touches came more often): never corrected toward a trend. Up or down is never shown. Also the busiest / calmest hours (local time).
-  The plain-words box shows "Next 24 hours" beside today's read; the long-term panel (`Outlook.js`) is "weeks to a year" (1 week-1 year, with 6 months), from the last
-  daily close, and the brief (`shortBrief` in `aiAnalyst.js`) gives the AI the short-term ranges. The ask box shows on every report tab once the AI's report is done.
+  learned on the first half of the candles and tested on the second, and the page says how often it held; a range or reach that held under 8 in 10 (9 in 10) there is
+  widened until it does (`widened`, never narrowed). Binance coins read 3,000 hourly + 3,000 4-hour candles (`klinesPaged`; others 2,000 / 1,500). Walk-forward test on 30
+  big coins, three years (2024, 2025, 2026; a case every day, only earlier candles): the 8-in-10 range held 77.7-85.5% from 1 h to 3 days (the old 1,000-candle engine
+  76.3-82.7%), reaches 88-96%. "Can it reach my price?" (`touchChance`) was within ~5 points: never corrected toward a trend. Up or down is never shown. Also the busiest /
+  calmest hours (local time).
+  Buy now or wait (`analyst/levels.js`, `BuyWait.js` under the headline range): for someone buying or selling in the next 24 h, the buy level = the nearest real swing low
+  of 14 days between the typical dip and the 9-in-10 reach (else the typical dip; sell mirrors it) with its touch chance, and what happened in past cases at the same
+  distance from the 20-day average (`trendCase`: under 5% below, over 5% below, under 5% above, over 5% above): a limit order at the level, bought at the close 24 h
+  later when not filled, against trading at once. Record `analyst/levelModel.json`, made by `scripts/train-levels.mjs <year files>` (30 coins, 3 years, 83,789 cases
+  every 6 h, errors clustered by 2-day blocks): `verdict` = "wait"/"now" only when every year agrees, `sure` at 2 standard errors, a "lean" at 1, else "no edge". Trained
+  result: under 5% below the average, waiting to buy +0.15% (lean), selling at once beats waiting by 0.29% (sure); over 5% below, waiting to buy +0.14% (lean);
+  under 5% above, selling at once by 0.14% (lean); the rest no edge. Fractions of a percent: shown as timing help, never a forecast. A random walk gives no edge here, so
+  this measures real momentum / reversal; retrain yearly.
+  The plain-words box shows "Buying in the next 24 hours?" (the buy answer and the 24 h range) beside today's read; the long-term panel (`Outlook.js`) is "weeks to a year"
+  (1 week-1 year, with 6 months), from the last daily close, and the brief (`shortBrief` + `planBrief` in `aiAnalyst.js`) gives the AI the short-term ranges and the plan
+  (the analyst rules put it in "## Plan" as timing help). The ask box shows on every report tab once the AI's report is done.
 - `HubAnalyst.js` (AI Analyst tab; link `?hub=ai&ai=coins|report|vs|port|sip`, kept for the visit in `pr_ai_mode`): search box, a row of ready-made questions (`asks`: each opens the page
   that answers it: a coin report, the one-minute briefing, Compare with BTC/ETH/SOL, the SIP tester on Ethereum, My portfolio) + five pages from `analyst/`. Every coin report opens with
   "<coin> in plain words" (`Plain` in `Report.js`: today's read with timeframes up/down, the tested 1-month 8-in-10 range, nearest buy and sell zone with their past tests, the

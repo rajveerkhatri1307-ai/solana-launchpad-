@@ -4,7 +4,9 @@
 // not a promise of what happens next.
 import { binanceJson } from "./binance";
 import { ema, sma, rsi, atr, technicalRead, volumeProfile } from "./analyzerMath";
-import { shortTerm } from "./analyst/shortTerm";
+import { shortTerm, touchChance } from "./analyst/shortTerm";
+import { shortPlan } from "./analyst/levels";
+import levelModel from "./analyst/levelModel.json";
 
 const DAY = 86400;
 
@@ -24,6 +26,16 @@ const toCandles = (rows) =>
 async function klines(sym, interval, limit = 1000, endTime) {
   const q = `/api/v3/klines?symbol=${sym}&interval=${interval}&limit=${limit}${endTime ? `&endTime=${endTime}` : ""}`;
   return toCandles(await binanceJson(q, 9000));
+}
+// several pages of 1,000, newest first read (the short-term engine is sharper with ~3,000 hourly candles)
+async function klinesPaged(sym, interval, pages) {
+  let all = await klines(sym, interval);
+  for (let i = 1; i < pages && all.length; i++) {
+    const older = (await klines(sym, interval, 1000, all[0].time * 1000 - 1).catch(() => [])).filter((c) => c.time < all[0].time);
+    if (!older.length) break;
+    all = [...older, ...all];
+  }
+  return all;
 }
 
 // A coin that isn't on Binance: the same candles, book and trades from the exchange it trades on most
@@ -77,7 +89,7 @@ export async function collect(coin, onStep = () => {}) {
     .catch(() => null);
   const btcP = sym === "BTCUSDT" ? Promise.resolve(null) : klines("BTCUSDT", "1d").catch(() => null);
   // the hourly candles, order book and trades don't wait for the daily history: all of it is read at the same time
-  const intradayP = coin.binance ? Promise.all([klines(sym, "4h"), klines(sym, "1h")]) : Promise.all([otherCandles(coin.id, "4h", 800), otherCandles(coin.id, "1h", 800)]).then((l) => l.map((x) => x.all));
+  const intradayP = coin.binance ? Promise.all([klinesPaged(sym, "4h", 3), klinesPaged(sym, "1h", 3)]) : Promise.all([otherCandles(coin.id, "4h", 1500), otherCandles(coin.id, "1h", 2000)]).then((l) => l.map((x) => x.all));
   intradayP.catch(() => {});
   const bookP = coin.binance
     ? Promise.all([
@@ -681,6 +693,12 @@ export function analyse(data) {
   };
   const points =
     daily.length + weekly.length + h4.length + h1.length + ((depth?.bids?.length || 0) + (depth?.asks?.length || 0)) + trades.length + research.futures + research.fng + research.btc;
+  // the short term: ranges for the next hour to 3 days, and buy now / wait for a level (finished hourly candles only)
+  const short = shortTerm({ h1, h4, price });
+  const nowS = Math.floor(Date.now() / 1000);
+  const doneH1 = h1.filter((c) => c.time + 3600 <= nowS);
+  const day = short?.list?.find((h) => h.id === "24h");
+  const plan = day ? shortPlan({ h1: doneH1, h: day, price, model: levelModel, touch: (x) => touchChance(day, price, x) }) : null;
   return {
     sym: data.sym,
     exName: data.exName,
@@ -738,7 +756,9 @@ export function analyse(data) {
     },
     candles: daily.slice(-365),
     // the next 1 hour to 3 days, from the hourly and 4-hour candles (analyst/shortTerm.js)
-    short: shortTerm({ h1, h4, price }),
+    short,
+    // buy now or wait for a level, sell now or wait (analyst/levels.js, record in levelModel.json)
+    plan,
     hourly: h1.slice(-96).map((c) => [c.time, c.close]),
   };
 }
@@ -782,7 +802,23 @@ function xrLines(x, f, fmt) {
 }
 
 /** The short-term ranges in the AI's brief: sizes and reach, never a direction. */
-function shortBrief(s, fmt) {
+const PLAN_WORDS = { wait: "wait for the level", now: "trade at once", either: "no tested edge: at once or at the level came out about the same" };
+const planAct = (s) => (s.act === "either" ? PLAN_WORDS.either : `${s.sure ? "" : "leans (every year agreed but it could still be luck): "}${PLAN_WORDS[s.act]}`);
+function planBrief(p, fmt) {
+  if (!p) return "";
+  const rec = (r, side) =>
+    r
+      ? `waiting got a price ${Math.abs(r.mean).toFixed(2)}% ${r.mean >= 0 ? "better" : "worse"} on average than ${side === "buy" ? "buying" : "selling"} at once (standard error ${r.se.toFixed(2)}%; ${r.n.toLocaleString("en-US")} past cases; filled ${r.fill.toFixed(0)}% of the time; by year ${r.years.map((y) => `${y >= 0 ? "+" : ""}${y.toFixed(2)}%`).join(", ")})`
+      : "no record";
+  const pos = `${p.trend >= 0 ? "+" : ""}${(p.trend * 100).toFixed(1)}% vs its 20-day average`;
+  return [
+    `Short-term plan for the next 24 hours (tested table of ${p.model?.coins || 30} big coins over ${p.model?.files?.length || 3} years; the price is ${pos}):`,
+    `- someone buying: ${planAct(p.buy)}; buy level ${fmt(p.buy.at)}${p.buy.swing ? " (a real swing low of the last 14 days)" : " (the typical daily dip)"}${p.buy.fill != null ? `, ${p.buy.fill.toFixed(0)}% chance to be touched within 24 hours` : ""}; in past cases like now ${rec(p.buy.rec, "buy")}.`,
+    `- someone selling: ${planAct(p.sell)}; sell level ${fmt(p.sell.at)}${p.sell.swing ? " (a real swing high of the last 14 days)" : " (the typical daily rise)"}${p.sell.fill != null ? `, ${p.sell.fill.toFixed(0)}% chance to be touched within 24 hours` : ""}; in past cases like now ${rec(p.sell.rec, "sell")}.`,
+    `These edges are a fraction of a percent: timing help for someone who has already decided to buy or sell, never a reason to trade or a forecast of direction.`,
+  ].join("\n");
+}
+function shortBrief(s, fmt, plan) {
   if (!s?.list?.length) return "";
   const hour = (h) => `${String(h).padStart(2, "0")}:00 UTC`;
   const f = s.hours ? s.hours.map((v, h) => ({ v, h })).sort((x, y) => y.v - x.v) : null;
@@ -793,6 +829,7 @@ function shortBrief(s, fmt) {
         `- next ${h.name}: ${fmt(h.q[0])} to ${fmt(h.q[4])} (half of the cases ${fmt(h.q[1])} to ${fmt(h.q[3])}); a typical move is about ${h.move.toFixed(1)}% either way; the highest price stayed under ${fmt(h.reachHi)} and the lowest above ${fmt(h.reachLo)} in 9 of 10 cases${h.held != null ? `; on later candles this range held ${h.held.toFixed(0)}% of ${h.tests} tests` : ""}.`
     ),
     `Up or down over these few hours is close to a coin toss; use the ranges for stops, targets and position size.`,
+    planBrief(plan, fmt),
     f ? `Hours of the day (UTC) when it moves most: ${f.slice(0, 3).map((x) => hour(x.h)).join(", ")}; calmest: ${f.slice(-3).map((x) => hour(x.h)).join(", ")}.` : "",
   ]
     .filter(Boolean)
@@ -815,7 +852,7 @@ export function brief(a, name, fmt, outlook = "") {
     `Coin: ${name} (${a.sym} on ${a.exName}). Price ${fmt(a.price)}, ${ud(a.chg24, 2)} in 24h, 24h volume ${usd(a.vol24)}.`,
     `Data read: ${a.stats.daily} daily candles since ${new Date(a.stats.since * 1000).toISOString().slice(0, 10)}, ${a.stats.weekly} weekly, ${a.stats.h4} 4h, ${a.stats.h1} 1h, ${a.stats.book} order-book levels, ${a.stats.trades} latest trades.`,
     outlook,
-    shortBrief(a.short, fmt),
+    shortBrief(a.short, fmt, a.plan),
     `Computed bias: ${a.bias} (research score ${f(a.score, 2)} on -1..1, confidence ${a.confidence}%).`,
     `Research scorecard (each pillar -1 bearish … +1 bullish):\n${a.pillars.map((p) => `- ${p.label}: ${p.score >= 0 ? "+" : ""}${f(p.score, 2)} (${p.note})`).join("\n")}`,
     `Timeframes: ${a.tfs.map((t) => `${t.id} ${t.verdict} (RSI ${f(t.rsi)})`).join("; ")}.`,

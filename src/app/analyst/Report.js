@@ -185,12 +185,20 @@ function Plain({ rep, onTab }) {
   ].filter(Boolean);
   // the next 24 hours, from the short-term engine (second, beside today's read)
   const day = a.short?.list?.find((h) => h.id === "24h");
+  const plan = a.plan;
+  const leanTag = plan && plan.buy.act !== "either" && !plan.buy.sure ? "Leans: " : "";
+  const buyWord = plan ? (plan.buy.act === "wait" ? `${leanTag}wait for ${m.about(plan.buy.at)}` : plan.buy.act === "now" ? `${leanTag}buy now` : "No edge: now or later") : null;
   if (day)
     tiles.splice(1, 0, {
       k: "day",
-      label: "Next 24 hours, 8 in 10 cases",
-      value: `${m.about(day.q[0])} to ${m.about(day.q[4])}`,
-      sub: day.held != null ? `Held ${day.held.toFixed(0)}% on its later candles · moves about ${day.move.toFixed(1)}%` : `A typical day moves about ${day.move.toFixed(1)}%`,
+      label: plan ? "Buying in the next 24 hours?" : "Next 24 hours, 8 in 10 cases",
+      value: plan ? buyWord.charAt(0).toUpperCase() + buyWord.slice(1) : `${m.about(day.q[0])} to ${m.about(day.q[4])}`,
+      cls: plan && plan.buy.act !== "either" ? "text-emerald-300" : undefined,
+      sub: plan
+        ? `8 in 10 cases end between ${m.about(day.q[0])} and ${m.about(day.q[4])} · tested on ${plan.model?.coins || 30} coins, 3 years`
+        : day.held != null
+          ? `Held ${day.held.toFixed(0)}% on its later candles · moves about ${day.move.toFixed(1)}%`
+          : `A typical day moves about ${day.move.toFixed(1)}%`,
       go: "short",
     });
   else if (a.atrPct > 0) tiles.push({ k: "swing", label: "A normal day's swing", value: `about ${a.atrPct.toFixed(1)}%`, sub: a.fromAth != null ? `${Math.abs(a.fromAth).toFixed(0)}% under its all-time high` : "Average daily high-low range", tab: "past" });
@@ -213,13 +221,13 @@ function Plain({ rep, onTab }) {
   );
 }
 
-function Summary({ rep, lang, setLang, followUps, onTab }) {
+function Summary({ rep, lang, setLang, followUps, onTab, onAddAlert }) {
   return (
     <>
       <Plain rep={rep} onTab={onTab} />
       {rep.a?.short && (
         <div id="ai-short" className="scroll-mt-24">
-          <Short rep={rep} />
+          <Short rep={rep} coin={{ id: rep.id || rep.sym, sym: rep.sym, name: rep.name, img: rep.img }} onAddAlert={rep.id ? onAddAlert : null} />
         </div>
       )}
       <div id="ai-long" className="scroll-mt-24">
@@ -592,7 +600,7 @@ export default function Report({ rep, coin, asking, ask, followQ, setFollowQ, la
         </div>
       </Panel>
 
-      {tab === "sum" && <Summary rep={rep} lang={lang} setLang={setLang} onTab={setTab} followUps={<FollowUps rep={rep} asking={asking} ask={ask} value={followQ} setValue={setFollowQ} lang={lang} />} />}
+      {tab === "sum" && <Summary rep={rep} lang={lang} setLang={setLang} onTab={setTab} onAddAlert={onAddAlert} followUps={<FollowUps rep={rep} asking={asking} ask={ask} value={followQ} setValue={setFollowQ} lang={lang} />} />}
       {tab === "plan" && <Plan rep={rep} coin={{ id: rep.id || rep.sym, sym: rep.sym, name: rep.name, img: rep.img }} onAddAlert={rep.id ? onAddAlert : null} />}
       {tab === "big" && <BigTraders rep={rep} />}
       {tab === "past" && <Past rep={rep} />}
