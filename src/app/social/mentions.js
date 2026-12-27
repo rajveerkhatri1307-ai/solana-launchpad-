@@ -106,7 +106,8 @@ function findIn(index, text, skip = [], max = 3) {
   return out;
 }
 
-// Futures on Lighter that a post can name in words: commodities, big US stocks and indices, forex and pre-IPO markets.
+// Futures on Lighter that a post can name in words: commodities and big US stocks and indices (the site offers no forex,
+// Asian stock or pre-IPO markets: ltScope.js).
 // Each opens Trade → Futures on that market. [pattern, Lighter symbol, label]; names are matched case-blind, tickers
 // only in capitals.
 const FUT = [
@@ -132,12 +133,7 @@ const FUT = [
   [/\brobinhood\b/i, "HOOD", "Robinhood"],
   [/\bCRCL\b|\bcircle internet\b/i, "CRCL", "Circle"],
   [/\bpalantir\b|\bPLTR\b/i, "PLTR", "Palantir"],
-  [/\bEUR\/?USD\b/i, "EURUSD", "EUR/USD"],
-  [/\bGBP\/?USD\b/i, "GBPUSD", "GBP/USD"],
-  [/\bUSD\/?JPY\b/i, "USDJPY", "USD/JPY"],
-  [/\bopenai\b/i, "OPENAI", "OpenAI"],
-  [/\banthropic\b/i, "ANT", "Anthropic"],
-  [/\bspacex\b/i, "SPCX", "SpaceX"],
+  [/\bspacex\b/i, "SPCX", "SpaceX"], // listed on Nasdaq since June 2026
 ];
 // coins that also have a futures market on Lighter (a "Futures" button beside Buy)
 const FUT_COINS = new Set(["BTC", "ETH", "SOL", "XRP", "DOGE", "BNB", "HYPE", "ZEC", "XMR", "LINK", "AAVE", "NEAR", "SUI", "AVAX", "LTC", "ENA", "ARB", "UNI", "TAO", "WLD", "PUMP", "XLM", "FIL", "ONDO"]);

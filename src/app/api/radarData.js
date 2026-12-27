@@ -9,6 +9,7 @@ import { getSolUsd } from "./solUsd";
 import { cexAll, cexNew } from "./cexCoins";
 import { chainRows } from "./chainCoins";
 import { worldFeed } from "./worldCalls";
+import { ltOffered } from "../ltScope";
 
 const R = (globalThis.__prRadar ||= { cache: new Map(), busy: new Map() });
 const MIN = 60000;
@@ -276,13 +277,14 @@ async function feesNow() {
 }
 
 /* ---------- futures on Lighter: the biggest open bets and today's movers ---------- */
+// only the markets the site offers (ltScope.js: crypto, gold & commodities, US stocks & indices)
 async function lighterNow() {
   const j = await fetch("https://mainnet.zklighter.elliot.ai/api/v1/orderBookDetails", { cache: "no-store", signal: AbortSignal.timeout(9000) })
     .then((r) => (r.ok ? r.json() : null))
     .catch(() => null);
   const one = (v) => v == null || Number(v) === 1;
   const l = (j?.order_book_details || [])
-    .filter((m) => m.status === "active" && m.market_type === "perp" && !m.market_config?.hidden && !m.is_frozen && one(m.multiplier) && one(m.quote_multiplier))
+    .filter((m) => m.status === "active" && m.market_type === "perp" && !m.market_config?.hidden && !m.is_frozen && one(m.multiplier) && one(m.quote_multiplier) && ltOffered(m))
     .map((m) => {
       const px = num(m.last_trade_price);
       return { s: m.symbol, id: m.market_id, px, oi: px > 0 ? whole((num(m.open_interest) || 0) * px) : 0, vol: whole(num(m.daily_quote_token_volume) || 0), ch: num(m.daily_price_change) };
@@ -294,6 +296,7 @@ async function lighterNow() {
     markets: l.length,
     oi: whole(l.reduce((s, m) => s + m.oi, 0)),
     top: [...l].sort((a, b) => b.oi - a.oi).slice(0, 16),
+    syms: l.map((m) => m.s), // every offered market (the funding card's gap list keeps to them)
     up: [...busy].sort((a, b) => b.ch - a.ch).slice(0, 5),
     down: [...busy].sort((a, b) => a.ch - b.ch).slice(0, 5),
   };
@@ -374,7 +377,9 @@ async function fundingNow() {
   }
   // the widest gaps between exchanges among every market Lighter lists with 3+ exchanges
   const gaps = [];
+  const offeredSyms = new Set(lt?.d?.syms || []);
   for (const [s, f] of by) {
+    if (offeredSyms.size && !offeredSyms.has(s)) continue; // forex, Asian stocks, pre-IPO: not offered here
     const v = ["l", "b", "y", "h"].filter((k) => f[k] != null).map((k) => [k, f[k]]);
     if (v.length < 3) continue;
     v.sort((a, b) => a[1] - b[1]);

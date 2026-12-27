@@ -597,7 +597,7 @@ export default function HomeOverview({ allCoins = [], onChart, onOpenCreate, onO
             icon={CandlestickChart}
             hue={paint("rgba(250,204,21,0.45)")}
             title="Futures at 0% fees"
-            text="Bitcoin, gold, oil, forex and US stocks, long or short, on Lighter."
+            text="Bitcoin, gold, oil and US stocks, long or short, on Lighter."
             proof="Up to 50× · no ETH needed"
             cta="Open futures"
             onClick={() => openTrade("futures")}
@@ -734,7 +734,7 @@ export default function HomeOverview({ allCoins = [], onChart, onOpenCreate, onO
         <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
           <Group icon={ArrowLeftRight} title="Trade">
             <Item icon={ArrowLeftRight} title="Spot" badge="0% fee" text="Buy and sell Solana coins with no fee from us, and big coins on other chains." onClick={() => openTrade("spot")} />
-            <Item icon={CandlestickChart} title="Futures" badge="0% fee" text="Crypto, gold, oil, forex and stocks with leverage on Lighter. No ETH needed." onClick={() => openTrade("futures")} />
+            <Item icon={CandlestickChart} title="Futures" badge="0% fee" text="Crypto, gold, oil and US stocks with leverage on Lighter. No ETH needed." onClick={() => openTrade("futures")} />
             <Item icon={Layers} title="Options" text="Bitcoin, Ethereum, Solana, gold and stock options on Derive." onClick={() => openTrade("options")} />
             <Item icon={Bell} title="Price alerts" text="Set an alert on any coin's page; we tell you when it hits." onClick={() => onPage?.("markets", "watchlist")} />
           </Group>

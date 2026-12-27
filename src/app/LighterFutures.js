@@ -116,7 +116,7 @@ function useLtMarkets() {
     let dead = false;
     const merge = (arr) => arr.map((m) => (stats.current[m.id] ? applyStats(m, stats.current[m.id]) : m));
     const load = () =>
-      ltMarkets()
+      ltMarkets({ all: true })
         .then((m) => {
           if (dead) return;
           setList(merge(m));
@@ -461,7 +461,7 @@ function MarketPicker({ markets, cur, onPick, favs, toggleFav, onClose, rate }) 
           <div className="flex items-center gap-2">
             <div className="flex-1 flex items-center gap-2 bg-black/40 border border-emerald-900/70 rounded-xl px-3 py-2">
               <Search className="w-4 h-4 text-emerald-300/60" />
-              <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search BTC, gold, NVDA, EURUSD…" className="flex-1 bg-transparent outline-none text-sm text-white placeholder:text-emerald-200/35" />
+              <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search BTC, gold, NVDA, oil…" className="flex-1 bg-transparent outline-none text-sm text-white placeholder:text-emerald-200/35" />
             </div>
             <button type="button" onClick={onClose} className="p-2 rounded-lg text-emerald-200/70 hover:text-white" aria-label="Close">
               <X className="w-5 h-5" />
@@ -656,7 +656,7 @@ function FuturesBoard({ markets, favs, toggleFav, rate, onOpen, err, positions, 
         </div>
         <div className="md:ml-auto flex items-center gap-2 bg-black/40 border border-emerald-900/70 rounded-xl px-3 py-2 md:w-[260px]">
           <Search className="w-4 h-4 text-emerald-300/60" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search BTC, gold, NVDA, EURUSD…" aria-label="Search markets" className="flex-1 min-w-0 bg-transparent outline-none text-sm text-white placeholder:text-emerald-200/35" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search BTC, gold, NVDA, oil…" aria-label="Search markets" className="flex-1 min-w-0 bg-transparent outline-none text-sm text-white placeholder:text-emerald-200/35" />
           {q && (
             <button type="button" onClick={() => setQ("")} aria-label="Clear" className="text-emerald-200/50 hover:text-white">
               <X className="w-4 h-4" />
@@ -768,7 +768,10 @@ function FuturesBoard({ markets, favs, toggleFav, rate, onOpen, err, positions, 
 }
 
 export default function LighterFutures() {
+  // markets: every zero-fee Lighter market (positions held in one the site doesn't offer still show and can be closed);
+  // offered: the ones the lists, picker and links show (ltScope.js: crypto, gold & commodities, US stocks & indices)
   const { list: markets, err: mErr } = useLtMarkets();
+  const offered = useMemo(() => markets.filter((x) => x.offered), [markets]);
   const [sym, setSym] = useState("BTC");
   const [pick, setPick] = useState(false);
   // "board" = the market list (first screen, like Spot), "trade" = one market's trading screen
@@ -877,6 +880,9 @@ export default function LighterFutures() {
     } catch {}
   };
   const openMarket = (s) => {
+    const mk = markets.find((x) => x.sym === s);
+    // a market the site doesn't offer opens only to close a position already held in it
+    if (mk && !mk.offered && !positions.some((p) => p.marketId === mk.id)) return say(false, `${s} futures aren't offered on CreateCrypto (only crypto, gold & commodities and US stocks).`);
     setSym(s);
     setPick(false);
     if (!openTabs.includes(s)) saveTabs([s, ...openTabs].slice(0, 8));
@@ -885,7 +891,7 @@ export default function LighterFutures() {
   useEffect(() => {
     const want = () => {
       const w = window.__prOpenTrade;
-      if (!w?.market || Date.now() - w.at > 60000 || !markets.some((x) => x.sym === w.market)) return;
+      if (!w?.market || Date.now() - w.at > 60000 || !offered.some((x) => x.sym === w.market)) return;
       window.__prOpenTrade = null;
       openMarket(w.market);
       if (w.side === "long" || w.side === "short") setSide(w.side);
@@ -1142,6 +1148,7 @@ export default function LighterFutures() {
   const sl = tpslOn && (kind === "market" || kind === "limit") && !reduceOnly ? num(slPx) : 0;
   const problem = (() => {
     if (!m) return "Loading the market…";
+    if (!m.offered && !reduceOnly) return "This market isn't offered on CreateCrypto. Tick Reduce only to close your position.";
     if (kind !== "market" && !(refPx > 0)) return kind === "stopMarket" ? "Enter the trigger price." : "Enter a price.";
     if (kind === "stopLimit" && !(num(stopPx) > 0)) return "Enter the trigger price.";
     const sp = sizeProblem(m, size, refPx);
@@ -1189,6 +1196,7 @@ export default function LighterFutures() {
   // one-tap market order from the bar above the chart (margin in $ at the order box's leverage), through the same review
   const quick = (long) => {
     if (!m || !keyOk) return;
+    if (!m.offered) return say(false, "This market isn't offered on CreateCrypto. You can only close a position in it (Positions → Close).");
     const ref = long ? bestAsk || mark : bestBid || mark;
     // the margin box is in the visitor's currency; Lighter counts in USDC
     const s = ref > 0 ? roundSize(m, ((num(quickAmt) / (curRate() || 1)) * lev) / ref) : 0;
@@ -1915,7 +1923,7 @@ export default function LighterFutures() {
   if (view === "board")
     return (
       <FuturesBoard
-        markets={markets}
+        markets={offered}
         favs={favs}
         toggleFav={toggleFav}
         rate={rate}
@@ -1950,6 +1958,15 @@ export default function LighterFutures() {
         <button type="button" onClick={() => setPick(true)} aria-label="Open another market" title="Open another market" className="shrink-0 w-7 h-7 rounded-lg flex items-center justify-center text-emerald-200/70 hover:text-white hover:bg-white/10"><Plus className="w-4 h-4" /></button>
       </div>
       {mErr && <p className="text-[12px] text-yellow-300">{mErr}</p>}
+      {m && !m.offered && (
+        <div className="flex items-start gap-2 bg-yellow-500/10 border border-yellow-500/40 rounded-xl px-3 py-2 text-[12px] text-yellow-100">
+          <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-yellow-300" />
+          <span>
+            <b>{m.sym}</b> isn&apos;t offered on CreateCrypto (we list crypto, gold &amp; commodities and US stocks only). You can still close or reduce the position you hold
+            here: Positions → Close, or an order with Reduce only.
+          </span>
+        </div>
+      )}
 
       {/* market header */}
       <div className="rounded-2xl border border-emerald-900/70 bg-[#08130e] p-3 flex flex-wrap items-center gap-x-5 gap-y-2">
@@ -2277,7 +2294,7 @@ export default function LighterFutures() {
       })()}
 
       {calc && <FuturesCalculator m={m} mark={mark} rate={rate} onClose={() => setCalc(false)} />}
-      {pick && <MarketPicker markets={markets} cur={sym} onPick={openMarket} favs={favs} toggleFav={toggleFav} onClose={() => setPick(false)} rate={rate} />}
+      {pick && <MarketPicker markets={offered} cur={sym} onPick={openMarket} favs={favs} toggleFav={toggleFav} onClose={() => setPick(false)} rate={rate} />}
 
       {/* review */}
       {review && (

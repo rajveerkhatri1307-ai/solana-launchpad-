@@ -9,6 +9,8 @@
 //   Stored encrypted (AES-GCM, non-extractable WebCrypto key in IndexedDB), never sent to our server.
 // - Deposits: USDC on Arbitrum or Base to the wallet's Lighter deposit address (Circle CCTP, min 5 USDC, ~15-20 min).
 
+import { ltOffered } from "./ltScope";
+
 export const LT_API = "https://mainnet.zklighter.elliot.ai";
 export const LT_WS = "wss://mainnet.zklighter.elliot.ai/stream?readonly=true";
 export const LT_CHAIN_ID = 304; // Lighter mainnet
@@ -26,25 +28,20 @@ export const DEPOSIT_CHAINS = [
   { id: 42161, name: "Arbitrum", usdc: "0xaf88d065e77c8cC2239327C5EDb3A432268e5831" },
 ];
 
-// Lighter's own market groups (strategy_index)
+// Lighter's own market groups (strategy_index) that the site offers (ltScope.js: no forex, Asian stocks or pre-IPO)
 export const LT_GROUPS = [
   { id: "crypto", label: "Crypto", s: 2 },
   { id: "commodities", label: "Gold & commodities", s: 3 },
-  { id: "forex", label: "Forex", s: 4 },
   { id: "stocks", label: "US stocks & indices", s: 5 },
-  { id: "asia", label: "Asian stocks", s: 6 },
-  { id: "other", label: "Pre-IPO & more", s: 7 },
 ];
 const GROUP_OF = Object.fromEntries(LT_GROUPS.map((g) => [g.s, g.id]));
 const NAMES = {
   XAU: "Gold · XAU/USD", XAG: "Silver · XAG/USD", XPT: "Platinum · XPT/USD", XPD: "Palladium · XPD/USD", XCU: "Copper",
   WTI: "WTI crude oil", BRENTOIL: "Brent crude oil", NATGAS: "Natural gas", H100: "Nvidia H100 GPU rent", PAXG: "PAX Gold (gold token)",
-  US100: "Nasdaq-100", US500: "S&P 500", SPY: "S&P 500 ETF", QQQ: "Nasdaq-100 ETF", IWM: "Russell 2000 ETF", US10Y: "US 10-year yield",
-  EURUSD: "Euro / US dollar", GBPUSD: "Pound / US dollar", AUDUSD: "Australian dollar / US dollar", NZDUSD: "NZ dollar / US dollar",
-  USDJPY: "US dollar / yen", USDCHF: "US dollar / Swiss franc", USDCAD: "US dollar / Canadian dollar", USDKRW: "US dollar / won",
+  US100: "Nasdaq-100", US500: "S&P 500", SPY: "S&P 500 ETF", QQQ: "Nasdaq-100 ETF", IWM: "Russell 2000 ETF",
   BTC: "Bitcoin", ETH: "Ethereum", SOL: "Solana", HYPE: "Hyperliquid", XRP: "XRP", BNB: "BNB", DOGE: "Dogecoin",
   NVDA: "Nvidia", AAPL: "Apple", TSLA: "Tesla", MSFT: "Microsoft", GOOGL: "Alphabet", AMZN: "Amazon", META: "Meta", AMD: "AMD",
-  OPENAI: "OpenAI (pre-IPO)", ANT: "Anthropic (pre-IPO)", SPCX: "SpaceX (pre-IPO)",
+  SPCX: "SpaceX", // listed on Nasdaq since 12 June 2026
 };
 export const isCommodity = (m) => m?.group === "commodities";
 
@@ -80,6 +77,7 @@ export function normMarket(m) {
     sym: m.symbol,
     name: NAMES[m.symbol] || "",
     group: GROUP_OF[m.strategy_index] || "other",
+    offered: ltOffered(m), // false: forex, Asian stocks, pre-IPO (only an open position in one is shown, to close it)
     szDec: Number(m.size_decimals ?? m.supported_size_decimals) || 0,
     pxDec: Number(m.price_decimals ?? m.supported_price_decimals) || 0,
     minBase: Number(m.min_base_amount) || 0,
@@ -101,7 +99,8 @@ export function normMarket(m) {
     status: m.status,
   };
 }
-export async function ltMarkets() {
+// all: also the markets the site doesn't offer (the Futures screen needs them to show and close a position already held)
+export async function ltMarkets({ all = false } = {}) {
   const j = await getJson("/api/v1/orderBookDetails");
   // Lighter's docs: a market with a multiplier shows display prices/sizes that differ from the wire values (the most common
   // pricing bug). All markets use 1 today; one that changes is left out rather than shown or traded at the wrong price.
@@ -109,7 +108,7 @@ export async function ltMarkets() {
   // Only zero-brokerage markets (the owner's rule): every Lighter perp charges Standard accounts 0% maker and 0% taker
   // today; a market whose fee Lighter turns on leaves the list (a new one Lighter lists appears at the next minute's read)
   const free = (m) => !(Number(m.taker_fee) > 0) && !(Number(m.maker_fee) > 0);
-  const list = (j.order_book_details || []).filter((m) => m.status === "active" && m.market_type === "perp" && !m.market_config?.hidden && !m.is_frozen && one(m.multiplier) && one(m.quote_multiplier) && free(m));
+  const list = (j.order_book_details || []).filter((m) => m.status === "active" && m.market_type === "perp" && !m.market_config?.hidden && !m.is_frozen && one(m.multiplier) && one(m.quote_multiplier) && free(m) && (all || ltOffered(m)));
   return list.map(normMarket).sort((a, b) => b.vol - a.vol);
 }
 // a market_stats message (full or partial) applied to a market

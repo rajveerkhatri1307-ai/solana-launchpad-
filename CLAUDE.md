@@ -573,8 +573,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   EVM wallet. **Free**: Lighter Standard accounts pay 0% maker / 0% taker and the site adds NO fee (every order's integrator fields are 0; the owner
   asked to keep Lighter free for now). Market orders on Standard accounts wait ~300 ms (Lighter's rule; shown in the box).
 - Markets: every active zero-fee perp from `orderBookDetails` (the owner's rule: futures only from Lighter and only at 0% brokerage; `free` in
-  `ltMarkets` drops a market whose maker or taker fee Lighter turns on), re-read every minute, grouped by `strategy_index` (`LT_GROUPS`: crypto, gold & commodities incl. XAU/XAG/WTI/Brent/
-  natural gas/copper, forex, US stocks & indices, Asian stocks, pre-IPO & more); max leverage = 10000 / `min_initial_margin_fraction`.
+  `ltMarkets` drops a market whose maker or taker fee Lighter turns on), re-read every minute, grouped by `strategy_index` (`LT_GROUPS`: crypto, gold & commodities incl. XAU/XAG/WTI/Brent/natural gas/copper, US stocks & indices). Forex, Asian stocks and pre-IPO markets are not offered (the owner's choice: Indian rules allow forex only on RBI-authorised platforms; `ltScope.js` `ltOffered`, used by `ltMarkets`, the Radar and Community's Long / Short words); `ltMarkets({ all: true })` (Futures screen only) still loads them so a position already held in one shows and can be closed (Reduce only; the market isn't in any list, link or picker); max leverage = 10000 / `min_initial_margin_fraction`.
   REST is limited to 60 requests/min per IP, so live data comes from ONE shared WebSocket (`ltSubscribe`): `market_stats/all` (partial),
   `order_book/{id}`, `trade/{id}`, `candle/{id}/{res}` (only extends real REST history; scrolling back loads older real pages of 500 (`loadOlder` → `onNeedOlder` on
   `AnalyzerChart`, which keeps the view in place when candles are added in front; up to 25,000 kept); REST re-read every 15 s while the stream is down or the newest candle is
@@ -817,7 +816,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   - Every X, Bluesky and News card ends with "Mentioned" + Buy for each coin its words name (`social/mentions.js`: cashtags of any listed coin, big coins by
     capital ticker or full name; only the site's own scam-checked rows, never a dollar coin; a shared cashtag goes to the exchange coin, else the most
     liquid; at most 3, coins already shown on the card left out); a coin Lighter lists (`FUT_COINS`) also gets "Futures", and futures markets named in
-    words (gold, silver, oil, gas, copper, S&P 500, Nasdaq, Nvidia, Tesla…, EUR/USD, OpenAI, Anthropic, SpaceX: `FUT` in mentions.js) get Long / Short
+    words (gold, silver, oil, gas, copper, S&P 500, Nasdaq, Nvidia, Tesla, SpaceX…: `FUT` in mentions.js; no forex or pre-IPO) get Long / Short
     (`openFutures(sym, side)` → `__prOpenTrade` `{market, side}`). Instagram keeps no captions (its terms), so its cards offer only the coins tied to them. Callout boards (feed, people's calls, 500%+ club, Most called, Best calls, Signals) each
     have a Buy button too.
 - Callouts (`CommunityPage.js`, section "community", top menu "Community", phone bar "Social"; `?community=1`, old `?hub=callouts` links and
