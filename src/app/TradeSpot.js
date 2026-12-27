@@ -398,7 +398,18 @@ export default function TradeSpot({ coins = [], onChart, watchlist = [], onToggl
 
       <div>
         {rows.length > 0 && (
-          <CoinTable list={rows} formatMoney={fmtMoney} onChart={onChart} watchlist={watchlist} onToggleWatch={onToggleWatch} show1h show24 cexCols={!q.trim() && filter === "big"} trade />
+          <CoinTable
+            list={rows}
+            formatMoney={fmtMoney}
+            onChart={onChart}
+            watchlist={watchlist}
+            onToggleWatch={onToggleWatch}
+            // each list shows the change it is ranked by: gainers/losers the 24h, New and Movers the 1h; Big market cap and search both
+            show1h={Boolean(q.trim()) || !["gainers", "losers"].includes(filter)}
+            show24={Boolean(q.trim()) || !["new", "movers"].includes(filter)}
+            cexCols={!q.trim() && filter === "big"}
+            trade
+          />
         )}
         {!list.length && <p className="text-xs text-emerald-200/50 p-4">{q.trim() ? (busy || cands.length ? "Searching…" : "No coin found (coins that fail the safety check or have no verified figures yet aren't shown).") : "Loading coins…"}</p>}
         {!q.trim() && list.length > 0 && (

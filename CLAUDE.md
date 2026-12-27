@@ -508,7 +508,8 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   row still missing any figure isn't shown. Top gainers/losers use only true 24h changes, Movers only true 1h ones.
   Each category shows only its top 40 (`CAT_MAX`); any other coin is reached by search (up to 60 hits). The Futures market picker
   likewise shows the top 50 per group (`BOARD_MAX`; Favourites: all), the rest by search.
-  The list is drawn by the Market page's own `CoinTable` (`trade` prop: Buy / Sell instead of copy/chart; Change 1h and 24h, real 24h lines,
+  The list is drawn by the Market page's own `CoinTable` (`trade` prop: Buy / Sell instead of copy/chart; the change each list is ranked by:
+  Top gainers / Top losers Change 24h only, New / Movers 1h Change 1h only, Big market cap and search results both; real 24h lines,
   ATH, age, volume, liquidity/trades or supply/from-ATH on Big market cap); `toRow` passes the verified figures, `pcWin` tags a shorter window.
   Rows also need age, liquidity (or on curve) and trades 24h (Jupiter fills them), exchange coins a supply.
   Buy / Sell open the coin page with `tradeSide`, which switches its trade box to that side.
