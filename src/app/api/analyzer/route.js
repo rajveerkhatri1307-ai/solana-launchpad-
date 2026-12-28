@@ -3,6 +3,7 @@ import { withRpc } from "../solanaRpc";
 import { rugReport } from "../../tools/solanaTools";
 
 import { namesSoon, walletNamesStatus } from "../walletNames";
+import { deepenTrades, freshTrades } from "../tradeStore";
 export const dynamic = "force-dynamic";
 
 // Real on-chain safety + holder snapshot and every DexScreener pool for one coin.
@@ -41,9 +42,19 @@ async function pools(mint) {
 }
 
 // the names holders gave themselves in public (pump.fun profile, .sol): walletNames.js; never invented
+const DEEP = (globalThis.__prNamesDeep ||= new Map()); // mint -> when its older trades were last read for names
 async function withNames(data) {
   const hs = data?.safety?.holders;
   if (!hs?.length) return data;
+  // big holders often bought early: read the coin's older pump.fun trades (once per 10 min, background priority),
+  // so their own pump.fun names are known on the next read
+  if (data.mint && Date.now() - (DEEP.get(data.mint) || 0) > 600000) {
+    DEEP.set(data.mint, Date.now());
+    if (DEEP.size > 2000) DEEP.delete(DEEP.keys().next().value);
+    freshTrades(data.mint, { prio: "back", maxAgeMs: 60000 })
+      .then(() => deepenTrades(data.mint, 5, "back"))
+      .catch(() => {});
+  }
   const names = await namesSoon(hs.map((h) => h.owner).filter(Boolean), 1500).catch(() => ({}));
   return { ...data, safety: { ...data.safety, holders: hs.map((h) => (names[h.owner] ? { ...h, name: names[h.owner].name, nameSrc: names[h.owner].src } : h)) } };
 }
