@@ -24,14 +24,14 @@ const Item = memo(function Item({ c, rank, onSelectCoin }) {
     <button
       type="button"
       onClick={() => onSelectCoin && onSelectCoin(c)}
-      className="flex items-center gap-2 px-4 h-full shrink-0 border-r border-emerald-900/40 hover:bg-emerald-900/20"
+      className="flex items-center gap-2.5 px-5 h-full shrink-0 border-r border-emerald-900/40 hover:bg-emerald-900/20"
     >
-      <span className="text-[11px] font-bold text-amber-300/80">#{rank}</span>
-      <TokenLogo src={c.info?.imageUrl} mint={c.baseToken?.address} symbol={sym} sizeClass="w-6 h-6 rounded-full text-[9px]" />
-      <span className="text-[13px] font-semibold text-white max-w-[110px] truncate">{sym}</span>
-      <span className="text-[12px] text-emerald-200/70">{formatExactPrice(Number(c.priceUsd))}</span>
-      {label && <span className={`text-[12px] font-bold ${Number(ch) >= 0 ? "text-emerald-400" : "text-red-400"}`}>{label}</span>}
-      {life && <span className="text-[10px] font-bold text-emerald-200/45" title={`Change since its first trade, ${life} ago`}>{life}</span>}
+      <span className="text-[13px] font-bold text-amber-300/80">#{rank}</span>
+      <TokenLogo src={c.info?.imageUrl} mint={c.baseToken?.address} symbol={sym} sizeClass="w-[29px] h-[29px] rounded-full text-[11px]" />
+      <span className="text-[15.5px] font-semibold text-white max-w-[132px] truncate">{sym}</span>
+      <span className="text-[14.5px] text-emerald-200/70">{formatExactPrice(Number(c.priceUsd))}</span>
+      {label && <span className={`text-[14.5px] font-bold ${Number(ch) >= 0 ? "text-emerald-400" : "text-red-400"}`}>{label}</span>}
+      {life && <span className="text-[12px] font-bold text-emerald-200/45" title={`Change since its first trade, ${life} ago`}>{life}</span>}
     </button>
   );
 });
@@ -39,9 +39,9 @@ const Item = memo(function Item({ c, rank, onSelectCoin }) {
 export default function LiveTicker({ coins = [], onSelectCoin }) {
   const list = coins.slice(0, 20);
   return (
-    <div className="group bg-[#050d0a] border-b border-emerald-900/60 overflow-hidden h-[42px] relative">
+    <div className="group bg-[#050d0a] border-b border-emerald-900/60 overflow-hidden h-[50px] relative">
       {list.length === 0 ? (
-        <div className="h-full flex items-center px-4 text-[12px] text-emerald-200/40">Loading trending coins…</div>
+        <div className="h-full flex items-center px-4 text-[14.5px] text-emerald-200/40">Loading trending coins…</div>
       ) : (
         <div className="hub-ticker flex h-full group-hover:[animation-play-state:paused]" style={{ animationDuration: `${Math.max(40, list.length * 5)}s` }}>
           {[0, 1].map((copy) => (

@@ -5,7 +5,6 @@ import { gtJson as gtQueue, GT_PRIORITY } from "./gtBrowser";
 import React, { useEffect, useMemo, useState } from "react";
 import { BarChart2, FlaskConical, Brain, Radar } from "lucide-react";
 import KingSpotlight from "./KingSpotlight";
-import HubTicker from "./HubTicker";
 import HubMarket from "./hub/HubMarket";
 import { lazyPart } from "./lazyPart";
 import { isOtherCurve } from "./curveDex";
@@ -126,7 +125,6 @@ export default function HomeHubPage({ allCoins = [], onChart, watchlist, alerts,
 
   return (
     <div className="space-y-3 text-xs">
-      <HubTicker coins={mergedCoins} onChart={onChart} />
       <KingSpotlight allCoins={mergedCoins} onChart={onChart} />
 
       {/* Market · Chart Lab · AI Analyst · Radar */}
