@@ -372,10 +372,6 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 
 - Section "market" (menu "Home") has four pages (`home/HomeTabs.js` `HOME_PAGES`, link `?home=markets|launchpad|start`, not saved: a new visit and
   the menu's Home open the first one), with one coin search for any coin on any chain (`useCoinSearch`, "/" focuses it).
-  - Under the Home hero: three top-feature cards (`TopThree`, like Padre's): 0% brokerage (spot and futures 0% fee, swaps across chains "0% from us" with
-    LI.FI's own 0.25% named), trade from the chart (the right-click menu drawn with SOL's live price −5% / +10% / +5%), and launching a coin (steps + the
-    real all-in cost: launch fee + account deposits + $1 first buy at today's SOL price). In rupees its title reads "Launch a coin in India for only ₹…";
-    other currencies "Launch your own coin in minutes".
   - Home (`home/Overview.js`, part of the first download, so keep it light: no chart library, no Solana SDK, no `curveSettings.js`): what
     CreateCrypto does, the market today (`/api/hub-data?k=world,mood`, BTC/ETH/SOL from `/api/cex-live` with ₹), `KingSpotlight`, four boards
     (top gainers, hot this hour, just launched, big coins; membership re-picked every 15 s, prices live through `useEverySecondPrices` +
