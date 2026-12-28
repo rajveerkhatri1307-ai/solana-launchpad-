@@ -36,9 +36,9 @@ export function overLimit(req, bucket, max, windowMs = 60000) {
   return e.n > max;
 }
 
-// "watch": limits are counted and reported (/api/speed-guard → limits) but nobody is refused, until the live
-// headers show which address is the visitor's own (a CDN in front would make many visitors one address)
-export const LIMIT_MODE = "watch";
+// "on": over-limit callers get 429. ("watch" would only count them.) Checked live on Hostinger (Dec 2026, /api/speed-guard?me=1):
+// x-real-ip is written by the host and replaces any value a caller types, and equals the last X-Forwarded-For entry; no CDN in front.
+export const LIMIT_MODE = "on";
 const HITS = (globalThis.__prLimitHits ||= {});
 export function limitStats() {
   return { mode: LIMIT_MODE, wouldRefuse: HITS };

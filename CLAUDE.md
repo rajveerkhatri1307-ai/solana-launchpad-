@@ -288,7 +288,8 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   cloud-metadata address (DNS rebinding) is refused. Never `fetch()` such an address directly.
 - Per-visitor limits: `api/visitor.js` (`visitorIp`: x-real-ip, else the LAST X-Forwarded-For entry, the one the host's proxy appended; the
   first entry is whatever the caller typed; `tooMany(req, bucket, perMin)`; `overDailyCap`). Flood-level only (Indian mobile networks share
-  addresses). `LIMIT_MODE` "watch" counts would-be refusals (`/api/speed-guard` → `limits`) without refusing; "on" enforces. The server's own
+  addresses). `LIMIT_MODE` "on" enforces ("watch" only counts would-be refusals, `/api/speed-guard` → `limits`); on Hostinger x-real-ip is
+  the host's own (a typed one is replaced) and equals the last X-Forwarded-For entry, no CDN in front (checked Dec 2026). The server's own
   robots carry `x-pr-self` (a random per-process key from `selfToken()` in speedGuard.js) and are never counted. `/api/speed-guard?me=1`
   shows how the address reached the server (header kinds only, never an address).
 - Security headers on every answer (`next.config.mjs`): X-Frame-Options SAMEORIGIN + CSP `frame-ancestors 'self'; object-src 'none';
