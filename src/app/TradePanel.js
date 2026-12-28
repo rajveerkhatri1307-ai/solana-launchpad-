@@ -9,6 +9,9 @@ import { Bot, Check, Copy, Loader2, ShieldCheck, Wallet, AlertTriangle, X, Clock
 import { UpiButton } from "./BuyWithUpi";
 import { SOL_MINT, getQuote, executeTrade, tryOut, savedTrades, saveTrade, jupDecimals, sellRoute, NO_SELL_MSG, SITE_FEE_BPS } from "./jupiterSwap";
 import TradeSuccess from "./TradeSuccess";
+import ProfitLock from "./ProfitLock";
+import { saleResult } from "./pnlLedger";
+import { refLink } from "./referral";
 import { placeLimitOrder, cancelLimitOrder, openLimitOrders, MIN_ORDER_USD } from "./jupiterLimit";
 import { LivePrice, RobotChecks, fmtPrice, priceCheck, useDesk, useTick } from "./TradeDesk";
 import { followTrade, forgetLimit, letGo, noteLimits, tradeResult, watchLimit } from "./tradeWatch";
@@ -149,12 +152,18 @@ function TradeBox({ mint, symbol, priceUsd = 0, solanaVersion = false, wrapped =
       setLimitWant(sideReq.limitUsd);
     }
     setSide(sellOnly ? "sell" : sideReq.side);
+    if (sideReq.side === "sell" && sideReq.pct > 0) {
+      setKind("market");
+      wantPct.current = sideReq.pct;
+    }
     setAmount("");
     setLAmt("");
     setLTotal("");
     setResult(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sideReq?.n]);
+  const wantPct = useRef(0); // a trailing stop's share, filled in once the balance has loaded
+  const [autoRev, setAutoRev] = useState(0); // a take-profit preset opens the review screen by itself
   const [kind, setKind] = useState("market");
   const [amount, setAmount] = useState(""); // market: SOL to pay (buy) or coins to sell
   const [lPrice, setLPrice] = useState(""); // limit: SOL per coin
@@ -455,6 +464,36 @@ function TradeBox({ mint, symbol, priceUsd = 0, solanaVersion = false, wrapped =
     if (kind === "market") setAmount(raw > 0n ? ui : "");
     else onLAmt(raw > 0n ? ui : "");
   };
+  useEffect(() => {
+    if (!(wantPct.current > 0) || side !== "sell" || kind !== "market" || !tokBal || decimals == null) return;
+    setPct(wantPct.current);
+    wantPct.current = 0;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [side, kind, tokBal, decimals]);
+  // coins for a share of the balance, written the way the amount box takes them
+  const coinsOf = (p) => {
+    if (!tokBal || decimals == null) return "";
+    const raw = (tokBal.raw * BigInt(Math.round(p))) / 100n;
+    if (raw <= 0n) return "";
+    const s = raw.toString().padStart(decimals + 1, "0");
+    return decimals ? `${s.slice(0, -decimals)}.${s.slice(-decimals)}`.replace(/\.?0+$/, "") : s;
+  };
+  // a "Lock in profits" preset: a limit sell at its target (then the review opens), or a market sale of the share
+  const applyPreset = ({ kind: k, pct, priceSol }) => {
+    const ui = coinsOf(pct);
+    if (!ui) return;
+    setResult(null);
+    setSide("sell");
+    setKind(k);
+    if (k === "limit") {
+      setLimitWant(0);
+      setLPrice(dec9(priceSol));
+      setLAmt(ui);
+      setLTotal(dec9(priceSol * Number(ui)));
+      setAutoRev(Date.now());
+    } else setAmount(ui);
+    document.getElementById("pr-trade-box")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
   const pctNow = (() => {
     if (side === "buy") {
       const max = solBal == null ? 0 : Math.max(0, solBal - SOL_KEEP);
@@ -602,6 +641,15 @@ function TradeBox({ mint, symbol, priceUsd = 0, solanaVersion = false, wrapped =
     setReview({ kind: "limit", side, sol: lt, coins: la, priceSol: lp, expiry: Number(expiry), siteFee: (lt * SITE_FEE_BPS) / 10000, n: Date.now() });
   };
 
+  useEffect(() => {
+    if (!autoRev) return;
+    if (kind === "limit" && side === "sell" && lp > 0 && la > 0 && lt > 0 && !review) {
+      setAutoRev(0);
+      openReview();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoRev, kind, side, lp, la, lt]);
+
   const finish = (text, signature, screen) => {
     setResult({ ok: true, text, signature });
     if (screen) setSuccess({ ...screen, signature });
@@ -690,6 +738,8 @@ function TradeBox({ mint, symbol, priceUsd = 0, solanaVersion = false, wrapped =
         const spent = rawToUi(res.inAmount, side === "buy" ? 9 : decimals);
         const got = rawToUi(res.outAmount, side === "buy" ? decimals : 9);
         const ab = q.via === "swap" ? "about " : "";
+        // what this sale made against the average buy price of the coins held before it (trades made here)
+        const sold = side === "sell" ? saleResult(savedTrades(owner), mint, spent, got, solUsd) : null;
         saveTrade(owner, { mint, symbol, side, kind: "market", spent, got, solUsd: solUsd || 0, signature: res.signature, t: Date.now() });
         setAmount("");
         finish(side === "buy" ? `Bought ${ab}${fmt(got)} ${symbol} for ${fmt(spent)} SOL` : `Sold ${fmt(spent)} ${symbol} for ${ab}${fmt(got)} SOL`, res.signature, {
@@ -701,6 +751,11 @@ function TradeBox({ mint, symbol, priceUsd = 0, solanaVersion = false, wrapped =
             : [["You sold", `${fmt(spent)} ${symbol}`], ["You received", `${ab}${fmt(got)} SOL`]],
           exactFor: symbol, // the trade robot's reading from Solana replaces these figures in a moment
           note: "It also shows in your wallet's activity.",
+          // a sale at a profit gets its profit card (real figures: this sale against the average buy price)
+          flex:
+            sold && sold.profitUsd > 0
+              ? { kind: "trade", symbol, name: symbol, mint, pct: sold.pct, profitUsd: sold.profitUsd, fromUsd: sold.buyUsd, toUsd: sold.sellUsd, fromLabel: "Bought at", toLabel: "Sold at", label: "Closed trade", link: refLink(owner, { coin: mint }), ref: Boolean(owner), at: Date.now() }
+              : null,
         });
       } else {
         const coinsRaw = toRaw(dec9(la) || lAmt, decimals);
@@ -1058,6 +1113,10 @@ function TradeBox({ mint, symbol, priceUsd = 0, solanaVersion = false, wrapped =
       )}
 
       <TradeSuccess data={success} onClose={() => setSuccess(null)} />
+
+      {wallet.publicKey && (
+        <ProfitLock owner={owner} mint={mint} symbol={symbol} tokUi={tokBal?.ui || 0} curUsd={curUsd} solUsd={solUsd} onPreset={applyPreset} trades={trades} />
+      )}
 
       {/* Open orders / My trades */}
       {wallet.publicKey && (

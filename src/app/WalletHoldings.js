@@ -3,7 +3,9 @@
 import { usdInr } from "./fx";
 import { cv, cs, curCode, groupNum, shortNum, isUsd, money as moneyCur } from "./currency";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Wallet, RefreshCw, ArrowUpRight, ArrowDownRight, Clock, Eye, EyeOff, Search, LineChart, History, Layers, Coins as CoinsIcon } from "lucide-react";
+import { Wallet, RefreshCw, ArrowUpRight, ArrowDownRight, Clock, Eye, EyeOff, Search, LineChart, History, Layers, Share2, Coins as CoinsIcon } from "lucide-react";
+import { openFlex, flexLink } from "./flexCard";
+import { ledger } from "./pnlLedger";
 import { UpiButton } from "./BuyWithUpi";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { useWalletModal } from "@solana/wallet-adapter-react-ui";
@@ -130,30 +132,6 @@ async function tokenInfo(mints) {
 }
 
 
-// Average-cost ledger from the visitor's own market trades on this site that saved the SOL/USD price at the
-// time (buys add coins and cost; sells take coins out at the average cost and book the difference as realized
-// P&L), and from limit orders once Jupiter filled them (tradeWatch.js). Trades without a SOL price are left out, so a
-// coin bought only that way has no P&L.
-function ledger(trades) {
-  const by = {};
-  const list = trades.filter((t) => (t.kind === "market" || t.filled) && t.solUsd > 0 && t.got > 0 && t.spent > 0).sort((a, b) => (a.t || 0) - (b.t || 0));
-  for (const t of list) {
-    const b = (by[t.mint] ||= { qty: 0, cost: 0, realized: 0, buys: 0, sells: 0 });
-    if (t.side === "buy") {
-      b.qty += Number(t.got);
-      b.cost += Number(t.spent) * Number(t.solUsd);
-      b.buys++;
-    } else if (b.qty > 0) {
-      const q = Math.min(Number(t.spent), b.qty);
-      const avg = b.cost / b.qty;
-      b.realized += (Number(t.got) * Number(t.solUsd) * q) / Number(t.spent) - avg * q;
-      b.cost -= avg * q;
-      b.qty -= q;
-      b.sells++;
-    }
-  }
-  return by;
-}
 
 // EVM wallets this browser used on Trade → Futures (public addresses only)
 function futuresAddresses() {
@@ -391,6 +369,9 @@ export default function WalletHoldings({ onChart }) {
     } catch {}
     window.dispatchEvent(new CustomEvent("pr:goto", { detail: "trade" }));
   };
+  // a holding at a profit (bought here) as a profit card
+  const flex = (r) =>
+    openFlex({ kind: "holding", symbol: r.symbol, name: r.name, mint: r.mint, logo: r.icon || "", pct: r.upnlPct, profitUsd: r.upnl, fromUsd: r.avg, toUsd: r.price, fromLabel: "Bought at", toLabel: "Now", label: "Open profit", link: flexLink(r.mint, "solana", publicKey?.toBase58() || ""), ref: Boolean(publicKey), at: Date.now() });
   const open = (r, side) => onChart?.({ baseToken: { address: r.mint, symbol: r.symbol, name: r.name || r.symbol }, pairAddress: "", priceUsd: r.price || 0, ...(side ? { tradeSide: side } : {}) });
 
   // ---- figures (all from the wallet's real balances, live prices and the visitor's own saved trades) ----
@@ -691,7 +672,14 @@ export default function WalletHoldings({ onChart }) {
                       {r.upnl != null ? (
                         <>
                           <p className={`font-black ${tone(r.upnl)}`}>{signed(r.upnl)}</p>
-                          <p className={`text-[10.5px] font-bold ${tone(r.upnlPct)}`}>{pct(r.upnlPct)}</p>
+                          <p className={`text-[10.5px] font-bold ${tone(r.upnlPct)}`}>
+                            {r.upnl > 0 && (
+                              <button type="button" onClick={() => flex(r)} title="Share a profit card" aria-label={`Share a profit card of ${r.symbol}`} className="mr-1 align-middle text-emerald-300 hover:text-white">
+                                <Share2 className="inline w-3 h-3" />
+                              </button>
+                            )}
+                            {pct(r.upnlPct)}
+                          </p>
                         </>
                       ) : (
                         <span className="text-emerald-200/40">—</span>
@@ -737,6 +725,11 @@ export default function WalletHoldings({ onChart }) {
                     <div><p className="text-emerald-200/45">Invested</p><p className="text-white">{r.invested != null ? money(r.invested) : "—"}</p></div>
                     <div className="text-right"><p className="text-emerald-200/45">P&amp;L</p><p className={`font-black ${r.upnl != null ? tone(r.upnl) : "text-emerald-200/40"}`}>{r.upnl != null ? `${signed(r.upnl)} (${pct(r.upnlPct)})` : "—"}</p></div>
                   </div>
+                )}
+                {r.upnl > 0 && (
+                  <button type="button" onClick={() => flex(r)} className="mt-2 w-full inline-flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-[11.5px] font-black text-emerald-200 border border-emerald-500/50 bg-emerald-500/10">
+                    <Share2 className="w-3.5 h-3.5" /> Share profit card
+                  </button>
                 )}
                 {!r.isSol && (
                   <div className="mt-2 grid grid-cols-2 gap-1.5">

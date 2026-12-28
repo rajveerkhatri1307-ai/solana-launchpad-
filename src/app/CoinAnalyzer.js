@@ -277,10 +277,10 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
   const [sideReq, setSideReq] = useState({ side: "buy", n: 0 });
   const tradeCheck = useTradeCheck(tradable ? tradeMint : "");
   const showBar = Boolean(xTarget || (tradable && tradeCheck !== "no"));
-  const pickSide = (side) => {
+  const pickSide = (side, extra = {}) => {
     const sellWrapped = side === "sell" && realFirst && xTarget?.chain === "bitcoin";
     if (sellWrapped) setShowWrapped(true);
-    setSideReq((r) => ({ side, n: r.n + 1 }));
+    setSideReq((r) => ({ side, n: r.n + 1, ...extra }));
     setTimeout(() => {
       const el = document.getElementById(sellWrapped ? "pr-trade-wrapped" : "pr-trade-box");
       el?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -290,12 +290,14 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
   const sideFromList = useRef("");
   useEffect(() => {
     const want = coin?.tradeSide;
-    if (!showBar || !want || sideFromList.current === `${addr}:${want}`) return;
-    sideFromList.current = `${addr}:${want}`;
-    const t = setTimeout(() => pickSide(want), 400);
+    const key = `${addr}:${want}:${coin?.sellN || ""}`;
+    if (!showBar || !want || sideFromList.current === key) return;
+    sideFromList.current = key;
+    // a trailing stop that went off asks for a market sale of its share of the holding
+    const t = setTimeout(() => pickSide(want, coin?.sellPct > 0 ? { pct: coin.sellPct } : {}), 400);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showBar, addr, coin?.tradeSide]);
+  }, [showBar, addr, coin?.tradeSide, coin?.sellN]);
   const [wide, setWide] = useState(false); // the side column sits next to the chart
   const [phone, setPhone] = useState(false);
   useEffect(() => {

@@ -9,6 +9,7 @@ import { ArrowUp, Copy, Check, Share2, LineChart, Crown } from "lucide-react";
 import TokenLogo from "./TokenLogo";
 import { fmtPct } from "./pctFormat";
 import { useLiveCallPrices, CallMove, CallGain } from "./callLive";
+import { openFlex, flexLink } from "./flexCard";
 import { moneyShort, money as moneyCur } from "./currency";
 import { watchRow } from "./browserSparklines";
 import { liveQuote } from "./liveQuotes";
@@ -189,6 +190,16 @@ export default function CallFeed({ calls = [], sort = "new", me, follows = [], F
             <button type="button" onClick={() => onOpen?.(x)} className="p-1.5 rounded-lg text-purple-100/50 hover:text-white hover:bg-white/5" title="Chart">
               <LineChart className="w-4 h-4" />
             </button>
+            {ratio >= 1.05 && x.priceAt > 0 && (
+              <button
+                type="button"
+                onClick={() => openFlex({ kind: "call", symbol: x.symbol, name: x.name, mint: x.mint, logo: x.icon, pct: (ratio - 1) * 100, fromUsd: x.priceAt, toUsd: x.priceAt * ratio, fromLabel: "Called at", toLabel: "Now", label: x.wallet === me ? "My call" : "Callout on CreateCrypto", link: flexLink(x.mint, "solana", me), ref: Boolean(me), at: Date.now() })}
+                className="px-2 py-1 rounded-lg text-[12px] font-black text-emerald-300 border border-emerald-500/40 hover:bg-emerald-500/10"
+                title="Make a profit card of this call to share"
+              >
+                Flex
+              </button>
+            )}
             <button type="button" onClick={() => onShare?.(x)} className="p-1.5 rounded-lg text-purple-100/50 hover:text-white hover:bg-white/5" title="Share">
               {copied === (x.sig || x.key) ? <Check className="w-4 h-4 text-emerald-400" /> : <Share2 className="w-4 h-4" />}
             </button>

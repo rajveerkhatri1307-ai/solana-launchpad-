@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Bot, Check, Copy, Loader2, Wallet, X } from "lucide-react";
+import { Bot, Check, Copy, Loader2, Share2, Wallet, X } from "lucide-react";
+import { openFlex } from "./flexCard";
+import { fmtPct } from "./pctFormat";
 import { tradeResult } from "./tradeWatch";
 import { fmtCoins, fmtPrice } from "./TradeDesk";
 import { priceWith } from "./currency";
@@ -84,6 +86,15 @@ export default function TradeSuccess({ data, onClose }) {
           </p>
         )}
         {data.note && <p className="mt-3 text-[11px] text-emerald-200/70">{data.note}</p>}
+        {data.flex && (
+          <button
+            type="button"
+            onClick={() => openFlex(data.flex)}
+            className="mt-3 w-full inline-flex items-center justify-center gap-2 rounded-xl py-2.5 text-[13px] font-black text-black bg-gradient-to-r from-emerald-400 to-lime-300 hover:brightness-110"
+          >
+            <Share2 className="w-4 h-4" /> Share profit card · {fmtPct(data.flex.pct)}
+          </button>
+        )}
 
         {data.signature && (
           <button type="button" onClick={copy} className="mt-3 inline-flex items-center gap-1.5 text-[11px] font-mono text-emerald-300 hover:text-white">

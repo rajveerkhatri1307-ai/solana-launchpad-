@@ -935,6 +935,20 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   `fiatType: "inr"`, Solana `chainId` "101" ("102" staging), `tokenSymbol: "SOL"`, `paymentMethod: "INR_UPI"`. Off until `NEXT_PUBLIC_ONMETA_API_KEY`
   (optional `NEXT_PUBLIC_ONMETA_ENV=staging`); SOL must be enabled in Onmeta's dashboard. Buttons: wallet menu, My wallet, trade box (not enough SOL),
   launch form (not enough SOL). The wallet picker no longer recommends paying with UPI inside wallets (Indian banks often block it).
+- Profit cards (`flexCard.js` `drawFlexCard` + `ShareFlex.js`, mounted by `page.js` on a `pr:flex` event / `openFlex(d)`): a dark picture of a real win in
+  three sizes (X / Telegram 1200x675, Instagram Story 1080x1920, square 1080x1080): the coin's logo (`/api/logo-proxy`), the real % and profit in the
+  visitor's currency, "Bought at → Sold at" (or "Called at → Now"), a QR code (`qrcode`) to the coin on CreateCrypto with the sharer's `?ref=` (`flexLink`), the
+  date and "real figures · not advice". Share = the phone's share sheet with the picture (Web Share), else a download; X / Telegram / WhatsApp open a post
+  and download the picture first (their links can't carry one). Offered only on real gains: a market sale above the average buy price (`saleResult` in
+  `pnlLedger.js`, shown on `TradeSuccess`), a holding at an open profit (My portfolio, the trade box), a callout up 5%+ since the call ("Flex" in `WorldFeed.js`
+  and `CallFeed.js`). `pnlLedger.js` (`ledger`) is the one average-cost ledger (My portfolio uses it too).
+- Lock in profits (`ProfitLock.js`, in `TradePanel` when the wallet holds the coin): take-profit presets "Sell 50% at 2x" (money back), "25% at 3x", "25% at 5x"
+  from the visitor's own average buy price (else from the price now, and it says so); one tap fills a Jupiter limit SELL (Trigger API, `applyPreset`) and opens
+  the usual review (`autoRev`); a target already passed becomes a market sale of that share; under Jupiter's $5 minimum the preset is off. Trailing stop: a
+  price alert with `trail: { pct, high, share }` (`pumproyal_alerts`, kept): `PriceAlerts.js` checks every 6 s while one waits, raises `high` (`onRaise`) and goes
+  off `pct`% under it; its card opens the coin with `tradeSide: "sell"`, `sellPct` (CoinAnalyzer → `sideReq.pct` → a market sale of that share), and the wallet
+  confirms. Jupiter's limit orders only sell above the price, so a stop can't be left with Jupiter while the site holds no keys: it works only while the site
+  is open in that browser, and the box says so.
 - `shareCard.js`: a 1200x630 PNG (logo via `/api/logo-proxy`, real market cap and progress) for My Coins' share kit (WhatsApp, Telegram, X).
 - Coin links: `refLink(wallet, { coin })` gives `/c/<mint>?ref=` (`src/app/c/[mint]`): server tags (title, real price/market cap/24h, `opengraph-image.js`
   preview card from `c/coinInfo.js`: DexScreener's most-liquid own pool, else the coin's curve on-chain) for WhatsApp/Telegram/X previews; visitors are sent on to `/?coin=`.

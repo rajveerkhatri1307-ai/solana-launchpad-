@@ -13,6 +13,7 @@ import { chainName } from "./chains";
 import { useLiveQuotesVersion, liveQuote } from "./liveQuotes";
 import { SOURCES, SOURCE_IDS, why, ageText } from "./worldSources";
 import { useLiveCallPrices, CallMove, CallGain } from "./callLive";
+import { openFlex, flexLink } from "./flexCard";
 import { moneyShort } from "./currency";
 import { watchRow } from "./browserSparklines";
 
@@ -270,6 +271,16 @@ const Post = memo(function Post({ x, p, m, fresh, delay, onOpen, onShare, onCopy
               <b className="text-white/80">{formatExactPrice(p)}</b>
             )}
           </span>
+          {!x.d && r >= 1.05 && (
+            <button
+              type="button"
+              onClick={() => openFlex({ kind: "call", symbol: x.y, name: x.n, mint: x.a, logo: x.i, pct: (r - 1) * 100, fromUsd: x.p0, toUsd: p, fromLabel: "Called at", toLabel: "Now", label: `Called on CreateCrypto · ${src.name || "Callouts"}`, link: flexLink(x.a, x.c, me), ref: Boolean(me), at: Date.now() })}
+              className="px-2 py-1 rounded-lg text-[12px] font-black text-emerald-300 border border-emerald-500/40 hover:bg-emerald-500/10"
+              title="Make a profit card of this call to share"
+            >
+              Flex
+            </button>
+          )}
           <button type="button" onClick={() => onShare(x)} className="p-1.5 rounded-lg hover:text-white hover:bg-white/5" title="Share" aria-label="Share">
             {copied === x.id ? <Check className="w-4 h-4 text-emerald-400" /> : <Share2 className="w-4 h-4" />}
           </button>

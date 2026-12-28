@@ -39,6 +39,7 @@ const ToolsTab = lazyPart(() => import("./ToolsTab"), SectionLoading);
 const CreatedCoinsPage = lazyPart(() => import("./CreatedCoinsPage"), SectionLoading);
 const CreateModal = lazyPart(() => import("./CreateModal"), WindowLoading);
 const PriceAlerts = lazyPart(() => import("./PriceAlerts"));
+const ShareFlex = lazyPart(() => import("./ShareFlex"));
 import UpdateBar from "./UpdateBar"; // tiny: in the first download, so its build stamp is the page's own
 const TradeCards = lazyPart(() => import("./TradeCards"));
 const HomeLaunchpad = lazyPart(() => import("./home/Launchpad"), SectionLoading);
@@ -116,6 +117,7 @@ export default function HomePage() {
   }, []);
   const [watchlist, setWatchlist] = useState([]);
   const [alerts, setAlerts] = useState([]);
+  const [flex, setFlex] = useState(null); // the profit card being shared (flexCard.js)
   // A trade still being confirmed or a limit order waiting (of this or an earlier visit): the trade robot's cards watch them
   const [tradeOpen, setTradeOpen] = useState(false);
   useEffect(() => {
@@ -327,6 +329,30 @@ export default function HomePage() {
   const addAlert = (item) => saveList("pumproyal_alerts", setAlerts, (p) => [item, ...p]);
   const deleteAlert = (id) => saveList("pumproyal_alerts", setAlerts, (p) => p.filter((a) => a.id !== id));
   const hitAlerts = (hits) => saveList("pumproyal_alerts", setAlerts, (p) => p.map((a) => { const h = hits.find((x) => x.id === a.id); return h ? { ...a, triggered: true, hitPrice: h.hitPrice, hitAt: h.hitAt } : a; }));
+  // a trailing stop's new high (and the price it now goes off at)
+  const raiseAlerts = (ups) => saveList("pumproyal_alerts", setAlerts, (p) => p.map((a) => { const u = ups.find((x) => x.id === a.id); return u && a.trail ? { ...a, target: u.target, trail: { ...a.trail, high: u.high } } : a; }));
+  // other parts (the trade box's trailing stop, profit cards) reach these through window events
+  const addAlertRef = useRef(addAlert);
+  addAlertRef.current = addAlert;
+  const delAlertRef = useRef(deleteAlert);
+  delAlertRef.current = deleteAlert;
+  useEffect(() => {
+    const add = (e) => e.detail?.id && addAlertRef.current(e.detail);
+    const del = (e) => e.detail && delAlertRef.current(e.detail);
+    const fx = (e) => e.detail && setFlex(e.detail);
+    window.addEventListener("pr:addAlert", add);
+    window.addEventListener("pr:delAlert", del);
+    window.addEventListener("pr:flex", fx);
+    return () => {
+      window.removeEventListener("pr:addAlert", add);
+      window.removeEventListener("pr:delAlert", del);
+      window.removeEventListener("pr:flex", fx);
+    };
+  }, []);
+  useEffect(() => {
+    window.__prAlerts = alerts;
+    window.dispatchEvent(new CustomEvent("pr:alerts"));
+  }, [alerts]);
 
   const applyCoinBatch = useCallback((batch) => {
     if (!Array.isArray(batch) || batch.length === 0) return;
@@ -691,9 +717,15 @@ export default function HomePage() {
         <PriceAlerts
           alerts={alerts}
           onHit={hitAlerts}
-          onOpen={(h) => setChartCoin(masterCoinsRef.current.get(h.addr) || masterCoinsRef.current.get(`GLOBAL_${h.addr}`) || { chainId: h.chain || undefined, baseToken: { address: h.addr, symbol: h.symbol, name: h.name || h.symbol }, info: { imageUrl: h.img || "" }, priceUsd: h.hitPrice, priceChange: {}, volume: {}, liquidity: {} })}
+          onRaise={raiseAlerts}
+          onOpen={(h) => {
+            const c = masterCoinsRef.current.get(h.addr) || masterCoinsRef.current.get(`GLOBAL_${h.addr}`) || { chainId: h.chain || undefined, baseToken: { address: h.addr, symbol: h.symbol, name: h.name || h.symbol }, info: { imageUrl: h.img || "" }, priceUsd: h.hitPrice, priceChange: {}, volume: {}, liquidity: {} };
+            // a trailing stop opens the coin's trade box on Sell with its share filled in: the wallet still confirms
+            setChartCoin(h.trail ? { ...c, tradeSide: "sell", sellPct: h.trail.share, sellN: Date.now() } : c);
+          }}
         />
       )}
+      {flex && <ShareFlex data={flex} onClose={() => setFlex(null)} />}
       {tradeOpen && <TradeCards />}
       <UpdateBar />
       <LaunchCopilot onOpenCreate={() => setShowCreate(true)} onNavigate={goTo} onOpenChart={setChartCoin} section={section} allCoins={safeCoins} focusCoin={chartCoin} />

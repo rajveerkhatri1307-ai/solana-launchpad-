@@ -10,6 +10,7 @@ import { formatExactPrice } from "./chartHelpers";
 import { pickTradingPool } from "./pickPool";
 
 const EVERY = 12000;
+const FAST = 6000; // while a trailing stop is waiting: memecoins move fast
 const isMint = (a) => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(a);
 const json = (url, opts) => fetch(url, { cache: "no-store", signal: AbortSignal.timeout(10000), ...opts }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
 
@@ -41,11 +42,12 @@ export function askPermission() {
   if (typeof Notification !== "undefined" && Notification.permission === "default") Notification.requestPermission().catch(() => {});
 }
 
-export default function PriceAlerts({ alerts = [], onHit, onOpen }) {
+export default function PriceAlerts({ alerts = [], onHit, onOpen, onRaise }) {
   const [shown, setShown] = useState([]);
   const waiting = useRef([]);
   waiting.current = alerts.filter((a) => !a.triggered && a.addr && a.target > 0);
   const on = waiting.current.length > 0;
+  const fast = waiting.current.some((a) => a.trail);
   useEffect(() => {
     if (!on) return undefined;
     let stop = false;
@@ -56,6 +58,11 @@ export default function PriceAlerts({ alerts = [], onHit, onOpen }) {
       try {
         const now = await pricesOf(waiting.current);
         if (stop) return;
+        // a trailing stop follows the coin's highest checked price since it was set, and goes off that many % below it
+        const raised = waiting.current
+          .filter((a) => a.trail && now[a.addr] > (a.trail.high || 0))
+          .map((a) => ({ id: a.id, high: now[a.addr], target: now[a.addr] * (1 - a.trail.pct / 100) }));
+        if (raised.length) onRaise?.(raised);
         const hits = waiting.current.filter((a) => now[a.addr] > 0 && (a.direction === "above" ? now[a.addr] >= a.target : now[a.addr] <= a.target)).map((a) => ({ ...a, hitPrice: now[a.addr], hitAt: Date.now() }));
         if (!hits.length) return;
         onHit(hits);
@@ -63,19 +70,19 @@ export default function PriceAlerts({ alerts = [], onHit, onOpen }) {
         if (typeof Notification !== "undefined" && Notification.permission === "granted")
           for (const h of hits)
             try {
-              new Notification(`${h.symbol} is ${h.direction} ${formatExactPrice(h.target)}`, { body: `Now ${formatExactPrice(h.hitPrice)}. Your alert on CreateCrypto.`, tag: h.id });
+              new Notification(h.trail ? `${h.symbol} fell ${h.trail.pct}% from its high` : `${h.symbol} is ${h.direction} ${formatExactPrice(h.target)}`, { body: h.trail ? `Now ${formatExactPrice(h.hitPrice)}. Your trailing stop on CreateCrypto: open it to sell.` : `Now ${formatExactPrice(h.hitPrice)}. Your alert on CreateCrypto.`, tag: h.id });
             } catch {} // phones only allow notifications from a service worker: the card on the page still shows
       } finally {
         busy = false;
       }
     };
     look();
-    const id = setInterval(look, EVERY);
+    const id = setInterval(look, fast ? FAST : EVERY);
     return () => {
       stop = true;
       clearInterval(id);
     };
-  }, [on]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [on, fast]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!shown.length) return null;
   const close = (id) => setShown((l) => l.filter((x) => x.id !== id));
   return (
@@ -84,8 +91,8 @@ export default function PriceAlerts({ alerts = [], onHit, onOpen }) {
         <div key={h.id} className="pointer-events-auto flex items-center gap-3 rounded-2xl border border-amber-400/50 bg-[#0c1a12] p-3 shadow-2xl">
           <TokenLogo src={h.img} mint={h.addr} symbol={h.symbol} sizeClass="w-9 h-9" />
           <button type="button" onClick={() => (close(h.id), onOpen?.(h))} className="min-w-0 flex-1 text-left">
-            <b className="flex items-center gap-1.5 text-[14px] text-white leading-tight"><BellRing className="w-3.5 h-3.5 text-amber-300" /> {h.symbol} is {h.direction} {formatExactPrice(h.target)}</b>
-            <span className="block text-[12.5px] text-emerald-100/70">Now {formatExactPrice(h.hitPrice)}. Tap for its chart.</span>
+            <b className="flex items-center gap-1.5 text-[14px] text-white leading-tight"><BellRing className="w-3.5 h-3.5 text-amber-300" /> {h.trail ? `${h.symbol} fell ${h.trail.pct}% from its high` : `${h.symbol} is ${h.direction} ${formatExactPrice(h.target)}`}</b>
+            <span className="block text-[12.5px] text-emerald-100/70">{h.trail ? `Now ${formatExactPrice(h.hitPrice)}. Tap to sell ${h.trail.share}%: your wallet confirms.` : `Now ${formatExactPrice(h.hitPrice)}. Tap for its chart.`}</span>
           </button>
           <button type="button" aria-label="Close" onClick={() => close(h.id)} className="p-1 text-emerald-200/60 hover:text-white"><X className="w-4 h-4" /></button>
         </div>
@@ -106,7 +113,7 @@ export function MyAlerts({ alerts = [], onDelete }) {
           <li key={a.id} className="flex items-center gap-2 py-1.5 border-b border-emerald-900/40 text-[13px]">
             <TokenLogo src={a.img} mint={a.addr} symbol={a.symbol} sizeClass="w-6 h-6" />
             <b className="text-white">{a.symbol}</b>
-            <span className="min-w-0 flex-1 truncate text-emerald-100/75 tabular-nums">{a.direction} {formatExactPrice(a.target)}</span>
+            <span className="min-w-0 flex-1 truncate text-emerald-100/75 tabular-nums">{a.trail ? `trailing stop ${a.trail.pct}% · now at ${formatExactPrice(a.target)}` : `${a.direction} ${formatExactPrice(a.target)}`}</span>
             {a.triggered && <span className="text-[12px] font-bold text-amber-300">reached</span>}
             <button type="button" onClick={() => onDelete(a.id)} aria-label={`Delete the ${a.symbol} alert`} className="p-1 text-emerald-200/50 hover:text-white"><X className="w-4 h-4" /></button>
           </li>
