@@ -1,3 +1,4 @@
+import { noteLinks } from "./coinLinks";
 // Links to posts on X and Instagram that the site's robots see in coins' own profiles while they do their work, left
 // here for the post robot (socialBot.js). A small file of its own, so the robots that report don't load that code.
 import { parsePost } from "../socialLinks";
@@ -7,6 +8,7 @@ const BOX = (globalThis.__prSocialInbox ||= new Map()); // "x:123" -> { p: post,
 /** chain: DexScreener chain id · coin: { y: ticker, n: name, i: logo, m: market cap, b: born (ms), k: its best market cap } · links: any texts holding links */
 export function heardLinks(chain, addr, coin, links) {
   if (!chain || !addr) return;
+  noteLinks(chain, addr, links); // the coin's own website / X / Telegram for the table's link icons
   for (const l of links || []) {
     const s = String(l || "");
     if (s.length < 20 || !(s.includes("/status") || s.includes("instagram.com/"))) continue;

@@ -251,7 +251,10 @@ html.light .hero-glint { mix-blend-mode: normal; background: linear-gradient(90d
   .ctm .ctm-l2 { gap: 3px; margin-top: 1px; font-size: 9.5px !important; letter-spacing: -0.2px; }
   .ctm .ctm-l2 > span:nth-child(2) { display: none; }
   .ctm .ctm-sym { display: none; }
-  .ctm .ctm-l2 > span:last-child { padding: 0; white-space: nowrap; }
+  .ctm .ctm-l2 > span:nth-child(3) { padding: 0; white-space: nowrap; }
+  .ctm .ctm-links { gap: 2px; }
+  .ctm .ctm-links a { width: 14px; height: 14px; border-radius: 4px; }
+  .ctm .ctm-links svg { width: 9px; height: 9px; }
   .ctm td { padding-top: 7px !important; padding-bottom: 7px !important; }
   .ctm-hint { display: inline-block; animation: ctmHint 1.6s ease-in-out infinite; }
 }
@@ -466,3 +469,10 @@ html[data-ease] .soc-shine { animation: none; }
 .ccp-script li span { display: block; font-size: 11px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: rgba(255, 255, 255, 0.45); }
 .ccp-script li.ccp-now { background: rgba(255, 255, 255, 0.07); border-color: rgba(255, 255, 255, 0.16); color: #fff; }
 .ccv-note { margin: 0; text-align: center; font-size: 12px; color: rgba(255, 255, 255, 0.55); }
+
+/* Coin link icons (website / X / Telegram) under a coin's name: below 1536px a row that has them leaves out its ticker on that line,
+   so the price and the icons always fit the coin column */
+@media (max-width: 1535px) {
+  .ctm-l2:has(.ctm-links) .ctm-sym,
+  .ctm-l2:has(.ctm-links) .ctm-sep { display: none; }
+}

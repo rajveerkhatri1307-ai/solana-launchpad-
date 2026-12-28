@@ -310,6 +310,11 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   launch form, Copilot) is a `lazyPart` (`lazyPart.js`), loaded one by one while the browser is idle (`preloadIdle`), so opening one later is instant. A section
   whose file vanished in a deploy is asked for twice, then the page reloads once. Never import those sections statically into `page.js`, and keep heavy
   libraries (Meteora SDKs, Anchor, lightweight-charts) out of the table's code.
+- Coin links (`api/coinLinks.js`, `/api/coin-links`, browser `coinLinks.js`): each coin's own website / X / Telegram as small icons under its name in the
+  coin tables (pump.fun style; new tab, never opens the chart). Heard from the lists the server already reads (`heardLinks` → `noteLinks`: pump.fun's search,
+  Jupiter's token records, DexScreener pairs incl. the price robot's reads); a Solana coin on screen that no list gave links for has its metadata file read
+  (`metaUris` / `metaJson` in `logoLookup.js`: twitter / telegram / website). Only x.com / twitter.com, t.me, and a public https website that isn't a launchpad,
+  explorer or social page (`classify`); a coin with none shows no icons. Kept in a temp file (`createcrypto-coin-links-v1.json`) and the browser (`pr_links_v1`).
 - `CoinTable.js` rows are memoized `CoinRow`s; ages use one shared clock (`AgeText`), price flashes are per row, and
   `MarketTerminal.js` reuses a row's object while its live figures are unchanged. Keep it that way.
 - Table rows are keyed by coin address, and `MarketTerminal.js` keeps the row order between re-sorts (Trending re-ranks on

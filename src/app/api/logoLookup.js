@@ -199,3 +199,35 @@ export async function gtLogos(net, addrs) {
   }
 }
 
+
+// For the coin links store (coinLinks.js): each coin's metadata address (Metaplex record, else the Token-2022 metadata extension)
+// and its metadata file's JSON (public addresses only, through publicFetch)
+export async function metaUris(mints) {
+  const list = mints.filter((m) => MINT_RE.test(m)).slice(0, 100);
+  if (!list.length) return {};
+  const keys = list.map((m) => new PublicKey(m));
+  const metaKeys = keys.map((k) => PublicKey.findProgramAddressSync([Buffer.from("metadata"), META_PROGRAM.toBuffer(), k.toBuffer()], META_PROGRAM)[0]);
+  const uris = {};
+  await withRpc(async (conn) => {
+    const [metas, mintAccs] = await Promise.all([conn.getMultipleAccountsInfo(metaKeys), conn.getMultipleAccountsInfo(keys)]);
+    list.forEach((m, i) => {
+      let uri = metas[i]?.data ? metaplexUri(Buffer.from(metas[i].data)) : "";
+      if (!uri && mintAccs[i]?.data) uri = token2022Uri(Buffer.from(mintAccs[i].data));
+      uris[m] = uri || "";
+    });
+  });
+  return uris;
+}
+export async function metaJson(uri) {
+  const t0 = Date.now();
+  for (const url of gatewayUrls(uri).slice(0, 3)) {
+    if (Date.now() - t0 > 9000) break;
+    try {
+      const r = await publicFetch(url, { signal: AbortSignal.timeout(5000), headers: { Accept: "application/json,*/*" } });
+      if (!r.ok || (r.headers.get("content-type") || "").startsWith("image/")) continue;
+      const j = await r.json();
+      return j && typeof j === "object" ? j : null;
+    } catch {}
+  }
+  return null;
+}

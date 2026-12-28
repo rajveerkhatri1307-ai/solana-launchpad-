@@ -15,6 +15,55 @@ import { prefetchChart } from "./useChartHistory";
 import { requestCharts } from "./chartMemory";
 import { storedSparks, rememberSparks, forgetSparks } from "./sparkStore";
 import { rowPoolFor } from "./useEverySecondPrices";
+import { useCoinLinks } from "./coinLinks";
+
+// The coin's own website / X / Telegram as small icons under its name (pump.fun style; coinLinks.js). Each opens in a new tab and
+// never opens the coin's chart (the row's own click).
+const XMark = () => (
+  <svg viewBox="0 0 24 24" className="w-3 h-3" fill="currentColor" aria-hidden="true">
+    <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
+  </svg>
+);
+const TgMark = () => (
+  <svg viewBox="0 0 24 24" className="w-3 h-3" fill="currentColor" aria-hidden="true">
+    <path d="M9.78 18.65l.28-4.23 7.68-6.92c.34-.31-.07-.46-.52-.19L7.74 13.3 3.64 12c-.88-.25-.89-.86.2-1.3l15.97-6.16c.73-.33 1.43.18 1.15 1.3l-2.72 12.81c-.19.91-.74 1.13-1.5.71L12.6 16.3l-1.99 1.93c-.23.23-.42.42-.83.42z" />
+  </svg>
+);
+const WebMark = () => (
+  <svg viewBox="0 0 24 24" className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
+    <circle cx="12" cy="12" r="9.5" />
+    <path d="M2.5 12h19M12 2.5c2.6 2.8 3.9 6 3.9 9.5s-1.3 6.7-3.9 9.5c-2.6-2.8-3.9-6-3.9-9.5S9.4 5.3 12 2.5z" />
+  </svg>
+);
+const LINK_KINDS = [
+  [0, "Website", WebMark],
+  [1, "X", XMark],
+  [2, "Telegram", TgMark],
+];
+const CoinLinks = memo(function CoinLinks({ addr }) {
+  const l = useCoinLinks(addr);
+  if (!l || !l.some(Boolean)) return null;
+  return (
+    <span className="ctm-links flex items-center gap-0.5 xl:gap-1 shrink-0">
+      {LINK_KINDS.map(([i, label, Icon]) =>
+        l[i] ? (
+          <a
+            key={i}
+            href={l[i]}
+            target="_blank"
+            rel="noopener noreferrer nofollow"
+            title={`${label}: ${l[i].replace(/^https:\/\//, "")}`}
+            aria-label={label}
+            onClick={(e) => e.stopPropagation()}
+            className="w-[15px] h-[15px] xl:w-[18px] xl:h-[18px] rounded flex items-center justify-center bg-white/5 border border-emerald-500/20 text-emerald-200/70 hover:text-white hover:border-emerald-400/60"
+          >
+            <Icon />
+          </a>
+        ) : null
+      )}
+    </span>
+  );
+});
 
 const SPARKLINE_CACHE = new Map();
 // Lines saved in this browser from earlier visits: drawn at once, refreshed from the server (ts 0)
@@ -722,11 +771,11 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, show24 = true, cexCols =
                 </span>
               )}
             </div>
-            <div className="ctm-l2 flex items-center gap-1.5 mt-0.5 text-[11px] sm:text-[13px] 2xl:text-[15px] text-emerald-200/60">
+            <div className="ctm-l2 flex items-center gap-1 xl:gap-1.5 mt-0.5 overflow-hidden text-[11px] sm:text-[13px] 2xl:text-[15px] text-emerald-200/60">
               <span className="ctm-sym uppercase truncate max-w-[110px]">{sym}</span>
-              <span className="text-emerald-200/25">|</span>
+              <span className="ctm-sep text-emerald-200/25">|</span>
               <span
-                className={`px-1 rounded transition-colors duration-200 ${
+                className={`px-1 rounded transition-colors duration-200 shrink-0 ${
                   flashDir === "up"
                     ? "bg-emerald-500 text-black"
                     : flashDir === "down"
@@ -738,6 +787,7 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, show24 = true, cexCols =
               >
                 {hasLiveStats ? formatExactPrice(price) : "Click to Price"}
               </span>
+              {!addr.startsWith("GLOBAL_") && <CoinLinks addr={addr} />}
             </div>
           </div>
         </div>

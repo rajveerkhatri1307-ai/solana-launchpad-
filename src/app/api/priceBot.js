@@ -16,6 +16,7 @@
 // and /api/quote (coin pages) answer from these quotes; disagreements between sources are logged.
 // Status: /api/price-bot (?mint= for one coin), card on /admin.
 import { registerRobot, beat } from "./robots";
+import { noteLinks } from "./coinLinks";
 import fs from "fs";
 import os from "os";
 import path from "path";
@@ -264,6 +265,7 @@ async function dexBatch(mints) {
       const all = Array.isArray(j?.pairs) ? j.pairs : [];
       const capped = all.length >= 30;
       const pairs = all.filter((x) => x?.chainId === "solana");
+      for (const x of pairs) if (x?.info) noteLinks("solana", x.baseToken?.address, [...(x.info.websites || []), ...(x.info.socials || [])].map((l) => l?.url));
       const alone = [];
       for (const m of mints) {
         const own = pairs.filter((x) => x?.baseToken?.address === m);
