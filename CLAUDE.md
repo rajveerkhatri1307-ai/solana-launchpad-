@@ -566,7 +566,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   button shows margin, leverage and mode.
 - First screen = the market list like Spot (`FuturesBoard` in `LighterFutures.js`, `view` "board"; not saved, a new visit starts there): four cards
   (top gainer / loser 24h and most traded among markets with $100K+ volume, biggest funding), the visitor's positions when connected, a trust line with
-  "How it works", categories (All, Favourites, `LT_GROUPS`), sorts, search, every market of the category, Long / Short on every row. A click anywhere on
+  "How it works", categories (`LT_GROUPS`, Crypto first, then ★ Favourites last; no "All" chip, the owner's choice; a search looks through every market), sorts, search, every market of the category, Long / Short on every row. A click anywhere on
   a row (table row, phone card, picker row; star and Long / Short keep their own action with `stopPropagation`) opens the trading screen (`openFromBoard`,
   Long/Short preset), and an open-market tab switches from anywhere on it; only the name used to react. Its "All markets" button comes back. The chart,
   book and trades streams run only on the trading screen. A coin page's "Open futures" link still goes straight to that market's trading screen.

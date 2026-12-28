@@ -444,11 +444,12 @@ const groupCounts = (markets) => {
 const Count = ({ n }) => (n > 0 ? <span className="ml-1 opacity-60 font-mono">{n}</span> : null);
 function MarketPicker({ markets, cur, onPick, favs, toggleFav, onClose, rate }) {
   const [q, setQ] = useState("");
-  const [group, setGroup] = useState("all");
+  // no "All" chip (the owner's choice): the picker opens on the open market's group; a search looks through every market
+  const [group, setGroup] = useState(() => markets.find((m) => m.sym === cur)?.group || "crypto");
   const [sort, setSort] = useState("vol");
   const list = useMemo(() => {
     const s = q.trim().toLowerCase();
-    let l = markets.filter((m) => (group === "all" ? true : group === "fav" ? favs.includes(m.sym) : m.group === group));
+    let l = markets.filter((m) => (s ? true : group === "fav" ? favs.includes(m.sym) : m.group === group));
     if (s) l = l.filter((m) => m.sym.toLowerCase().includes(s) || m.name.toLowerCase().includes(s));
     const k = { vol: (m) => -m.vol, up: (m) => -(m.change ?? -1e9), down: (m) => m.change ?? 1e9, oi: (m) => -m.oi, funding: (m) => -Math.abs(m.funding ?? 0) }[sort];
     return [...l].sort((a, b) => k(a) - k(b));
@@ -468,7 +469,7 @@ function MarketPicker({ markets, cur, onPick, favs, toggleFav, onClose, rate }) 
             </button>
           </div>
           <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
-            {[["all", "All"], ["fav", "★ Favourites"], ...LT_GROUPS.map((g) => [g.id, g.label])].map(([id, label]) => (
+            {[...LT_GROUPS.map((g) => [g.id, g.label]), ["fav", "★ Favourites"]].map(([id, label]) => (
               <button key={id} type="button" onClick={() => setGroup(id)} className={`px-2.5 py-1 rounded-lg text-[11.5px] font-black whitespace-nowrap ${group === id ? "bg-emerald-500 text-black" : "bg-emerald-500/10 text-emerald-200/80 hover:text-white"}`}>
                 {label}
                 <Count n={counts[id]} />
@@ -520,7 +521,7 @@ const BOARD_SORTS = [["vol", "Most traded"], ["up", "Gainers"], ["down", "Losers
 const fundTxt = (f) => (f == null || !Number.isFinite(f) ? "—" : `${f >= 0 ? "+" : ""}${f.toFixed(4)}%`);
 function FuturesBoard({ markets, favs, toggleFav, rate, onOpen, err, positions, marketsById, value, upnl, connected }) {
   const [q, setQ] = useState("");
-  const [group, setGroup] = useState("all");
+  const [group, setGroup] = useState("crypto"); // no "All" chip (the owner's choice); Favourites comes last
   const [sort, setSort] = useState("vol");
   const [how, setHow] = useState(false);
   const priced = useMemo(() => markets.filter((m) => (m.mark || m.last) > 0), [markets]);
@@ -544,7 +545,7 @@ function FuturesBoard({ markets, favs, toggleFav, rate, onOpen, err, positions, 
   }, [priced]);
   const list = useMemo(() => {
     const t = q.trim().toLowerCase();
-    let l = priced.filter((m) => (group === "all" ? true : group === "fav" ? favs.includes(m.sym) : m.group === group));
+    let l = priced.filter((m) => (t ? true : group === "fav" ? favs.includes(m.sym) : m.group === group));
     if (t) l = l.filter((m) => m.sym.toLowerCase().includes(t) || (m.name || "").toLowerCase().includes(t));
     const k = { vol: (m) => -m.vol, up: (m) => -(m.change ?? -1e9), down: (m) => m.change ?? 1e9, oi: (m) => -m.oi, funding: (m) => -Math.abs(m.funding ?? 0) }[sort];
     return [...l].sort((a, b) => k(a) - k(b));
@@ -642,7 +643,7 @@ function FuturesBoard({ markets, favs, toggleFav, rate, onOpen, err, positions, 
 
       <div className="bg-[#08130e] border border-emerald-900/70 rounded-2xl p-3 flex flex-col md:flex-row md:items-center gap-2">
         <div className="flex gap-1 overflow-x-auto no-scrollbar">
-          {[["all", "All"], ["fav", "★ Favourites"], ...LT_GROUPS.map((g) => [g.id, g.label])].map(([id, label]) => (
+          {[...LT_GROUPS.map((g) => [g.id, g.label]), ["fav", "★ Favourites"]].map(([id, label]) => (
             <button
               key={id}
               type="button"
