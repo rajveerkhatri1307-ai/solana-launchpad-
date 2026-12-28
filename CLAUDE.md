@@ -722,6 +722,9 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   browser: an SVG data link was being dropped), images ≤3MB. The logo box comes last in the form and offers only two choices, "Make with AI"
   (the logo maker) or "Upload image"; there are no built-in styles and no link box, the preview coin stays blank ("Upload image", a tap opens the
   picker) and a launch needs a logo. Once there is one it shows with a remove button. No paid "Verified" badge (it only ever showed in the creator's browser).
+- The launch form is five numbered steps for beginners: left column = the live preview, **1 Your logo** (Make with AI / Upload image) and the fixed rules
+  (on phones the rules move to the end); right = **2 Name your coin**, **3 Get noticed** (optional links, the free website card, Telegram group, X kit),
+  **4 Your first buy**, **5 Launch** (King of the Hill extra, total, button).
 - `CreateModal.js` launches with `createPoolWithFirstBuy` (minimum $1 first buy by the creator, `MIN_FIRST_BUY_USD`),
   simulates, then re-sends the signed transaction until confirmed. There is no separate liquidity-pool step any more
   (the old Meteora DAMM v1 pool page and `/api/meteora-pool` were removed).

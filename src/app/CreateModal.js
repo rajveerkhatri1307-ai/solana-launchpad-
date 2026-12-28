@@ -519,12 +519,101 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
                   gradMcap={GRADUATION_MCAP_USD}
                   firstBuyTokens={estTokens}
                 />
+            {/* Step 1, the logo (left column, under the preview): make one with AI or upload an image. Once there is a logo only
+                    the logo and a remove button show; removing it brings the two choices back. */}
+                <div className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-3 space-y-2.5">
+                  <div className="flex items-baseline gap-2 pt-1"><span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-emerald-500 text-black text-[11px] font-black shrink-0 translate-y-[3px]">1</span><span className="text-[13px] font-black text-white">Your logo</span><span className="text-[11px] text-emerald-200/50">required</span></div>
+
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={handlePhotoUpload}
+                    className="hidden"
+                  />
+                  {uploadedLogo ? (
+                    <div className="flex items-center gap-3">
+                      <div className="relative shrink-0">
+                        <img
+                          src={uploadedLogo}
+                          alt="Your coin's logo"
+                          className="w-14 h-14 rounded-xl object-cover border border-emerald-500/40"
+                        />
+                        <button
+                          type="button"
+                          onClick={removePhoto}
+                          aria-label="Remove photo"
+                          title="Remove photo"
+                          className="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-red-500 hover:bg-red-400 text-white flex items-center justify-center shadow-lg"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-[10px] font-bold uppercase text-emerald-200/75">Logo</div>
+                        <div className="text-[11px] text-white font-semibold truncate">{uploadedName || "Your photo"}</div>
+                        <div className="text-[10px] text-emerald-200/55">Tap ✕ to remove it and choose another.</div>
+                      </div>
+                      {/-logo\.png$/.test(uploadedName) ? (
+                        <button type="button" onClick={() => setLogoMaker(true)} className="ml-auto shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20 font-bold text-[10px]">
+                          <Wand2 className="w-3 h-3" /> Change
+                        </button>
+                      ) : null}
+                    </div>
+                  ) : (
+                    <>
+                      <div className="text-[10px] text-emerald-200/50">PNG, JPG or animated GIF, up to 3MB</div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setLogoMaker(true)}
+                          className="flex flex-col items-center justify-center gap-1.5 rounded-xl border border-emerald-500/40 bg-gradient-to-br from-emerald-500/15 to-fuchsia-500/15 px-2 py-3 text-center hover:border-emerald-400 transition"
+                        >
+                          <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-gradient-to-br from-emerald-500 to-fuchsia-500">
+                            <Wand2 className="w-4 h-4 text-black" />
+                          </span>
+                          <span className="text-[12px] font-black text-white">
+                            Make with AI <span className="ml-0.5 rounded bg-emerald-500 px-1 py-px text-[9px] font-black text-black align-middle">FREE</span>
+                          </span>
+                          <span className="text-[10px] leading-tight text-emerald-200/65">Describe it in English or Hindi</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={pickPhoto}
+                          className="flex flex-col items-center justify-center gap-1.5 rounded-xl border border-emerald-900/70 bg-[#08130e] px-2 py-3 text-center hover:border-emerald-400 transition"
+                        >
+                          <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-emerald-500/40 bg-emerald-500/15">
+                            <Upload className="w-4 h-4 text-emerald-300" />
+                          </span>
+                          <span className="text-[12px] font-black text-white">Upload image</span>
+                          <span className="text-[10px] leading-tight text-emerald-200/65">From your phone or computer</span>
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </div>
+
+            {/* How every CreateCrypto coin launches (fixed settings on Meteora's bonding curve) */}
+                <div className="hidden lg:block bg-[#040a07] border border-emerald-900/70 rounded-xl p-3 space-y-2">
+                  <div className="text-[10px] font-bold uppercase text-emerald-200/75">Same fair rules for every coin</div>
+                  <div className="grid grid-cols-1 gap-y-1 text-[11px] text-emerald-100/90">
+                    <div>Supply: <b className="text-white">1,000,000,000</b></div>
+                    <div>Starts at: <b className="text-white">~${START_MCAP_USD.toLocaleString("en-US")}</b> mcap</div>
+                    <div>Graduates at: <b className="text-white">~${GRADUATION_MCAP_USD.toLocaleString("en-US")}</b> mcap</div>
+                    <div>Mint authority: <b className="text-white">none</b> (fixed supply)</div>
+                    <div>You get: <b className="text-white">{CREATOR_SHARE_PCT}%</b> at graduation</div>
+                    <div>Your fee share: <b className="text-white">{CREATOR_FEE_SPLIT_PCT}%</b> of trading fees</div>
+                  </div>
+                  <div className="text-[10px] text-emerald-200/55">
+                    {TREASURY_SHARE_PCT}% of supply is reserved for CreateCrypto and released at graduation. Trading fee {TRADE_FEE_PCT}%.
+                  </div>
+                </div>
 
               </div>
 
               {/* Right: details, first buy, boosts, launch */}
               <div className="space-y-3 min-w-0">
-
+            <div className="flex items-baseline gap-2 pt-1"><span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-emerald-500 text-black text-[11px] font-black shrink-0 translate-y-[3px]">2</span><span className="text-[13px] font-black text-white">Name your coin</span></div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div>
                 <label className="text-[10px] font-bold uppercase text-emerald-200/70">Token Name *</label>
@@ -554,7 +643,7 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
                 rows={2}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                placeholder="Project story, utility or community links..."
+                placeholder="One or two lines: what is your coin about? (optional)"
                 className="w-full mt-1 bg-[#040a07] border border-emerald-900/70 focus:border-emerald-400 rounded-lg px-3 py-1.5 text-xs text-white outline-none"
               />
               {wordsFlag(`${name} ${symbol} ${description}`) && (
@@ -564,6 +653,7 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
               )}
             </div>
 
+            <div className="flex items-baseline gap-2 pt-1"><span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-emerald-500 text-black text-[11px] font-black shrink-0 translate-y-[3px]">3</span><span className="text-[13px] font-black text-white">Get noticed</span><span className="text-[11px] text-emerald-200/50">optional: links, free website, Telegram, X</span></div>
             {/* Social Links with (Optional) labels */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <div>
@@ -630,103 +720,14 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
               <TgGroupButton name={name} symbol={symbol} about={description} logo={effectiveLogo} onLink={setTelegram} onCode={setTgCode} />
             ) : null}
 
-            {/* Logo, last: two choices, make one with AI or upload an image. Once there is a logo only
-                the logo and a remove button show; removing it brings the two choices back. */}
-            <div className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-3 space-y-2.5">
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/*"
-                onChange={handlePhotoUpload}
-                className="hidden"
-              />
-              {uploadedLogo ? (
-                <div className="flex items-center gap-3">
-                  <div className="relative shrink-0">
-                    <img
-                      src={uploadedLogo}
-                      alt="Your coin's logo"
-                      className="w-14 h-14 rounded-xl object-cover border border-emerald-500/40"
-                    />
-                    <button
-                      type="button"
-                      onClick={removePhoto}
-                      aria-label="Remove photo"
-                      title="Remove photo"
-                      className="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-red-500 hover:bg-red-400 text-white flex items-center justify-center shadow-lg"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-[10px] font-bold uppercase text-emerald-200/75">Logo</div>
-                    <div className="text-[11px] text-white font-semibold truncate">{uploadedName || "Your photo"}</div>
-                    <div className="text-[10px] text-emerald-200/55">Tap ✕ to remove it and choose another.</div>
-                  </div>
-                  {/-logo\.png$/.test(uploadedName) ? (
-                    <button type="button" onClick={() => setLogoMaker(true)} className="ml-auto shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20 font-bold text-[10px]">
-                      <Wand2 className="w-3 h-3" /> Change
-                    </button>
-                  ) : null}
-                </div>
-              ) : (
-                <>
-                  <div className="text-[10px] font-bold uppercase text-emerald-200/75">
-                    Logo * <span className="text-emerald-200/40 font-normal normal-case">(PNG, JPG or animated GIF, up to 3MB)</span>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setLogoMaker(true)}
-                      className="flex flex-col items-center justify-center gap-1.5 rounded-xl border border-emerald-500/40 bg-gradient-to-br from-emerald-500/15 to-fuchsia-500/15 px-2 py-3 text-center hover:border-emerald-400 transition"
-                    >
-                      <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-gradient-to-br from-emerald-500 to-fuchsia-500">
-                        <Wand2 className="w-4 h-4 text-black" />
-                      </span>
-                      <span className="text-[12px] font-black text-white">
-                        Make with AI <span className="ml-0.5 rounded bg-emerald-500 px-1 py-px text-[9px] font-black text-black align-middle">FREE</span>
-                      </span>
-                      <span className="text-[10px] leading-tight text-emerald-200/65">Describe it in English or Hindi</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={pickPhoto}
-                      className="flex flex-col items-center justify-center gap-1.5 rounded-xl border border-emerald-900/70 bg-[#08130e] px-2 py-3 text-center hover:border-emerald-400 transition"
-                    >
-                      <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-emerald-500/40 bg-emerald-500/15">
-                        <Upload className="w-4 h-4 text-emerald-300" />
-                      </span>
-                      <span className="text-[12px] font-black text-white">Upload image</span>
-                      <span className="text-[10px] leading-tight text-emerald-200/65">From your phone or computer</span>
-                    </button>
-                  </div>
-                </>
-              )}
-            </div>
-
             {/* The AI X kit: the coin's X profile prepared from its name, ticker and logo; the creator signs up on X themselves */}
             <XKitBox name={name} symbol={symbol} about={description} logo={effectiveLogo} onLink={setTwitter} linked={twitter} />
 
-            {/* How every CreateCrypto coin launches (fixed settings on Meteora's bonding curve) */}
-            <div className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-3 space-y-2">
-              <div className="text-[10px] font-bold uppercase text-emerald-200/75">How your coin launches</div>
-              <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[11px] text-emerald-100/90">
-                <div>Supply: <b className="text-white">1,000,000,000</b></div>
-                <div>Starts at: <b className="text-white">~${START_MCAP_USD.toLocaleString("en-US")}</b> mcap</div>
-                <div>Graduates at: <b className="text-white">~${GRADUATION_MCAP_USD.toLocaleString("en-US")}</b> mcap</div>
-                <div>Mint authority: <b className="text-white">none</b> (fixed supply)</div>
-                <div>You get: <b className="text-white">{CREATOR_SHARE_PCT}%</b> at graduation</div>
-                <div>Your fee share: <b className="text-white">{CREATOR_FEE_SPLIT_PCT}%</b> of trading fees</div>
-              </div>
-              <div className="text-[10px] text-emerald-200/55">
-                {TREASURY_SHARE_PCT}% of supply is reserved for CreateCrypto and released at graduation. Trading fee {TRADE_FEE_PCT}%.
-              </div>
-            </div>
-
+            <div className="flex items-baseline gap-2 pt-1"><span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-emerald-500 text-black text-[11px] font-black shrink-0 translate-y-[3px]">4</span><span className="text-[13px] font-black text-white">Your first buy</span><span className="text-[11px] text-emerald-200/50">you buy first, at the launch price</span></div>
             {/* Creator's first buy (minimum $1) */}
             <div className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-3 space-y-2">
               <div className="flex items-center justify-between gap-2">
-                <label className="text-[10px] font-bold uppercase text-emerald-200/75">Your first buy (min ${MIN_FIRST_BUY_USD})</label>
+                <label className="text-[10px] font-bold uppercase text-emerald-200/75">Amount (min ${MIN_FIRST_BUY_USD})</label>
                 <span className="text-[10px] text-emerald-200/60 font-mono">
                   {solUsd > 0 ? `≈ ${buySol.toFixed(4)} SOL · ~${estTokens.toLocaleString("en-US")} tokens` : "Loading live SOL price..."}
                 </span>
@@ -761,6 +762,7 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
               </div>
             </div>
 
+            <div className="flex items-baseline gap-2 pt-1"><span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-emerald-500 text-black text-[11px] font-black shrink-0 translate-y-[3px]">5</span><span className="text-[13px] font-black text-white">Launch</span><span className="text-[11px] text-emerald-200/50">one wallet approval</span></div>
             {/* Optional boost: King of the Hill (+1 SOL) */}
             <div className="grid grid-cols-1 gap-2">
               <button
@@ -782,6 +784,22 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
                 <span className="text-[10px] font-mono font-black text-amber-400">+1 SOL</span>
               </button>
             </div>
+
+            {/* (phones) the same rules, after the steps (fixed settings on Meteora's bonding curve) */}
+                <div className="lg:hidden bg-[#040a07] border border-emerald-900/70 rounded-xl p-3 space-y-2">
+                  <div className="text-[10px] font-bold uppercase text-emerald-200/75">Same fair rules for every coin</div>
+                  <div className="grid grid-cols-1 gap-y-1 text-[11px] text-emerald-100/90">
+                    <div>Supply: <b className="text-white">1,000,000,000</b></div>
+                    <div>Starts at: <b className="text-white">~${START_MCAP_USD.toLocaleString("en-US")}</b> mcap</div>
+                    <div>Graduates at: <b className="text-white">~${GRADUATION_MCAP_USD.toLocaleString("en-US")}</b> mcap</div>
+                    <div>Mint authority: <b className="text-white">none</b> (fixed supply)</div>
+                    <div>You get: <b className="text-white">{CREATOR_SHARE_PCT}%</b> at graduation</div>
+                    <div>Your fee share: <b className="text-white">{CREATOR_FEE_SPLIT_PCT}%</b> of trading fees</div>
+                  </div>
+                  <div className="text-[10px] text-emerald-200/55">
+                    {TREASURY_SHARE_PCT}% of supply is reserved for CreateCrypto and released at graduation. Trading fee {TRADE_FEE_PCT}%.
+                  </div>
+                </div>
 
             {errorMsg && (
               <div className="bg-red-500/15 border border-red-500/40 text-red-300 text-xs p-2.5 rounded-lg flex items-center gap-2">
