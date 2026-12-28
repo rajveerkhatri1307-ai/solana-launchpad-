@@ -38,6 +38,7 @@ const ToolsTab = lazyPart(() => import("./ToolsTab"), SectionLoading);
 const CreatedCoinsPage = lazyPart(() => import("./CreatedCoinsPage"), SectionLoading);
 const CreateModal = lazyPart(() => import("./CreateModal"), WindowLoading);
 const PriceAlerts = lazyPart(() => import("./PriceAlerts"));
+import UpdateBar from "./UpdateBar"; // tiny: in the first download, so its build stamp is the page's own
 const TradeCards = lazyPart(() => import("./TradeCards"));
 const HomeLaunchpad = lazyPart(() => import("./home/Launchpad"), SectionLoading);
 const HomeStart = lazyPart(() => import("./home/StartHere"), SectionLoading);
@@ -683,6 +684,7 @@ export default function HomePage() {
         />
       )}
       {tradeOpen && <TradeCards />}
+      <UpdateBar />
       <LaunchCopilot onOpenCreate={() => setShowCreate(true)} onNavigate={goTo} onOpenChart={setChartCoin} section={section} allCoins={safeCoins} focusCoin={chartCoin} />
     </div>
   );

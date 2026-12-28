@@ -1,5 +1,27 @@
+import fs from "fs";
+import os from "os";
+import path from "path";
 /** @type {import('next').NextConfig} */
+// One stamp per build, baked into the browser code and the server alike: an open tab compares its own with /api/build and offers
+// a refresh when the site was updated after it loaded (UpdateBar.js)
+// Next reads this file several times in one build (and again at start), so the stamp is kept in a file for 15 minutes: every read of one
+// build gets the same stamp.
+function buildStamp() {
+  const f = path.join(os.tmpdir(), "createcrypto-build-stamp");
+  try {
+    const st = fs.statSync(f);
+    if (Date.now() - st.mtimeMs < 15 * 60_000) return fs.readFileSync(f, "utf8").trim();
+  } catch {}
+  const v = String(Date.now());
+  try {
+    fs.writeFileSync(f, v);
+  } catch {}
+  return v;
+}
+const BUILD_STAMP = buildStamp();
+
 const nextConfig = {
+  env: { NEXT_PUBLIC_BUILD_STAMP: BUILD_STAMP },
   images: { unoptimized: true },
   // Pages must never be cached for long, or visitors keep seeing an old version after a
   // deploy. Hashed files under /_next/static stay cached (their names change each build).

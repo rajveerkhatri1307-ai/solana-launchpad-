@@ -302,6 +302,9 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   was. Kept: trades, futures and options keys and accounts, alerts, launched coins, the visitor's lists (watchlist, favourites, follows, pins, notes, saved
   layouts and strategies), preferences (theme, language, currency, hidden balances) and data caches. A new saved key is a view (`VIEW_KEYS`) or a page
   (`PAGE_KEYS`) unless it is one of those. Chart Lab starts with a clean chart (no automatic drawings).
+- Update bar (`UpdateBar.js`, in `page.js`): a build stamp (`NEXT_PUBLIC_BUILD_STAMP`, set in `next.config.mjs`) is baked into the page; an open tab asks `/api/build`
+  every 3 minutes while visible and on coming back, and when the server runs a newer build shows "CreateCrypto was updated" + Refresh. Never reloads by itself
+  (a phone wallet leaves the page while a trade is signed).
 - `withCheckedChanges` (priceBot.js): the coin lists carry the % changes the price robot has already checked, so a row is right in its first frame.
 - The first download holds only the market table (241 KB instead of 743 KB): every other section (coin page, Pro Hub, Trade, Tools, Community, My Coins,
   launch form, Copilot) is a `lazyPart` (`lazyPart.js`), loaded one by one while the browser is idle (`preloadIdle`), so opening one later is instant. A section
