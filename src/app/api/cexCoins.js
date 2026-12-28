@@ -26,8 +26,12 @@ const TICK_MS = 5000;
 const MIN_VOL = 10000;
 const MIN_VOL_SMALL = 50000; // coins only Gate or MEXC list
 const FILE = path.join(os.tmpdir(), "createcrypto-exchange-coins-v1.json");
+const INDEX_FILE = path.join(os.tmpdir(), "createcrypto-cg-index-v1.json");
 const USD = new Set(["USDT", "USDC", "USD"]);
 const SMALL = new Set(["gate", "mexc"]);
+// India's exchanges: every coin they list is shown, down to MIN_VOL_INDIA a day (the owner's rule: every CoinDCX coin on the site)
+const INDIAN = new Set(["coindcx", "wazirx"]);
+const MIN_VOL_INDIA = 100;
 
 const S = (globalThis.__prCex ||= {
   on: false,
@@ -61,24 +65,14 @@ function indexSyms() {
   for (const a of m.values()) a.sort((x, y) => (y.mcap || 0) - (x.mcap || 0));
   S.bySym = m;
 }
-async function readPage(page, prio = "back") {
-  const r = await fetch(`https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&page=${page}&sparkline=true&price_change_percentage=1h,24h`, {
-    headers: { Accept: "application/json", "x-pr-prio": prio },
-    cache: "no-store",
-    signal: AbortSignal.timeout(15000),
-  });
-  if (!r.ok) return false;
-  const list = await r.json();
-  if (!Array.isArray(list) || !list.length) return false;
-  const now = Date.now();
-  // a coin that left this page is on another one now; one gone from every page goes stale and is dropped (prune)
-  for (const c of list) {
-    if (!c?.id || !(Number(c.current_price) > 0)) continue;
+// one coin of CoinGecko's market list (a page, or the extra read below)
+function takeCg(c, page, now) {
+    if (!c?.id || !(Number(c.current_price) > 0)) return;
     // CoinGecko keeps coins whose last trade was days ago: their price isn't a price any more
     const seen = Date.parse(c.last_updated || "") || now;
     if (now - seen > 6 * 3600000) {
       S.cg.delete(c.id);
-      continue;
+      return;
     }
     const line = c.sparkline_in_7d?.price;
     S.cg.set(c.id, {
@@ -104,7 +98,19 @@ async function readPage(page, prio = "back") {
       at: now,
       page,
     });
-  }
+}
+async function readPage(page, prio = "back") {
+  const r = await fetch(`https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&page=${page}&sparkline=true&price_change_percentage=1h,24h`, {
+    headers: { Accept: "application/json", "x-pr-prio": prio },
+    cache: "no-store",
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!r.ok) return false;
+  const list = await r.json();
+  if (!Array.isArray(list) || !list.length) return false;
+  const now = Date.now();
+  // a coin that left this page is on another one now; one gone from every page goes stale and is dropped (prune)
+  for (const c of list) takeCg(c, page, now);
   S.pageAt[page] = now;
   if (page === 1) {
     // someone has a new coin in the top 250: the ones that left it are read with their own page
@@ -117,8 +123,12 @@ async function readPage(page, prio = "back") {
 
 /* ---------- the exchanges' price lists: where it trades, at what price ---------- */
 // "1000SATS" on an exchange is 1,000 SATS: the same coin, its price a thousand times higher
+// an exchange's own name for a coin CoinGecko lists under another ticker (Binance and CoinDCX: BEAMX is Beam, BTTC is
+// BitTorrent); the price must still agree, so a wrong alias ties nothing
+const ALIAS = { BEAMX: "BEAM", BTTC: "BTT", RONIN: "RON", DOGELONMARS: "ELON", WENSOL: "WEN", AIGENSYN: "AI", LUNC: "LUNC", NEIROETH: "NEIRO" };
 const forms = (s) => {
   const out = [[s, 1]];
+  if (ALIAS[s] && ALIAS[s] !== s) out.push([ALIAS[s], 1]);
   const k = /^1000(?=[A-Z])(.+)$/.exec(s);
   if (k) out.push([k[1], 1000]);
   const m = /^(?:1M|1000000)(?=[A-Z])(.+)$/.exec(s);
@@ -180,13 +190,18 @@ async function readExchange(ex) {
   const rupee = new Map(); // coin id -> its rupee price here and what that market traded, in dollars
   let unknown = 0;
   for (const r of list) {
-    if (LEVERAGED.test(r.sym) && r.sym.length > 4) continue;
+    // leveraged tokens (BTC3L, ETHUP…), but not a real coin whose name happens to end that way (SYRUP)
+    if (LEVERAGED.test(r.sym) && r.sym.length > 4 && !S.bySym.has(r.sym) && !ALIAS[r.sym]) continue;
     const isUsd = USD.has(r.quote);
     if (!isUsd && !(r.quote === "INR" && (inr > 0 || r.name))) continue;
     const usd = r.price > 0 ? (isUsd ? r.price : inr > 0 ? r.price / inr : 0) : 0;
     const w = whichCoin(ex, r, usd, now);
     if (!w) {
-      if (isUsd) unknown++;
+      if (isUsd) {
+        unknown++;
+        // a real market for a coin none of CoinGecko's pages hold (no market cap there, or past page 14): looked up by ticker
+        if (usd > 0 && (r.vol >= MIN_VOL || (INDIAN.has(ex) && r.vol > 0))) noteUnmatched(r.sym, usd, r.vol * (SMALL.has(ex) || ex === "bitget" ? 0.05 : 1), now, r.name);
+      }
       continue;
     }
     const [c, mult] = w;
@@ -320,7 +335,8 @@ function rowOf(c, now) {
     volume: { h24: c.vol || 0 },
     liquidity: { usd: null },
     // market cap = price x the coins in circulation; CoinGecko's own figure when it doesn't count them
-    marketCap: c.supply > 0 && c.mcap > 0 ? price * c.supply : c.mcap || 0,
+    // (none from CoinGecko: shown as "—", never worked out from a supply it doesn't vouch for)
+    marketCap: c.supply > 0 && c.mcap > 0 ? price * c.supply : c.mcap > 0 ? c.mcap : null,
     cex: { supply: c.supply, athPct: c.athUsd > 0 ? r2(Math.min(0, (price / c.athUsd - 1) * 100)) : c.ath, ...(c.athUsd > 0 ? { ath: Math.max(c.athUsd, price) } : {}), on, live: fresh ? (streamed(c.sym, p) ? "binance" : p.ex === "binance" ? "bn" : p.ex) : "" },
     ...(born ? { createdAt: born.t, ...(born.first ? { firstTrade: true } : {}) } : {}),
     ...(c.page > 1 ? { cexMore: true } : {}),
@@ -341,12 +357,14 @@ function build() {
     const on = p ? Object.keys(p) : [];
     if (!top) {
       if (!on.length) continue;
-      if (!((c.vol || 0) >= (REAL(on) ? MIN_VOL : MIN_VOL_SMALL)) || !(c.mcap > 0)) continue;
+      if (!((c.vol || 0) >= (on.some((x) => INDIAN.has(x)) ? MIN_VOL_INDIA : REAL(on) ? MIN_VOL : MIN_VOL_SMALL))) continue;
+      // CoinGecko counts no market cap for some traded coins (FTT, ACH): only a coin a main exchange trades is listed without one
+      if (!(c.mcap > 0) && !REAL(on)) continue;
       if (now - c.at > 45 * 60000 && !(pairOf(c.id)?.at > now - 5 * 60000)) continue;
     }
     rows.push(rowOf(c, now));
   }
-  rows.sort((a, b) => b.marketCap - a.marketCap);
+  rows.sort((a, b) => (b.marketCap || 0) - (a.marketCap || 0));
   S.rows = rows;
   S.byId = new Map(rows.map((r) => [r.cgId, r]));
   S.builtAt = now;
@@ -560,6 +578,120 @@ export function cexNew() {
   return { listed, young, followed };
 }
 
+/* ---------- coins none of CoinGecko's pages hold ---------- */
+// CoinGecko gives some traded coins no market cap (FTX Token, Alchemy Pay, BounceBit, Wrapped Bitcoin: rank "none"), so they
+// never come up in its pages by market cap, and a page reads only 3,500 coins. An exchange market none of them match, with
+// real trading, is looked up by its ticker in CoinGecko's full coin index (read once a day) and those coins are read by id
+// (`coins/markets?ids=`, 100 a call, once a minute while CoinGecko has room; markets on the main and Indian exchanges first, Gate,
+// MEXC and Bitget's count a 20th); the pair is then tied by ticker and price as usual.
+function noteUnmatched(sym, usd, vol, now, name) {
+  const m = (S.unmatched ||= new Map());
+  const was = m.get(sym);
+  // the busiest market sets the order; a name from any exchange that gives one is kept (Binance's list has none)
+  if (!was || vol > was.vol || now - was.at > 600000) m.set(sym, { usd, vol, at: now, name: name || was?.name || "" });
+  else if (name && !was.name) was.name = name;
+}
+async function readIndex() {
+  const r = await fetch("https://api.coingecko.com/api/v3/coins/list", { headers: { Accept: "application/json", "x-pr-prio": "back" }, cache: "no-store", signal: AbortSignal.timeout(30000) });
+  if (!r.ok) return false;
+  const list = await r.json();
+  if (!Array.isArray(list) || list.length < 1000) return false;
+  const bySym = new Map();
+  for (const c of list) {
+    const sym = String(c?.symbol || "").toUpperCase();
+    if (!sym || !c.id || c.id.length >= 32) continue;
+    const e = [c.id, plain(c.name)];
+    const a = bySym.get(sym);
+    if (a) a.push(e);
+    else bySym.set(sym, [e]);
+  }
+  S.index = { at: Date.now(), bySym };
+  // kept on disk for the day, so a restart (a deploy) doesn't read 1.4 MB from CoinGecko again
+  fs.promises.writeFile(INDEX_FILE, JSON.stringify({ at: S.index.at, bySym: [...bySym] })).catch(() => {});
+  return true;
+}
+function loadIndex() {
+  try {
+    const d = JSON.parse(fs.readFileSync(INDEX_FILE, "utf8"));
+    if (d?.at && Date.now() - d.at < 24 * 3600000 && Array.isArray(d.bySym) && Array.isArray(d.bySym[0]?.[1]?.[0])) S.index = { at: d.at, bySym: new Map(d.bySym) };
+  } catch {}
+}
+async function readExtras() {
+  const now = Date.now();
+  const tried = (S.extraTried ||= new Map());
+  // each ticker's likeliest coin first (the one its exchange's name points to, else the first of a short list), then the
+  // next candidates in turn, so one call tries a hundred tickers rather than a dozen look-alikes of one
+  const groups = [];
+  for (const [sym, u] of [...(S.unmatched || new Map())].sort((a, b) => b[1].vol - a[1].vol)) {
+    if (now - u.at > 30 * 60000) {
+      S.unmatched.delete(sym);
+      continue;
+    }
+    // a crowded ticker ("BB", "ACH": dozens of coins) is narrowed by the exchange's own name for the coin (CoinDCX, WazirX give one)
+    const nm = plain(u.name);
+    const ids = [];
+    for (const [base] of forms(sym)) {
+      const all = S.index?.bySym.get(base) || [];
+      const named = nm ? all.filter(([, n]) => n && (n === nm || (nm.length > 3 && (n.startsWith(nm) || nm.startsWith(n))))) : [];
+      for (const [id] of named.length ? named : all.slice(0, 12)) if (!S.cg.has(id) && now - (tried.get(id) || 0) >= 3 * 3600000 && !ids.includes(id)) ids.push(id);
+    }
+    if (ids.length) groups.push(ids);
+    if (groups.length >= 400) break;
+  }
+  // the extra coins already held come first (up to 30), read again before their figures go stale
+  const want = [];
+  for (const c of S.cg.values()) if (c.page === 99 && now - c.at > 25 * 60000 && want.length < 30) want.push(c.id);
+  for (let round = 0; want.length < 100 && round < 12; round++) {
+    for (const g of groups) {
+      if (g[round] && !want.includes(g[round])) want.push(g[round]);
+      if (want.length >= 100) break;
+    }
+  }
+  if (!want.length) return true;
+  const ids = want.slice(0, 100);
+  const r = await fetch(`https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&ids=${ids.join(",")}&per_page=100&sparkline=true&price_change_percentage=1h,24h`, {
+    headers: { Accept: "application/json", "x-pr-prio": "back" },
+    cache: "no-store",
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!r.ok) return false; // refused (CoinGecko's limit): the same coins are asked for next time
+  const list = await r.json();
+  if (!Array.isArray(list)) return false;
+  // only an answer counts as tried: a coin it left out is asked again in 3 h
+  for (const id of ids) tried.set(id, now);
+  if (tried.size > 20000) for (const k of [...tried.keys()].slice(0, 5000)) tried.delete(k);
+  for (const c of list) {
+    // a coin a page holds keeps its page; the others are "extra" (page 99)
+    const had = S.cg.get(c?.id);
+    takeCg(c, had && had.page !== 99 ? had.page : 99, now);
+  }
+  S.extraRead = (S.extraRead || 0) + list.length;
+  indexSyms();
+  return true;
+}
+
+/** Why a coin is or isn't listed (for checks like "is every CoinDCX coin here?"). */
+export function cexWhy(id) {
+  // "$BB": what the robot knows about that ticker (an exchange market none of its coins matched, and the candidates)
+  if (id.startsWith("$")) {
+    const sym = id.slice(1).toUpperCase();
+    const u = S.unmatched?.get(sym);
+    const cands = (S.index?.bySym.get(sym) || []).map(([i, n]) => ({ id: i, name: n, held: S.cg.has(i), tried: S.extraTried?.has(i) || false }));
+    return { id, unmatched: u || null, candidates: cands.slice(0, 40), coinsWithTicker: (S.bySym.get(sym) || []).map((c) => [c.id, c.price]) };
+  }
+  const c = S.cg.get(id);
+  if (!c) return { id, known: false, why: "not in CoinGecko's pages or the extra reads yet" };
+  const on = Object.keys(S.pairs.get(id) || {});
+  const listed = S.byId.has(id);
+  let why = listed ? "listed" : "";
+  if (!listed) {
+    if (!on.length) why = "no exchange pair matched it (ticker and price)";
+    else if (!((c.vol || 0) >= (on.some((x) => INDIAN.has(x)) ? MIN_VOL_INDIA : REAL(on) ? MIN_VOL : MIN_VOL_SMALL))) why = "too little trading";
+    else why = "its figures are stale";
+  }
+  return { id, known: true, sym: c.sym, page: c.page, price: c.price, vol: c.vol, mcap: c.mcap, on, listed, why };
+}
+
 /* ---------- the robot ---------- */
 function due() {
   const now = Date.now();
@@ -577,7 +709,13 @@ function due() {
       page = S.nextPage;
       S.triedPage = now;
     }
-    if (page) {
+    // CoinGecko allows only a few calls a minute: every second of these turns goes to the coins none of its pages hold
+    // (its full index once a day, then those coins by id), so the robot asks no more often than before
+    if (page > 1 && S.cg.size > 200 && (S.slot = (S.slot || 0) + 1) % 2 === 0 && (!S.index || now - S.index.at > 24 * 3600000 || S.unmatched?.size)) {
+      const job = !S.index || now - S.index.at > 24 * 3600000 ? readIndex() : readExtras();
+      S.pageJob = job.catch(() => false).then(() => (S.pageJob = null));
+      jobs.push(S.pageJob);
+    } else if (page) {
       S.pageJob = readPage(page, page === 1 ? "normal" : "back")
         .catch(() => false)
         .then((ok) => {
@@ -656,6 +794,7 @@ function start(again) {
   S.on = true;
   if (S.timer) clearInterval(S.timer);
   if (!S.cg.size) load();
+  if (!S.index) loadIndex();
   onMemoryShort("cex", () => {
     for (const l of Object.values(S.live)) l.map = new Map();
     MARKET.clear();
@@ -670,6 +809,7 @@ export function cexStatus() {
     running: S.on,
     coinsKnown: S.cg.size,
     listed: S.rows.length,
+    extra: { held: [...S.cg.values()].filter((c) => c.page === 99).length, read: S.extraRead || 0, unmatchedTickers: S.unmatched?.size || 0, indexAt: S.index?.at ? new Date(S.index.at).toISOString() : null },
     builtSecondsAgo: S.builtAt ? Math.round((now - S.builtAt) / 1000) : null,
     pagesMinutesAgo: Object.fromEntries(Object.entries(S.pageAt).map(([p, t]) => [p, Math.round((now - t) / 6000) / 10])),
     exchanges: Object.fromEntries(EX_IDS.map((ex) => [ex, S.ex[ex] ? { secondsAgo: S.ex[ex].ok ? Math.round((now - S.ex[ex].ok) / 1000) : null, pairs: S.ex[ex].pairs, coins: S.ex[ex].coins, notMatched: S.ex[ex].unknown, usdtInr: S.ex[ex].inr || undefined, error: S.ex[ex].err || undefined } : "not asked yet"])),

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { gzipSync } from "node:zlib";
-import { cexList, cexMovers, cexExchanges, cexStatus, cexSearch, cexRow, cexNew, indiaPrices } from "../cexCoins";
+import { cexList, cexMovers, cexExchanges, cexStatus, cexSearch, cexRow, cexNew, indiaPrices, cexWhy } from "../cexCoins";
 
 // Every coin traded on the big exchanges (robot: cexCoins.js), in pieces of up to 250 rows so a phone never
 // downloads thousands at once:
@@ -10,6 +10,7 @@ import { cexList, cexMovers, cexExchanges, cexStatus, cexSearch, cexRow, cexNew,
 //   ?india=1                   rupee prices on Indian exchanges
 //   ?new=1                     coins exchanges started trading lately, and the youngest coins
 //   ?status=1                  the robot's own state
+//   ?why=syrup,ftx-token       why each coin is or isn't listed
 export const dynamic = "force-dynamic";
 
 function pack(req, body) {
@@ -22,6 +23,7 @@ function pack(req, body) {
 export async function GET(request) {
   const q = new URL(request.url).searchParams;
   if (q.get("status")) return NextResponse.json(cexStatus());
+  if (q.get("why")) return NextResponse.json({ coins: q.get("why").split(",").slice(0, 60).map((id) => cexWhy(id.trim())) });
   if (q.get("india")) return pack(request, indiaPrices());
   if (q.get("new")) return pack(request, cexNew());
   if (q.get("id")) return NextResponse.json({ coin: cexRow(q.get("id").slice(0, 100)) });

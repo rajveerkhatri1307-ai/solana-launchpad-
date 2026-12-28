@@ -257,7 +257,13 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   `createcrypto-exchange-coins-v1.json`): every coin traded on Binance, OKX, Bybit, KuCoin, Gate, Bitget, MEXC, and (listing only) CoinDCX, WazirX,
   Coinbase. Who a coin is, supply, market cap, ATH, 24h line: CoinGecko (14 pages of 250 in turn). Price, 24h change and where it trades: the exchanges'
   own public price lists (every 60 s; 3 min when nobody looks). A pair is tied to a coin only when ticker AND price agree (without a usable price: ticker +
-  full name); "1000X" pairs are scaled. Listed: the 250 biggest and coins with $10K+ daily volume ($50K+ when only Gate/MEXC list them); ids of 32+
+  full name); "1000X" pairs are scaled; `ALIAS` = an exchange's own ticker for a CoinGecko coin (BEAMX = BEAM, BTTC = BTT, RONIN = RON…); a ticker ending in
+  UP/DOWN/3L is a leveraged token only when no coin has that ticker (SYRUP was dropped as one). Exchange markets none of CoinGecko's pages match, with real
+  trading, are looked up: CoinGecko's full coin index (`coins/list`, once a day, kept in `createcrypto-cg-index-v1.json`), the exchange's own name narrows a
+  crowded ticker (BB, ACH), and every second page turn reads up to 100 such coins by id (`readExtras`, page 99; each ticker's likeliest coin first; a
+  refused call marks nothing tried): CoinGecko gives some traded coins no market cap (FTX Token, Alchemy Pay, BounceBit, WBTC), so its pages never held them;
+  they show "—" as market cap. `?why=id,…` says why a coin is or isn't listed (`$TICKER` = what the robot knows of a ticker). Listed: the 250 biggest and coins with
+  $10K+ daily volume ($50K+ when only Gate/MEXC list them; every coin CoinDCX or WazirX list from $100, the owner's rule: every CoinDCX coin on the site); ids of 32+
   characters (funds, share certificates) are left out: the site tells an exchange coin from a contract address by its id being under 32 characters.
   1h change from the robot's own minute record once it is an hour long, else CoinGecko's. CoinSwitch has no public coin list.
   Rows carry `cex: { supply, athPct, ath, on: [exchanges], live }` (`ath` = the all-time high's own price, so "from ATH" moves with the live price) (`live` "binance" = the browser follows Binance's stream; "bn" or another exchange =
