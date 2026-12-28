@@ -21,7 +21,7 @@ import { registerRobot, beat } from "./robots";
 const FILE = path.join(os.tmpdir(), "createcrypto-starts-v1.json");
 // Written every 30 s while the server runs (and on a normal exit): the next start reads it to tell how the last
 // process ended: a new version, a normal stop, a crash, or killed without warning (the host's memory or idle limit)
-const ALIVE = path.join(os.tmpdir(), "createcrypto-alive-v1.json");
+const ALIVE = path.join(os.tmpdir(), "createcrypto-alive-v1.json"); // written every 10 s, with the peak memory since the last write
 const BUILD = String(process.env.NEXT_PUBLIC_BUILD_STAMP || "");
 // The memory the host lets this process use (cgroup limit), when it says: the process is killed past it, long
 // before V8's own heap limit is reached
@@ -172,7 +172,9 @@ function tick() {
   S.cpu = { sum: cpu.user + cpu.system, t: now };
 
   const heap = v8.getHeapStatistics();
-  const mem = Math.max(heap.used_heap_size / heap.heap_size_limit, CAP ? process.memoryUsage().rss / CAP : 0);
+  const rssNow = process.memoryUsage().rss;
+  S.peakRss = Math.max(S.peakRss || 0, rssNow);
+  const mem = Math.max(heap.used_heap_size / heap.heap_size_limit, CAP ? rssNow / CAP : 0);
   if (mem > 0.85 && now - S.trimmedAt > 60000) {
     S.trimmedAt = now;
     for (const fn of globalThis.__prTrim?.values() || []) {
@@ -200,9 +202,11 @@ function tick() {
 function noteAlive(exitCode) {
   try {
     const m = process.memoryUsage();
+    const peak = Math.max(S.peakRss || 0, m.rss);
+    S.peakRss = 0;
     fs.writeFileSync(
       ALIVE,
-      JSON.stringify({ t: Date.now(), pid: process.pid, build: BUILD, rss: Math.round(m.rss / 1048576), heap: Math.round(m.heapUsed / 1048576), exit: exitCode ?? null })
+      JSON.stringify({ t: Date.now(), pid: process.pid, build: BUILD, rss: Math.round(m.rss / 1048576), peak: Math.round(peak / 1048576), heap: Math.round(m.heapUsed / 1048576), ext: Math.round(m.external / 1048576), exit: exitCode ?? null })
     );
   } catch {}
 }
@@ -224,7 +228,7 @@ function previousEnd() {
         : a.exit != null
           ? `stopped normally (exit code ${a.exit})`
           : "killed without warning (host: memory or idle limit)";
-  return { at: now, why, downS: Math.max(0, Math.round((now - a.t) / 1000)), lastRssMB: a.rss, lastHeapMB: a.heap };
+  return { at: now, why, downS: Math.max(0, Math.round((now - a.t) / 1000)), lastRssMB: a.rss, peakRssMB: a.peak, lastHeapMB: a.heap, lastExternalMB: a.ext };
 }
 
 function noteStart() {
@@ -238,7 +242,7 @@ function noteStart() {
   S.ends.push(previousEnd());
   S.starts.push(Date.now());
   noteAlive();
-  const beatAlive = setInterval(noteAlive, 30000);
+  const beatAlive = setInterval(noteAlive, 10000);
   beatAlive.unref?.();
   process.on("exit", (code) => noteAlive(code));
   // A promise that fails with nobody waiting for it must never stop the server (Node's default is to exit):
@@ -343,6 +347,11 @@ export function speedGuardStatus() {
       cpuPercentOfOneCore: S.cpuShare,
       memoryMB: Math.round(process.memoryUsage().rss / 1048576),
       memoryCapMB: CAP ? Math.round(CAP / 1048576) : null,
+      // where the memory is: V8's heap (JS objects) vs outside it (Buffers, images being decoded, native libraries)
+      memoryParts: (() => {
+        const m = process.memoryUsage();
+        return { heapUsedMB: Math.round(m.heapUsed / 1048576), externalMB: Math.round(m.external / 1048576), arrayBuffersMB: Math.round(m.arrayBuffers / 1048576), otherMB: Math.round((m.rss - m.heapTotal - m.external) / 1048576) };
+      })(),
       heapUsedMB: Math.round(heap.used_heap_size / 1048576),
       heapLimitMB: Math.round(heap.heap_size_limit / 1048576),
       blockedMsWorstLastHour: lag.length ? Math.max(...lag.map((x) => x[2])) : null,

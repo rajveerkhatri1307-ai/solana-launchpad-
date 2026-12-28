@@ -302,7 +302,10 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 - The removed `/api/king` route accepted any coin as king without payment; King of the Hill is only `/api/king-throne` (on-chain payments).
 - `speedGuard.js`: an `unhandledRejection` never stops the server (counted, last error in status); a heartbeat file
   (`createcrypto-alive-v1.json`, every 30 s) tells the next start how the last process ended (`restartReasons24h`, `lastRestarts`: new
-  version / crashed / stopped / killed without warning by the host), and memory pressure also counts the host's cgroup cap (`memoryCapMB`).
+  version / crashed / stopped / killed without warning by the host, with `peakRssMB` since the heartbeat before, every 10 s), and memory
+  pressure also counts the host's cgroup cap (`memoryCapMB`; Hostinger shows none). First log (28 Dec 2026): the host stopped the server every
+  2-5 minutes at 670-850 MB (some killed outright, some exit 0), which explains ~56 restarts a day; `memoryParts` in the status shows heap vs
+  outside-heap memory. sharp runs with `cache(false)` and `concurrency(1)`.
 - Partners' country rules (checked Dec 2026), shown on the screens: Lighter's terms bar the US, Canada, UK, China, North Korea, Russia,
   Ukraine, Cuba, Iran, Venezuela, Sudan, Belarus, Myanmar, Syria and sanctioned persons (Futures "How it works"); Derive's bar US persons,
   Ontario, Australian tax residents and sanctioned persons (Options note). India is in neither list. Jupiter has announced the end of its

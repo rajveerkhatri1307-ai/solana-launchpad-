@@ -32,6 +32,10 @@ async function getSharp() {
   if (sharpLib === undefined) {
     try {
       sharpLib = (await import("sharp")).default;
+      // one picture at a time and no libvips operation cache: logos are small, and the cache and per-core threads
+      // kept tens of MB outside the JS heap on a host that stops the server around 700-850 MB
+      sharpLib.cache(false);
+      sharpLib.concurrency(1);
       sharpLib.concurrency(1); // logos are tiny: keep the site's CPU for its pages
     } catch {
       sharpLib = null;

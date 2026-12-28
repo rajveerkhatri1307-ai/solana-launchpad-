@@ -64,6 +64,8 @@ async function logoBuf(logo) {
   if (!buf || buf.length > 4e6) return null;
   try {
     const sharp = (await import("sharp")).default;
+    sharp.cache(false);
+    sharp.concurrency(1);
     return await sharp(buf, { animated: false, limitInputPixels: 40e6 }).resize(640, 640, { fit: "cover" }).jpeg({ quality: 88 }).toBuffer();
   } catch {
     return null;
