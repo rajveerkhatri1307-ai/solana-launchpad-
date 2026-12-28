@@ -738,6 +738,14 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   edit), `remix`. The AI designer (`api/logoAi.js`, `/api/logo-ai`) adds its own a few seconds later: Gemini's small models first, then Groq, answers checked by `cleanRecipe`;
   Claude only with `LOGO_CLAUDE=1` (paid); limits 30 an hour per visitor, `LOGO_AI_DAILY_LIMIT` 700 a day. Real AI pictures only when the owner sets `CF_ACCOUNT_ID` +
   `CF_AI_TOKEN` (Cloudflare Workers AI, free 10,000 neurons a day) or `GEMINI_IMAGE_MODEL` (Google bills it). Never real people, gods, brands or film characters (`REAL`).
+- Telegram group in one tap (`TgGroupButton.js` under the launch form's link boxes, `api/tgGroups.js`, `/api/tg-group`; shown only while `TELEGRAM_BOT_TOKEN` is set, the
+  launch alerts' bot): POST name/ticker/description/logo → a random code (2 h, 8 an hour per visitor, `wordsFlag` names refused) and
+  `t.me/<bot>?startgroup=<code>&admin=change_info+pin_messages+invite_users+delete_messages`; Telegram lets the creator pick a group of theirs (only people can create groups,
+  so an empty one made in Telegram works), adds the bot as admin with those rights and sends it `/start@bot <code>` (core.telegram.org/bots/features#deep-linking,
+  /api/links). The bot (getUpdates every 2 s only while a code waits) sets the title "Name ($TICKER)", the logo as photo (JPEG 640 via sharp), the description, pins a
+  welcome post and makes the invite link (`exportChatInviteLink`), which fills the Telegram box; a group Telegram upgrades to a supergroup midway (`migrate_to_chat_id`)
+  is followed. Missing rights → the form lists them and `/setup` in the group finishes it. After launch the form sends `{code, mint}` and the bot pins the address with a
+  Buy button. `TELEGRAM_API_BASE` points it at a stand-in server for tests. X accounts can't be made this way (see the X kit).
 - AI X kit (`xkit/XKitBox.js` fold-out → `xkit/XKit.js`, a `lazyPart`; in the launch form under the logo, and on the creator's coin page with the coin's link): username
   ideas, profile name, bio and five first posts at once from `xkit/xText.js` (X's limits: `xLength` counts a link as 23 and emoji as 2), rewritten by the free AIs through
   `/api/x-kit` (`api/xKit.js`: Groq first, Gemini first for Hindi/Hinglish; only the launch rules' figures, nothing promising a price, no links of its own; 20 an hour per

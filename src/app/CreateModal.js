@@ -2,6 +2,7 @@
 
 import { UpiButton } from "./BuyWithUpi";
 import CopyText from "./CopyText";
+import TgGroupButton from "./TgGroupButton";
 import { wordsFlag } from "./site/siteWords";
 import React, { useEffect, useRef, useState } from "react";
 import LiveCoinPreview from "./LiveCoinPreview";
@@ -94,6 +95,7 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
   const [website, setWebsite] = useState("");
   const [twitter, setTwitter] = useState("");
   const [telegram, setTelegram] = useState("");
+  const [tgCode, setTgCode] = useState(""); // the one-tap Telegram group's setup code: its bot pins the address after launch
   const [firstBuyUsd, setFirstBuyUsd] = useState(MIN_FIRST_BUY_USD);
   const [curve, setCurve] = useState(null); // /api/curve: launch config + live SOL price
   const [kingOfHill, setKingOfHill] = useState(false);
@@ -368,6 +370,9 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
         window.dispatchEvent(new CustomEvent("pumproyal:coin-created", { detail: { mint: mintPubkey.toBase58() } }));
       } catch {}
       setCreatedMint(mintPubkey.toBase58());
+      if (tgCode) {
+        fetch("/api/tg-group", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: tgCode, mint: mintPubkey.toBase58() }) }).catch(() => {});
+      }
       setTxSig(signature);
       setLaunchInfo({ buySol: buyLamports / LAMPORTS_PER_SOL, buyUsd, extras: [kingOfHill && "King of the Hill (24h)"].filter(Boolean) });
       setStatusMsg("");
@@ -601,6 +606,9 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
                 />
               </div>
             </div>
+            {!telegram.trim() || tgCode ? (
+              <TgGroupButton name={name} symbol={symbol} about={description} logo={effectiveLogo} onLink={setTelegram} onCode={setTgCode} />
+            ) : null}
 
             {/* Logo, last: two choices, make one with AI or upload an image. Once there is a logo only
                 the logo and a remove button show; removing it brings the two choices back. */}
