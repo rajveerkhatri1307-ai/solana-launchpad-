@@ -209,6 +209,7 @@ export default function TradeOptions() {
             </>
           )}{" "}
           Options can expire worthless: you can lose the whole premium.
+          {tradable && " Derive's own terms: not for people in the US, Ontario or Australia (tax residents), or anyone under sanctions."}
         </span>
       </div>
 

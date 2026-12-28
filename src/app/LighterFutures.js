@@ -639,6 +639,12 @@ function FuturesBoard({ markets, favs, toggleFav, rate, onOpen, err, positions, 
             ))}
           </ol>
         )}
+        {how && (
+          <p className="w-full pb-1 text-[11px] font-normal text-emerald-100/50 leading-snug">
+            Lighter&apos;s own terms: not for people in the US, Canada, the UK, China, North Korea, Russia, Ukraine, Cuba, Iran, Venezuela, Sudan,
+            Belarus, Myanmar or Syria, or anyone under sanctions. Futures with leverage can lose your whole margin.
+          </p>
+        )}
       </div>
 
       <div className="bg-[#08130e] border border-emerald-900/70 rounded-2xl p-3 flex flex-col md:flex-row md:items-center gap-2">

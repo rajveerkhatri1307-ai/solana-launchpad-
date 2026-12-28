@@ -303,6 +303,11 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 - `speedGuard.js`: an `unhandledRejection` never stops the server (counted, last error in status); a heartbeat file
   (`createcrypto-alive-v1.json`, every 30 s) tells the next start how the last process ended (`restartReasons24h`, `lastRestarts`: new
   version / crashed / stopped / killed without warning by the host), and memory pressure also counts the host's cgroup cap (`memoryCapMB`).
+- Partners' country rules (checked Dec 2026), shown on the screens: Lighter's terms bar the US, Canada, UK, China, North Korea, Russia,
+  Ukraine, Cuba, Iran, Venezuela, Sudan, Belarus, Myanmar, Syria and sanctioned persons (Futures "How it works"); Derive's bar US persons,
+  Ontario, Australian tax residents and sanctioned persons (Options note). India is in neither list. Jupiter has announced the end of its
+  keyless free API (lite-api.jup.ag; date postponed, not set): the site's spot trading, prices and token lists use it, so when Jupiter sets the
+  date the site needs Jupiter's paid plan (a free key is 60 calls a minute for the whole site).
 - No server route builds or signs a visitor's transaction; only the fee robot holds a key (`FEE_BOT_SECRET`). The browser-side Helius key
   (`NEXT_PUBLIC_SOLANA_RPC_URL`) is public by design: restrict it to createcrypto.in in Helius's dashboard.
 
