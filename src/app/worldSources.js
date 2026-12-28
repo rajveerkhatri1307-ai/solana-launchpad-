@@ -18,6 +18,9 @@ export const SOURCES = {
   boost: { name: "Boosted", by: "DexScreener boosts", about: "Its team paid to have it shown", paid: true },
   sig: { name: "CreateCrypto Signals", by: "CreateCrypto signals", about: "Automatic signals from live Solana trading" },
   wallet: { name: "Callers", by: "People", about: "Called by a person with their own wallet" },
+  x: { name: "Called on X", by: "X posts", about: "Someone posted about it on X ($TICKER or its contract address)" },
+  bsky: { name: "Called on Bluesky", by: "Bluesky posts", about: "Someone posted about it on Bluesky ($TICKER or its contract address)" },
+  news: { name: "In the news", by: "News sites and forums", about: "A news site, Hacker News or Lemmy named it in a story" },
 };
 export const SOURCE_IDS = Object.keys(SOURCES);
 
@@ -75,6 +78,11 @@ export function why(c) {
       return `Signal: ${SIG[f.k] || "unusual trading"}`;
     case "wallet":
       return f.note || "Called by a wallet";
+    case "x":
+    case "bsky":
+      return `${f.q ? `${f.w ? `${f.w}: ` : ""}“${f.q}”` : `${f.w || "Someone"} posted its contract address`}${f.age ? ` (posted ${ageText(f.age)} earlier)` : ""}`;
+    case "news":
+      return `${f.w ? `${f.w}: ` : ""}“${f.q || ""}”`;
     default:
       return "";
   }

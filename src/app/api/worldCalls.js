@@ -24,7 +24,7 @@ import { cexAll, cexRow } from "./cexCoins";
 import { quotesFor, recentQuote, checkedRefsOf, notePriceView } from "./priceBot";
 import { readCalls, countedCalls } from "./callsStore";
 import { signalEntries } from "./signalLog";
-import { isGenuine } from "../coinQuality";
+import { isGenuine, isDollarCoin } from "../coinQuality";
 import { noteLogos } from "./logoBot";
 import { SOURCE_IDS } from "../worldSources";
 
@@ -117,6 +117,75 @@ function nowOf(k, hit) {
   return p > 0 ? { price: p, mcap: num(r.marketCap), liq: num(r.liquidity?.usd), at: hit.at } : null;
 }
 
+/* ---------- hearing: coins called in posts the site already reads (X, Bluesky, news and forums) ---------- */
+// A post calls a coin when it writes its contract address, or the cashtag ($TICKER) of a coin the site lists (the coin
+// that owns the ticker: an exchange coin, else the one with the most money in its pools; dollar coins and the giants,
+// which every market post names, are left out). Only posts of the last 2 hours; the usual checks follow in take().
+const CASHTAG = /\$([A-Za-z][A-Za-z0-9]{1,11})\b/g;
+const SOL_IN = /(?:^|[^1-9A-HJ-NP-Za-km-z])([1-9A-HJ-NP-Za-km-z]{32,44})(?![1-9A-HJ-NP-Za-km-z])/g;
+const EVM_IN = /\b(0x[0-9a-fA-F]{40})\b/g;
+const quoteOf = (t) => {
+  const s = String(t || "").replace(/https?:\/\/\S+/g, "").replace(/\s+/g, " ").trim();
+  return s.length > 140 ? `${s.slice(0, 137).trimEnd()}…` : s;
+};
+function tickerIndex() {
+  if (W.tick && Date.now() - W.tick.at < 5 * 60000) return W.tick.map;
+  const map = new Map();
+  const addr = new Map(); // lowercase EVM address -> "chain:addr"
+  const score = (r) => (r.cgId ? 1e15 : 0) + (Number(r.liquidity?.usd) || 0);
+  for (const [k, { row: r }] of W.idx) {
+    if (!(Number(r?.priceUsd) > 0) || isDollarCoin(r) || Number(r.marketCap) > 2e10) continue;
+    const i = k.indexOf(":");
+    if (i > 0 && isEvm(k.slice(i + 1))) addr.set(k.slice(i + 1), k);
+    const s = String(r.baseToken?.symbol || "").toUpperCase();
+    if (!s || s.length > 12 || (!r.cgId && !(Number(r.liquidity?.usd) >= 10000))) continue;
+    const cur = map.get(s);
+    if (!cur || score(r) > score(cur.r)) map.set(s, { k, r });
+  }
+  W.tick = { at: Date.now(), map, addr };
+  return map;
+}
+function coinsIn(text) {
+  const map = tickerIndex();
+  const out = new Map();
+  const t = String(text || "");
+  for (const m of t.matchAll(SOL_IN)) if (/\d/.test(m[1]) && /[a-z]/.test(m[1]) && /[A-Z]/.test(m[1])) out.set(`solana:${m[1]}`, ["solana", m[1]]);
+  for (const m of t.matchAll(EVM_IN)) {
+    const k = W.tick.addr.get(m[1].toLowerCase());
+    if (k) out.set(k, [k.slice(0, k.indexOf(":")), m[1].toLowerCase()]);
+  }
+  for (const m of t.matchAll(CASHTAG)) {
+    const hit = map.get(m[1].toUpperCase());
+    if (!hit) continue;
+    const i = hit.k.indexOf(":");
+    out.set(hit.k, [hit.k.slice(0, i), hit.k.slice(i + 1)]);
+  }
+  return [...out.values()].slice(0, 4);
+}
+function mentions() {
+  const now = Date.now();
+  const fresh = (at) => at > 0 && now - at < 2 * 3600000;
+  const posts = [];
+  for (const p of globalThis.__prSocial?.posts?.values() || [])
+    if (p.k === "x" && p.st === 1 && !p.bad && !p.hid && p.tx && fresh(p.at)) posts.push(["x", p.key, p.tx, p.nm || (p.by ? `@${p.by}` : ""), p.at]);
+  for (const p of globalThis.__prBsky?.posts?.values() || []) if (!p.hid && !p.bad && p.tx && fresh(p.at)) posts.push(["bsky", p.key, p.tx, p.nm || (p.by ? `@${p.by}` : ""), p.at]);
+  for (const p of globalThis.__prNews?.items?.values() || []) if (!p.hid && fresh(p.at)) posts.push(["news", p.key, `${p.tt || ""} ${p.tx || ""}`, p.site || "", p.at]);
+  W.seenPosts ||= new Map();
+  let n = 0;
+  for (const [src, key, text, who, at] of posts.sort((a, b) => b[4] - a[4])) {
+    if (W.seenPosts.has(key) || n >= 80) continue;
+    W.seenPosts.set(key, now);
+    // a post that is only an address says so instead of quoting the address
+    const q = /[A-Za-z]{3,}\s+[A-Za-z]{2,}/.test(String(text).replace(SOL_IN, " ").replace(EVM_IN, " ").replace(/https?:\/\/\S+/g, " ")) ? quoteOf(text) : "";
+    for (const [chain, addr] of coinsIn(text)) {
+      heard(src, chain, addr, { w: String(who).slice(0, 40), q, ...(now - at > 10 * 60000 ? { age: now - at } : {}) });
+      n++;
+    }
+  }
+  for (const [k, t] of W.seenPosts) if (now - t > 3 * 3600000) W.seenPosts.delete(k);
+  W.stats.mentions = (W.stats.mentions || 0) + n;
+}
+
 /* ---------- hearing: lists read here ---------- */
 const due = (what, every) => {
   if (Date.now() - (W.heardAt[what] || 0) < every) return false;
@@ -162,6 +231,7 @@ async function listen() {
         for (const c of countedCalls()) if (Date.now() - c.at < KEEP && c.priceAt > 0 && !W.calls.has(c.sig)) heard("wallet", "solana", c.mint, { given: { id: c.sig, t: c.at, p: c.priceAt }, note: c.note || "", w: c.wallet });
       })
     );
+  if (due("mentions", 60000)) mentions();
   if (due("signals", 30000)) for (const [mint, x] of signalEntries()) if (Date.now() - x.at < DAY && !W.calls.has(`sig-${mint}-${x.at}`)) heard("sig", "solana", mint, { given: { id: `sig-${mint}-${x.at}`, t: x.at, p: x.price }, k: x.kind });
   const done = await Promise.allSettled(jobs);
   W.stats.errors += done.filter((d) => d.status === "rejected").length;
