@@ -114,12 +114,9 @@ export default function CoinSite({ coin, main = "", siteUrl, want }) {
       data-design={design.n}
     >
       <div className={s.fx} aria-hidden="true">
-        <i />
-        <i />
-        <i />
-        <i />
-        <i />
-        <i />
+        {[0, 1, 2, 3, 4, 5, 6, 7].map((k) => (
+          <i key={k} />
+        ))}
       </div>
       <header className={s.bar}>
         <a className={s.brand} href="#top">

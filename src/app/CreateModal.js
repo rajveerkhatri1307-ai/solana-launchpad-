@@ -709,24 +709,24 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
             </div>
             {/* the free website every coin gets (site/): its short address, made at launch */}
             {!wordsFlag(`${name} ${symbol} ${description}`) && (
-              <div className="cc-site relative overflow-hidden rounded-2xl border border-emerald-400/60 p-3.5 sm:p-4 flex flex-wrap items-center gap-3">
-                <div className="relative flex items-center gap-2.5 min-w-0 flex-1">
-                  <span className="cc-site-icon inline-flex items-center justify-center w-10 h-10 rounded-xl bg-emerald-400 text-black shrink-0">
-                    <Globe className="w-5 h-5" />
+              <div className="cc-site relative overflow-hidden rounded-2xl border border-emerald-400/60 px-3 py-2.5 flex flex-wrap items-center gap-2.5">
+                <div className="relative flex items-center gap-2 min-w-0 flex-1">
+                  <span className="cc-site-icon inline-flex items-center justify-center w-8 h-8 rounded-lg bg-emerald-400 text-black shrink-0">
+                    <Globe className="w-4 h-4" />
                   </span>
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-[15px] sm:text-[16px] font-black text-white">Your coin gets its own website</span>
-                      <span className="rounded-full bg-amber-300 text-black text-[10px] font-black px-2 py-0.5 tracking-wide">FREE</span>
+                    <div className="flex items-center gap-1.5 whitespace-nowrap">
+                      <span className="text-[14px] font-black text-white truncate">Your coin gets its own website</span>
+                      <span className="shrink-0 rounded-full bg-amber-300 text-black text-[9.5px] font-black px-1.5 py-px tracking-wide">FREE</span>
                     </div>
-                    <div className="text-[12px] font-bold text-emerald-200/80">Made for you the moment you launch</div>
+                    <div className="text-[11.5px] font-bold text-emerald-200/80 truncate">Made for you the moment you launch</div>
                   </div>
                 </div>
                 <a
                   href="/example"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="relative shrink-0 basis-full sm:basis-auto justify-center inline-flex items-center gap-1.5 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-black text-[12px] font-black px-3 py-2"
+                  className="relative shrink-0 basis-full sm:basis-auto justify-center inline-flex items-center gap-1.5 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-black text-[12px] font-black px-3 py-1.5"
                 >
                   See an example <ExternalLink className="w-3.5 h-3.5" />
                 </a>

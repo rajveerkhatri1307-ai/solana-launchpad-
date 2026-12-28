@@ -1,9 +1,9 @@
 // The looks a coin's free website can have. Every coin gets one by lucky draw: its address picks a number (so the same coin
 // always keeps the same look), and that number picks a layout, a lighting, a colour set and a type style.
-// 5 layouts × 6 lightings × 13 colour sets × 4 type styles = 1,560 designs. Pure, no React: the server and the browser agree.
+// 8 layouts × 11 lightings × 13 colour sets × 4 type styles = 4,576 designs. Pure, no React: the server and the browser agree.
 
-export const LAYOUTS = ["Split", "Centre stage", "Mirror", "Poster", "Glass card"];
-export const LIGHTS = ["Aurora", "Spotlight", "Neon grid", "Nebula", "Light beams", "Halo rings"];
+export const LAYOUTS = ["Split", "Centre stage", "Mirror", "Poster", "Glass card", "Side panel", "Magazine", "Tilted"];
+export const LIGHTS = ["Aurora", "Spotlight", "Neon grid", "Nebula", "Light beams", "Halo rings", "Fireworks", "Waves", "Lasers", "Plasma orb", "Light rain"];
 export const TYPES = ["Bold", "Tech", "Luxe", "Round"];
 // [name, c1, c2, c3 (a third light), page background]; the first takes the colours of the coin's own logo
 export const PALETTES = [
