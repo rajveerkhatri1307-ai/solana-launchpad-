@@ -386,7 +386,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
     by `useFeed` (`home/kit.js`, which also holds the links into Trade / Pro Hub / Community tabs). It calls `markRows()` for the speed guard.
   - Markets = `MarketTerminal` as before (the old `HeroBanner` is no longer drawn).
   - Launchpad (`home/Launchpad.js`, `lazyPart`): launch status (`/api/curve`), cost and creator-earnings arithmetic on typed figures, who owns
-    the coins, every coin launched here (`/api/curve?all=1`), King of the Hill (`/api/king-throne`), creator tools, the fixed rules.
+    the coins (no list of the coins launched here: the owner removed it), King of the Hill (`/api/king-throne`), creator tools, the fixed rules.
   - Start here (`home/StartHere.js`, `lazyPart`): five beginner steps (wallet, money in: UPI when `UPI_ON`, find, trade, track), what
     everything costs (our fee 0% unless `CROSS_FEE_ON` + `NEXT_PUBLIC_LIFI_FEE` / `NEXT_PUBLIC_DERIVE_FEE_PCT` are on; partners' own fees in the note), staying
     safe, India tax basics (with "check with your CA"), FAQ, `ContactEmail`. Keep its fee table in step with the code.

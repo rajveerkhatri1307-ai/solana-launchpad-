@@ -1,12 +1,11 @@
 "use client";
 
 // Home → Launchpad: everything about launching a coin here, from the launch rules in the code (curveFacts.js) and
-// what is on-chain right now: whether launches are open (/api/curve), the coins launched here with their real curve
-// progress and market cap (/api/curve?all=1), and King of the Hill (/api/king-throne). Calculators only do arithmetic
+// what is on-chain right now: whether launches are open (/api/curve, SOL's price from /api/curve?all=1) and King of the
+// Hill (/api/king-throne). No list of the coins launched here (the owner removed it). Calculators only do arithmetic
 // on the figures the visitor types; nothing here is a forecast.
-import React, { useMemo, useState } from "react";
+import React, { useState } from "react";
 import { Rocket, Wand2, Crown, Coins, Lock, PieChart, Calculator, ShieldCheck, Users, Send, ChevronRight, CheckCircle2, Clock, Wallet, Globe } from "lucide-react";
-import TokenLogo from "../TokenLogo";
 import { useUsdInr } from "../fx";
 import {
   CURVE_SUPPLY, START_MCAP_USD, GRADUATION_MCAP_USD, TREASURY_SHARE_PCT, CREATOR_SHARE_PCT, TRADE_FEE_PCT, CREATOR_FEE_SPLIT_PCT,
@@ -55,12 +54,6 @@ function Field({ label, value, onChange, prefix = "$", min = 0, step = 1 }) {
   );
 }
 
-const SORTS = [
-  ["new", "Newest"],
-  ["near", "Closest to graduating"],
-  ["big", "Biggest"],
-];
-
 export default function HomeLaunchpad({ onOpenCreate, onOpenLogo, onChart }) {
   const rate = useUsdInr();
   const status = useFeed("/api/curve", 120000, 0);
@@ -71,32 +64,10 @@ export default function HomeLaunchpad({ onOpenCreate, onOpenLogo, onChart }) {
 
   const [buy, setBuy] = useState(String(MIN_FIRST_BUY_USD));
   const [daily, setDaily] = useState("5000");
-  const [sort, setSort] = useState("new");
 
   const buyUsd = Math.max(MIN_FIRST_BUY_USD, Number(buy) || 0);
   const totalSol = solUsd > 0 ? LAUNCH_FEE_SOL + ACCOUNT_COSTS_SOL + buyUsd / solUsd : null;
   const earnDay = Math.max(0, Number(daily) || 0) * CREATOR_RATE;
-
-  const coins = useMemo(() => {
-    const list = Array.isArray(all?.coins) ? all.coins.slice() : [];
-    if (sort === "near") list.sort((a, b) => (b.graduated ? -1 : b.progress || 0) - (a.graduated ? -1 : a.progress || 0));
-    else if (sort === "big") list.sort((a, b) => (b.mcapSol || 0) - (a.mcapSol || 0));
-    else list.sort((a, b) => (b.launchedAt || 0) - (a.launchedAt || 0));
-    return list.slice(0, 60);
-  }, [all, sort]);
-
-  const openCoin = (c) =>
-    onChart?.({
-      chainId: "solana",
-      baseToken: { address: c.mint, symbol: c.symbol || "", name: c.name || c.symbol || "" },
-      info: { imageUrl: c.image || "" },
-      priceUsd: solUsd > 0 && c.priceSol > 0 ? c.priceSol * solUsd : 0,
-      marketCap: solUsd > 0 && c.mcapSol > 0 ? c.mcapSol * solUsd : 0,
-      liquidity: { usd: solUsd > 0 ? (c.liquiditySol || 0) * solUsd * 2 : 0 },
-      onCurve: !c.graduated,
-      priceChange: {},
-      volume: {},
-    });
 
   const k = king?.king;
   return (
@@ -216,63 +187,6 @@ export default function HomeLaunchpad({ onOpenCreate, onOpenLogo, onChart }) {
         </Card>
       </div>
 
-      {/* ---------- coins launched here ---------- */}
-      <Card icon={Rocket} title="Coins launched on CreateCrypto" note="Real curve progress and market cap, read on-chain">
-        <div className="flex gap-1 mb-2 overflow-x-auto no-scrollbar">
-          {SORTS.map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setSort(id)}
-              className={`shrink-0 rounded-lg px-3 py-1.5 text-[12px] font-black ${sort === id ? "bg-emerald-400 text-black" : "border border-emerald-900/70 text-emerald-100/70 hover:text-white"}`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        {coins.length ? (
-          <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-            {coins.map((c) => {
-              const mc = solUsd > 0 && c.mcapSol > 0 ? c.mcapSol * solUsd : null;
-              const p = Math.round((c.progress || 0) * 100);
-              return (
-                <button key={c.mint} type="button" onClick={() => openCoin(c)} className="flex items-center gap-3 rounded-xl border border-emerald-900/50 hover:border-emerald-500/50 bg-[#040b07] p-2.5 text-left min-w-0">
-                  <TokenLogo src={c.image} mint={c.mint} symbol={c.symbol} sizeClass="w-10 h-10 rounded-xl text-[10px] shrink-0" />
-                  <span className="min-w-0 flex-1">
-                    <span className="flex items-center gap-1.5">
-                      <span className="font-black text-white text-[13px] truncate">{c.symbol || c.mint.slice(0, 4)}</span>
-                      {c.graduated && <span className="shrink-0 text-[9.5px] font-black px-1.5 py-0.5 rounded bg-emerald-400/15 text-emerald-300">Graduated</span>}
-                    </span>
-                    <span className="block text-[10.5px] text-emerald-200/50 truncate">{c.name || ""}{mc ? ` · MC ${money(mc)}` : ""}</span>
-                    {!c.graduated && (
-                      <span className="mt-1 flex items-center gap-1.5">
-                        <span className="flex-1 h-1.5 rounded-full bg-emerald-950 overflow-hidden">
-                          <span className="block h-full bg-emerald-400 rounded-full" style={{ width: `${Math.max(2, p)}%` }} />
-                        </span>
-                        <span className="text-[10px] font-black text-emerald-200/60">{p}%</span>
-                      </span>
-                    )}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        ) : (
-          <div className="rounded-xl border border-dashed border-emerald-800/60 p-6 text-center">
-            <p className="font-black text-white text-[14px]">{all ? "No coin has been launched here yet" : "Reading the coins launched here…"}</p>
-            {all && (
-              <p className="mt-1 text-[12px] text-emerald-200/55">
-                {open ? "Be the first: yours would show here with its live curve progress." : "Launches open as soon as the launch settings are created on-chain."}
-              </p>
-            )}
-            {all && open && (
-              <button type="button" onClick={onOpenCreate} className="mt-3 inline-flex items-center gap-2 bg-emerald-400 hover:bg-emerald-300 text-black font-black text-[13px] px-4 py-2 rounded-xl">
-                <Rocket className="w-4 h-4" /> Launch the first coin
-              </button>
-            )}
-          </div>
-        )}
-      </Card>
 
       <div className="grid gap-3 lg:grid-cols-3">
         {/* ---------- King of the Hill ---------- */}
