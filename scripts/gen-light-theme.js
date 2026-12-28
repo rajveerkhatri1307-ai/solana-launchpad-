@@ -1,6 +1,7 @@
 // Builds src/app/lightTheme.css: light-mode replacements for every colour class the site uses.
 // Dark mode is the site as designed. In light mode (<html class="light">) black backgrounds become
-// white, light text becomes dark, and every green (emerald/green/teal/lime) becomes cyan.
+// white, light text becomes dark, and every green (emerald/green/teal/lime) stays green in shades that read on white
+// (the owner's choice: it used to turn cyan).
 // Runs before each build (npm "prebuild"), so new classes are covered automatically.
 const fs = require("fs");
 const path = require("path");
@@ -12,6 +13,7 @@ const colors = require("tailwindcss/colors");
 const GREEN = new Set(["emerald", "green", "teal", "lime"]);
 const NEUTRAL = new Set(["gray", "slate", "zinc", "neutral", "stone"]);
 const INK = [15, 23, 42]; // slate-900
+const HUE = 158; // emerald: the light theme's green
 
 // ---------- colour helpers ----------
 const hexRgb = (h) => {
@@ -57,7 +59,7 @@ function mapNamed(kind, fam, shade, a) {
   }
   if (fam === "transparent" || fam === "current" || fam === "inherit") return null;
   const green = GREEN.has(fam), neutral = NEUTRAL.has(fam);
-  const nf = green ? "cyan" : neutral ? "slate" : fam;
+  const nf = green ? "emerald" : neutral ? "slate" : fam;
   let ns = shade;
   if (kind === "bg") ns = BG_DARK[shade] || shade;
   else if (kind === "line") ns = LINE_DARK[shade] || shade;
@@ -70,9 +72,9 @@ function mapNamed(kind, fam, shade, a) {
 function mapRgb(kind, rgb, a) {
   let [h, s, l] = rgbHsl(rgb);
   const green = isGreenHue(h, s);
-  if (green) h = 190;
-  if (kind === "bg" && l < 0.3) return rgba(hslRgb([green ? 190 : h, Math.min(s, 0.45), 1 - l * 0.6]), a);
-  if (kind === "line" && l < 0.35) return rgba(hslRgb([green ? 190 : h, Math.min(s, 0.5), 0.86]), a);
+  if (green) h = HUE;
+  if (kind === "bg" && l < 0.3) return rgba(hslRgb([green ? HUE : h, Math.min(s, 0.45), 1 - l * 0.6]), a);
+  if (kind === "line" && l < 0.35) return rgba(hslRgb([green ? HUE : h, Math.min(s, 0.5), 0.86]), a);
   if (kind === "text" && l > 0.55) return rgba(hslRgb([h, Math.min(s, 0.8), s < 0.12 ? 0.16 : 0.32]), a);
   if (green) return rgba(hslRgb([h, s, kind === "text" ? Math.min(l, 0.4) : l]), a);
   return null;
@@ -148,13 +150,13 @@ function splitVariants(tok) {
 }
 
 function convertShadow(val) {
-  // arbitrary box-shadow: swap green glows for cyan
+  // arbitrary box-shadow: green glows keep the light theme's green
   let changed = false;
   const out = val.replace(/rgba?\((\d+),_?(\d+),_?(\d+)((?:,_?[\d.]+)?)\)/g, (all, r, g, b, rest) => {
     const [h, s] = rgbHsl([+r, +g, +b]);
     if (!isGreenHue(h, s)) return all;
     changed = true;
-    const [nr, ng, nb] = hslRgb([190, s, rgbHsl([+r, +g, +b])[2]]);
+    const [nr, ng, nb] = hslRgb([HUE, s, rgbHsl([+r, +g, +b])[2]]);
     return `rgba(${nr},${ng},${nb}${rest || ",1"})`;
   });
   return changed ? out.replace(/_/g, " ") : null;

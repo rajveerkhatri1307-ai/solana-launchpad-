@@ -76,8 +76,8 @@ export default function HeroBanner({ onOpenCreate }) {
                 top: t,
                 width: s,
                 height: s,
-                background: i % 3 === 0 ? "#fde68a" : light ? "#67e8f9" : "#6ee7b7",
-                boxShadow: `0 0 ${s * 4}px ${s}px ${i % 3 === 0 ? "rgba(253,230,138,0.6)" : light ? "rgba(103,232,249,0.6)" : "rgba(110,231,183,0.6)"}`,
+                background: i % 3 === 0 ? "#fde68a" : light ? "#34d399" : "#6ee7b7",
+                boxShadow: `0 0 ${s * 4}px ${s}px ${i % 3 === 0 ? "rgba(253,230,138,0.6)" : light ? "rgba(52,211,153,0.6)" : "rgba(110,231,183,0.6)"}`,
                 animationDelay: `${d}s`,
                 animationDuration: `${dur}s`,
               }}

@@ -4,7 +4,7 @@ import React, { useSyncExternalStore } from "react";
 import { useTheme } from "./theme";
 
 // Site-wide illumination ("unreal" mode), two palettes: night = emerald, mint, gold and a touch of violet on
-// black; day = cyan, sky, amber and soft violet on white. Every moving layer animates only transform or
+// black; day = emerald, green, amber and soft violet on white. Every moving layer animates only transform or
 // opacity (the compositor moves pre-painted layers; nothing is repainted per frame):
 //  - aurora ribbons drifting and bending across the top and bottom
 //  - edge flames painted once (still)
@@ -46,13 +46,13 @@ const PAL = {
     rim: "inset 0 0 150px rgba(168,85,247,0.32), inset 0 0 46px rgba(236,72,153,0.18), inset 0 0 6px rgba(192,132,252,0.5)",
   },
   light: {
-    a: "6,182,212", // cyan
-    b: "56,189,248", // sky
-    c: "34,211,238", // bright cyan
+    a: "16,185,129", // emerald
+    b: "74,222,128", // green
+    c: "52,211,153", // bright emerald
     g: "245,158,11", // amber
     v: "167,139,250", // soft violet
     hot: "255,255,255",
-    rim: "inset 0 0 140px rgba(6,182,212,0.30), inset 0 0 44px rgba(245,158,11,0.16), inset 0 0 6px rgba(56,189,248,0.45)",
+    rim: "inset 0 0 140px rgba(16,185,129,0.30), inset 0 0 44px rgba(245,158,11,0.16), inset 0 0 6px rgba(52,211,153,0.45)",
   },
 };
 

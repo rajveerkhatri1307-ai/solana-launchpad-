@@ -1079,7 +1079,8 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 
 - Dark is the default design. Light mode puts class `light` on `<html>` (sun/moon `ThemeToggle.js` in the navbar; saved
   as `pr_theme` in localStorage, applied before paint by the script in `layout.js`). Black becomes white, light text
-  dark, and every green (emerald/green/teal/lime) cyan.
+  dark, and greens stay green (emerald shades that read on white; the owner's
+  choice, it used to turn cyan).
 - `scripts/gen-light-theme.js` writes `src/app/lightTheme.css` (light versions of every colour class in `src/`) and runs
   as `prebuild`, so new classes are covered. Hand-written CSS gets `html.light` rules in `globals.css`; inline colours
-  use `cyanize()` / `chartTheme()` from `theme.js`. Candles and up/down lines stay green/red.
+  use `cyanize()` (name kept: it now keeps greens green, deepening the palest) / `chartTheme()` from `theme.js`. Candles and up/down lines stay green/red.

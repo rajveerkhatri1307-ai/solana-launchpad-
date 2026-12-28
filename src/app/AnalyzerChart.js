@@ -567,7 +567,7 @@ export default function AnalyzerChart({ usdOnly = false, candles: rawCandles, lo
         text: title ? `${title} · ${tfText}` : "",
         fontSize: 40,
         fontStyle: "bold",
-        color: theme === "light" ? "rgba(8,145,178,0.07)" : "rgba(16,185,129,0.07)",
+        color: theme === "light" ? "rgba(5,150,105,0.07)" : "rgba(16,185,129,0.07)",
         horzAlign: "center",
         vertAlign: "center",
       },
@@ -714,7 +714,7 @@ export default function AnalyzerChart({ usdOnly = false, candles: rawCandles, lo
         });
         if (img.complete && img.naturalWidth) ctx.drawImage(img, 0, head, w * scale, h * scale);
       }
-      ctx.fillStyle = light ? "#155e75" : "#a7f3d0";
+      ctx.fillStyle = light ? "#065f46" : "#a7f3d0";
       ctx.font = `bold ${Math.round(14 * (base.width / (mainEl.current?.clientWidth || base.width)))}px ui-monospace, monospace`;
       const tfTxt = TF_LABEL[intervalSec] || `${intervalSec}s`;
       ctx.fillText(`${title || "Chart"} · ${tfTxt} · ${fmtVal(last.close)} · ${new Date().toLocaleString()} · CreateCrypto`, 12, Math.round(head * 0.68));

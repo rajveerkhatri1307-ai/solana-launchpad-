@@ -8,10 +8,10 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useTheme } from "./theme";
 import { useRoom } from "./hub/room";
 
-export const SERIES = { dark: ["#0ea271", "#5b8def", "#c98500", "#d55181", "#8a7be8", "#e76624"], light: ["#0891b2", "#b45309", "#7c3aed", "#be185d", "#1d4ed8", "#15803d"] };
+export const SERIES = { dark: ["#0ea271", "#5b8def", "#c98500", "#d55181", "#8a7be8", "#e76624"], light: ["#047857", "#b45309", "#7c3aed", "#be185d", "#1d4ed8", "#0e7490"] };
 export const UP = { dark: "#16c784", light: "#0f9d58" };
 export const DOWN = { dark: "#ea3943", light: "#d92d3a" };
-const INK = { dark: { text: "#a7c9b8", faint: "rgba(167,201,184,0.16)", surface: "#040a07", tip: "#0b1a13", line: "rgba(167,201,184,0.55)" }, light: { text: "#42606b", faint: "rgba(21,94,117,0.14)", surface: "#ffffff", tip: "#ffffff", line: "rgba(21,94,117,0.5)" } };
+const INK = { dark: { text: "#a7c9b8", faint: "rgba(167,201,184,0.16)", surface: "#040a07", tip: "#0b1a13", line: "rgba(167,201,184,0.55)" }, light: { text: "#3f5f52", faint: "rgba(6,95,70,0.14)", surface: "#ffffff", tip: "#ffffff", line: "rgba(21,94,117,0.5)" } };
 export const useInk = () => {
   const mode = useTheme();
   return { mode, ...INK[mode], series: SERIES[mode], up: UP[mode], down: DOWN[mode] };
