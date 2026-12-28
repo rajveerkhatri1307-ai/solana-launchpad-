@@ -545,3 +545,14 @@ html.light .cc-site {
   box-shadow: 0 0 0 1px rgba(5, 150, 105, 0.2), 0 10px 30px -14px rgba(5, 150, 105, 0.45);
 }
 html.light .cc-site .bg-black\/40 { background: #f0fdf4; }
+
+/* Futures: the slanted Long / Short switch (SideSwitch in futuresControls.js), see-through like pump.fun's.
+   The picked side is a soft tint of its colour with coloured words; the other side is plain dark. */
+.fx-side { background: rgba(255, 255, 255, 0.045); color: rgba(255, 255, 255, 0.82); }
+.fx-side:hover { background: rgba(255, 255, 255, 0.08); color: #fff; }
+.fx-long.fx-on, .fx-long.fx-on:hover { background: rgba(22, 199, 132, 0.16); color: #3ee3a3; }
+.fx-short.fx-on, .fx-short.fx-on:hover { background: rgba(234, 57, 67, 0.17); color: #ff7a8a; }
+html.light .fx-side { background: rgba(15, 23, 42, 0.05); color: #334155; }
+html.light .fx-side:hover { background: rgba(15, 23, 42, 0.09); color: #0f172a; }
+html.light .fx-long.fx-on, html.light .fx-long.fx-on:hover { background: rgba(22, 199, 132, 0.16); color: #047857; }
+html.light .fx-short.fx-on, html.light .fx-short.fx-on:hover { background: rgba(234, 57, 67, 0.13); color: #be123c; }

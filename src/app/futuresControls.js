@@ -16,7 +16,8 @@ export function riskOf(lev) {
   return { label: "Extreme risk", color: SHORT };
 }
 
-// Long / Short as two slanted halves, the picked one filled with a soft glow
+// Long / Short as two slanted halves, see-through like pump.fun's: the picked side is a soft tint of its colour with
+// coloured words, the other side plain dark (CSS `.fx-side` in globals.css, with light-mode colours)
 export function SideSwitch({ isLong, onLong, onShort, compact, longLabel = "Buy / Long", shortLabel = "Sell / Short" }) {
   const h = compact ? "h-9 text-[13px]" : "h-11 text-[14.5px]";
   const cut = compact ? 9 : 12;
@@ -26,13 +27,8 @@ export function SideSwitch({ isLong, onLong, onShort, compact, longLabel = "Buy 
         type="button"
         onClick={onLong}
         aria-pressed={isLong}
-        className={`${h} flex-1 font-black tracking-wide transition-[filter,opacity] duration-150 ${isLong ? "text-white" : "text-[#16c784] opacity-80 hover:opacity-100"}`}
-        style={{
-          clipPath: `polygon(0 0, 100% 0, calc(100% - ${cut}px) 100%, 0 100%)`,
-          background: isLong ? `linear-gradient(180deg, #22d993, ${LONG})` : "rgba(22,199,132,0.10)",
-          borderRadius: "10px 0 0 10px",
-          boxShadow: isLong ? "inset 0 1px 0 rgba(255,255,255,.25)" : undefined,
-        }}
+        className={`fx-side fx-long ${isLong ? "fx-on" : ""} ${h} flex-1 font-black tracking-wide transition-colors duration-150`}
+        style={{ clipPath: `polygon(0 0, 100% 0, calc(100% - ${cut}px) 100%, 0 100%)`, borderRadius: "10px 0 0 10px" }}
       >
         {longLabel}
       </button>
@@ -40,13 +36,8 @@ export function SideSwitch({ isLong, onLong, onShort, compact, longLabel = "Buy 
         type="button"
         onClick={onShort}
         aria-pressed={!isLong}
-        className={`${h} flex-1 -ml-[6px] font-black tracking-wide transition-[filter,opacity] duration-150 ${!isLong ? "text-white" : "text-[#ea3943] opacity-80 hover:opacity-100"}`}
-        style={{
-          clipPath: `polygon(${cut}px 0, 100% 0, 100% 100%, 0 100%)`,
-          background: !isLong ? `linear-gradient(180deg, #ff5a66, ${SHORT})` : "rgba(234,57,67,0.10)",
-          borderRadius: "0 10px 10px 0",
-          boxShadow: !isLong ? "inset 0 1px 0 rgba(255,255,255,.22)" : undefined,
-        }}
+        className={`fx-side fx-short ${!isLong ? "fx-on" : ""} ${h} flex-1 -ml-[6px] font-black tracking-wide transition-colors duration-150`}
+        style={{ clipPath: `polygon(${cut}px 0, 100% 0, 100% 100%, 0 100%)`, borderRadius: "0 10px 10px 0" }}
       >
         {shortLabel}
       </button>

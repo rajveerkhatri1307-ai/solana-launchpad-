@@ -613,7 +613,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 
 - Trade → Futures = Lighter only (Hyperliquid's screen, `HubFutures.js`/`hyperliquid.js`, was removed; its builder-fee env vars are unused).
 - Order box controls (`futuresControls.js`, looks only; values still go through setSide / setLev / setPctOf): slanted Long / Short halves
-  (`SideSwitch`), Cross / Isolated as a segmented pair, the leverage button coloured by risk (`riskOf`: ≤3× low, ≤10× medium, ≤25× high, else
+  (`SideSwitch`, see-through like pump.fun's: the picked side a soft tint of its colour with coloured words, the other plain dark; `.fx-side` in globals.css), Cross / Isolated as a segmented pair, the leverage button coloured by risk (`riskOf`: ≤3× low, ≤10× medium, ≤25× high, else
   extreme), a leverage window with a big number, a green→red slider with evenly spaced marks (`levMarks`: 1×, 10×, 20×… max), buying power and the
   wipe-out move, and the size slider with diamond marks at 0/25/50/75/100% (`MarkSlider`, a styled layer over a real range input). The submit
   button shows margin, leverage and mode.
