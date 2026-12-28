@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { withRpc } from "../solanaRpc";
 import { rugReport } from "../../tools/solanaTools";
 
+import { namesSoon, walletNamesStatus } from "../walletNames";
 export const dynamic = "force-dynamic";
 
 // Real on-chain safety + holder snapshot and every DexScreener pool for one coin.
@@ -39,11 +40,20 @@ async function pools(mint) {
     .sort((a, b) => (b.liquidityUsd || 0) - (a.liquidityUsd || 0));
 }
 
+// the names holders gave themselves in public (pump.fun profile, .sol): walletNames.js; never invented
+async function withNames(data) {
+  const hs = data?.safety?.holders;
+  if (!hs?.length) return data;
+  const names = await namesSoon(hs.map((h) => h.owner).filter(Boolean), 1500).catch(() => ({}));
+  return { ...data, safety: { ...data.safety, holders: hs.map((h) => (names[h.owner] ? { ...h, name: names[h.owner].name, nameSrc: names[h.owner].src } : h)) } };
+}
+
 export async function GET(req) {
+  if (new URL(req.url).searchParams.get("names")) return NextResponse.json(walletNamesStatus());
   const mint = new URL(req.url).searchParams.get("mint") || "";
   if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint)) return NextResponse.json({ error: "bad mint" }, { status: 400 });
   const hit = CACHE.get(mint);
-  if (hit && Date.now() - hit.at < TTL) return NextResponse.json(hit.data);
+  if (hit && Date.now() - hit.at < TTL) return NextResponse.json(await withNames(hit.data));
 
   const [safety, poolList] = await Promise.all([
     withRpc((conn) => rugReport(conn, mint)).catch((e) => ({ error: String(e?.message || e) })),
@@ -76,5 +86,5 @@ export async function GET(req) {
     CACHE.set(mint, { at: Date.now(), data });
     if (CACHE.size > 500) CACHE.delete(CACHE.keys().next().value);
   }
-  return NextResponse.json(data);
+  return NextResponse.json(await withNames(data));
 }

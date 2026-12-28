@@ -12,6 +12,7 @@ import { buildCandlesFromRealTrades } from "../tradeCandles";
 import { curvePda } from "./curveState";
 import { inTradeFeed } from "./feedCoins";
 
+import { noteTraders } from "./walletNames";
 const PF = "https://frontend-api-v3.pump.fun/trades/solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/";
 const HEAD = { Accept: "application/json", Origin: "https://pump.fun", Referer: "https://pump.fun/", "User-Agent": "Mozilla/5.0" };
 const MAX_TRADES = 3000;
@@ -55,6 +56,7 @@ async function readPage(mint, cursor, prio) {
   if (!r || !r.ok) return r && r.status >= 400 && r.status < 500 && r.status !== 429 ? { refused: r.status } : null;
   const j = await r.json().catch(() => null);
   if (!j || !Array.isArray(j.trades)) return null;
+  noteTraders(j.trades); // traders' own pump.fun names, for holder lists
   return { rows: j.trades.map(rowOf).filter(Boolean), cursor: String(j.cursor || ""), more: Boolean(j.cursor) && j.trades.length >= 100 };
 }
 

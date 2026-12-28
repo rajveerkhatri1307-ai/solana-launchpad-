@@ -16,6 +16,7 @@ import TokenLogo from "./TokenLogo";
 import AnalyzerChart from "./AnalyzerChart";
 import BinanceTVChart from "./BinanceTVChart";
 import ChartAlertsCard from "./ChartAlertsCard";
+import CoinCallouts from "./CoinCallouts";
 import LiveTradesList from "./LiveTradesList";
 import { useLiveCandleStream, applyLiveTickToCandles, TF_SECONDS } from "./useLiveCandleStream";
 import { liveQuote } from "./liveQuotes";
@@ -148,6 +149,9 @@ function PriceChip({ quote, exactAt, price }) {
     </span>
   );
 }
+
+// a pool holder named by its exchange (DexScreener's dexId)
+const DEX_NAMES = { pumpswap: "PumpSwap", pumpfun: "pump.fun curve", raydium: "Raydium", meteora: "Meteora", orca: "Orca", meteoradbc: "Meteora curve", launchlab: "LaunchLab" };
 
 export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWatch, alerts = [], onAddAlert, onDeleteAlert }) {
   // a coin that failed the safety check (opened from a direct link): warned, and buying is off
@@ -537,6 +541,7 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
   const safetyCls = !safety ? "text-white" : passed === known.length ? "text-emerald-400" : passed >= known.length - 1 ? "text-amber-300" : "text-red-400";
   const walletSet = new Set(safety?.walletOwners || []);
   const poolPairs = new Set(pools.map((p) => p.pair));
+  const poolDex = new Map(pools.map((p) => [p.pair, p.dex]));
 
   const copy = (text, key) => {
     navigator.clipboard?.writeText(text).catch(() => {});
@@ -761,6 +766,7 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
 
             {!wide && tradeBoxes()}
             <LiveTradesList mint={addr} pair={activePool} symbol={sym} isSolana={isSolana} network={otherChain ? gtNet : ""} chain={chain} />
+            <CoinCallouts addr={addr} chain={chain || "solana"} sym={sym} price={price} isSolana={isSolana} me={sharer?.toBase58() || ""} />
           </div>
 
           {/* Right: real-data panels */}
@@ -827,9 +833,24 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
                       return (
                         <div key={h.account} className="text-[10px] font-mono">
                           <div className="flex justify-between">
-                            <CopyText value={h.owner || h.account} title="Copy wallet address" className="text-emerald-200/80 hover:text-white">
-                              {i + 1}. {short(h.owner || h.account)}
-                              {isPool && <span className="ml-1 px-1 rounded bg-sky-500/20 text-sky-300">pool/program</span>}
+                            <CopyText value={h.owner || h.account} title={`Copy wallet address ${h.owner || h.account}`} className="text-emerald-200/80 hover:text-white min-w-0 truncate">
+                              {i + 1}.{" "}
+                              {h.name ? (
+                                // the name the wallet's owner gave it in public: their pump.fun profile, or their .sol name
+                                <>
+                                  <b className="font-sans text-white" title={h.nameSrc === "sns" ? "Its .sol name (Solana Name Service)" : "Its pump.fun profile name"}>
+                                    {h.nameSrc === "sns" ? h.name : `@${h.name}`}
+                                  </b>{" "}
+                                  <span className="text-emerald-200/40">{short(h.owner || h.account)}</span>
+                                </>
+                              ) : (
+                                short(h.owner || h.account)
+                              )}
+                              {isPool && (
+                                <span className="ml-1 px-1 rounded bg-sky-500/20 text-sky-300">
+                                  {poolDex.get(h.owner) ? `${DEX_NAMES[poolDex.get(h.owner)] || poolDex.get(h.owner)} pool` : "pool/program"}
+                                </span>
+                              )}
                             </CopyText>
                             <span className="text-white">{h.pct.toFixed(2)}%</span>
                           </div>
