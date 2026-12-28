@@ -93,7 +93,7 @@ export async function cached(key, ttl, fn) {
   return data;
 }
 
-// The config is the one whose leftover receiver (the 5% share) is the treasury and whose fee
+// The config is the one whose leftover receiver (the 3.69% share) is the treasury and whose fee
 // claimer is the fee robot (FEE_BOT_SECRET) or, for settings made without the robot, the treasury.
 // CURVE_CONFIG (Hostinger env) pins it; otherwise it is found on-chain.
 // The fee robot calls this after creating the launch settings, so they're found at once

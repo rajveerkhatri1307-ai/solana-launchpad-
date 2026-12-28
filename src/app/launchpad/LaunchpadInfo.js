@@ -42,7 +42,7 @@ export default function LaunchpadInfo() {
         <ul className="list-disc pl-5 space-y-1 text-zinc-300">
           <li>1,000,000,000 supply, 6 decimals, mint and freeze authority removed.</li>
           <li>Graduates automatically at about $5,000 market cap; graduated pool liquidity is locked permanently.</li>
-          <li>Supply: 58% bonding curve, 32% Meteora pool, 5% creator (locked until graduation), 5% platform.</li>
+          <li>Supply: about 59% bonding curve, 33% Meteora pool, 4% creator (locked until graduation), 3.69% platform.</li>
           <li>1% trading fee on the curve; name, ticker and logo in Metaplex metadata on IPFS.</li>
         </ul>
       </section>

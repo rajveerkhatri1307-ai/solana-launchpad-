@@ -8,7 +8,7 @@ import { useTheme, cyanize } from "./theme";
 const FACTS = [
   { icon: Sparkles, label: "Launch a coin", value: "≈0.045 SOL", note: "0.01 SOL fee + rent + $1 first buy", tint: "rgba(52,211,153,0.55)" },
   { icon: Droplets, label: "Graduates at", value: "~$5,000", note: "into a locked Meteora pool", tint: "rgba(56,189,248,0.55)" },
-  { icon: PieChart, label: "Creator earns", value: "50% fees", note: "+ free 5% at graduation", tint: "rgba(167,139,250,0.55)" },
+  { icon: PieChart, label: "Creator earns", value: "50% fees", note: "+ free 4% at graduation", tint: "rgba(167,139,250,0.55)" },
   { icon: Crown, label: "King of the Hill", value: "₹4,650", note: "#1 banner for 24 hours, paid in SOL", tint: "rgba(250,204,21,0.6)" },
 ];
 

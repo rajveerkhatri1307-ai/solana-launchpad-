@@ -5,7 +5,6 @@ import { ArrowLeft, Copy, Check, ExternalLink, GraduationCap, CheckCircle2, Gift
 import CoinLaunchDetails from "./CoinLaunchDetails";
 import SupplyBox from "./SupplyBox";
 import FirstBuyersKit from "./FirstBuyersKit";
-import XKitBox from "./xkit/XKitBox";
 import KingClaim from "./KingClaim";
 import CoinSiteCard from "./site/CoinSiteCard";
 import { useWallet } from "@solana/wallet-adapter-react";
@@ -269,10 +268,6 @@ export default function MyCoinPage({ coin, cv, solUsd, held, isCreator, onBack, 
       )}
 
       {cv && <CoinSiteCard mint={mint} name={coin.name} symbol={coin.symbol} logo={coin.logoUrl} isCreator={isCreator} />}
-
-      {isCreator && (
-        <XKitBox title="Your coin's X kit" sub="Bio, pictures and first posts with your coin's link, written by AI." name={coin.name} symbol={coin.symbol} logo={coin.logoUrl} mint={mint} />
-      )}
 
       {isCreator && !cv?.graduated && (
         <FirstBuyersKit mint={mint} creator={cv?.creator || publicKey?.toBase58() || ""} symbol={coin.symbol} pageUrl={pageUrl} shareText={shareText} onShareCard={shareCard} onCopyLink={() => copy(pageUrl, "link")} />

@@ -290,7 +290,7 @@ export default function CreatedCoinsPage({ onOpenCreate, onChart }) {
     }
   };
 
-  // The creator's 5%: the same claim Jupiter Lock's own site sends, simulated first
+  // The creator's 4%: the same claim Jupiter Lock's own site sends, simulated first
   const claimLock = async (c) => {
     const cv = curve[c.mint];
     if (!publicKey || !cv?.pool) return;

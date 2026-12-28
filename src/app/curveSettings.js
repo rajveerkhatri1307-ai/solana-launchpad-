@@ -3,8 +3,8 @@
 //  - 1B supply, 6 decimals, no mint authority (the curve program mints everything once)
 //  - starts at a ~$1,560 market cap and graduates to a Meteora DAMM v2 pool at ~$5,000
 //    (both are converted to SOL with the live SOL price when the config is created)
-//  - 5% of supply reserved for the treasury ("leftover"), withdrawable after graduation
-//  - 5% of supply locked for the coin's creator, released at graduation
+//  - 3.69% of supply reserved for the treasury ("leftover"), withdrawable after graduation
+//  - 4% of supply locked for the coin's creator, released at graduation
 //  - 1% trading fee on the curve, split 50/50 between treasury and creator (Meteora keeps 20%)
 //  - 0.01 SOL launch fee (Meteora keeps 10%), 1% graduation fee to the treasury
 //  - the graduated pool charges 1%; its LP is split 50/50 treasury/creator, permanently locked
@@ -41,7 +41,7 @@ export function buildCurveParams(solUsd) {
       tokenQuoteDecimal: 9,
       tokenAuthorityOption: TokenAuthorityOption.Immutable,
       totalTokenSupply: CURVE_SUPPLY,
-      leftover: (CURVE_SUPPLY * TREASURY_SHARE_PCT) / 100,
+      leftover: Math.round((CURVE_SUPPLY * TREASURY_SHARE_PCT * 100) / 10000), // whole coins (3.69% = 36,900,000)
     },
     fee: {
       baseFeeParams: {
@@ -67,7 +67,7 @@ export function buildCurveParams(solUsd) {
       creatorPermanentLockedLiquidityPercentage: 50,
     },
     lockedVesting: {
-      totalLockedVestingAmount: (CURVE_SUPPLY * CREATOR_SHARE_PCT) / 100,
+      totalLockedVestingAmount: Math.round((CURVE_SUPPLY * CREATOR_SHARE_PCT * 100) / 10000),
       numberOfVestingPeriod: 1,
       cliffUnlockAmount: 0,
       totalVestingDuration: 1,

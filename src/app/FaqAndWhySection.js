@@ -11,7 +11,7 @@ const WHY_CARDS = [
   },
   {
     title: "Creators Earn Forever",
-    desc: "Half of every trading fee, a free 5% of supply at graduation, and half of the locked pool's fees for as long as the coin trades.",
+    desc: "Half of every trading fee, a free 4% of supply at graduation, and half of the locked pool's fees for as long as the coin trades.",
     icon: Coins,
   },
   {
@@ -61,7 +61,7 @@ const FAQS = [
   },
   {
     q: "What does the creator get?",
-    a: "Half of every trading fee from the first trade (claim it on My Coins), a free 5% of the supply at graduation (claim it on Jupiter Lock, linked from My Coins), and half of the graduated pool's trading fees for as long as the coin trades.",
+    a: "Half of every trading fee from the first trade (claim it on My Coins), a free 4% of the supply at graduation (claim it on Jupiter Lock, linked from My Coins), and half of the graduated pool's trading fees for as long as the coin trades.",
   },
   {
     q: "What are the fees for traders?",
@@ -72,8 +72,8 @@ const FAQS = [
     a: "Not the usual way. There's no mint or freeze authority, so nobody can print tokens or freeze wallets. Before graduation the SOL is locked inside the curve, and after graduation the pool's liquidity is permanently locked. A creator can still sell the tokens they bought or received, like anyone else.",
   },
   {
-    q: "Can I sell my 5% after graduation?",
-    a: "Yes. Right after graduation the pool holds the SOL raised from buyers, so a 5% share can be sold straight away (about $70 at once, more when sold gradually or while people are buying). Use the Simulators above to see the value at any market cap.",
+    q: "Can I sell my 4% after graduation?",
+    a: "Yes. Right after graduation the pool holds the SOL raised from buyers, so your 4% can be sold straight away (more when sold gradually or while people are buying). Use the Simulators above to see the value at any market cap.",
   },
   {
     q: "Which wallets can I use, and how do I get SOL?",

@@ -2,14 +2,12 @@
 
 import { UpiButton } from "./BuyWithUpi";
 import CopyText from "./CopyText";
-import TgGroupButton from "./TgGroupButton";
 import { wordsFlag } from "./site/siteWords";
 import React, { useEffect, useRef, useState } from "react";
 import LiveCoinPreview from "./LiveCoinPreview";
 import { getTreasuryPubkey as getSiteTreasury } from "./treasury";
 import { throneMemoIx, kingPrice, kingPriceTxt } from "./KingClaim";
 import { lazyPart } from "./lazyPart";
-import XKitBox from "./xkit/XKitBox";
 import { restDecor } from "./speedWatch";
 import { ACCOUNT_COSTS_SOL } from "./curveFacts"; // Solana account costs of a launch, measured on mainnet
 import {
@@ -109,7 +107,6 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
   const [website, setWebsite] = useState("");
   const [twitter, setTwitter] = useState("");
   const [telegram, setTelegram] = useState("");
-  const [tgCode, setTgCode] = useState(""); // the one-tap Telegram group's setup code: its bot pins the address after launch
   useCurrency(); // re-draw when the visitor's currency or its rate changes
   const [buyLocal, setBuyLocal] = useState(null); // what the creator typed, in their currency; null = the smallest round amount
   const minLocal = MIN_FIRST_BUY_USD * curRate() >= 10 ? Math.ceil(MIN_FIRST_BUY_USD * curRate()) : Math.ceil(MIN_FIRST_BUY_USD * curRate() * 100) / 100;
@@ -288,7 +285,7 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
 
       const client = new DynamicBondingCurveClient(connection, "confirmed");
       // One transaction: the curve program creates the coin (name, logo, 1B supply, no mint
-      // authority, 5% reserved for CreateCrypto, 5% locked for the creator), charges the 0.01 SOL
+      // authority, 3.69% reserved for CreateCrypto, 4% locked for the creator), charges the 0.01 SOL
       // launch fee, and makes the creator's first buy (at least $1).
       const tx = await client.creator.createPoolWithFirstBuy({
         createPoolParam: {
@@ -403,9 +400,6 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
         window.dispatchEvent(new CustomEvent("pumproyal:coin-created", { detail: { mint: mintPubkey.toBase58() } }));
       } catch {}
       setCreatedMint(mintPubkey.toBase58());
-      if (tgCode) {
-        fetch("/api/tg-group", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: tgCode, mint: mintPubkey.toBase58() }) }).catch(() => {});
-      }
       setTxSig(signature);
       setLaunchInfo({ buySol: buyLamports / LAMPORTS_PER_SOL, buyUsd, extras: [kingOfHill && "King of the Hill (24h)"].filter(Boolean) });
       setStatusMsg("");
@@ -686,7 +680,7 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
               )}
             </div>
 
-            <div className="flex items-baseline gap-2 pt-1"><span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-emerald-500 text-black text-[11px] font-black shrink-0 translate-y-[3px]">3</span><span className="text-[13px] font-black text-white">Get noticed</span><span className="text-[11px] text-emerald-200/50">optional: links, free website, Telegram, X</span></div>
+            <div className="flex items-baseline gap-2 pt-1"><span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-emerald-500 text-black text-[11px] font-black shrink-0 translate-y-[3px]">3</span><span className="text-[13px] font-black text-white">Get noticed</span><span className="text-[11px] text-emerald-200/50">optional: links and your free website</span></div>
             {/* Social Links with (Optional) labels */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <div>
@@ -749,12 +743,6 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
                 </div>
               </div>
             )}
-            {!telegram.trim() || tgCode ? (
-              <TgGroupButton name={name} symbol={symbol} about={description} logo={effectiveLogo} onLink={setTelegram} onCode={setTgCode} />
-            ) : null}
-
-            {/* The AI X kit: the coin's X profile prepared from its name, ticker and logo; the creator signs up on X themselves */}
-            <XKitBox name={name} symbol={symbol} about={description} logo={effectiveLogo} onLink={setTwitter} linked={twitter} />
 
             <div className="flex items-baseline gap-2 pt-1"><span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-emerald-500 text-black text-[11px] font-black shrink-0 translate-y-[3px]">4</span><span className="text-[13px] font-black text-white">Your first buy</span><span className="text-[11px] text-emerald-200/50">you buy first, at the launch price</span></div>
             {/* Creator's first buy (minimum $1), typed in the visitor's currency */}

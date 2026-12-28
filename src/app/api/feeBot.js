@@ -8,12 +8,12 @@
 //   - curve trading fees (0.4% of every trade before graduation)  -> treasury
 //   - launch fee (0.01 SOL less Meteora's 10%), once               -> treasury
 //   - after graduation: graduation fee (1% of the SOL raised)      -> robot -> treasury
-//   - after graduation: the 5% share (withdrawLeftover)            -> treasury (always the leftover receiver)
+//   - after graduation: the 3.69% share (withdrawLeftover)            -> treasury (always the leftover receiver)
 //   - after graduation: pool trading fees of its locked position   -> treasury
 //   - a coin full for 30+ min that Meteora's migrator hasn't graduated: graduates it
 //   - finally, SOL above a small reserve for network fees          -> treasury
 // It also sets itself up: registers CreateCrypto on Meteora as a launchpad, and creates the launch settings
-// (fee claimer = robot, 5% receiver = treasury) the first time it holds enough SOL and none exist.
+// (fee claimer = robot, 3.69% receiver = treasury) the first time it holds enough SOL and none exist.
 // Every transaction is simulated first; a failing one is skipped, never sent.
 import { Keypair, PublicKey, SystemProgram, Transaction, ComputeBudgetProgram } from "@solana/web3.js";
 import { NATIVE_MINT, getAssociatedTokenAddressSync } from "@solana/spl-token";
@@ -26,7 +26,7 @@ const MAX_U64 = new BN("18446744073709551615");
 export const BOT_RESERVE_LAMPORTS = 20_000_000; // 0.02 SOL kept for network fees and token-account rent
 const MIN_CURVE_FEE = 2_000_000; // claim curve trading fees from 0.002 SOL (each claim costs ~0.00001)
 // The first claim on a coin also opens the treasury's token account for it (~0.002 SOL deposit, kept in the
-// treasury's own account; the 5% lands there later). Before graduation, wait for 0.01 SOL so a coin that
+// treasury's own account; the 3.69% lands there later). Before graduation, wait for 0.01 SOL so a coin that
 // never graduates doesn't cost its own fees in deposits.
 const MIN_FIRST_CURVE_FEE = 10_000_000;
 const MIN_FINAL_FEE = 200_000; // after graduation the curve fee no longer grows: take what is left
@@ -212,9 +212,9 @@ export async function runFeeBot({ connection, bot, treasury, send, configs, done
       if ((Number(st.migrationFeeWithdrawStatus) & 4) === 0) {
         await step("Graduation fee", coin, () => client.partner.partnerWithdrawMigrationFee({ pool, sender: me }), [], { quietFail: true });
       }
-      // The 5% share always goes to the leftover receiver = treasury
+      // The 3.69% share always goes to the leftover receiver = treasury
       if (Number(st.isWithdrawLeftover) === 0) {
-        await step("5% share to treasury", coin, () => client.migration.withdrawLeftover({ payer: me, pool }));
+        await step("3.69% share to treasury", coin, () => client.migration.withdrawLeftover({ payer: me, pool }));
       }
       // Pool trading fees of the robot's locked position, paid straight to the treasury
       try {

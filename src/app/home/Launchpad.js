@@ -149,15 +149,15 @@ export default function HomeLaunchpad({ onOpenCreate, onOpenLogo, onChart }) {
         {/* ---------- who gets what ---------- */}
         <Card icon={PieChart} title="Who owns the coins" note="Set in the launch settings, the same for every coin">
           <div className="flex h-4 rounded-full overflow-hidden gap-[2px] bg-[#040b07]">
-            <span className="h-full bg-emerald-400" style={{ width: "58%" }} title="Sold on the curve" />
-            <span className="h-full bg-teal-300" style={{ width: "32%" }} title="Added to the pool at graduation" />
+            <span className="h-full bg-emerald-400" style={{ width: "59.4%" }} title="Sold on the curve" />
+            <span className="h-full bg-teal-300" style={{ width: "33.2%" }} title="Added to the pool at graduation" />
             <span className="h-full bg-yellow-300" style={{ width: `${CREATOR_SHARE_PCT}%` }} title="Creator" />
             <span className="h-full bg-purple-300" style={{ width: `${TREASURY_SHARE_PCT}%` }} title="CreateCrypto" />
           </div>
           <ul className="mt-3 space-y-1.5 text-[12.5px]">
             {[
-              ["bg-emerald-400", "Sold on the curve", "about 58%"],
-              ["bg-teal-300", "Goes into the locked pool at graduation", "about 32%"],
+              ["bg-emerald-400", "Sold on the curve", "about 59%"],
+              ["bg-teal-300", "Goes into the locked pool at graduation", "about 33%"],
               ["bg-yellow-300", "You, the creator: locked, released at graduation", `${CREATOR_SHARE_PCT}%`],
               ["bg-purple-300", "CreateCrypto, only after graduation", `${TREASURY_SHARE_PCT}%`],
             ].map(([c, t, v]) => (
@@ -209,7 +209,7 @@ export default function HomeLaunchpad({ onOpenCreate, onOpenLogo, onChart }) {
           <ul className="space-y-2 text-[12.5px]">
             {[
               [Globe, "Your coin's own website", "createcrypto.in/your-ticker, made at launch: your logo as an animated video, live price, Buy button"],
-              [Wallet, "Claim everything", "Your trading fees, pool fees and your 5% in one approval, on My Coins"],
+              [Wallet, "Claim everything", "Your trading fees, pool fees and your 4% in one approval, on My Coins"],
               [Users, "Get your first 10 buyers", "A step-by-step kit on your coin's page until it graduates"],
               [Send, "Share kit", "A picture with your coin's real market cap for WhatsApp, Telegram and X"],
             ].map(([Icon, t, s]) => (

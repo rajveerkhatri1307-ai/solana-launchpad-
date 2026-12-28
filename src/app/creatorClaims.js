@@ -1,7 +1,7 @@
 // Everything a coin's creator can collect, read on-chain and claimed in one go ("Claim everything"):
 //   - curve trading fees (Meteora Dynamic Bonding Curve, creator's 0.4% of every trade before graduation)
 //   - pool trading fees of the creator's locked position in the graduated DAMM v2 pool
-//   - the creator's 5% in its Jupiter Lock escrow (released at graduation)
+//   - the creator's 4% in its Jupiter Lock escrow (released at graduation)
 // One transaction per claim (they don't fit in one), signed together with one wallet approval.
 // Each pays straight to the creator's wallet; the site never holds anything.
 import { PublicKey } from "@solana/web3.js";
@@ -66,7 +66,7 @@ export async function buildCreatorClaims(connection, { pool, dammPool, mint, own
     for (const tx of await buildClaimPoolFeeTxs(connection, new PublicKey(dammPool), me)) out.push({ label: `${earnings.poolSol.toFixed(4)} SOL pool fees`, tx });
   }
   if (graduated && earnings.lockTokens > 0) {
-    out.push({ label: `${Math.round(earnings.lockTokens).toLocaleString("en-US")} tokens (your 5%)`, tx: await buildClaimCreatorLockTx(connection, pool, mint, me) });
+    out.push({ label: `${Math.round(earnings.lockTokens).toLocaleString("en-US")} tokens (your 4%)`, tx: await buildClaimCreatorLockTx(connection, pool, mint, me) });
   }
   return out;
 }

@@ -3,7 +3,7 @@
 // Treasury admin for CreateCrypto bonding-curve launches.
 //  1. Create the launch settings (Meteora Dynamic Bonding Curve config) once, signed by the treasury.
 //  2. The fee robot (api/feeBot.js, its own wallet from Hostinger env FEE_BOT_SECRET) is the settings'
-//     fee claimer and collects trading fees, launch fees, graduation fees, pool fees and the 5% share
+//     fee claimer and collects trading fees, launch fees, graduation fees, pool fees and the 3.69% share
 //     into the treasury every 2 hours. Manual buttons remain only for settings made without the robot.
 //     Every transaction is simulated before the wallet signs.
 import React, { useCallback, useEffect, useState } from "react";

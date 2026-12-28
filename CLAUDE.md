@@ -709,8 +709,8 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 - **Launches use Meteora's Dynamic Bonding Curve** (`@meteora-ag/dynamic-bonding-curve-sdk`, program
   `dbcij3LWUppWqq96dh6gJWwBifmcGfLSB5D4DuSMaqN`). All rules live in `src/app/curveSettings.js`: 1B supply, 6 decimals,
   no mint authority, start ~$1,560 market cap, graduation (auto-migration to a DAMM v2 pool by Meteora's migrator) at
-  ~$5,000 market cap (both converted to SOL when the config is created), 5% of supply to the treasury ("leftover",
-  withdrawable only after graduation), 5% locked for the creator (released at graduation into a Jupiter Lock escrow; claimed with "Claim my 5%" on My Coins: `creatorLock.js`, Jupiter Lock's own `claim_v2`, tested in LiteSVM),
+  ~$5,000 market cap (both converted to SOL when the config is created), 3.69% of supply to the treasury ("leftover", 36,900,000 coins,
+  withdrawable only after graduation), 4% locked for the creator (40,000,000 coins; the owner's split, Dec 2026, was 5% + 5%; released at graduation into a Jupiter Lock escrow; claimed with "Claim my 4%" on My Coins: `creatorLock.js`, Jupiter Lock's own `claim_v2`, tested in LiteSVM),
   1% trading fee split 50/50 treasury/creator (Meteora keeps 20%), 0.01 SOL launch fee (Meteora keeps 10%), 1%
   graduation fee, graduated pool LP 50/50 treasury/creator, permanently locked.
 - ONE config, created once by the fee robot itself (first run holding ≥0.015 SOL with no config found by two reads, none treasury-signed and no
@@ -740,12 +740,12 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   SOL in the curve/pool from `/api/curve?mint=` (`priceSol`, `mcapSol`, `liquiditySol`), the creator's fee and pool-fee
   claims, View on Meteora (`app.meteora.ag/dammv2/<pool>` after graduation; the curve pool on Solscan before), Jupiter,
   sharing, and `CoinLaunchDetails.js` (wallet checklist, real chart, holders). "Claim everything" (`creatorClaims.js`:
-  `readCreatorEarnings` + `buildCreatorClaims`) claims the creator's curve fees, pool fees and 5% lock as separate
+  `readCreatorEarnings` + `buildCreatorClaims`) claims the creator's curve fees, pool fees and 4% lock as separate
   transactions signed with one `signAllTransactions` approval (each simulated first); My Coins shows a reminder of what is waiting.
   Creator claims always need the creator's own signature, so they can't be automatic without custody (by design).
 - After graduation the DAMM v2 pool (`dammPool` in `/api/curve`) has two permanently locked positions, treasury and
   creator; `src/app/poolFees.js` (`@meteora-ag/cp-amm-sdk`) builds their "Claim pool fees" transactions (`/admin` and
-  My Coins). The whole life cycle (settings, launch, buys, every claim, graduation, 5% withdrawal and sale, pool fees)
+  My Coins). The whole life cycle (settings, launch, buys, every claim, graduation, 3.69% / 4% withdrawal and sale, pool fees; re-run with 3.69% / 4% at SOL $90, $125, $185)
   was tested against Meteora's real programs in a local Solana (LiteSVM).
 
 - AI logo maker (`logo/LogoMaker.js`, a `lazyPart` of the launch form; links `/?create=1` form, `/?logo=1` straight to it; free). A logo is a small "recipe" (`logo/vocab.js`:
@@ -757,7 +757,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   edit), `remix`. The AI designer (`api/logoAi.js`, `/api/logo-ai`) adds its own a few seconds later: Gemini's small models first, then Groq, answers checked by `cleanRecipe`;
   Claude only with `LOGO_CLAUDE=1` (paid); limits 30 an hour per visitor, `LOGO_AI_DAILY_LIMIT` 700 a day. Real AI pictures only when the owner sets `CF_ACCOUNT_ID` +
   `CF_AI_TOKEN` (Cloudflare Workers AI, free 10,000 neurons a day) or `GEMINI_IMAGE_MODEL` (Google bills it). Never real people, gods, brands or film characters (`REAL`).
-- Telegram group in one tap (`TgGroupButton.js` under the launch form's link boxes, `api/tgGroups.js`, `/api/tg-group`; shown only while `TELEGRAM_BOT_TOKEN` is set, the
+- Telegram group in one tap: REMOVED from the launch form at the owner's request (Dec 2026; the code below is kept, unused). (`TgGroupButton.js`, `api/tgGroups.js`, `/api/tg-group`; shown only while `TELEGRAM_BOT_TOKEN` is set, the
   launch alerts' bot): POST name/ticker/description/logo → a random code (2 h, 8 an hour per visitor, `wordsFlag` names refused) and
   `t.me/<bot>?startgroup=<code>&admin=change_info+pin_messages+invite_users+delete_messages`; Telegram lets the creator pick a group of theirs (only people can create groups,
   so an empty one made in Telegram works), adds the bot as admin with those rights and sends it `/start@bot <code>` (core.telegram.org/bots/features#deep-linking,
@@ -765,7 +765,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   welcome post and makes the invite link (`exportChatInviteLink`), which fills the Telegram box; a group Telegram upgrades to a supergroup midway (`migrate_to_chat_id`)
   is followed. Missing rights → the form lists them and `/setup` in the group finishes it. Without the token the card still shows, its button off, with "being switched on" and the paste-a-link fallback; above it a card names the coin's free website address (`createcrypto.in/<ticker>`, made at launch, "See an example"), hidden for coins `wordsFlag` refuses. After launch the form sends `{code, mint}` and the bot pins the address with a
   Buy button. `TELEGRAM_API_BASE` points it at a stand-in server for tests. X accounts can't be made this way (see the X kit).
-- AI X kit (`xkit/XKitBox.js` fold-out → `xkit/XKit.js`, a `lazyPart`; in the launch form under the logo, and on the creator's coin page with the coin's link): username
+- AI X kit: REMOVED from the launch form and My Coins at the owner's request (Dec 2026; the code below is kept, unused). (`xkit/XKitBox.js` fold-out → `xkit/XKit.js`, a `lazyPart`; in the launch form under the logo, and on the creator's coin page with the coin's link): username
   ideas, profile name, bio and five first posts at once from `xkit/xText.js` (X's limits: `xLength` counts a link as 23 and emoji as 2), rewritten by the free AIs through
   `/api/x-kit` (`api/xKit.js`: Groq first, Gemini first for Hindi/Hinglish; only the launch rules' figures, nothing promising a price, no links of its own; 20 an hour per
   visitor, `XKIT_AI_DAILY_LIMIT` 600); profile picture (400 px) and banner (1500x500, name and logo clear of where X puts the profile picture) drawn in the browser
@@ -781,7 +781,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   site fee (0.25% when it was on; spot is now 0%, so `REF_SHARE_BPS` = 0 and nothing is paid) goes to that wallet as a second SOL transfer in the same transaction (`buildWithFee`; never the trader's own wallet or the
   treasury; only to a wallet that already holds the rent minimum). Links: My wallet "Refer & earn", coin page Share, My Coins share kit.
 - `SupplyBox.js`: who owns a site coin's supply, from its config on-chain (`split` in `/api/curve?mint=`: `swapBaseAmount`,
-  `migrationBaseThreshold`, locked vesting, the rest = treasury leftover). With $5,000 graduation: 58% curve, 32% pool, 5% + 5%.
+  `migrationBaseThreshold`, locked vesting, the rest = treasury leftover). With $5,000 graduation: about 59% curve, 33% pool, 4% creator + 3.69% CreateCrypto.
 - Community has five categories (switch at the top of `CommunityPage.js`; `?ccat=callouts|x|insta|bsky|news`, kept in `pr_comm_cat_v1`): Callouts (everything below), X, Instagram, Bluesky
   and News (`social/SocialPage.js`, a `lazyPart`).
 - Post robot (`api/socialBot.js`, started in `instrumentation.js`, every 5 s; state `globalThis.__prSocial`, file `createcrypto-social-v1.json`): the real X posts and Instagram reels coins
