@@ -767,7 +767,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   picker) and a launch needs a logo. Once there is one it shows with a remove button. No paid "Verified" badge (it only ever showed in the creator's browser).
 - The launch form is five numbered steps for beginners: left column = the live preview and **1 Your logo** (Make with AI / Upload image); right =
   **2 Name your coin**, **3 Get noticed** (optional website / X / Telegram links and the free website card: a big highlighted card, `.cc-site` in
-  globals.css, with the coin's address in a browser bar, four feature chips and "See an example"; no small print), **4 Your first buy**, **5 Launch**
+  globals.css: title, FREE badge, one line and "See an example"; no address, no feature chips, no small print, the owner's choice), **4 Your first buy**, **5 Launch**
   (King of the Hill extra, total, button). The "Same fair rules for every coin" box was removed at the owner's request (Dec 2026).
 - `CreateModal.js` launches with `createPoolWithFirstBuy` (minimum $1 first buy by the creator, `MIN_FIRST_BUY_USD`),
   simulates, then re-sends the signed transaction until confirmed. There is no separate liquidity-pool step any more
