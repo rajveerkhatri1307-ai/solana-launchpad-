@@ -10,6 +10,7 @@ import { setCheckedBaselines, withCheckedRefs } from "./useEverySecondPrices";
 import Navbar from "./Navbar";
 import { useCurrency } from "./useCurrency";
 import LiveTicker from "./LiveTicker";
+import MarketBlocks from "./home/MarketBlocks";
 import { withLiveQuote, useLiveQuotesVersion } from "./liveQuotes";
 import { useCoinCheck } from "./priceVerifier";
 import { startSpeedWatch, markTap } from "./speedWatch";
@@ -618,6 +619,10 @@ export default function HomePage() {
 
         {section === "market" && homePage === "start" && <HomeStart />}
 
+        {section === "market" && homePage === "markets" && (
+          <MarketBlocks allCoins={safeCoins} onChart={setChartCoin} onTab={(id) => setFilterReq({ id, n: Date.now() })} />
+        )}
+        {section === "market" && homePage === "markets" && <div id="market-table" className="scroll-mt-20" />}
         {section === "market" && homePage === "markets" && (
           <MarketTerminal
             allCoins={safeCoins}

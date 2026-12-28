@@ -425,7 +425,11 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
     every 20 s after the first screen: biggest buy, money flowing in, cheapest network, Bitcoin's next block, biggest futures bet), "Why people use CreateCrypto" (five feature cards with a real figure each; the big one lists the three
     biggest real 24h gains right now), top news (`/api/social?k=n`), every section in four groups (Trade, Research, People and help, Build and keep; `Group`/`Item`) and how a launch works. Data shared per URL
     by `useFeed` (`home/kit.js`, which also holds the links into Trade / Pro Hub / Community tabs). It calls `markRows()` for the speed guard.
-  - Markets = `MarketTerminal` as before (the old `HeroBanner` is no longer drawn).
+  - Markets = market blocks (`home/MarketBlocks.js`, CoinDCX-style but our own: Top gainers, Top losers, Hot this hour, New listings, Big market cap,
+    Small caps ($50K-$2M, busiest), Futures (Lighter gainers / losers / most traded from `/api/radar?k=lighter`, tap = that market) and Options (Deribit's
+    biggest trades of the last hour, `/api/radar?k=opts`); 5 rows each, re-picked every 10 s, live prices like Home's boards (Row/Board/pct/sound/born shared
+    from `Overview.js`); a grid on wide screens, one swipeable row on phones; "See all" opens Spot's Top gainers / losers or switches the table below),
+    then `MarketTerminal` as before (the old `HeroBanner` is no longer drawn).
   - Launchpad (`home/Launchpad.js`, `lazyPart`): launch status (`/api/curve`), cost and creator-earnings arithmetic on typed figures, who owns
     the coins (no list of the coins launched here: the owner removed it), King of the Hill (`/api/king-throne`), creator tools, the fixed rules.
   - Start here (`home/StartHere.js`, `lazyPart`): five beginner steps (wallet, money in: UPI when `UPI_ON`, find, trade, track), what

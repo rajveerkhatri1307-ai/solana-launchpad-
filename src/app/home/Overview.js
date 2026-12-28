@@ -33,13 +33,13 @@ import { money, rupees, ago, moodName, useFeed, openTrade, openHub, openCommunit
 
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 const HOUR = 3600e3;
-const born = (c) => Number(c?.createdAt) || Date.parse(c?.createdAt || c?.pairCreatedAt || "") || 0;
-const pct = (c, k) => {
+export const born = (c) => Number(c?.createdAt) || Date.parse(c?.createdAt || c?.pairCreatedAt || "") || 0;
+export const pct = (c, k) => {
   const v = c?.priceChange?.[k];
   return v != null && Number.isFinite(Number(v)) ? Number(v) : null;
 };
 // coins nobody should be pointed at: dollar coins, wash-traded volume (50x the market cap) and collapsed coins
-function sound(c) {
+export function sound(c) {
   if (!(num(c.priceUsd) > 0) || isDollarCoin(c)) return false;
   const mc = num(c.marketCap) || num(c.fdv);
   const ch = pct(c, "h24");
@@ -109,7 +109,7 @@ function MiniLine({ addr, up }) {
   );
 }
 
-const Row = memo(function Row({ c, rank, figure, tag, sub, onOpen }) {
+export const Row = memo(function Row({ c, rank, figure, tag, sub, onOpen }) {
   const b = c.baseToken || {};
   const up = figure == null ? null : figure >= 0;
   return (
@@ -141,12 +141,12 @@ const Row = memo(function Row({ c, rank, figure, tag, sub, onOpen }) {
   );
 });
 
-function Board({ icon: Icon, title, note, rows, empty, onAll, allLabel = "See all", className = "flex" }) {
+export function Board({ icon: Icon, title, note, rows, empty, onAll, allLabel = "See all", className = "flex", tone = "" }) {
   return (
     <section className={`rounded-2xl border border-emerald-900/60 bg-[#06100b] p-2.5 flex-col min-w-0 ${className}`}>
       <header className="flex items-center gap-2 px-1.5 pb-1.5">
-        <span className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-emerald-500/10 border border-emerald-500/25">
-          <Icon className="w-3.5 h-3.5 text-emerald-300" />
+        <span className={`inline-flex items-center justify-center w-7 h-7 rounded-lg border ${tone || "bg-emerald-500/10 border-emerald-500/25 text-emerald-300"}`}>
+          <Icon className="w-3.5 h-3.5" />
         </span>
         <span className="min-w-0 flex-1">
           <span className="block text-[13.5px] font-black text-white leading-tight">{title}</span>
