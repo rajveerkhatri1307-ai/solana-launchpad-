@@ -158,8 +158,11 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 - The table's ATH column (pump.fun-style bar) uses pump.fun `ath_market_cap` (`/api/pumpfun-exact`), CoinGecko's ATH for exchange coins, else the
   highest real price on the coin's line, tagged with the stretch the line covers ("24h", "8h"; no tag only when the line starts within 10 min of a
   young coin's birth). A line under an hour, or none = "—", never today's market cap. The bar is current market cap / that high.
-- Endless coin list: `/api/jup-coins` adds every coin Jupiter can trade with real figures (verified list every 10 min, top
-  traded/trending/organic 5m-24h and newest every minute; gzip; pool coins under $1K liquidity, $200B+ caps and 50x-mcap wash
+- Endless coin list: `/api/jup-coins` (`api/jupCoins.js`, state `globalThis.__prJupCoins`) adds every coin Jupiter can trade with real figures (verified list every 10 min, top
+  traded/trending/organic 5m-24h and newest every minute; every coin seen in those lists, and the pump.fun finder's living coins (`wantJup`), is remembered and
+  read again through Jupiter's `search` (100 a call, 5 calls a turn, each coin every 4 min, a 429 waits 4 s once) while it trades ($500+ a day) and passes the rules below,
+  up to 9,000 coins for a day after a list last named it: a coin no longer vanishes when it slips off a top-100 list; busiest first, `?n=2500` for phones, `?since=` = only coins read
+  again after that answer, `?status=1` counters; gzip; pool coins under $1K liquidity, $200B+ caps and 50x-mcap wash
   volume dropped; a window longer than the coin's life gives no % change). It only fills gaps for coins other sources list.
   A Solana token with an exchange coin's ticker and price (USDC, JUP…) is listed once, as the exchange coin. The table grows by
   100 rows as the visitor scrolls (no pages, no count) and `CoinTable.js` draws only the rows near the screen past 150 rows.

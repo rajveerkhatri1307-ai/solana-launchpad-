@@ -452,15 +452,21 @@ export default function HomePage() {
   // desktop browsers also help the all-chains robot find coins on other chains (chainScout.js)
   useEffect(() => startChainScout(), []);
 
-  // Every coin Jupiter can trade (its verified list and top traded/trending/new lists, ~2,500+
-  // priced coins), added after the first lists so it never slows the first paint; every 60s
+  // Every coin Jupiter can trade (its verified list, top traded/trending/new lists and every coin seen in them
+  // that still trades), added after the first lists so it never slows the first paint; every 60s
   useEffect(() => {
+    // after the first full list only the coins read again since are sent (?since=)
+    let since = 0;
+    // phones take the 2,500 busiest coins (mobile data), computers all of them
+    const phoneList = window.matchMedia && window.matchMedia("(max-width: 767px)").matches;
     const load = () => {
       if (document.visibilityState !== "visible") return;
-      fetch("/api/jup-coins", { cache: "no-store" })
+      const q = [phoneList ? "n=2500" : "", since ? "since=" + since : ""].filter(Boolean).join("&");
+      fetch("/api/jup-coins" + (q ? "?" + q : ""), { cache: "no-store" })
         .then((r) => (r.ok ? r.json() : null))
         .then((d) => {
           if (Array.isArray(d?.coins) && d.coins.length) applyCoinBatch(d.coins);
+          if (d?.ts > 0) since = d.ts;
         })
         .catch(() => {});
     };

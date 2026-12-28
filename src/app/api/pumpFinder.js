@@ -10,6 +10,7 @@
 import { registerRobot, beat, easeLevel } from "./robots";
 import { heardLinks } from "./socialInbox";
 import { foundCoin } from "./chainCoins";
+import { wantJup } from "./jupCoins";
 import { TERMS } from "./socialTerms";
 
 const JUP = "https://lite-api.jup.ag/tokens/v2";
@@ -105,6 +106,7 @@ async function look() {
     if (vol < 400 || !(num(t.mcap) >= 5000) || !(curve || num(t.liquidity) >= 1000) || t.audit?.isSus) continue;
     S.stats.alive++;
     foundCoin("solana", t.id, "pump");
+    wantJup(t.id); // and Jupiter's list reads its figures, so it is listed even off the top lists
   }
 }
 
