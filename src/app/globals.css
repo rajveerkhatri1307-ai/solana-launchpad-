@@ -284,6 +284,47 @@ html[data-ease] .hero-spark, html[data-ease] .hero-glint, html[data-ease] .hero-
 html[data-ease] .king-crown, html[data-ease] .lc-glow, html[data-ease] .lc-shine, html[data-ease] .lcb-glow, html[data-ease] .lcb-shine,
 html[data-ease] .comm-aura::before, html[data-ease] .comm-orb, html[data-ease] .ai-orb { animation: none !important; }
 
+/* AI Copilot box (LaunchCopilot.js): a turning emerald rim and light inside (transform/opacity only) */
+.cp-aura { padding: 1.5px; isolation: isolate;
+  box-shadow: 0 0 30px -6px rgba(16, 185, 129, 0.55), 0 0 90px -30px rgba(52, 211, 153, 0.6), 0 24px 60px -24px rgba(0, 0, 0, 0.85); }
+.cp-aura::before { content: ""; position: absolute; left: 50%; top: 50%; width: 160%; aspect-ratio: 1; z-index: -1;
+  transform: translate(-50%, -50%);
+  background: conic-gradient(from 0deg, #10b981, #a7f3d0, #34d399, #065f46, #fbbf24, #10b981, #6ee7b7, #047857, #10b981);
+  animation: kingSpin 9s linear infinite; will-change: transform; }
+.cp-inner > :not(.cp-light) { z-index: 1; }
+.cp-inner > :not(.cp-light):not(.absolute):not(.fixed) { position: relative; }
+.cp-light { position: absolute; inset: 0; z-index: 0; pointer-events: none; overflow: hidden;
+  box-shadow: inset 0 0 60px -10px rgba(16, 185, 129, 0.35), inset 0 1px 0 rgba(167, 243, 208, 0.25); }
+html.light .cp-light { box-shadow: inset 0 0 50px -12px rgba(16, 185, 129, 0.28); }
+.cp-orb { position: absolute; border-radius: 9999px; will-change: transform, opacity; }
+.cp-orb-a { width: 420px; height: 420px; top: -170px; left: -140px; background: radial-gradient(closest-side, rgba(16, 185, 129, 0.75), rgba(16, 185, 129, 0.18) 60%, transparent); animation: cpDriftA 14s ease-in-out infinite; }
+.cp-orb-b { width: 440px; height: 440px; bottom: -200px; right: -150px; background: radial-gradient(closest-side, rgba(52, 211, 153, 0.6), rgba(16, 185, 129, 0.14) 60%, transparent); animation: cpDriftB 17s ease-in-out infinite; }
+.cp-orb-c { width: 240px; height: 240px; top: 38%; left: 30%; background: radial-gradient(closest-side, rgba(251, 191, 36, 0.24), transparent); animation: cpDriftC 11s ease-in-out infinite; }
+.cp-sweep { position: absolute; top: 0; height: 72px; left: 0; width: 34%;
+  background: linear-gradient(100deg, transparent, rgba(167, 243, 208, 0.2), rgba(255, 255, 255, 0.08), transparent);
+  animation: cpSweep 8s ease-in-out infinite 1.5s; will-change: transform; }
+.cp-spark { position: absolute; bottom: 64px; width: 3px; height: 3px; border-radius: 9999px; opacity: 0;
+  background: #a7f3d0; box-shadow: 0 0 8px 2px rgba(52, 211, 153, 0.85); animation: cpSpark 6s linear infinite; will-change: transform, opacity; }
+/* while the AI writes, a light runs along the top of the box */
+.cp-think { position: absolute; top: 0; left: 0; width: 30%; height: 2px; opacity: 0;
+  background: linear-gradient(90deg, transparent, #6ee7b7, #fde68a, transparent); }
+.cp-busy .cp-think { opacity: 1; animation: commScan 1.4s linear infinite; will-change: transform; }
+@keyframes cpDriftA { 0%, 100% { transform: translate(0, 0) scale(1); opacity: 0.85; } 50% { transform: translate(90px, 60px) scale(1.15); opacity: 1; } }
+@keyframes cpDriftB { 0%, 100% { transform: translate(0, 0) scale(1.05); opacity: 0.9; } 50% { transform: translate(-80px, -90px) scale(0.92); opacity: 0.6; } }
+@keyframes cpDriftC { 0%, 100% { transform: translate(0, 0); opacity: 0.5; } 50% { transform: translate(-60px, 50px); opacity: 1; } }
+@keyframes cpSweep { 0%, 55% { transform: translateX(-120%) skewX(-14deg); } 100% { transform: translateX(400%) skewX(-14deg); } }
+@keyframes cpSpark { 0% { transform: translateY(0) scale(0.6); opacity: 0; } 15% { opacity: 0.9; } 100% { transform: translateY(-260px) scale(1.1); opacity: 0; } }
+html.light .cp-orb-a { background: radial-gradient(closest-side, rgba(16, 185, 129, 0.3), transparent); }
+html.light .cp-orb-b { background: radial-gradient(closest-side, rgba(52, 211, 153, 0.28), transparent); }
+html.light .cp-sweep { background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.6), transparent); }
+html.light .cp-spark { background: #10b981; box-shadow: 0 0 8px 2px rgba(16, 185, 129, 0.5); }
+html.light .cp-aura { box-shadow: 0 0 26px -8px rgba(16, 185, 129, 0.5), 0 0 70px -30px rgba(52, 211, 153, 0.55), 0 20px 50px -24px rgba(15, 23, 42, 0.35); }
+@media (max-width: 639px) { .cp-aura { padding: 0; box-shadow: none; } .cp-aura::before { display: none; } }
+@media (max-width: 767px) { .cp-orb, .cp-aura::before { animation: none !important; } .cp-sweep, .cp-spark { display: none; } }
+@media (prefers-reduced-motion: reduce) { .cp-orb, .cp-aura::before, .cp-busy .cp-think { animation: none !important; } .cp-sweep, .cp-spark { display: none; } }
+html[data-ease] .cp-orb, html[data-ease] .cp-aura::before { animation: none !important; }
+html[data-ease] .cp-sweep, html[data-ease] .cp-spark { display: none; }
+
 /* Trade success screen (TradeSuccess.js): transform/opacity only, plays once */
 @keyframes trade-success-in { from { opacity: 0; transform: translateY(12px) scale(0.96); } to { opacity: 1; transform: none; } }
 @keyframes trade-success-pop { 0% { opacity: 0; transform: scale(0.4); } 60% { opacity: 1; transform: scale(1.12); } 100% { transform: scale(1); } }

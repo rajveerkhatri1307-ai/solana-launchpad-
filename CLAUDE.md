@@ -1041,7 +1041,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 
 ## AI Copilot
 
-- `LaunchCopilot.js` (chat UI; its own mark `CopilotMark.js`, an SVG orb with a turning ring on the button) has a reply-language menu (Auto / English /
+- `LaunchCopilot.js` (chat UI; its own mark `CopilotMark.js`, an SVG orb with a turning ring on the button) (the box has its own light: a turning emerald rim `.cp-aura` and, inside, drifting glows, a sweep, rising sparks and, while the AI writes, a light running along its top: `.cp-*` in `globals.css`, still on phones and reduce-motion) has a reply-language menu (Auto / English /
   हिंदी / Hinglish, `pr_cp_lang_v1`, sent as `context.lang`; Hindi and Hinglish go to Gemini before Groq), slash commands (`COMMANDS`: /price, /safe,
   /chart, /compare, /convert, /news, /callouts, /wallet, /futures, /launch, /learn, each turned into a plain question before sending), starter cards
   (`MODES`), Ctrl/⌘ + J to open it anywhere and a `pr:copilot` event (`{ detail: { q } }`) other parts can use to ask it something. It streams from `/api/ai-chat`, which runs Claude with live tools

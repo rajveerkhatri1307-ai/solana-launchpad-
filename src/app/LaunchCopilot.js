@@ -641,12 +641,24 @@ export default function LaunchCopilot({ onOpenCreate, onNavigate, onOpenChart, s
 
   return (
     <div
-      className={`fixed z-50 bg-[#07120d] border border-emerald-500/50 shadow-2xl overflow-hidden text-xs flex flex-col inset-0 sm:inset-auto sm:bottom-4 sm:right-4 sm:rounded-2xl ${
+      className={`cp-aura fixed z-50 overflow-hidden text-xs inset-0 sm:inset-auto sm:bottom-4 sm:right-4 sm:rounded-2xl ${
         big ? "sm:w-[640px] sm:h-[82vh]" : "sm:w-[400px] sm:h-[600px]"
-      } max-sm:pb-[env(safe-area-inset-bottom)]`}
+      }`}
     >
+    <div className={`cp-inner relative flex flex-col h-full w-full bg-[#07120d] overflow-hidden sm:rounded-[14.5px] max-sm:pb-[env(safe-area-inset-bottom)] ${busy ? "cp-busy" : ""}`}>
+      {/* illumination inside the box: drifting glows, a sweep of light and rising sparks (transform/opacity only) */}
+      <div className="cp-light" aria-hidden="true">
+        <span className="cp-orb cp-orb-a" />
+        <span className="cp-orb cp-orb-b" />
+        <span className="cp-orb cp-orb-c" />
+        <span className="cp-sweep" />
+        <span className="cp-think" />
+        {[8, 23, 41, 57, 72, 88].map((x, i) => (
+          <span key={x} className="cp-spark" style={{ left: `${x}%`, animationDelay: `${(i * 1.7) % 6}s` }} />
+        ))}
+      </div>
       {/* header */}
-      <div className="bg-[#040a07] border-b border-emerald-900/70 px-3.5 py-2.5 flex items-center justify-between shrink-0">
+      <div className="bg-[#040a07]/70 border-b border-emerald-900/70 px-3.5 py-2.5 flex items-center justify-between shrink-0">
         <div className="flex items-center gap-2.5">
           <div className="relative">
             <CopilotMark size={32} />
@@ -699,7 +711,7 @@ export default function LaunchCopilot({ onOpenCreate, onNavigate, onOpenChart, s
             <div key={i} className="flex gap-2">
               <CopilotMark size={24} className="mt-0.5" />
               <div className="min-w-0 max-w-[88%] space-y-1.5">
-                <div className="bg-[#040a07] border border-emerald-900/70 text-emerald-50/90 rounded-2xl rounded-tl-md px-3 py-2 text-[12px] leading-relaxed break-words">
+                <div className="bg-[#040a07]/80 border border-emerald-900/70 text-emerald-50/90 rounded-2xl rounded-tl-md px-3 py-2 text-[12px] leading-relaxed break-words">
                   {m.text ? <Markdown text={dropLinks(splitFollowups(m.text, m.streaming).body.replace(/【[^】]*】/g, ""), m.noLinks)} /> : null}
                   {m.streaming && !m.text && (
                     <span className="inline-flex items-center gap-1.5 text-emerald-300">
@@ -810,7 +822,7 @@ export default function LaunchCopilot({ onOpenCreate, onNavigate, onOpenChart, s
                   key={t}
                   type="button"
                   onClick={() => setMode(mode === k ? -1 : k)}
-                  className={`text-left rounded-xl border px-2.5 py-2 transition ${mode === k ? "border-emerald-400 bg-emerald-500/15" : "border-emerald-900/70 bg-[#040a07] hover:border-emerald-600/70"}`}
+                  className={`text-left rounded-xl border px-2.5 py-2 transition ${mode === k ? "border-emerald-400 bg-emerald-500/15" : "border-emerald-900/70 bg-[#040a07]/75 hover:border-emerald-600/70"}`}
                 >
                   <span className="flex items-center gap-1.5 font-black text-white text-[12px]">
                     <Icon className="w-3.5 h-3.5 text-emerald-300" /> {t}
@@ -845,7 +857,7 @@ export default function LaunchCopilot({ onOpenCreate, onNavigate, onOpenChart, s
                 key={s}
                 type="button"
                 onClick={() => (s.includes("paste a CA") ? (setInput(""), inputRef.current?.focus(), setInput("Is this coin safe? ")) : send(s))}
-                className="text-[11px] font-bold px-2.5 py-1.5 rounded-xl bg-[#040a07] hover:bg-emerald-950/70 border border-emerald-800/70 text-emerald-300 transition text-left"
+                className="text-[11px] font-bold px-2.5 py-1.5 rounded-xl bg-[#040a07]/75 hover:bg-emerald-950/70 border border-emerald-800/70 text-emerald-300 transition text-left"
               >
                 {s}
               </button>
@@ -861,7 +873,7 @@ export default function LaunchCopilot({ onOpenCreate, onNavigate, onOpenChart, s
           e.preventDefault();
           send();
         }}
-        className="p-2.5 bg-[#040a07] border-t border-emerald-900/70 flex flex-wrap items-end gap-1.5 shrink-0"
+        className="p-2.5 bg-[#040a07]/75 border-t border-emerald-900/70 flex flex-wrap items-end gap-1.5 shrink-0"
         onPaste={(e) => {
           const f = [...(e.clipboardData?.files || [])].find((x) => /^image\//.test(x.type));
           if (f) {
@@ -975,7 +987,8 @@ export default function LaunchCopilot({ onOpenCreate, onNavigate, onOpenChart, s
           </button>
         )}
       </form>
-      <p className="text-[9px] text-center text-emerald-200/30 pb-1.5 bg-[#040a07] shrink-0">AI can make mistakes. Not financial advice.</p>
+      <p className="text-[9px] text-center text-emerald-200/30 pb-1.5 bg-[#040a07]/75 shrink-0">AI can make mistakes. Not financial advice.</p>
+    </div>
     </div>
   );
 }
