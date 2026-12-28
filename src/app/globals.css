@@ -284,6 +284,10 @@ html[data-ease] .hero-spark, html[data-ease] .hero-glint, html[data-ease] .hero-
 html[data-ease] .king-crown, html[data-ease] .lc-glow, html[data-ease] .lc-shine, html[data-ease] .lcb-glow, html[data-ease] .lcb-shine,
 html[data-ease] .comm-aura::before, html[data-ease] .comm-orb, html[data-ease] .ai-orb { animation: none !important; }
 
+/* Home's three top features (home/Overview.js TopThree): a faint chart grid behind the menu card */
+.top3-grid { background-image: linear-gradient(rgba(16, 185, 129, 0.07) 1px, transparent 1px), linear-gradient(90deg, rgba(16, 185, 129, 0.07) 1px, transparent 1px); background-size: 28px 28px; }
+.top3 { box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.05), 0 18px 40px -28px rgba(16, 185, 129, 0.55); }
+
 /* AI Copilot box (LaunchCopilot.js): a turning emerald rim and light inside (transform/opacity only) */
 .cp-aura { padding: 1.5px; isolation: isolate;
   box-shadow: 0 0 30px -6px rgba(16, 185, 129, 0.55), 0 0 90px -30px rgba(52, 211, 153, 0.6), 0 24px 60px -24px rgba(0, 0, 0, 0.85); }

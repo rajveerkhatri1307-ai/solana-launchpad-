@@ -22,7 +22,7 @@ import { prefetchChart } from "../useChartHistory";
 import { requestCharts } from "../chartMemory";
 import { fmtPct, pctTitle } from "../pctFormat";
 import { formatExactPrice } from "../chartHelpers";
-import { money as moneyCur, cv as cvCur, cs as csCur, curCode, groupNum, isUsd as isUsdCur } from "../currency";
+import { money as moneyCur, cv as cvCur, cs as csCur, curCode, curRate, groupNum, isUsd as isUsdCur } from "../currency";
 import { lifeAge } from "../lifeAge";
 import { times, ageText } from "../worldSources";
 import { useUsdInr } from "../fx";
@@ -318,6 +318,115 @@ function Feature({ icon: Icon, title, text, proof, cta, onClick, big, hue, child
   );
 }
 
+/* ---------- three top features, one card each (like trading terminals show theirs) ---------- */
+// Every figure is real: the fees are the site's own (0% from us), the chart prices are SOL's live price, and the launch
+// cost is the launch fee + Solana's account deposits + the $1 first buy at today's SOL price. In rupees it reads
+// "Launch a coin in India for only ₹…" (only when the visitor's currency is INR).
+function TopThree({ solUsd, launchSol, onTrade, onCreate }) {
+  const inr = curCode() === "INR";
+  const launchUsd = launchSol && solUsd > 0 ? launchSol * solUsd : null;
+  const card = "top3 group relative flex flex-col text-left overflow-hidden rounded-2xl border border-emerald-900/60 bg-[#06100b] min-w-0 transition-colors hover:border-emerald-400/60";
+  const stage = "relative m-3 mb-0 h-[168px] rounded-xl border border-white/[0.06] bg-black/30 overflow-hidden";
+  const row = "flex items-center gap-2.5 rounded-lg border border-white/[0.07] bg-black/25 px-2.5 py-1.5";
+  return (
+    <section aria-label="Our top features" className="grid grid-cols-1 md:grid-cols-3 gap-2">
+      {/* 1. fees */}
+      <button type="button" onClick={() => onTrade("spot")} className={card}>
+        <div className={`${stage} p-3 flex flex-col justify-center gap-1.5`}>
+          {[
+            ["Spot trade", "Any Solana coin", "0% fee"],
+            ["Futures", "Crypto, gold, US stocks on Lighter", "0% fee"],
+            ["Swap across chains", "BTC, ETH… LI.FI's own 0.25% applies", "0% from us"],
+          ].map(([t, n, f]) => (
+            <div key={t} className={row}>
+              <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-emerald-500/15 border border-emerald-400/40 shrink-0">
+                <Zap className="w-3.5 h-3.5 text-emerald-300" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-[12.5px] font-black text-emerald-200 leading-tight">{t}</span>
+                <span className="block text-[10.5px] text-emerald-100/45 truncate">{n}</span>
+              </span>
+              <span className="shrink-0 rounded-md bg-emerald-500/15 border border-emerald-400/30 px-2 py-0.5 font-mono text-[12px] font-black text-emerald-200">{f}</span>
+            </div>
+          ))}
+        </div>
+        <div className="p-4 pt-3">
+          <p className="text-[17px] font-black text-white leading-tight">0% brokerage on every trade</p>
+          <p className="mt-1 text-[12.5px] leading-snug text-emerald-100/60">
+            We take nothing on spot, futures or swaps. Spot and futures cost only the network&apos;s own small fee; your money stays in your own wallet.
+          </p>
+        </div>
+      </button>
+
+      {/* 2. trade from the chart */}
+      <button type="button" onClick={() => onTrade("spot")} className={card}>
+        <div className={`${stage} flex items-center justify-center`}>
+          <span aria-hidden="true" className="absolute inset-0 top3-grid" />
+          <div className="relative w-[230px] rounded-xl border border-emerald-800/70 bg-[#06110c] shadow-2xl shadow-black/60 p-1 text-[12px]">
+            {[
+              ["Buy the dip at", solUsd > 0 ? solUsd * 0.95 : null, "text-emerald-300", ArrowDownToLine],
+              ["Take profit: sell at", solUsd > 0 ? solUsd * 1.1 : null, "text-red-300", Trophy],
+              ["Alert when above", solUsd > 0 ? solUsd * 1.05 : null, "text-amber-200", Bell],
+            ].map(([t, v, cls, I]) => (
+              <span key={t} className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 first:bg-emerald-950/70">
+                <I className={`w-3.5 h-3.5 shrink-0 ${cls}`} />
+                <span className={`font-bold ${cls}`}>
+                  {t} {v ? moneyCur(v, { digits: 2 }) : "a price"}
+                </span>
+              </span>
+            ))}
+            {solUsd > 0 && <span className="block px-2.5 pb-1 pt-0.5 text-[9.5px] text-gray-500">SOL now {moneyCur(solUsd, { digits: 2 })}</span>}
+          </div>
+        </div>
+        <div className="p-4 pt-3">
+          <p className="text-[17px] font-black text-white leading-tight">Trade from the chart</p>
+          <p className="mt-1 text-[12.5px] leading-snug text-emerald-100/60">
+            Right-click any price on a coin&apos;s chart (long-press on a phone) to buy the dip, take profit or set an alert there.
+          </p>
+        </div>
+      </button>
+
+      {/* 3. launch a coin */}
+      <button type="button" onClick={onCreate} className={card}>
+        <div className={`${stage} p-3 flex flex-col justify-center`}>
+          {[
+            [Wand2, "Name, ticker and logo", "Make the logo with AI, free"],
+            [Rocket, "Launch on Solana", "Trades at once on a Meteora curve"],
+            [Globe2, "Free website", "createcrypto.in/yourticker"],
+          ].map(([I, t, n], i) => (
+            <div key={t} className="flex items-stretch gap-2.5">
+              <span className="flex flex-col items-center">
+                <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-emerald-500/15 border border-emerald-400/40 shrink-0">
+                  <I className="w-3.5 h-3.5 text-emerald-300" />
+                </span>
+                {i < 2 && <span className="w-px flex-1 bg-emerald-800/70 my-0.5" />}
+              </span>
+              <span className={`min-w-0 ${i < 2 ? "pb-2" : ""}`}>
+                <span className="block text-[12.5px] font-black text-emerald-200 leading-tight">{t}</span>
+                <span className="block text-[10.5px] text-emerald-100/45 truncate">{n}</span>
+              </span>
+            </div>
+          ))}
+          {launchUsd && (
+            <div className="mt-2 flex items-center justify-between rounded-lg border border-emerald-400/30 bg-emerald-500/10 px-2.5 py-1.5">
+              <span className="text-[11px] text-emerald-100/70">All in, today</span>
+              <span className="font-mono text-[15px] font-black text-white">{moneyCur(launchUsd, { digits: launchUsd * curRate() >= 100 ? 0 : 2 })}</span>
+            </div>
+          )}
+        </div>
+        <div className="p-4 pt-3">
+          <p className="text-[17px] font-black text-white leading-tight">
+            {inr && launchUsd ? `Launch a coin in India for only ${moneyCur(launchUsd, { digits: 0 })}` : "Launch your own coin in minutes"}
+          </p>
+          <p className="mt-1 text-[12.5px] leading-snug text-emerald-100/60">
+            {launchSol ? `About ${launchSol.toFixed(3)} SOL in all: the ${LAUNCH_FEE_SOL} SOL launch fee, Solana's account deposits and your $${MIN_FIRST_BUY_USD} first buy.` : `A ${LAUNCH_FEE_SOL} SOL launch fee, Solana's account deposits and your $${MIN_FIRST_BUY_USD} first buy.`} You keep 50% of your coin&apos;s trading fees.
+          </p>
+        </div>
+      </button>
+    </section>
+  );
+}
+
 /* ---------- the page ---------- */
 export default function HomeOverview({ allCoins = [], onChart, onOpenCreate, onOpenLogo, onPage }) {
   const light = useTheme() === "light";
@@ -541,6 +650,8 @@ export default function HomeOverview({ allCoins = [], onChart, onOpenCreate, onO
           </div>
         </div>
       </section>
+
+      <TopThree solUsd={sol?.p > 0 ? sol.p : 0} launchSol={launchSol} onTrade={openTrade} onCreate={onOpenCreate} />
 
       {/* ---------- the market today ---------- */}
       <section aria-label="The market today" className="flex sm:grid sm:grid-cols-3 lg:grid-cols-6 gap-2 overflow-x-auto no-scrollbar snap-x -mx-3 px-3 sm:mx-0 sm:px-0">
