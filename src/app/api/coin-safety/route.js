@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { checkCoins } from "../coinSafety";
 import { checkChainCoins } from "../chainSafety";
+import { bodyJson } from "../reqBody";
 
 export const dynamic = "force-dynamic";
 
@@ -10,7 +11,7 @@ export const dynamic = "force-dynamic";
 // { wait } = being checked).
 // GET ?mints=a,b,c for a few Solana coins.
 export async function POST(req) {
-  const body = await req.json().catch(() => null);
+  const body = await bodyJson(req).catch(() => null);
   const items = Array.isArray(body?.items) ? body.items.slice(0, 300) : [];
   const sol = items.filter((x) => !x?.chain || x.chain === "solana");
   const other = items.filter((x) => x?.chain && x.chain !== "solana" && x.mint).map((x) => ({ chain: String(x.chain), addr: String(x.mint) }));

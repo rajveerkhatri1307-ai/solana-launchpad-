@@ -15,7 +15,8 @@ const short = (a) => (a ? `${a.slice(0, 5)}…${a.slice(-5)}` : "");
 const rgb = (c) => `${c[0]}, ${c[1]}, ${c[2]}`;
 
 function Social({ href, label, children }) {
-  if (!href) return null;
+  // a creator's own link: only a plain https address is ever drawn (never a script link)
+  if (typeof href !== "string" || !/^https:\/\/[^\s"<>]{3,300}$/.test(href)) return null;
   return (
     <a className={s.social} href={href} target="_blank" rel="noopener noreferrer nofollow ugc" aria-label={label} title={label}>
       {children}

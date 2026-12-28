@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { cexMarket, cexCandles, cexRow, cexVenues } from "../cexCoins";
 import { lighterMarket } from "../lighterMarkets";
+import { tooMany } from "../visitor";
 
 // One exchange coin's market: ?id=kaspa → its order book and latest trades on its busiest exchange;
 // &tf=1h → its real candles there (&end=<unix seconds> for older ones). All as the exchange gives them.
@@ -9,6 +10,8 @@ export const dynamic = "force-dynamic";
 const TFS = new Set(["1m", "5m", "15m", "1h", "4h", "1d"]);
 
 export async function GET(request) {
+  const busy = tooMany(request, "cex-market", 600);
+  if (busy) return busy;
   const q = new URL(request.url).searchParams;
   const id = String(q.get("id") || "").trim().toLowerCase();
   if (!/^[a-z0-9._-]{1,100}$/.test(id) || !cexRow(id)) return NextResponse.json({ error: "unknown coin" }, { status: 404 });

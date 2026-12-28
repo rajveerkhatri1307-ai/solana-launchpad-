@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { PublicKey } from "@solana/web3.js";
 import { TOKEN_PROGRAM_ID, TOKEN_2022_PROGRAM_ID } from "@solana/spl-token";
 import { withRpc } from "../solanaRpc";
+import { tooMany } from "../visitor";
 
 // What a Solana wallet holds right now: SOL balance and every token (both token programs), read
 // on-chain through the site's RPC (Helius first). Used by My wallet in My Coins. Cached 10 s.
@@ -10,6 +11,8 @@ export const dynamic = "force-dynamic";
 const CACHE = new Map(); // owner -> { at, body }
 
 export async function GET(req) {
+  const busy = tooMany(req, "wallet-tokens", 240);
+  if (busy) return busy;
   const owner = new URL(req.url).searchParams.get("owner") || "";
   let pk;
   try {

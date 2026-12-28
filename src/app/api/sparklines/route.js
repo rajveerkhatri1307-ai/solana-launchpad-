@@ -13,6 +13,7 @@ import { noteTop } from "../chartBot";
 import { noteFeedCoin, inTradeFeed } from "../feedCoins";
 import { tradeCoin } from "../tradeStore";
 import { chainSpark, noteWanted } from "../chainCoins";
+import { bodyJson } from "../reqBody";
 
 export const dynamic = "force-dynamic";
 
@@ -672,7 +673,7 @@ async function fromBinance(sym, pair) {
 
 export async function POST(request) {
   try {
-    const body = await request.json();
+    const body = await bodyJson(request, 512 * 1024);
     const items = Array.isArray(body?.items) ? body.items.slice(0, 170) : [];
     const sparks = {};
     const binance = [];

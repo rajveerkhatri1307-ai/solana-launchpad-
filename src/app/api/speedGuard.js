@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 // Speed guard robot (started in instrumentation.js): makes sure the site never hangs or loads late.
 //   - Times every request the server answers, per route (median, slowest 5%, errors), and how long the
 //     server's single thread was blocked (a blocked thread makes every visitor wait).
@@ -18,6 +19,20 @@ import { monitorEventLoopDelay } from "node:perf_hooks";
 import { registerRobot, beat } from "./robots";
 
 const FILE = path.join(os.tmpdir(), "createcrypto-starts-v1.json");
+// Written every 30 s while the server runs (and on a normal exit): the next start reads it to tell how the last
+// process ended: a new version, a normal stop, a crash, or killed without warning (the host's memory or idle limit)
+const ALIVE = path.join(os.tmpdir(), "createcrypto-alive-v1.json");
+const BUILD = String(process.env.NEXT_PUBLIC_BUILD_STAMP || "");
+// The memory the host lets this process use (cgroup limit), when it says: the process is killed past it, long
+// before V8's own heap limit is reached
+const CAP = (() => {
+  try {
+    const c = Number(process.constrainedMemory?.() || 0);
+    return c > 64 * 1048576 && c < 2 ** 50 ? c : 0;
+  } catch {
+    return 0;
+  }
+})();
 const TICK_MS = 5000;
 const HOUR = 3600000;
 
@@ -157,7 +172,7 @@ function tick() {
   S.cpu = { sum: cpu.user + cpu.system, t: now };
 
   const heap = v8.getHeapStatistics();
-  const mem = heap.used_heap_size / heap.heap_size_limit;
+  const mem = Math.max(heap.used_heap_size / heap.heap_size_limit, CAP ? process.memoryUsage().rss / CAP : 0);
   if (mem > 0.85 && now - S.trimmedAt > 60000) {
     S.trimmedAt = now;
     for (const fn of globalThis.__prTrim?.values() || []) {
@@ -182,14 +197,57 @@ function tick() {
   beat("speed");
 }
 
+function noteAlive(exitCode) {
+  try {
+    const m = process.memoryUsage();
+    fs.writeFileSync(
+      ALIVE,
+      JSON.stringify({ t: Date.now(), pid: process.pid, build: BUILD, rss: Math.round(m.rss / 1048576), heap: Math.round(m.heapUsed / 1048576), exit: exitCode ?? null })
+    );
+  } catch {}
+}
+
+// How the previous process ended, judged from its last heartbeat
+function previousEnd() {
+  let a = null;
+  try {
+    a = JSON.parse(fs.readFileSync(ALIVE, "utf8"));
+  } catch {}
+  const now = Date.now();
+  if (!a?.t) return { at: now, why: "first start seen" };
+  const crashed = S.lastCrash && S.lastCrash.t >= a.t - 60000;
+  const why =
+    a.build && BUILD && a.build !== BUILD
+      ? "new version deployed"
+      : crashed
+        ? "crashed (error in the code)"
+        : a.exit != null
+          ? `stopped normally (exit code ${a.exit})`
+          : "killed without warning (host: memory or idle limit)";
+  return { at: now, why, downS: Math.max(0, Math.round((now - a.t) / 1000)), lastRssMB: a.rss, lastHeapMB: a.heap };
+}
+
 function noteStart() {
   try {
     const j = JSON.parse(fs.readFileSync(FILE, "utf8"));
     S.starts = (j.starts || []).filter((t) => Date.now() - t < 7 * 24 * HOUR).slice(-200);
     S.lastCrash = j.crash || null;
+    S.ends = (j.ends || []).filter((e) => Date.now() - e.at < 7 * 24 * HOUR).slice(-60);
   } catch {}
+  S.ends ||= [];
+  S.ends.push(previousEnd());
   S.starts.push(Date.now());
-  const save = () => fs.writeFileSync(FILE, JSON.stringify({ starts: S.starts, crash: S.lastCrash }));
+  noteAlive();
+  const beatAlive = setInterval(noteAlive, 30000);
+  beatAlive.unref?.();
+  process.on("exit", (code) => noteAlive(code));
+  // A promise that fails with nobody waiting for it must never stop the server (Node's default is to exit):
+  // counted and kept for the status page instead
+  process.on("unhandledRejection", (e) => {
+    S.rejections = (S.rejections || 0) + 1;
+    S.lastRejection = { t: Date.now(), text: String(e?.stack || e?.message || e).slice(0, 500) };
+  });
+  const save = () => fs.writeFileSync(FILE, JSON.stringify({ starts: S.starts, crash: S.lastCrash, ends: S.ends }));
   try {
     save();
   } catch {}
@@ -271,12 +329,20 @@ export function speedGuardStatus() {
     running: S.on,
     upSince: S.startedAt ? new Date(S.startedAt).toISOString() : null,
     restarts24h: Math.max(0, S.starts.filter((t) => now - t < 24 * HOUR).length - 1),
+    // How each recent process ended (newest last): new version / crashed / stopped / killed by the host
+    restartReasons24h: (S.ends || [])
+      .filter((e) => now - e.at < 24 * HOUR && e.why !== "first start seen")
+      .reduce((o, e) => ((o[e.why] = (o[e.why] || 0) + 1), o), {}),
+    lastRestarts: (S.ends || []).slice(-8).map((e) => ({ ...e, at: new Date(e.at).toISOString() })),
+    limits: globalThis.__prLimitHits ? { mode: "see visitor.js", wouldRefuse: globalThis.__prLimitHits } : null,
+    unhandledErrors: S.rejections ? { count: S.rejections, last: { at: new Date(S.lastRejection.t).toISOString(), text: S.lastRejection.text } } : null,
     lastCrash: S.lastCrash ? { at: new Date(S.lastCrash.t).toISOString(), text: S.lastCrash.text } : null,
     ease: { level: globalThis.__prEase.level, reason: globalThis.__prEase.reason, changes: S.easeLog.slice(-10).map((x) => ({ ...x, t: new Date(x.t).toISOString() })) },
     server: {
       answeringNow: S.open,
       cpuPercentOfOneCore: S.cpuShare,
       memoryMB: Math.round(process.memoryUsage().rss / 1048576),
+      memoryCapMB: CAP ? Math.round(CAP / 1048576) : null,
       heapUsedMB: Math.round(heap.used_heap_size / 1048576),
       heapLimitMB: Math.round(heap.heap_size_limit / 1048576),
       blockedMsWorstLastHour: lag.length ? Math.max(...lag.map((x) => x[2])) : null,
@@ -315,7 +381,7 @@ function askOnce(door, url, { method, text, timeoutMs, headers }) {
     const opts = {
       path: url,
       method,
-      headers: { accept: "application/json", "accept-encoding": "gzip", "x-pr-doctor": "1", ...(door.site ? {} : { host: "localhost" }), ...(text ? { "content-type": "application/json", "content-length": Buffer.byteLength(text) } : {}), ...headers },
+      headers: { accept: "application/json", "accept-encoding": "gzip", "x-pr-doctor": "1", "x-pr-self": selfToken(), ...(door.site ? {} : { host: "localhost" }), ...(text ? { "content-type": "application/json", "content-length": Buffer.byteLength(text) } : {}), ...headers },
       timeout: timeoutMs,
     };
     const site = door.site ? new URL(SITE) : null;
@@ -349,6 +415,11 @@ function askOnce(door, url, { method, text, timeoutMs, headers }) {
     if (text) req.write(text);
     req.end();
   });
+}
+
+// A random key known only to this process: the server's own robots send it, so per-visitor limits never count them
+export function selfToken() {
+  return (globalThis.__prSelfToken ||= crypto.randomUUID() + crypto.randomUUID());
 }
 
 /** Asks this same server for one of its own pages, the way a visitor would (site doctor, first screen, tools robot). */

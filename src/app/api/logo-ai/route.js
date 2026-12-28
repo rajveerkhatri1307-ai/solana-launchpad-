@@ -6,6 +6,8 @@ import INDEX from "../../logo/artIndex.json";
 import { artSet } from "../../logo/drafts";
 import { cleanRecipe } from "../../logo/vocab";
 import { designLogos, hasTextAi, logoAiStatus, mayAsk, mayPaint, paintPicture, pictureAi } from "../logoAi";
+import { bodyText } from "../reqBody";
+import { visitorIp } from "../visitor";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -18,7 +20,7 @@ export async function GET() {
 }
 
 export async function POST(req) {
-  const raw = await req.text().catch(() => "");
+  const raw = await bodyText(req, 64 * 1024).catch(() => "");
   if (raw.length > 40000) return json({ error: "Too long" }, 413);
   let b;
   try {
@@ -29,7 +31,7 @@ export async function POST(req) {
   const ask = text(b.ask, 400);
   const coin = { name: text(b.coin?.name, 40), symbol: text(b.coin?.symbol, 12), description: text(b.coin?.description, 240) };
   if (!ask && !coin.name && !coin.symbol) return json({ error: "Say what the logo should show" }, 400);
-  const ip = (req.headers.get("x-forwarded-for") || "").split(",")[0].trim() || "?";
+  const ip = visitorIp(req);
   if (b.paint) {
     if (!pictureAi()) return json({ off: true });
     const wait = mayPaint(ip);

@@ -278,6 +278,33 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 - SOL/USD comes from `api/solUsd.js` (Binance → CoinGecko → DexScreener). Never fall back
   to a hard-coded SOL price.
 
+## Security
+
+- Every POST body is read through `api/reqBody.js` (`bodyJson(req, max)` / `bodyText`): Next.js route handlers have no size limit of their own,
+  so a plain `req.json()` would hold a 1 GB body in memory. New POST routes use it with a limit fitting the route.
+- Anything the server downloads from an address a visitor or a coin's metadata gave (logos, the Copilot's `read_webpage`, launch-form logo
+  links, Telegram pictures, tool data) goes through `publicFetch` (`api/publicFetch.js`): http(s) on ports 80/443 only, no credentials, and
+  every connection's address is checked at connect time (`lookup: guardedLookup`), redirects too, so a name that answers with an internal or
+  cloud-metadata address (DNS rebinding) is refused. Never `fetch()` such an address directly.
+- Per-visitor limits: `api/visitor.js` (`visitorIp`: x-real-ip, else the LAST X-Forwarded-For entry, the one the host's proxy appended; the
+  first entry is whatever the caller typed; `tooMany(req, bucket, perMin)`; `overDailyCap`). Flood-level only (Indian mobile networks share
+  addresses). `LIMIT_MODE` "watch" counts would-be refusals (`/api/speed-guard` → `limits`) without refusing; "on" enforces. The server's own
+  robots carry `x-pr-self` (a random per-process key from `selfToken()` in speedGuard.js) and are never counted. `/api/speed-guard?me=1`
+  shows how the address reached the server (header kinds only, never an address).
+- Security headers on every answer (`next.config.mjs`): X-Frame-Options SAMEORIGIN + CSP `frame-ancestors 'self'; object-src 'none';
+  base-uri 'self'` (no other site can frame the Buy buttons), nosniff, Referrer-Policy, HSTS, Permissions-Policy (geolocation, usb, serial,
+  hid, bluetooth off; the microphone stays for voice input). No strict script-src: Onmeta, the Lighter WASM signer and X/Instagram frames need more.
+- Next.js 14.2.35 (the last 14.x). Advisories still open for 14.x need 15.5+/16 (React 19, async request APIs: a major move): image
+  optimizer (`images.unoptimized`, `/_next/image` answers 404), Server Actions (none used), middleware (none), Windows hosting: don't apply.
+- Links drawn from outside data must be http(s) (a `javascript:` link would run as this site): coin websites (`link()` in curveData,
+  `Social` in CoinSite.js), Copilot sources, coin links (`classify`).
+- The removed `/api/king` route accepted any coin as king without payment; King of the Hill is only `/api/king-throne` (on-chain payments).
+- `speedGuard.js`: an `unhandledRejection` never stops the server (counted, last error in status); a heartbeat file
+  (`createcrypto-alive-v1.json`, every 30 s) tells the next start how the last process ended (`restartReasons24h`, `lastRestarts`: new
+  version / crashed / stopped / killed without warning by the host), and memory pressure also counts the host's cgroup cap (`memoryCapMB`).
+- No server route builds or signs a visitor's transaction; only the fee robot holds a key (`FEE_BOT_SECRET`). The browser-side Helius key
+  (`NEXT_PUBLIC_SOLANA_RPC_URL`) is public by design: restrict it to createcrypto.in in Helius's dashboard.
+
 ## Speed
 
 - Speed guard (`api/speedGuard.js`, started first in `instrumentation.js`): times every answer per route, watches the event loop, CPU and memory, and sets the

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { extraResearch, sameCoin } from "../researchExtra";
 import { cexRow } from "../cexCoins";
+import { tooMany } from "../visitor";
 
 // Extra real data for the Pro Hub AI Analyst, fetched on the server (cached) so every visitor
 // doesn't hit these APIs themselves:
@@ -180,6 +181,8 @@ async function cgCoin(sym, known) {
 // ?sym=BTC · &id=<CoinGecko id> the exact coin (tickers repeat) · &price= its price now: futures under the same ticker
 // at another price belong to another coin and are left out
 export async function GET(req) {
+  const busy = tooMany(req, "analyst-research", 120);
+  if (busy) return busy;
   const p = new URL(req.url).searchParams;
   const id = /^[a-z0-9._-]{1,60}$/.test(p.get("id") || "") ? p.get("id") : "";
   const price = n(p.get("price")) > 0 ? n(p.get("price")) : cexRow(id)?.priceUsd || 0;

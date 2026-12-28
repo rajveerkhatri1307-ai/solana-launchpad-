@@ -1,8 +1,9 @@
 import { newsHeadlines, unxml } from "../news";
 import Anthropic from "@anthropic-ai/sdk";
 import { GET as chartCandlesGET } from "../chart-candles/route";
-import { lookup } from "node:dns/promises";
-import net from "node:net";
+import { publicFetch } from "../publicFetch";
+import { bodyJson } from "../reqBody";
+import { visitorIp } from "../visitor";
 import { withRpc } from "../solanaRpc";
 import { getSolUsd } from "../solUsd";
 import { rugReport } from "../../tools/solanaTools";
@@ -258,16 +259,6 @@ FN_TOOLS.push({
   },
 });
 
-// Only public internet addresses: never this server, its network or cloud metadata
-function privateIp(ip) {
-  if (net.isIPv4(ip)) {
-    const [a, b] = ip.split(".").map(Number);
-    return a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || a >= 224;
-  }
-  const v = ip.toLowerCase();
-  return v === "::1" || v === "::" || v.startsWith("fc") || v.startsWith("fd") || v.startsWith("fe80") || v.startsWith("::ffff:");
-}
-
 // Backup web search with no key: Google News (headlines with dates and links) + Wikipedia
 async function freeWebSearch(q) {
   const get = (u) => fetch(u, { cache: "no-store", signal: AbortSignal.timeout(8000), headers: { "User-Agent": "Mozilla/5.0 (compatible; createcrypto-copilot/1.0)" } });
@@ -472,33 +463,25 @@ async function readWebpage(raw) {
   } catch {
     return { error: "That isn't a valid link." };
   }
-  for (let hop = 0; hop < 4; hop++) {
-    if (!/^https?:$/.test(url.protocol) || (url.port && !["80", "443"].includes(url.port)) || url.username) return { error: "Only normal public web links can be opened." };
-    const host = url.hostname.replace(/^\[|\]$/g, "");
-    if (/^(localhost|.*\.local|.*\.internal)$/i.test(host)) return { error: "Only public web pages can be opened." };
-    const addrs = net.isIP(host) ? [{ address: host }] : await lookup(host, { all: true }).catch(() => []);
-    if (!addrs.length || addrs.some((x) => privateIp(x.address))) return { error: "Only public web pages can be opened." };
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 12000);
+  {
+    // Public addresses only, checked on every connection and redirect (publicFetch: no internal or cloud addresses)
     let res;
     try {
-      res = await fetch(url, { redirect: "manual", signal: ctrl.signal, headers: { "User-Agent": "Mozilla/5.0 (compatible; createcrypto-copilot/1.0)", Accept: "text/html,text/plain,application/json;q=0.9,*/*;q=0.5" } });
-    } catch {
-      clearTimeout(timer);
+      res = await publicFetch(url.href, { signal: AbortSignal.timeout(12000), headers: { "User-Agent": "Mozilla/5.0 (compatible; createcrypto-copilot/1.0)", Accept: "text/html,text/plain,application/json;q=0.9,*/*;q=0.5" } });
+    } catch (e) {
+      const m = String(e?.message || "");
+      if (/public|bad link/.test(m)) return { error: "Only normal public web pages can be opened." };
+      if (/redirects/.test(m)) return { error: "That link redirects too many times." };
       return { error: "The page didn't respond." };
     }
-    if (res.status >= 300 && res.status < 400 && res.headers.get("location")) {
-      clearTimeout(timer);
-      url = new URL(res.headers.get("location"), url);
-      continue;
-    }
+    if (res.finalUrl) url = new URL(res.finalUrl);
     if (!res.ok) {
-      clearTimeout(timer);
+      res.body?.cancel?.().catch?.(() => {});
       return { error: `The page answered with HTTP ${res.status}.` };
     }
     const type = res.headers.get("content-type") || "";
     if (!/text|json|xml/.test(type)) {
-      clearTimeout(timer);
+      res.body?.cancel?.().catch?.(() => {});
       return { error: "That link isn't a readable web page." };
     }
     // read at most ~1.5 MB
@@ -512,7 +495,6 @@ async function readWebpage(raw) {
       size += value.length;
     }
     reader.cancel().catch(() => {});
-    clearTimeout(timer);
     const html = new TextDecoder().decode(Buffer.concat(chunks.map((c) => Buffer.from(c))));
     const title = (html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || "").replace(/\s+/g, " ").trim().slice(0, 200);
     const text = html
@@ -530,7 +512,6 @@ async function readWebpage(raw) {
       .trim();
     return { url: url.href, title, text: text.slice(0, 6000) || "(no readable text on this page)" };
   }
-  return { error: "That link redirects too many times." };
 }
 
 const WEB_SEARCH_FN = {
@@ -866,11 +847,11 @@ function providers(withImage) {
 export async function POST(req) {
   if (!providers(false).length) return Response.json({ nokey: true });
 
-  const ip = (req.headers.get("x-forwarded-for") || "").split(",")[0].trim() || req.headers.get("x-real-ip") || "anon";
+  const ip = visitorIp(req);
   const limited = allow(ip);
   if (limited) return Response.json({ limited: true, reply: limited });
 
-  const body = await req.json().catch(() => ({}));
+  const body = (await bodyJson(req, 4 * 1024 * 1024).catch(() => ({}))) || {};
   try {
     g.origin = new URL(req.url).origin;
   } catch {}

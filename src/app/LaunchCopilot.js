@@ -739,9 +739,9 @@ export default function LaunchCopilot({ onOpenCreate, onNavigate, onOpenChart, s
                     ))}
                   </div>
                 )}
-                {(m.sources || []).length > 0 && (
+                {(m.sources || []).some((s) => /^https?:\/\//i.test(s?.url || "")) && (
                   <div className="flex flex-wrap gap-1">
-                    {m.sources.map((s, k) => (
+                    {m.sources.filter((s) => /^https?:\/\//i.test(s?.url || "")).map((s, k) => (
                       <a key={k} href={s.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 max-w-[180px] text-[10px] text-emerald-300/80 hover:text-white bg-[#08130e] border border-emerald-900/70 rounded-md px-1.5 py-0.5">
                         <Globe className="w-2.5 h-2.5 shrink-0" /> <span className="truncate">{s.title || "Source"}</span>
                       </a>

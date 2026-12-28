@@ -2,6 +2,8 @@
 // GET                                   what is on, and today's counters
 // POST { name, sym, about?, lang?, mint? } → { bio, posts, by } | { off } | { wait: "sentence" } | { busy }
 import { mayAskXKit, writeXKit, xKitOn, xKitStatus } from "../xKit";
+import { bodyText } from "../reqBody";
+import { visitorIp } from "../visitor";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -15,7 +17,7 @@ export async function GET() {
 }
 
 export async function POST(req) {
-  const raw = await req.text().catch(() => "");
+  const raw = await bodyText(req, 8 * 1024).catch(() => "");
   if (raw.length > 4000) return json({ error: "Too long" }, 413);
   let b;
   try {
@@ -27,7 +29,7 @@ export async function POST(req) {
   const sym = text(b.sym, 10).replace(/[^A-Za-z0-9]/g, "").toUpperCase();
   if (!name || !sym) return json({ error: "Say the coin's name and ticker" }, 400);
   if (!xKitOn()) return json({ off: true });
-  const ip = (req.headers.get("x-forwarded-for") || "").split(",")[0].trim() || "?";
+  const ip = visitorIp(req);
   const wait = mayAskXKit(ip);
   if (wait) return json({ wait });
   const mint = MINT.test(String(b.mint || "")) ? String(b.mint) : "";

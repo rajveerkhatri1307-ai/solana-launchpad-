@@ -4,6 +4,7 @@ import os from "os";
 import path from "path";
 import { PublicKey } from "@solana/web3.js";
 import { withRpc } from "../solanaRpc";
+import { tooMany } from "../visitor";
 
 export const dynamic = "force-dynamic";
 
@@ -140,6 +141,8 @@ async function scan() {
 }
 
 export async function GET(request) {
+  const busy = tooMany(request, "tools-pass", 60);
+  if (busy) return busy;
   const { searchParams } = new URL(request.url);
   const wallet = String(searchParams.get("wallet") || "").trim();
   const sig = String(searchParams.get("sig") || "").trim();

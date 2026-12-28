@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { quotesFor, shownChangeMatches } from "../priceBot";
 import { chainQuotes } from "../chainCheck";
+import { bodyJson } from "../reqBody";
 
 export const dynamic = "force-dynamic";
 
@@ -22,7 +23,7 @@ const offPct = (shown, real) => (shown > 0 && real > 0 ? Number(((shown / real -
 export async function POST(request) {
   let body;
   try {
-    body = await request.json();
+    body = await bodyJson(request, 512 * 1024);
   } catch {
     return NextResponse.json({ error: "bad request" }, { status: 400 });
   }

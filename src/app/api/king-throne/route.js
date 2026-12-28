@@ -7,6 +7,7 @@ import { fromDexPair, cleanLogo } from "../../searchMappers";
 import { fxRates } from "../fxRates";
 import { getSolUsd } from "../solUsd";
 import { KING_INR } from "../../curveFacts";
+import { bodyJson } from "../reqBody";
 
 export const dynamic = "force-dynamic";
 
@@ -184,7 +185,7 @@ export async function GET(request) {
 export async function POST(request) {
   let body = {};
   try {
-    body = await request.json();
+    body = await bodyJson(request, 16 * 1024);
   } catch {}
   const sig = String(body?.sig || "").trim();
   if (!/^[1-9A-HJ-NP-Za-km-z]{80,90}$/.test(sig)) return NextResponse.json({ error: "Invalid transaction signature." }, { status: 400 });

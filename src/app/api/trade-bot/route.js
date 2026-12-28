@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { followTrade, tradeBotStatus, tradeDesk, tradeState } from "../tradeBot";
+import { bodyJson } from "../reqBody";
+import { visitorIp } from "../visitor";
 
 export const dynamic = "force-dynamic";
 const H = { headers: { "Cache-Control": "no-store" } };
@@ -9,7 +11,7 @@ const H = { headers: { "Cache-Control": "no-store" } };
 //   POST { sig }  a trade was just sent: follow it (only its signature is taken; the rest is read from the chain)
 const seen = (globalThis.__prTradeWho ||= new Map());
 function tooMany(req) {
-  const ip = (req.headers.get("x-forwarded-for") || "").split(",")[0].trim() || "?";
+  const ip = visitorIp(req);
   const now = Date.now();
   const l = (seen.get(ip) || []).filter((t) => now - t < 60000);
   if (l.length >= 20) return true;
@@ -32,7 +34,7 @@ export async function GET(req) {
 }
 export async function POST(req) {
   if (tooMany(req)) return NextResponse.json({ error: "slow down" }, { status: 429, ...H });
-  const b = await req.json().catch(() => null);
+  const b = await bodyJson(req, 16 * 1024).catch(() => null);
   const s = followTrade(String(b?.sig || ""));
   return NextResponse.json(s || { error: "bad signature" }, { status: s ? 200 : 400, ...H });
 }

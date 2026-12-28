@@ -4,6 +4,7 @@ import { PublicKey } from "@solana/web3.js";
 import { freshTrades, ageFor } from "../tradeStore";
 import { curveQuotes, robotPrice } from "../priceBot";
 import { peekCurve, noCurve } from "../curveState";
+import { bodyJson } from "../reqBody";
 
 export const dynamic = "force-dynamic";
 
@@ -20,7 +21,7 @@ function readU64LE(buf, offset) {
 
 export async function POST(request) {
   try {
-    const body = await request.json();
+    const body = await bodyJson(request);
     const mints = Array.isArray(body?.mints)
       ? body.mints.filter((m) => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(String(m))).slice(0, 30)
       : [];

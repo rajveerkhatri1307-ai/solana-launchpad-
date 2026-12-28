@@ -11,6 +11,8 @@ import { gzipSync } from "node:zlib";
 import { socialFeed, socialSums, socialBoot, noteFrames, noteShape, socialStatus, postsOfCoin, addPost, reportPost, recheckPost } from "../socialBot";
 import { bskyFeed, bskySums, bskyReport, bskyStatus } from "../blueskyPosts";
 import { newsFeed, newsSums, newsReport, newsStatus, newsThread } from "../newsPosts";
+import { bodyText } from "../reqBody";
+import { visitorIp } from "../visitor";
 
 const sums = () => ({ ...socialSums(), b: bskySums(), n: newsSums() });
 const boot = () => {
@@ -47,7 +49,7 @@ export async function GET(request) {
 }
 
 export async function POST(req) {
-  const raw = await req.text().catch(() => "");
+  const raw = await bodyText(req, 8 * 1024).catch(() => "");
   if (raw.length > 2000) return json({ error: "Too long" }, 413);
   let b;
   try {
@@ -55,7 +57,7 @@ export async function POST(req) {
   } catch {
     return json({ error: "Not readable" }, 400);
   }
-  const ip = (req.headers.get("x-forwarded-for") || "").split(",")[0].trim() || "?";
+  const ip = visitorIp(req);
   if (b?.add) {
     const r = await addPost({ url: String(b.add.url || "").slice(0, 400), coin: String(b.add.coin || "").slice(0, 80), ip });
     if (r.ok) KEPT.clear();

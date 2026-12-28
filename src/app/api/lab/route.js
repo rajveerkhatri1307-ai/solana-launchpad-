@@ -5,6 +5,8 @@
 import { cleanStrategy } from "../../lab/actions";
 import { mayCount } from "../jsonAi";
 import { labBrainStatus, testEverywhere, twins } from "../labBrain";
+import { bodyText } from "../reqBody";
+import { visitorIp } from "../visitor";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -15,13 +17,13 @@ export async function GET() {
   return json(labBrainStatus());
 }
 export async function POST(req) {
-  const raw = await req.text().catch(() => "");
+  const raw = await bodyText(req, 16 * 1024).catch(() => "");
   let b = null;
   try {
     b = raw.length < 8000 ? JSON.parse(raw) : null;
   } catch {}
   if (!b) return json({ error: "Not readable" }, 400);
-  const ip = (req.headers.get("x-forwarded-for") || "").split(",")[0].trim() || "?";
+  const ip = visitorIp(req);
   try {
     if (b.kind === "twins") {
       const closes = (Array.isArray(b.closes) ? b.closes : []).map(Number);

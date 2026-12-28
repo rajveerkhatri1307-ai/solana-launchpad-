@@ -1,3 +1,5 @@
+import { bodyJson } from "../reqBody";
+import { tooMany } from "../visitor";
 // Relay to Derive's options exchange API (api.derive.xyz/v3). Derive doesn't allow calls straight from a
 // browser on another site, so the visitor's browser sends them here and they are passed on unchanged.
 // Nothing is signed or stored here: orders, session keys and withdrawals arrive already signed by the
@@ -53,9 +55,11 @@ async function send(method, params, headers = {}) {
 }
 
 export async function POST(req) {
+  const busy = tooMany(req, "derive", 600);
+  if (busy) return busy;
   let body;
   try {
-    body = await req.json();
+    body = await bodyJson(req, 64 * 1024);
   } catch {
     return Response.json({ error: { message: "bad request" } }, { status: 400 });
   }

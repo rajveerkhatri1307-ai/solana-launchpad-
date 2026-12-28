@@ -8,6 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import SEED from "./coinAgesSeed.json";
+import { bodyJson } from "./reqBody";
 
 
 const FILE = path.join(os.tmpdir(), "pumproyal-coin-ages-v4.json");
@@ -261,7 +262,7 @@ export async function coinAgesGET(req) {
 
 // POST { coins: [{ id, symbol, name }] }: the ticker and name let CoinPaprika answer without asking CoinGecko first
 export async function coinAgesPOST(req) {
-  const body = await req.json().catch(() => ({}));
+  const body = await bodyJson(req, 64 * 1024).catch(() => ({}));
   const seen = new Set();
   const list = (Array.isArray(body?.coins) ? body.coins : [])
     .map((c) => ({ id: String(c?.id || "").trim(), symbol: String(c?.symbol || "").trim().slice(0, 20), name: String(c?.name || "").trim().slice(0, 60) }))

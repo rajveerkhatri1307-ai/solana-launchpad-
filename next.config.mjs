@@ -31,6 +31,21 @@ const nextConfig = {
         source: "/((?!_next/static|_next/image|api/|favicon).*)",
         headers: [{ key: "Cache-Control", value: "no-cache, no-store, must-revalidate" }],
       },
+      // Security headers on every answer: no other site may show CreateCrypto inside a frame (a hidden frame over a
+      // Buy button is the classic trick), browsers never guess a file's type, links don't leak the page address,
+      // https always, no plugins, no <base> tricks, and features the site never uses are switched off.
+      {
+        source: "/:path*",
+        headers: [
+          { key: "X-Frame-Options", value: "SAMEORIGIN" },
+          { key: "Content-Security-Policy", value: "frame-ancestors 'self'; object-src 'none'; base-uri 'self'" },
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+          { key: "Strict-Transport-Security", value: "max-age=15552000" },
+          { key: "Permissions-Policy", value: "geolocation=(), usb=(), serial=(), hid=(), bluetooth=()" },
+          { key: "Cross-Origin-Opener-Policy", value: "same-origin-allow-popups" },
+        ],
+      },
     ];
   },
   // A coin's free website at its short address (createcrypto.in/dogwif): a one-word address that is no page or file of the site

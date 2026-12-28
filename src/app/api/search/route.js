@@ -10,6 +10,7 @@ import { isOtherCurve } from "../../curveDex";
 import { cexSearch } from "../cexCoins";
 import { ageOf } from "../coinAges";
 import { withCheckedChanges } from "../priceBot";
+import { tooMany } from "../visitor";
 
 export const dynamic = "force-dynamic";
 
@@ -156,6 +157,8 @@ async function curveCoin(mint) {
 }
 
 export async function GET(request) {
+  const busy = tooMany(request, "search", 240);
+  if (busy) return busy;
   const q = String(new URL(request.url).searchParams.get("q") || "").trim().slice(0, 64);
   if (q.length < 2) return NextResponse.json({ coins: [] });
   const key = q.toLowerCase();

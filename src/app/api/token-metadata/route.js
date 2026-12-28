@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
-import { lookup } from "node:dns/promises";
-import net from "node:net";
+import { publicFetch, bytesOf } from "../publicFetch";
+import { bodyJson } from "../reqBody";
+import { tooMany, overDailyCap, LIMIT_MODE } from "../visitor";
 
 export const dynamic = "force-dynamic";
 
@@ -25,38 +26,15 @@ const jwt = () => process.env.PINATA_JWT || process.env.NEXT_PUBLIC_PINATA_JWT |
 const text = (v, max) => String(v || "").trim().slice(0, max);
 const httpUrl = (v) => (/^https?:\/\/\S+$/i.test(String(v || "").trim()) ? String(v).trim().slice(0, 300) : "");
 
-// Only public internet addresses: never this server, its network or cloud metadata
-function privateIp(ip) {
-  if (net.isIPv4(ip)) {
-    const [a, b] = ip.split(".").map(Number);
-    return a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || a >= 224;
-  }
-  const v = ip.toLowerCase();
-  return v === "::1" || v === "::" || v.startsWith("fc") || v.startsWith("fd") || v.startsWith("fe80") || v.startsWith("::ffff:");
-}
-
 // A pasted logo link is copied to IPFS too, so the coin's logo never breaks when that site
-// changes or goes down. Public addresses only, images only, at most 3MB, up to 3 redirects.
+// changes or goes down. Public addresses only (publicFetch checks each connection), images only, at most 3MB.
 async function fetchLogo(raw) {
-  let url = new URL(raw);
-  for (let hop = 0; hop < 4; hop++) {
-    if (!/^https?:$/.test(url.protocol) || (url.port && !["80", "443"].includes(url.port)) || url.username) throw new Error("bad link");
-    const host = url.hostname.replace(/^\[|\]$/g, "");
-    if (/^(localhost|.*\.local|.*\.internal)$/i.test(host)) throw new Error("bad link");
-    const addrs = net.isIP(host) ? [{ address: host }] : await lookup(host, { all: true }).catch(() => []);
-    if (!addrs.length || addrs.some((x) => privateIp(x.address))) throw new Error("bad link");
-    const res = await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(10000), headers: { "User-Agent": "Mozilla/5.0 (compatible; createcrypto/1.0)", Accept: "image/*" } });
-    if (res.status >= 300 && res.status < 400 && res.headers.get("location")) {
-      url = new URL(res.headers.get("location"), url);
-      continue;
-    }
-    const type = (res.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
-    if (!res.ok || !/^image\/[a-z0-9.+-]+$/.test(type)) throw new Error("not an image");
-    const buf = Buffer.from(await res.arrayBuffer());
-    if (!buf.length || buf.length > MAX_IMAGE_BYTES) throw new Error("too big");
-    return { type, bytes: buf };
-  }
-  throw new Error("too many redirects");
+  const res = await publicFetch(raw, { signal: AbortSignal.timeout(10000), headers: { "User-Agent": "Mozilla/5.0 (compatible; createcrypto/1.0)", Accept: "image/*" } });
+  const type = (res.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+  if (!res.ok || !/^image\/[a-z0-9.+-]+$/.test(type)) throw new Error("not an image");
+  const buf = await bytesOf(res, MAX_IMAGE_BYTES);
+  if (!buf.length) throw new Error("empty");
+  return { type, bytes: buf };
 }
 
 async function pinImage(image, name) {
@@ -91,6 +69,10 @@ export async function GET() {
 }
 
 export async function POST(request) {
+  // Uploads go to the owner's storage: 20 per 10 minutes per connection, 500 a day for the whole site
+  const busy = tooMany(request, "upload", 20, 10 * 60000);
+  if (busy) return busy;
+  if (LIMIT_MODE === "on" && overDailyCap("upload", 500)) return NextResponse.json({ uri: null, error: "Launch uploads are paused for today. Please try again tomorrow." }, { status: 503 });
   if (!jwt()) {
     return NextResponse.json(
       { uri: null, error: "Metadata storage is not set up (PINATA_JWT is missing on the server)." },
@@ -98,7 +80,7 @@ export async function POST(request) {
     );
   }
   try {
-    const body = await request.json();
+    const body = await bodyJson(request, 5 * 1024 * 1024);
     const name = text(body?.name, 32);
     const symbol = text(body?.symbol, 10);
     if (!name || !symbol) return NextResponse.json({ uri: null, error: "Name and symbol are required." }, { status: 400 });

@@ -1,11 +1,14 @@
 import { NextResponse } from "next/server";
 import { topTraders, gasNow, coinMeta, rupeeDays, newestPools } from "../toolData";
+import { tooMany } from "../visitor";
 
 export const dynamic = "force-dynamic";
 
 // Data for the Tools page that needs the server (see api/toolData.js).
 // ?kind=traders&mint= · ?kind=gas · ?kind=meta&mint= · ?kind=inr · ?kind=new
 export async function GET(req) {
+  const busy = tooMany(req, "tool-data", 120);
+  if (busy) return busy;
   const q = new URL(req.url).searchParams;
   const kind = q.get("kind");
   try {

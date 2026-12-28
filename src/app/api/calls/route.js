@@ -3,11 +3,14 @@
 // ?refresh=1 right after a call was sent (reads the chain at once, at most every 5 s).
 import { NextResponse } from "next/server";
 import { callsView, checkCoin, nextCallAt, readCalls, positionsOf } from "../callsStore";
+import { tooMany } from "../visitor";
 
 export const dynamic = "force-dynamic";
 const R = (globalThis.__prCallsRefresh ||= { at: 0 });
 
 export async function GET(req) {
+  const busy = tooMany(req, "calls", 600);
+  if (busy) return busy;
   const q = new URL(req.url).searchParams;
   const noStore = { headers: { "Cache-Control": "no-store" } };
   try {

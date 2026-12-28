@@ -2,6 +2,8 @@
 // POST { code, mint } after the launch, GET ?code= -> how far the bot got, GET ?status=1 -> whether it is switched on.
 import { NextResponse } from "next/server";
 import { newGroupJob, groupJob, groupLaunched, tgGroupsOn, tgGroupStats } from "../tgGroups";
+import { bodyJson } from "../reqBody";
+import { visitorIp } from "../visitor";
 
 export const dynamic = "force-dynamic";
 const json = (b, s = 200) => NextResponse.json(b, { status: s, headers: { "Cache-Control": "no-store" } });
@@ -17,10 +19,10 @@ export async function POST(req) {
   if (!tgGroupsOn()) return json({ error: "Telegram groups aren't switched on yet." }, 503);
   let b = {};
   try {
-    b = await req.json();
+    b = await bodyJson(req, 7 * 1024 * 1024);
   } catch {}
   if (b.code && b.mint) return json({ ok: await groupLaunched(b.code, b.mint) });
-  const ip = (req.headers.get("x-forwarded-for") || "").split(",")[0].trim() || req.headers.get("x-real-ip") || "?";
+  const ip = visitorIp(req);
   try {
     const r = await newGroupJob({ name: b.name, symbol: b.symbol, about: b.about, logo: typeof b.logo === "string" ? b.logo.slice(0, 6e6) : "", ip });
     return r.error ? json(r, 400) : json(r);

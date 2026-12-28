@@ -3,6 +3,7 @@ import { gzipSync } from "node:zlib";
 import { packed, cleanNet } from "../chartData";
 import { gtNetworkOf } from "../../chains";
 import { noteTop, notePack } from "../chartBot";
+import { bodyJson } from "../reqBody";
 
 // Charts sent ahead of the click: the rows on a visitor's screen are listed here right after the table
 // loads, and the charts this server already holds for them (real candles, at most 8 minutes old, kept
@@ -16,7 +17,7 @@ const MAX = 24;
 export async function POST(request) {
   let body = null;
   try {
-    body = await request.json();
+    body = await bodyJson(request);
   } catch {}
   const items = (Array.isArray(body?.items) ? body.items : []).slice(0, MAX);
   const packs = {};

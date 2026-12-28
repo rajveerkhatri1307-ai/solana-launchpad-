@@ -3,6 +3,7 @@ import { promises as fs } from "fs";
 import os from "os";
 import path from "path";
 import { pickWrapped } from "../../wrappedPick";
+import { tooMany } from "../visitor";
 
 // Where an exchange-listed coin (CoinGecko id) can be traded from a visitor's own wallet:
 // - mint: its Solana token, traded through Jupiter. CoinGecko's official "solana" address first;
@@ -119,6 +120,8 @@ async function wrappedMint(sym, price) {
 }
 
 export async function GET(req) {
+  const busy = tooMany(req, "solana-mint", 240);
+  if (busy) return busy;
   const u = new URL(req.url);
   const id = u.searchParams.get("id") || "";
   const sym = (u.searchParams.get("sym") || "").replace(/[^A-Za-z0-9]/g, "").slice(0, 12);

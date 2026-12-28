@@ -1,3 +1,4 @@
+import { tooMany } from "../visitor";
 // Relay for Circle's public CCTP API (iris-api.circle.com), used by the "Move to Base" bridge in Futures:
 //   ?fee=1     Circle's current fees for Ethereum (domain 0) -> Base (domain 6)
 //   ?tx=0x…    the attestation of a burn on Ethereum: pending, or { status: "complete", message, attestation }
@@ -19,6 +20,8 @@ async function iris(path, ttl) {
 }
 
 export async function GET(req) {
+  const busy = tooMany(req, "cctp", 240);
+  if (busy) return busy;
   const u = new URL(req.url);
   try {
     if (u.searchParams.get("fee")) {

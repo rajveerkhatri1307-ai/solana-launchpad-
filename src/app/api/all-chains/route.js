@@ -2,6 +2,7 @@ import { gzipSync } from "zlib";
 import { NextResponse } from "next/server";
 import { chainCoinsList, chainCoinsStatus, scoutCoins, startChainCoins } from "../chainCoins";
 import { chainSafetyStatus } from "../chainSafety";
+import { bodyText } from "../reqBody";
 
 export const dynamic = "force-dynamic";
 
@@ -35,7 +36,7 @@ export async function POST(req) {
   startChainCoins();
   let body = null;
   try {
-    const text = await req.text();
+    const text = await bodyText(req, 64 * 1024);
     if (text.length > 60000) return NextResponse.json({ error: "too big" }, { status: 413 });
     body = JSON.parse(text);
   } catch {

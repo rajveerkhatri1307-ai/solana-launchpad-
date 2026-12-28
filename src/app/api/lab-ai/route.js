@@ -3,6 +3,8 @@
 // POST { ask, chart, history?, lang? }       → { say, actions, by } | { off } | { wait: "sentence" } | { busy }
 // POST { why: { name, sym, t0, t1, facts } } → { say, news, by } | the same
 import { editChart, explainMove, labAiOn, labAiStatus, mayAsk } from "../labAi";
+import { bodyText } from "../reqBody";
+import { visitorIp } from "../visitor";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 45;
@@ -14,7 +16,7 @@ export async function GET() {
   return json(labAiStatus());
 }
 export async function POST(req) {
-  const raw = await req.text().catch(() => "");
+  const raw = await bodyText(req, 32 * 1024).catch(() => "");
   if (raw.length > 14000) return json({ error: "Too long" }, 413);
   let b;
   try {
@@ -23,7 +25,7 @@ export async function POST(req) {
     return json({ error: "Not readable" }, 400);
   }
   if (!labAiOn()) return json({ off: true });
-  const ip = (req.headers.get("x-forwarded-for") || "").split(",")[0].trim() || "?";
+  const ip = visitorIp(req);
   const lang = ["en", "hi", "hg"].includes(b.lang) ? b.lang : "en";
   const w = b.why;
   if (w) {
