@@ -138,9 +138,16 @@ function TradeBox({ mint, symbol, priceUsd = 0, solanaVersion = false, wrapped =
   useEffect(() => {
     if (sellOnly) setSide("sell"); // a coin that failed the safety check can only be sold
   }, [sellOnly]);
+  // A price picked on the chart (right-click / long-press): a limit order at it, in dollars until SOL's price is known
+  const [limitWant, setLimitWant] = useState(0);
   // The bar's Buy / Sell buttons switch the side
   useEffect(() => {
     if (!sideReq?.side) return;
+    if (sideReq.limitUsd > 0) {
+      setKind("limit");
+      setLPrice("");
+      setLimitWant(sideReq.limitUsd);
+    }
     setSide(sellOnly ? "sell" : sideReq.side);
     setAmount("");
     setLAmt("");
@@ -397,8 +404,13 @@ function TradeBox({ mint, symbol, priceUsd = 0, solanaVersion = false, wrapped =
 
   // ---------- Limit ----------
   useEffect(() => {
-    if (kind === "limit" && !lPrice && curSol > 0) setLPrice(dec9(curSol) || String(curSol));
-  }, [kind, curSol, lPrice]);
+    if (kind === "limit" && !lPrice && curSol > 0 && !(limitWant > 0)) setLPrice(dec9(curSol) || String(curSol));
+  }, [kind, curSol, lPrice, limitWant]);
+  useEffect(() => {
+    if (!(limitWant > 0) || !(solUsd > 0)) return;
+    setLPrice(dec9(limitWant / solUsd));
+    setLimitWant(0);
+  }, [limitWant, solUsd]);
   const lp = Number(lPrice) || 0;
   const la = Number(lAmt) || 0;
   const lt = Number(lTotal) || 0;

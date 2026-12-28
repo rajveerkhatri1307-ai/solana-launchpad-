@@ -674,6 +674,11 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   book is kept in the browser from Binance's stream (REST snapshot + every `depthUpdate` in order; a missed one = a new snapshot), drawn every 350 ms (900 ms on
   phones); others, or a browser that can't hear the stream for 6 s, read `/api/cex-market` every 2-3 s. Prices are grouped (`groupSteps`, `bookMath.js`, shared with
   Futures) unless the visitor picks "No grouping". A 24h high/low always holds the price now.
+  Trade from the chart (like Padre's): a right-click (a 600 ms long-press on phones) on the chart opens `PriceMenu` (AnalyzerChart.js) at that price: below
+  the price now "Buy the dip at", above it "Take profit: sell at" (Jupiter limit orders only fill that way round, so the other side is never offered), an alert
+  above/below, copy price. `onPriceMenu {buy, sell, go}` from CoinAnalyzer (Solana trade box only, not a wrapped coin behind the real one; a coin that failed
+  its check gets sell only); `go` sends `sideReq.limitUsd`, and TradePanel switches to Limit with that price in SOL (`limitWant`). Cashback like Padre's
+  isn't possible: the site takes 0% on trades, so there is no fee to give back.
   Chart: `AnalyzerChart.js` (lightweight-charts v4: candles or line and volume by default; EMA 9/21/50, Bollinger, VWAP,
   swing-point S/R levels and synced RSI/MACD panes sit in one Indicators menu, off by default). The page is kept simple: key stats, chart, live trades, buy/sell pressure, safety, holders, alerts and links (no technical-read, levels, volume-profile, pools or market-health cards). Indicators are in
   `analyzerMath.js`, computed only from the real candles shown. Chart types (candles, hollow, Heikin Ashi, bars, line, area, baseline), Auto/Log/% scale, SMA 20/50/200, volume MA, a

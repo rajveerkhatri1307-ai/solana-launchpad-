@@ -627,11 +627,23 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
               {chartSource === "binance" && chartView === "binance" ? (
                 <BinanceTVChart pair={`${BINANCE_SOLANA_MINTS[addr] || sym}USDT`} tf={tf} />
               ) : (
-              <AnalyzerChart title={`$${sym}`} onAlertAt={onAddAlert ? (target) => {
+              <AnalyzerChart title={`$${sym}`} onPriceMenu={tradable && !realFirst ? {
+                  buy: !unsafe,
+                  sell: true,
+                  go: (side, usd) => {
+                    setSideReq((r) => ({ side, n: r.n + 1, limitUsd: usd }));
+                    setTimeout(() => document.getElementById("pr-trade-box")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
+                  },
+                } : null} onAlertAt={onAddAlert ? (target) => {
                   if (!(target > 0)) return;
                   if (typeof Notification !== "undefined" && Notification.permission === "default") Notification.requestPermission().catch(() => {});
                   onAddAlert({ id: `${addr}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, addr, chain: chain || "", img: coin?.info?.imageUrl || "", symbol: sym, target, direction: target >= price ? "above" : "below", triggered: false });
                 } : undefined} storageKey={`${chain || "solana"}:${addr}`} key={`${addr}:${range}`} candles={allCandles} onNeedOlder={needOlder} visibleSecs={range ? CEX_RANGES[range].secs : 0} height={cexId ? (phone ? 340 : 540) : 420} loading={loadingChart} previewLine={previewLine} supplyMultiplier={supplyMultiplier} intervalSec={TF_SECONDS[effectiveTf] || 60} emptyText={isSolana ? "" : otherChain ? (gtNet ? "No real candles for this pool yet. They load on the next refresh (20s)." : "Charts for this chain are not available yet.") : "Waiting for real candles from Binance or CoinGecko. They load on the next refresh (20s)."} />
+              )}
+              {(onAddAlert || (tradable && !realFirst)) && !(chartSource === "binance" && chartView === "binance") && (
+                <p className="mt-1.5 text-[10.5px] text-gray-500">
+                  Tip: right-click the chart (long-press on a phone) at a price to {tradable && !realFirst ? "buy the dip, take profit or " : ""}set an alert there.
+                </p>
               )}
             </section>
   );

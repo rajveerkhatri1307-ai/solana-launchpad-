@@ -196,7 +196,7 @@ function PreviewLine({ pts }) {
   );
 }
 
-export default function AnalyzerChart({ usdOnly = false, candles: rawCandles, loading, supplyMultiplier = 0, intervalSec = 60, showPanes = false, emptyText = "", storageKey = "", title = "", onAlertAt, height = 420, visibleBars = 0, visibleSecs = 0, onNeedOlder, overlayLines = null, overlayMarkers = null, previewLine = null, autoShapes = null, control = null, onCandle = null, room = 0, strayScale = false }) {
+export default function AnalyzerChart({ usdOnly = false, candles: rawCandles, loading, supplyMultiplier = 0, intervalSec = 60, showPanes = false, emptyText = "", storageKey = "", title = "", onAlertAt, onPriceMenu = null, height = 420, visibleBars = 0, visibleSecs = 0, onNeedOlder, overlayLines = null, overlayMarkers = null, previewLine = null, autoShapes = null, control = null, onCandle = null, room = 0, strayScale = false }) {
   const [style, setStyle] = useState("candles");
   const [typeOpen, setTypeOpen] = useState(false);
   const [scaleMode, setScaleMode] = useState(0);
@@ -212,6 +212,9 @@ export default function AnalyzerChart({ usdOnly = false, candles: rawCandles, lo
   const [vh, setVh] = useState(800);
   const [awayFromNow, setAwayFromNow] = useState(false);
   const [snapMsg, setSnapMsg] = useState("");
+  // Trade from the chart: right-click (long-press on a phone) a price → buy / sell at it, or an alert
+  const [pmenu, setPmenu] = useState(null);
+  const pressRef = useRef(null);
   useEffect(() => {
     if (window.innerWidth >= 768) setDrawOpen(true);
   }, []);
@@ -674,6 +677,17 @@ export default function AnalyzerChart({ usdOnly = false, candles: rawCandles, lo
   }
   useEffect(() => () => hlFrame.current && cancelAnimationFrame(hlFrame.current), []);
 
+  const openPriceMenu = (cx, cy) => {
+    const el = mainEl.current, ser = getSeries();
+    if (!el || !ser) return;
+    const r = el.getBoundingClientRect();
+    const y = cy - r.top;
+    if (y < 0 || y > r.height) return;
+    const p = ser.coordinateToPrice(y);
+    const lc = candles[candles.length - 1]?.close;
+    if (!(p > 0) || !(lc > 0)) return;
+    setPmenu({ x: Math.min(Math.max(cx - r.left, 4), r.width - 236), y: Math.min(y, r.height - 150), shown: p, usd: p / mult, above: p > lc, n: Date.now() });
+  };
   const getSeries = useCallback(() => {
     const st = styleRef.current;
     const x = s.current;
@@ -930,7 +944,34 @@ export default function AnalyzerChart({ usdOnly = false, candles: rawCandles, lo
             {emptyText || "No real trade history yet. Candles appear as soon as this coin trades."}
           </div>
         )}
-        <div className="relative">
+        <div
+          className="relative"
+          onContextMenu={(e) => {
+            if (!(onPriceMenu || onAlertAt) || tool !== "cursor" || !candles.length) return;
+            e.preventDefault();
+            openPriceMenu(e.clientX, e.clientY);
+          }}
+          onTouchStart={(e) => {
+            if (!(onPriceMenu || onAlertAt) || tool !== "cursor" || !candles.length || e.touches.length !== 1) return;
+            const t = e.touches[0];
+            clearTimeout(pressRef.current?.id);
+            pressRef.current = { x: t.clientX, y: t.clientY, id: setTimeout(() => openPriceMenu(t.clientX, t.clientY), 600) };
+          }}
+          onTouchMove={(e) => {
+            const p = pressRef.current, t = e.touches[0];
+            if (p && t && Math.hypot(t.clientX - p.x, t.clientY - p.y) > 10) clearTimeout(p.id);
+          }}
+          onTouchEnd={() => clearTimeout(pressRef.current?.id)}
+        >
+          {pmenu && (
+            <PriceMenu
+              m={pmenu}
+              fmt={fmtVal}
+              onClose={() => setPmenu(null)}
+              onPriceMenu={onPriceMenu}
+              onAlertAt={onAlertAt}
+            />
+          )}
           <div
             ref={mainEl}
             className="w-full"
@@ -994,3 +1035,37 @@ export default function AnalyzerChart({ usdOnly = false, candles: rawCandles, lo
 }
 
 const TF_LABEL = { 1: "1s", 5: "5s", 15: "15s", 30: "30s", 60: "1m", 300: "5m", 900: "15m", 3600: "1h", 14400: "4h", 86400: "1d", 604800: "1w" };
+
+// The menu a right-click (long-press) on the chart opens: trade or set an alert at that price. A buy is offered only
+// below the price now and a sell only above it: a limit order on the other side would fill at once at the market price.
+function PriceMenu({ m, fmt, onClose, onPriceMenu, onAlertAt }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const away = (e) => { if (!ref.current?.contains(e.target)) onClose(); };
+    const key = (e) => e.key === "Escape" && onClose();
+    const t = setTimeout(() => { document.addEventListener("pointerdown", away); document.addEventListener("keydown", key); }, 0);
+    return () => { clearTimeout(t); document.removeEventListener("pointerdown", away); document.removeEventListener("keydown", key); };
+  }, [onClose]);
+  const px = fmt(m.shown);
+  const items = [];
+  if (onPriceMenu?.buy && !m.above) items.push(["buy", `Buy the dip at ${px}`, "Limit order: fills if the price comes down to it", "text-emerald-300"]);
+  if (onPriceMenu?.sell && m.above) items.push(["sell", `Take profit: sell at ${px}`, "Limit order: fills if the price goes up to it", "text-red-300"]);
+  if (onAlertAt) items.push(["alert", `Alert when ${m.above ? "above" : "below"} ${px}`, "A notification while the site is open", "text-amber-200"]);
+  items.push(["copy", `Copy price ${px}`, "", "text-gray-300"]);
+  const pick = (k) => {
+    if (k === "buy" || k === "sell") onPriceMenu.go(k, m.usd);
+    else if (k === "alert") onAlertAt(m.usd);
+    else navigator.clipboard?.writeText(String(+m.usd.toPrecision(6))).catch(() => {});
+    onClose();
+  };
+  return (
+    <div ref={ref} role="menu" className="absolute z-30 w-[232px] rounded-xl border border-emerald-800/70 bg-[#06110c] shadow-2xl shadow-black/60 p-1 text-[12px]" style={{ left: m.x, top: m.y }}>
+      {items.map(([k, label, note, cls]) => (
+        <button key={k} type="button" role="menuitem" onClick={() => pick(k)} className="w-full text-left rounded-lg px-2.5 py-1.5 hover:bg-emerald-950/80">
+          <span className={`block font-bold ${cls}`}>{label}</span>
+          {note && <span className="block text-[10px] text-gray-500">{note}</span>}
+        </button>
+      ))}
+    </div>
+  );
+}
