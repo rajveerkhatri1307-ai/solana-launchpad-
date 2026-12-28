@@ -575,7 +575,7 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
                 <input
                   value={website}
                   onChange={(e) => setWebsite(e.target.value)}
-                  placeholder="https://..."
+                  placeholder="Empty = free site"
                   className="w-full mt-1 bg-[#040a07] border border-emerald-900/70 focus:border-emerald-400 rounded-lg px-2.5 py-1.5 text-xs text-white outline-none"
                 />
               </div>
@@ -606,6 +606,26 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
                 />
               </div>
             </div>
+            {/* the free website every coin gets (site/): its short address, made at launch */}
+            {!wordsFlag(`${name} ${symbol} ${description}`) && (
+              <div className="-mt-1 rounded-lg border border-emerald-500/35 bg-emerald-500/[0.06] p-2.5 text-[11px] text-emerald-100/85 flex items-start gap-2">
+                <Globe className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                <div className="min-w-0 space-y-0.5">
+                  <p className="font-black text-emerald-200">
+                    Free coin website, made for you at launch:{" "}
+                    <span className="font-mono text-emerald-300 break-all">
+                      createcrypto.in/{String(symbol || "").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 24) || "yourticker"}
+                    </span>
+                  </p>
+                  <p className="text-emerald-100/60">
+                    Your logo animated, description, links, live price, a Buy button and a 15-second promo video. Nothing to fill in
+                    {website.trim() ? "; your own website above is linked from it" : "; leave Website empty and wallets, DexScreener and Jupiter link to it"}. If the
+                    name is taken, the start of your coin&apos;s address is added.{" "}
+                    <a href="/example" target="_blank" rel="noopener noreferrer" className="underline text-emerald-300 hover:text-white">See an example</a>
+                  </p>
+                </div>
+              </div>
+            )}
             {!telegram.trim() || tgCode ? (
               <TgGroupButton name={name} symbol={symbol} about={description} logo={effectiveLogo} onLink={setTelegram} onCode={setTgCode} />
             ) : null}

@@ -1,7 +1,7 @@
 "use client";
 // "Make my Telegram group" in the launch form (api/tgGroups.js): one tap opens Telegram on the site's bot with the rights it needs;
 // the creator picks their coin's group and taps Add; the bot names the group, sets the logo, pins a welcome post and sends back
-// the invite link, which fills the form's Telegram field. Hidden while the bot isn't set up on the server.
+// the invite link, which fills the form's Telegram field. While the bot isn't set up on the server the card shows, switched off.
 import { useEffect, useRef, useState } from "react";
 import { Send, Check, Loader2 } from "lucide-react";
 
@@ -9,7 +9,7 @@ let statusJob = null;
 const botOn = () => (statusJob ||= fetch("/api/tg-group?status=1").then((r) => (r.ok ? r.json() : null)).catch(() => null));
 
 export default function TgGroupButton({ name, symbol, about, logo, onLink, onCode }) {
-  const [on, setOn] = useState(false);
+  const [on, setOn] = useState(null); // null = asking the server
   const [code, setCode] = useState("");
   const [link, setLink] = useState("");
   const [job, setJob] = useState(null);
@@ -39,7 +39,6 @@ export default function TgGroupButton({ name, symbol, about, logo, onLink, onCod
     return () => clearInterval(id);
   }, [code, onLink]);
 
-  if (!on) return null;
 
   const start = async () => {
     setErr("");
@@ -83,13 +82,18 @@ export default function TgGroupButton({ name, symbol, about, logo, onLink, onCod
           <button
             type="button"
             onClick={start}
-            disabled={busy}
+            disabled={busy || !on}
             className="w-full sm:w-auto sm:px-4 flex items-center justify-center gap-1.5 rounded-lg bg-[#229ED9] hover:bg-[#1b8cc2] text-white font-black py-2 text-[12px] disabled:opacity-60"
           >
             {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
             {code ? "Open Telegram again" : "Make my Telegram group"}
           </button>
-          {!code && (
+          {on === false && (
+            <p className="text-amber-200/90">
+              One-tap Telegram groups are being switched on. Until then, make a group in Telegram and paste its invite link in the Telegram box above.
+            </p>
+          )}
+          {!code && on !== false && (
             <p className="text-sky-100/60">
               Telegram opens: pick the group for your coin (make an empty one in Telegram first if you have none) and tap Add. Our bot then names it,
               sets your logo, pins a welcome post and puts its invite link here.

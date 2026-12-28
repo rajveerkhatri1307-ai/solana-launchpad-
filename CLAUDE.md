@@ -744,7 +744,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   so an empty one made in Telegram works), adds the bot as admin with those rights and sends it `/start@bot <code>` (core.telegram.org/bots/features#deep-linking,
   /api/links). The bot (getUpdates every 2 s only while a code waits) sets the title "Name ($TICKER)", the logo as photo (JPEG 640 via sharp), the description, pins a
   welcome post and makes the invite link (`exportChatInviteLink`), which fills the Telegram box; a group Telegram upgrades to a supergroup midway (`migrate_to_chat_id`)
-  is followed. Missing rights → the form lists them and `/setup` in the group finishes it. After launch the form sends `{code, mint}` and the bot pins the address with a
+  is followed. Missing rights → the form lists them and `/setup` in the group finishes it. Without the token the card still shows, its button off, with "being switched on" and the paste-a-link fallback; above it a card names the coin's free website address (`createcrypto.in/<ticker>`, made at launch, "See an example"), hidden for coins `wordsFlag` refuses. After launch the form sends `{code, mint}` and the bot pins the address with a
   Buy button. `TELEGRAM_API_BASE` points it at a stand-in server for tests. X accounts can't be made this way (see the X kit).
 - AI X kit (`xkit/XKitBox.js` fold-out → `xkit/XKit.js`, a `lazyPart`; in the launch form under the logo, and on the creator's coin page with the coin's link): username
   ideas, profile name, bio and five first posts at once from `xkit/xText.js` (X's limits: `xLength` counts a link as 23 and emoji as 2), rewritten by the free AIs through
