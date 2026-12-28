@@ -4,6 +4,7 @@
 import { useEffect, useState } from "react";
 import { Globe, Copy, Check, ExternalLink } from "lucide-react";
 import CoinVideo from "./CoinVideo";
+import { DESIGN_COUNT, designFor } from "./designs";
 
 export default function CoinSiteCard({ mint, name, symbol, logo, isCreator }) {
   const [slug, setSlug] = useState("");
@@ -60,6 +61,14 @@ export default function CoinSiteCard({ mint, name, symbol, logo, isCreator }) {
           <p className="text-[12.5px] text-emerald-100/65 mt-1">
             A one-page site made from the coin&apos;s launch details: its logo come alive as a video, description, links, live price and progress, and a Buy button. Nothing to set up, free for ever.
           </p>
+          {(() => {
+            const d = designFor(mint);
+            return (
+              <p className="mt-1.5 text-[12px] font-bold text-emerald-200/80">
+                🎲 Lucky draw: design #{d.n} of {DESIGN_COUNT.toLocaleString("en-US")} · {d.names.layout}, {d.names.light} lighting, {d.names.palette}
+              </p>
+            );
+          })()}
         </div>
         <a href={path} target="_blank" rel="noopener" className="block rounded-xl bg-black/40 border border-emerald-800/80 px-3 py-2.5 font-mono text-[13px] font-bold text-emerald-300 break-all hover:border-emerald-500">
           {shown}

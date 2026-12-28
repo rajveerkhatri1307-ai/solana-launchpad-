@@ -492,3 +492,558 @@
   font-size: 20px;
   font-weight: 800;
 }
+
+/* ===================== Designs (designs.js): every coin draws one of 1,560 ===================== */
+.root {
+  --c3: 56, 189, 248;
+  --bg: #07080c;
+  --r: 14px;
+  --r2: 20px;
+  background-color: var(--bg);
+}
+.root > :not(.fx):not(.bar):not(.spin) {
+  position: relative;
+  z-index: 1;
+}
+.bar {
+  background: color-mix(in srgb, var(--bg) 96%, transparent);
+  box-shadow: 0 1px 0 rgba(var(--c2), 0.18), 0 12px 40px -24px rgba(var(--c1), 0.8);
+}
+.buy,
+.barBuy,
+.ghost,
+.social,
+.ca,
+.make {
+  border-radius: var(--r);
+}
+.stat,
+.step {
+  border-radius: var(--r2);
+  border-color: rgba(var(--c2), 0.2);
+  box-shadow: 0 0 46px -18px rgba(var(--c1), 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+.buy {
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.15) inset, 0 12px 50px -8px rgba(var(--c1), 0.95), 0 0 80px -10px rgba(var(--c2), 0.6);
+}
+.name {
+  text-shadow: none;
+  filter: drop-shadow(0 0 28px rgba(var(--c1), 0.55));
+}
+.heroArt::before {
+  background: radial-gradient(circle, rgba(var(--c2), 0.55), rgba(var(--c1), 0.35) 45%, transparent 70%);
+  inset: -6%;
+  filter: blur(60px);
+}
+
+/* the lighting layer: fixed behind everything, only transform / opacity move */
+.fx {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.fx::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  box-shadow: inset 0 0 180px rgba(var(--c1), 0.32), inset 0 0 60px rgba(var(--c2), 0.12);
+}
+.fx i {
+  position: absolute;
+  display: block;
+  will-change: transform, opacity;
+}
+.water {
+  display: none;
+}
+
+/* Aurora: three huge drifting glows and a bright top */
+.light0 .fx i {
+  width: 70vmax;
+  height: 70vmax;
+  border-radius: 50%;
+  filter: blur(90px);
+  opacity: 0.5;
+}
+.light0 .fx i:nth-child(1) {
+  left: -20vmax;
+  top: -30vmax;
+  background: rgb(var(--c1));
+  animation: csDriftA 22s ease-in-out infinite alternate;
+}
+.light0 .fx i:nth-child(2) {
+  right: -25vmax;
+  top: -10vmax;
+  background: rgb(var(--c2));
+  opacity: 0.38;
+  animation: csDriftB 27s ease-in-out infinite alternate;
+}
+.light0 .fx i:nth-child(3) {
+  left: 20vw;
+  bottom: -45vmax;
+  background: rgb(var(--c3));
+  opacity: 0.32;
+  animation: csDriftA 31s ease-in-out infinite alternate-reverse;
+}
+.light0 .fx i:nth-child(n + 4) {
+  display: none;
+}
+@keyframes csDriftA {
+  to {
+    transform: translate(18vw, 12vh) scale(1.15);
+  }
+}
+@keyframes csDriftB {
+  to {
+    transform: translate(-16vw, 18vh) scale(0.9);
+  }
+}
+
+/* Spotlight: turning rays from the top, two swinging stage lights */
+.light1 .fx i:nth-child(1) {
+  left: 50%;
+  top: -60vmax;
+  width: 160vmax;
+  height: 160vmax;
+  margin-left: -80vmax;
+  border-radius: 50%;
+  background: repeating-conic-gradient(from 0deg, rgba(var(--c2), 0.2) 0deg 7deg, transparent 7deg 22deg);
+  mask-image: radial-gradient(circle, #000 8%, transparent 62%);
+  -webkit-mask-image: radial-gradient(circle, #000 8%, transparent 62%);
+  animation: csSpin 70s linear infinite;
+}
+.light1 .fx i:nth-child(2),
+.light1 .fx i:nth-child(3) {
+  top: -10vh;
+  width: 34vw;
+  height: 130vh;
+  background: linear-gradient(180deg, rgba(var(--c1), 0.75), rgba(var(--c2), 0.18) 55%, transparent 85%);
+  clip-path: polygon(44% 0, 56% 0, 100% 100%, 0 100%);
+  filter: blur(24px);
+  transform-origin: 50% 0;
+  opacity: 0.6;
+}
+.light1 .fx i:nth-child(2) {
+  left: 4vw;
+  animation: csSwingL 9s ease-in-out infinite alternate;
+}
+.light1 .fx i:nth-child(3) {
+  right: 4vw;
+  background: linear-gradient(180deg, rgba(var(--c3), 0.7), rgba(var(--c2), 0.16) 55%, transparent 85%);
+  animation: csSwingR 11s ease-in-out infinite alternate;
+}
+.light1 .fx i:nth-child(4) {
+  left: 50%;
+  top: -30vh;
+  width: 90vw;
+  height: 70vh;
+  margin-left: -45vw;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(var(--c2), 0.45), transparent);
+  animation: csBreath 6s ease-in-out infinite;
+}
+.light1 .fx i:nth-child(n + 5) {
+  display: none;
+}
+@keyframes csSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes csSwingL {
+  from {
+    transform: rotate(-24deg);
+  }
+  to {
+    transform: rotate(14deg);
+  }
+}
+@keyframes csSwingR {
+  from {
+    transform: rotate(22deg);
+  }
+  to {
+    transform: rotate(-16deg);
+  }
+}
+@keyframes csBreath {
+  50% {
+    opacity: 0.55;
+    transform: scale(1.08);
+  }
+}
+
+/* Neon grid: a glowing floor running towards a sun on the horizon */
+.light2 .fx i:nth-child(1) {
+  left: -50vw;
+  right: -50vw;
+  bottom: -28vh;
+  height: 66vh;
+  background-image: linear-gradient(rgba(var(--c2), 0.4) 2px, transparent 2px), linear-gradient(90deg, rgba(var(--c2), 0.4) 2px, transparent 2px);
+  background-size: 80px 80px;
+  transform: perspective(500px) rotateX(64deg);
+  transform-origin: 50% 0;
+  mask-image: linear-gradient(180deg, transparent, #000 30%);
+  -webkit-mask-image: linear-gradient(180deg, transparent, #000 30%);
+  animation: csFloor 3s linear infinite;
+}
+.light2 .fx i:nth-child(2) {
+  left: 0;
+  right: 0;
+  bottom: 34vh;
+  height: 26vh;
+  background: radial-gradient(60% 100% at 50% 100%, rgba(var(--c1), 0.75), transparent 70%);
+  filter: blur(20px);
+  animation: csBreath 5s ease-in-out infinite;
+}
+.light2 .fx i:nth-child(3) {
+  left: 50%;
+  bottom: 37vh;
+  width: 36vmin;
+  height: 36vmin;
+  margin-left: -18vmin;
+  border-radius: 50%;
+  background: linear-gradient(180deg, rgb(var(--c3)), rgb(var(--c1)));
+  mask-image: repeating-linear-gradient(180deg, #000 0 10px, transparent 10px 14px);
+  -webkit-mask-image: repeating-linear-gradient(180deg, #000 0 10px, transparent 10px 14px);
+  opacity: 0.55;
+  filter: drop-shadow(0 0 40px rgba(var(--c1), 0.9));
+}
+.light2 .fx i:nth-child(n + 4) {
+  display: none;
+}
+@keyframes csFloor {
+  from {
+    transform: perspective(500px) rotateX(64deg) translateY(0);
+  }
+  to {
+    transform: perspective(500px) rotateX(64deg) translateY(80px);
+  }
+}
+
+/* Nebula: two star fields twinkling over drifting clouds */
+.light3 .fx i:nth-child(1),
+.light3 .fx i:nth-child(2) {
+  inset: 0;
+  background-image: radial-gradient(1.5px 1.5px at 20px 30px, #fff, transparent), radial-gradient(1px 1px at 90px 140px, #fff, transparent),
+    radial-gradient(2px 2px at 160px 60px, rgba(var(--c2), 1), transparent), radial-gradient(1px 1px at 230px 200px, #fff, transparent),
+    radial-gradient(1.5px 1.5px at 300px 110px, rgba(var(--c3), 1), transparent);
+  background-size: 340px 240px;
+  animation: csTwinkle 4s ease-in-out infinite;
+}
+.light3 .fx i:nth-child(2) {
+  background-size: 470px 330px;
+  background-position: 120px 80px;
+  animation-delay: -2s;
+}
+.light3 .fx i:nth-child(3),
+.light3 .fx i:nth-child(4) {
+  width: 80vmax;
+  height: 50vmax;
+  border-radius: 50%;
+  filter: blur(80px);
+  opacity: 0.45;
+}
+.light3 .fx i:nth-child(3) {
+  left: -20vmax;
+  top: 5vh;
+  background: radial-gradient(closest-side, rgb(var(--c1)), transparent);
+  animation: csDriftA 30s ease-in-out infinite alternate;
+}
+.light3 .fx i:nth-child(4) {
+  right: -25vmax;
+  bottom: -10vh;
+  background: radial-gradient(closest-side, rgb(var(--c3)), transparent);
+  animation: csDriftB 36s ease-in-out infinite alternate;
+}
+.light3 .fx i:nth-child(n + 5) {
+  display: none;
+}
+@keyframes csTwinkle {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+/* Light beams: tall beams sweeping across the page */
+.light4 .fx i {
+  top: -10vh;
+  height: 120vh;
+  width: 12vw;
+  min-width: 90px;
+  background: linear-gradient(90deg, transparent, rgba(var(--c2), 0.5), transparent);
+  filter: blur(16px);
+  opacity: 0.55;
+}
+.light4 .fx i:nth-child(1) {
+  left: 5vw;
+  animation: csSweep 12s ease-in-out infinite alternate;
+}
+.light4 .fx i:nth-child(2) {
+  left: 30vw;
+  background: linear-gradient(90deg, transparent, rgba(var(--c1), 0.6), transparent);
+  animation: csSweep 16s ease-in-out infinite alternate-reverse;
+}
+.light4 .fx i:nth-child(3) {
+  left: 55vw;
+  background: linear-gradient(90deg, transparent, rgba(var(--c3), 0.5), transparent);
+  animation: csSweep 14s ease-in-out infinite alternate;
+}
+.light4 .fx i:nth-child(4) {
+  left: 80vw;
+  animation: csSweep 19s ease-in-out infinite alternate-reverse;
+}
+.light4 .fx i:nth-child(5) {
+  left: -10vw;
+  top: -40vh;
+  width: 120vw;
+  height: 80vh;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(var(--c1), 0.55), transparent);
+  filter: blur(40px);
+  opacity: 0.7;
+  animation: csBreath 7s ease-in-out infinite;
+}
+.light4 .fx i:nth-child(6) {
+  display: none;
+}
+@keyframes csSweep {
+  to {
+    transform: translateX(22vw) skewX(-12deg);
+  }
+}
+
+/* Halo rings: rings of light spreading from the coin, a huge glow behind it */
+.light5 .fx i {
+  left: 50%;
+  top: 34vh;
+  width: 40vmin;
+  height: 40vmin;
+  margin: -20vmin 0 0 -20vmin;
+  border-radius: 50%;
+  border: 2px solid rgba(var(--c2), 0.7);
+  box-shadow: 0 0 30px rgba(var(--c1), 0.6), inset 0 0 30px rgba(var(--c1), 0.4);
+  opacity: 0;
+  animation: csRing 6s ease-out infinite;
+}
+.light5 .fx i:nth-child(2) {
+  animation-delay: -1.5s;
+  border-color: rgba(var(--c3), 0.7);
+}
+.light5 .fx i:nth-child(3) {
+  animation-delay: -3s;
+}
+.light5 .fx i:nth-child(4) {
+  animation-delay: -4.5s;
+  border-color: rgba(var(--c3), 0.7);
+}
+.light5 .fx i:nth-child(5) {
+  width: 110vmax;
+  height: 110vmax;
+  margin: -55vmax 0 0 -55vmax;
+  border: 0;
+  box-shadow: none;
+  background: radial-gradient(closest-side, rgba(var(--c1), 0.5), rgba(var(--c2), 0.12) 50%, transparent);
+  opacity: 0.9;
+  animation: csBreath 6s ease-in-out infinite;
+}
+.light5 .fx i:nth-child(6) {
+  display: none;
+}
+@keyframes csRing {
+  0% {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(4.2);
+    opacity: 0;
+  }
+}
+
+/* type styles */
+.type1 {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --r: 4px;
+  --r2: 6px;
+}
+.type1 .name {
+  text-transform: uppercase;
+  letter-spacing: 0.01em;
+}
+.type1 .stat,
+.type1 .step {
+  border-style: dashed;
+}
+.type2 {
+  --r: 999px;
+  --r2: 28px;
+}
+.type2 .name,
+.type2 .section h2 {
+  font-family: Georgia, "Times New Roman", serif;
+  font-style: italic;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.type3 {
+  font-family: ui-rounded, "SF Pro Rounded", "Nunito", "Varela Round", system-ui, sans-serif;
+  --r: 22px;
+  --r2: 30px;
+}
+.type3 .name {
+  letter-spacing: 0.01em;
+}
+
+/* layouts */
+.lay1 .hero,
+.lay3 .hero {
+  grid-template-columns: 1fr;
+  text-align: center;
+  justify-items: center;
+}
+.lay1 .heroArt,
+.lay3 .heroArt {
+  order: -1;
+  width: 100%;
+  max-width: 520px;
+}
+.lay1 .btns,
+.lay3 .btns {
+  justify-content: center;
+}
+.lay1 .desc,
+.lay3 .desc {
+  margin-left: auto;
+  margin-right: auto;
+}
+.lay2 .heroArt {
+  order: -1;
+}
+.lay3 .heroText {
+  padding: clamp(22px, 4vw, 40px);
+  border-radius: var(--r2);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(var(--c2), 0.28);
+  box-shadow: 0 0 90px -30px rgba(var(--c1), 0.9);
+}
+.lay3 .water {
+  display: block;
+  position: absolute;
+  left: 50%;
+  top: 0;
+  transform: translateX(-50%);
+  font-size: clamp(90px, 22vw, 340px);
+  font-weight: 900;
+  line-height: 1;
+  white-space: nowrap;
+  color: rgba(var(--c2), 0.08);
+  -webkit-text-stroke: 2px rgba(var(--c2), 0.22);
+  pointer-events: none;
+  z-index: 0;
+}
+.lay3 .hero > :not(.water) {
+  position: relative;
+  z-index: 1;
+}
+.lay4 .hero {
+  margin-top: clamp(16px, 4vw, 44px);
+  max-width: 1180px;
+  border-radius: calc(var(--r2) + 16px);
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.015));
+  border: 1px solid rgba(var(--c2), 0.35);
+  box-shadow: 0 0 140px -30px rgba(var(--c1), 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  padding-bottom: clamp(28px, 5vw, 64px);
+}
+@media (min-width: 901px) {
+  .lay4 .hero {
+    margin-left: auto;
+    margin-right: auto;
+    width: calc(100% - 2 * clamp(16px, 4vw, 48px));
+  }
+}
+
+/* the lucky draw chip and the example's "try another design" button */
+.design {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.75);
+  background: rgba(var(--c1), 0.12);
+  border: 1px solid rgba(var(--c2), 0.3);
+}
+.spin {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+.spin button {
+  padding: 12px 18px;
+  border: 0;
+  border-radius: 999px;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 900;
+  color: #07080c;
+  cursor: pointer;
+  background: linear-gradient(135deg, rgb(var(--c2)), rgb(var(--c1)));
+  box-shadow: 0 10px 40px -6px rgba(var(--c1), 0.9);
+}
+.spin span {
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  background: rgba(0, 0, 0, 0.7);
+  color: #fff;
+}
+
+/* phones and reduced motion: the same light, standing still */
+@media (max-width: 768px) {
+  .fx i {
+    animation: none !important;
+  }
+  .light5 .fx i:nth-child(-n + 4) {
+    opacity: 0.5;
+  }
+  .light5 .fx i:nth-child(2) {
+    transform: scale(1.8);
+  }
+  .light5 .fx i:nth-child(3) {
+    transform: scale(2.8);
+  }
+  .light5 .fx i:nth-child(4) {
+    transform: scale(3.8);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fx i {
+    animation: none !important;
+  }
+  .light5 .fx i:nth-child(-n + 4) {
+    opacity: 0.5;
+  }
+}
+@media (max-width: 560px) {
+  .spin span {
+    display: none;
+  }
+  .spin button {
+    padding: 9px 14px;
+    font-size: 13px;
+  }
+}

@@ -49,7 +49,7 @@ export async function generateMetadata({ params }) {
   };
 }
 
-export default async function CoinWebsite({ params }) {
+export default async function CoinWebsite({ params, searchParams }) {
   const key = decodeURIComponent(String(params.slug || ""));
   const c = await load(key);
   if (!c) notFound();
@@ -58,5 +58,5 @@ export default async function CoinWebsite({ params }) {
   if (c.slug && key !== c.slug && !c.test && !c.example) redirect(`/${c.slug}`);
   // flagged by the content check (no name, logo or text of the coin is shown), or still being checked
   if (c.check?.v !== "ok") return <SiteHeld state={c.check?.v === "no" ? "no" : "wait"} />;
-  return <CoinSite coin={c} siteUrl={`${base}${pathOf(c)}`} />;
+  return <CoinSite coin={c} siteUrl={`${base}${pathOf(c)}`} want={c.example ? Number(searchParams?.design) || undefined : undefined} />;
 }

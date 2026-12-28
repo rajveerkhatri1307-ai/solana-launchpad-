@@ -268,13 +268,21 @@ export function recordType() {
   return null;
 }
 
-export default function CoinVideo({ mint, image, name, symbol, onColors, shareText = "", compact = false, tag }) {
+export default function CoinVideo({ mint, image, name, symbol, onColors, shareText = "", compact = false, tag, colors = null }) {
   const tagRef = useRef(tag);
   tagRef.current = tag;
   const box = useRef(null);
   const cv = useRef(null);
   const img = useRef(null);
-  const cols = useRef(paletteFor(symbol));
+  // the website's design can give the video its own colours; else they come from the logo
+  const fixed = Array.isArray(colors) && colors.length >= 2;
+  const cols = useRef(fixed ? colors : paletteFor(symbol));
+  const fixedRef = useRef(fixed);
+  fixedRef.current = fixed;
+  useEffect(() => {
+    if (fixed) cols.current = colors;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fixed, fixed ? colors.join() : ""]);
   const sparks = useRef(sparksFor(mint || symbol));
   const recording = useRef(null); // { t0 }
   const [state, setState] = useState(""); // "" | "rec" | "err" | "nosupport"
@@ -290,7 +298,7 @@ export default function CoinVideo({ mint, image, name, symbol, onColors, shareTe
     i.decoding = "async";
     i.onload = () => {
       img.current = i;
-      const c = colorsOf(i);
+      const c = fixedRef.current ? null : colorsOf(i);
       if (c) cols.current = c;
       onColors?.(cols.current);
       setLoaded(true);

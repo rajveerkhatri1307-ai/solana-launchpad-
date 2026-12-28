@@ -960,8 +960,9 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   = a real coin's logo, description and live figures (`COIN_SITE_EXAMPLE`, default Peanut the Squirrel) marked "Example website", never as that
   coin's official site, noindex. Made from the coin's launch details (name, ticker, logo, and the description / X / Telegram / website its
   metadata file holds: `metaMore` in `curveData.js`, metadata files read from several IPFS gateways at once) and real figures (server: `coinInfo`;
-  browser every 15 s: `/api/quote` (the price robot), else `/api/curve?mint=` for price and progress). Its own look (`site.module.css`, colours
-  from the logo; `setGlow("none")` hides the site's lighting; not Tailwind, so light mode never touches it), Buy opens the coin on CreateCrypto, a
+  browser every 15 s: `/api/quote` (the price robot), else `/api/curve?mint=` for price and progress). Its own look (`site.module.css`; its look is one of 1,560 designs drawn by lucky draw from the coin's address (`site/designs.js` `designFor`: 5 layouts × 6
+  lightings (aurora, spotlight, neon grid, nebula, light beams, halo rings; a fixed `.fx` layer, transform/opacity only, still on phones) × 13 colour sets (the
+  first = the logo's colours) × 4 type styles), the same coin always keeps its design; `/example?design=N` and its "Lucky draw" button show any of them; `setGlow("none")` hides the site's lighting; not Tailwind, so light mode never touches it), Buy opens the coin on CreateCrypto, a
   coin the scam check fails shows a red notice and no Buy button, `badWords` descriptions are replaced, any other name shows "No coin website
   here". `CoinVideo.js`: the coin's logo (512 px copy from `/api/logo-proxy?size=512`, `logoCache.js` `BIG`) animated on a canvas, every
   movement a whole number of times per 6 s loop; "Make the video" records one loop (1080x1080) in the browser with MediaRecorder, MP4 where the

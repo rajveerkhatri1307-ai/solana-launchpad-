@@ -9,6 +9,7 @@ import { useCurrency } from "../useCurrency";
 import { fmtPct } from "../pctFormat";
 import CoinVideo, { paletteFor } from "./CoinVideo";
 import PromoVideo from "./PromoVideo";
+import { DESIGN_COUNT, PALETTES, designFor } from "./designs";
 import s from "./site.module.css";
 
 const short = (a) => (a ? `${a.slice(0, 5)}…${a.slice(-5)}` : "");
@@ -24,9 +25,22 @@ function Social({ href, label, children }) {
   );
 }
 
-export default function CoinSite({ coin, main = "", siteUrl }) {
+export default function CoinSite({ coin, main = "", siteUrl, want }) {
   useCurrency();
-  const [cols, setCols] = useState(() => paletteFor(coin.symbol));
+  // the coin's look, drawn by lucky draw from its address (the example can try any other)
+  const [design, setDesign] = useState(() => designFor(coin.mint, coin.example ? want : undefined));
+  const pal = PALETTES[design.palette];
+  const [logoCols, setCols] = useState(() => paletteFor(coin.symbol));
+  const cols = pal[1] ? [pal[1], pal[2]] : logoCols;
+  const third = pal[3] || logoCols[1];
+  const spin = () => {
+    let n = design.n;
+    while (n === design.n) n = 1 + Math.floor(Math.random() * DESIGN_COUNT);
+    setDesign(designFor(coin.mint, n));
+    try {
+      window.history.replaceState(null, "", `?design=${n}`);
+    } catch {}
+  };
   const [live, setLive] = useState({ priceUsd: coin.priceUsd, mcapUsd: coin.mcapUsd, change24: coin.change24, progress: coin.progress, graduated: coin.graduated, solRaised: coin.solRaised, solToGraduate: coin.solToGraduate, born: null });
   const [mounted, setMounted] = useState(false);
   const [copied, setCopied] = useState("");
@@ -94,7 +108,19 @@ export default function CoinSite({ coin, main = "", siteUrl }) {
   const words = useMemo(() => Array.from({ length: 14 }, (_, i) => i), []);
 
   return (
-    <div className={s.root} style={{ "--c1": rgb(cols[0]), "--c2": rgb(cols[1]) }}>
+    <div
+      className={`${s.root} ${s[`lay${design.layout}`] || ""} ${s[`light${design.light}`]} ${s[`type${design.type}`] || ""}`}
+      style={{ "--c1": rgb(cols[0]), "--c2": rgb(cols[1]), "--c3": rgb(third), "--bg": pal[4] }}
+      data-design={design.n}
+    >
+      <div className={s.fx} aria-hidden="true">
+        <i />
+        <i />
+        <i />
+        <i />
+        <i />
+        <i />
+      </div>
       <header className={s.bar}>
         <a className={s.brand} href="#top">
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -130,6 +156,9 @@ export default function CoinSite({ coin, main = "", siteUrl }) {
       )}
 
       <section id="top" className={s.hero}>
+        <div className={s.water} aria-hidden="true">
+          ${coin.symbol}
+        </div>
         <div className={s.heroText}>
           <p className={s.eyebrow}>
             <span className={s.dot} /> {ex ? "Example website" : "Official website"} · Solana
@@ -172,7 +201,7 @@ export default function CoinSite({ coin, main = "", siteUrl }) {
           </button>
         </div>
         <div className={s.heroArt}>
-          <CoinVideo mint={coin.mint} image={coin.image} name={coin.name} symbol={coin.symbol} onColors={setCols} shareText={`${shareText}: ${siteUrl}`} tag={ex ? "Example website on CreateCrypto" : undefined} compact />
+          <CoinVideo mint={coin.mint} image={coin.image} name={coin.name} symbol={coin.symbol} onColors={setCols} colors={pal[1] ? [pal[1], pal[2]] : null} shareText={`${shareText}: ${siteUrl}`} tag={ex ? "Example website on CreateCrypto" : undefined} compact />
         </div>
       </section>
 
@@ -313,10 +342,24 @@ export default function CoinSite({ coin, main = "", siteUrl }) {
           )}{" "}
           CreateCrypto doesn&apos;t vouch for any coin: memecoins are risky and can lose all their value.
         </p>
+        <span className={s.design} title={`${design.names.layout} layout · ${design.names.light} lighting · ${design.names.palette} · ${design.names.type} type`}>
+          🎲 Design #{design.n} of {DESIGN_COUNT.toLocaleString("en-US")}
+          {ex ? "" : " · drawn by lucky draw"}
+        </span>
         <a className={s.make} href={`${main}/?create=1`}>
           Launch your own coin, with a free website like this
         </a>
       </footer>
+      {ex && (
+        <div className={s.spin}>
+          <span>
+            #{design.n}: {design.names.layout} · {design.names.light} · {design.names.palette}
+          </span>
+          <button type="button" onClick={spin}>
+            🎲 Lucky draw: another design
+          </button>
+        </div>
+      )}
     </div>
   );
 }
