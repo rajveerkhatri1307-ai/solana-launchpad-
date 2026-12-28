@@ -620,22 +620,6 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
                   )}
                 </div>
 
-            {/* How every CreateCrypto coin launches (fixed settings on Meteora's bonding curve) */}
-                <div className="hidden lg:block bg-[#040a07] border border-emerald-900/70 rounded-xl p-3 space-y-2">
-                  <div className="text-[10px] font-bold uppercase text-emerald-200/75">Same fair rules for every coin</div>
-                  <div className="grid grid-cols-1 gap-y-1 text-[11px] text-emerald-100/90">
-                    <div>Supply: <b className="text-white">1,000,000,000</b></div>
-                    <div>Starts at: <b className="text-white">~{mcapTxt(START_MCAP_USD)}</b> mcap</div>
-                    <div>Graduates at: <b className="text-white">~{mcapTxt(GRADUATION_MCAP_USD)}</b> mcap</div>
-                    <div>Mint authority: <b className="text-white">none</b> (fixed supply)</div>
-                    <div>You get: <b className="text-white">{CREATOR_SHARE_PCT}%</b> at graduation</div>
-                    <div>Your fee share: <b className="text-white">{CREATOR_FEE_SPLIT_PCT}%</b> of trading fees</div>
-                  </div>
-                  <div className="text-[10px] text-emerald-200/55">
-                    {TREASURY_SHARE_PCT}% of supply is reserved for CreateCrypto and released at graduation. Trading fee {TRADE_FEE_PCT}%.
-                  </div>
-                </div>
-
               </div>
 
               {/* Right: details, first buy, boosts, launch */}
@@ -725,22 +709,45 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
             </div>
             {/* the free website every coin gets (site/): its short address, made at launch */}
             {!wordsFlag(`${name} ${symbol} ${description}`) && (
-              <div className="-mt-1 rounded-lg border border-emerald-500/35 bg-emerald-500/[0.06] p-2.5 text-[11px] text-emerald-100/85 flex items-start gap-2">
-                <Globe className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                <div className="min-w-0 space-y-0.5">
-                  <p className="font-black text-emerald-200">
-                    Free coin website, made for you at launch:{" "}
-                    <span className="font-mono text-emerald-300 break-all">
-                      createcrypto.in/{String(symbol || "").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 24) || "yourticker"}
-                    </span>
-                  </p>
-                  <p className="text-emerald-100/60">
-                    Your logo animated, description, links, live price, a Buy button and a 15-second promo video. Nothing to fill in
-                    {website.trim() ? "; your own website above is linked from it" : "; leave Website empty and wallets, DexScreener and Jupiter link to it"}. If the
-                    name is taken, the start of your coin&apos;s address is added.{" "}
-                    <a href="/example" target="_blank" rel="noopener noreferrer" className="underline text-emerald-300 hover:text-white">See an example</a>
-                  </p>
+              <div className="cc-site relative overflow-hidden rounded-2xl border border-emerald-400/60 p-3.5 sm:p-4">
+                <div className="relative flex items-center gap-2.5">
+                  <span className="cc-site-icon inline-flex items-center justify-center w-10 h-10 rounded-xl bg-emerald-400 text-black shrink-0">
+                    <Globe className="w-5 h-5" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-[15px] sm:text-[16px] font-black text-white">Your coin gets its own website</span>
+                      <span className="rounded-full bg-amber-300 text-black text-[10px] font-black px-2 py-0.5 tracking-wide">FREE</span>
+                    </div>
+                    <div className="text-[12px] font-bold text-emerald-200/80">Made for you the moment you launch</div>
+                  </div>
                 </div>
+                <div className="relative mt-3 flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-black/40 px-3 py-2">
+                  <span className="flex gap-1 shrink-0" aria-hidden="true">
+                    <span className="w-2 h-2 rounded-full bg-rose-400/80" />
+                    <span className="w-2 h-2 rounded-full bg-amber-300/80" />
+                    <span className="w-2 h-2 rounded-full bg-emerald-400/80" />
+                  </span>
+                  <span className="font-mono text-[14px] sm:text-[15px] font-black text-white truncate">
+                    createcrypto.in/<span className="text-emerald-300">{String(symbol || "").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 24) || "yourcoin"}</span>
+                  </span>
+                </div>
+                <div className="relative mt-3 flex flex-wrap gap-1.5">
+                  {["Animated logo", "Live price", "Buy button", "Promo video"].map((t) => (
+                    <span key={t} className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-emerald-800/70 bg-emerald-950/50 px-2.5 py-1.5 text-[12px] font-bold text-emerald-100">
+                      <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                      {t}
+                    </span>
+                  ))}
+                </div>
+                <a
+                  href="/example"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="relative mt-3 inline-flex items-center gap-1.5 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-black text-[12px] font-black px-3 py-1.5"
+                >
+                  See an example <ExternalLink className="w-3.5 h-3.5" />
+                </a>
               </div>
             )}
 
@@ -810,22 +817,6 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
                 <span className="text-right"><span className="block text-[11px] font-black text-amber-400">+{kingPriceTxt(king?.usd)}</span><span className="block text-[9px] font-mono text-amber-300/70">{king ? `paid in SOL · ${king.sol.toFixed(3)} SOL` : "paid in SOL"}</span></span>
               </button>
             </div>
-
-            {/* (phones) the same rules, after the steps (fixed settings on Meteora's bonding curve) */}
-                <div className="lg:hidden bg-[#040a07] border border-emerald-900/70 rounded-xl p-3 space-y-2">
-                  <div className="text-[10px] font-bold uppercase text-emerald-200/75">Same fair rules for every coin</div>
-                  <div className="grid grid-cols-1 gap-y-1 text-[11px] text-emerald-100/90">
-                    <div>Supply: <b className="text-white">1,000,000,000</b></div>
-                    <div>Starts at: <b className="text-white">~{mcapTxt(START_MCAP_USD)}</b> mcap</div>
-                    <div>Graduates at: <b className="text-white">~{mcapTxt(GRADUATION_MCAP_USD)}</b> mcap</div>
-                    <div>Mint authority: <b className="text-white">none</b> (fixed supply)</div>
-                    <div>You get: <b className="text-white">{CREATOR_SHARE_PCT}%</b> at graduation</div>
-                    <div>Your fee share: <b className="text-white">{CREATOR_FEE_SPLIT_PCT}%</b> of trading fees</div>
-                  </div>
-                  <div className="text-[10px] text-emerald-200/55">
-                    {TREASURY_SHARE_PCT}% of supply is reserved for CreateCrypto and released at graduation. Trading fee {TRADE_FEE_PCT}%.
-                  </div>
-                </div>
 
             {errorMsg && (
               <div className="bg-red-500/15 border border-red-500/40 text-red-300 text-xs p-2.5 rounded-lg flex items-center gap-2">

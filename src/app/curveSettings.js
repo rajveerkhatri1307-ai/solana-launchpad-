@@ -1,7 +1,7 @@
 // CreateCrypto launch settings on Meteora's Dynamic Bonding Curve (one config, created once by
 // the treasury on /admin). Every coin launched on the site follows these rules:
 //  - 1B supply, 6 decimals, no mint authority (the curve program mints everything once)
-//  - starts at a ~$1,560 market cap and graduates to a Meteora DAMM v2 pool at ~$5,000
+//  - starts at a ~$1,560 market cap and graduates to a Meteora DAMM v2 pool at ~$10,000
 //    (both are converted to SOL with the live SOL price when the config is created)
 //  - 3.69% of supply reserved for the treasury ("leftover"), withdrawable after graduation
 //  - 4% of supply locked for the coin's creator, released at graduation

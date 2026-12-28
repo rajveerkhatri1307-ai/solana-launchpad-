@@ -149,15 +149,15 @@ export default function HomeLaunchpad({ onOpenCreate, onOpenLogo, onChart }) {
         {/* ---------- who gets what ---------- */}
         <Card icon={PieChart} title="Who owns the coins" note="Set in the launch settings, the same for every coin">
           <div className="flex h-4 rounded-full overflow-hidden gap-[2px] bg-[#040b07]">
-            <span className="h-full bg-emerald-400" style={{ width: "59.4%" }} title="Sold on the curve" />
-            <span className="h-full bg-teal-300" style={{ width: "33.2%" }} title="Added to the pool at graduation" />
+            <span className="h-full bg-emerald-400" style={{ width: "66.4%" }} title="Sold on the curve" />
+            <span className="h-full bg-teal-300" style={{ width: "26.2%" }} title="Added to the pool at graduation" />
             <span className="h-full bg-yellow-300" style={{ width: `${CREATOR_SHARE_PCT}%` }} title="Creator" />
             <span className="h-full bg-purple-300" style={{ width: `${TREASURY_SHARE_PCT}%` }} title="CreateCrypto" />
           </div>
           <ul className="mt-3 space-y-1.5 text-[12.5px]">
             {[
-              ["bg-emerald-400", "Sold on the curve", "about 59%"],
-              ["bg-teal-300", "Goes into the locked pool at graduation", "about 33%"],
+              ["bg-emerald-400", "Sold on the curve", "about 66%"],
+              ["bg-teal-300", "Goes into the locked pool at graduation", "about 26%"],
               ["bg-yellow-300", "You, the creator: locked, released at graduation", `${CREATOR_SHARE_PCT}%`],
               ["bg-purple-300", "CreateCrypto, only after graduation", `${TREASURY_SHARE_PCT}%`],
             ].map(([c, t, v]) => (

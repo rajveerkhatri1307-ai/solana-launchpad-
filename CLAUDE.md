@@ -745,7 +745,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 - **Launches use Meteora's Dynamic Bonding Curve** (`@meteora-ag/dynamic-bonding-curve-sdk`, program
   `dbcij3LWUppWqq96dh6gJWwBifmcGfLSB5D4DuSMaqN`). All rules live in `src/app/curveSettings.js`: 1B supply, 6 decimals,
   no mint authority, start ~$1,560 market cap, graduation (auto-migration to a DAMM v2 pool by Meteora's migrator) at
-  ~$5,000 market cap (both converted to SOL when the config is created), 3.69% of supply to the treasury ("leftover", 36,900,000 coins,
+  ~$10,000 market cap (the owner set it in Dec 2026, before the config existed; both converted to SOL when the config is created), 3.69% of supply to the treasury ("leftover", 36,900,000 coins,
   withdrawable only after graduation), 4% locked for the creator (40,000,000 coins; the owner's split, Dec 2026, was 5% + 5%; released at graduation into a Jupiter Lock escrow; claimed with "Claim my 4%" on My Coins: `creatorLock.js`, Jupiter Lock's own `claim_v2`, tested in LiteSVM),
   1% trading fee split 50/50 treasury/creator (Meteora keeps 20%), 0.01 SOL launch fee (Meteora keeps 10%), 1%
   graduation fee, graduated pool LP 50/50 treasury/creator, permanently locked.
@@ -765,9 +765,10 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   browser: an SVG data link was being dropped), images ≤3MB. The logo box comes last in the form and offers only two choices, "Make with AI"
   (the logo maker) or "Upload image"; there are no built-in styles and no link box, the preview coin stays blank ("Upload image", a tap opens the
   picker) and a launch needs a logo. Once there is one it shows with a remove button. No paid "Verified" badge (it only ever showed in the creator's browser).
-- The launch form is five numbered steps for beginners: left column = the live preview, **1 Your logo** (Make with AI / Upload image) and the fixed rules
-  (on phones the rules move to the end); right = **2 Name your coin**, **3 Get noticed** (optional links, the free website card, Telegram group, X kit),
-  **4 Your first buy**, **5 Launch** (King of the Hill extra, total, button).
+- The launch form is five numbered steps for beginners: left column = the live preview and **1 Your logo** (Make with AI / Upload image); right =
+  **2 Name your coin**, **3 Get noticed** (optional website / X / Telegram links and the free website card: a big highlighted card, `.cc-site` in
+  globals.css, with the coin's address in a browser bar, four feature chips and "See an example"; no small print), **4 Your first buy**, **5 Launch**
+  (King of the Hill extra, total, button). The "Same fair rules for every coin" box was removed at the owner's request (Dec 2026).
 - `CreateModal.js` launches with `createPoolWithFirstBuy` (minimum $1 first buy by the creator, `MIN_FIRST_BUY_USD`),
   simulates, then re-sends the signed transaction until confirmed. There is no separate liquidity-pool step any more
   (the old Meteora DAMM v1 pool page and `/api/meteora-pool` were removed).
@@ -817,7 +818,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   site fee (0.25% when it was on; spot is now 0%, so `REF_SHARE_BPS` = 0 and nothing is paid) goes to that wallet as a second SOL transfer in the same transaction (`buildWithFee`; never the trader's own wallet or the
   treasury; only to a wallet that already holds the rent minimum). Links: My wallet "Refer & earn", coin page Share, My Coins share kit.
 - `SupplyBox.js`: who owns a site coin's supply, from its config on-chain (`split` in `/api/curve?mint=`: `swapBaseAmount`,
-  `migrationBaseThreshold`, locked vesting, the rest = treasury leftover). With $5,000 graduation: about 59% curve, 33% pool, 4% creator + 3.69% CreateCrypto.
+  `migrationBaseThreshold`, locked vesting, the rest = treasury leftover). With $10,000 graduation: about 66% curve, 26% pool, 4% creator + 3.69% CreateCrypto (Meteora SDK, any SOL price); about $2,620 of buying graduates a coin and the price rises about 540% from the start.
 - Community has five categories (switch at the top of `CommunityPage.js`; `?ccat=callouts|x|insta|bsky|news`, kept in `pr_comm_cat_v1`): Callouts (everything below), X, Instagram, Bluesky
   and News (`social/SocialPage.js`, a `lazyPart`).
 - Post robot (`api/socialBot.js`, started in `instrumentation.js`, every 5 s; state `globalThis.__prSocial`, file `createcrypto-social-v1.json`): the real X posts and Instagram reels coins

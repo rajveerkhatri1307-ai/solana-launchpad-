@@ -52,7 +52,7 @@ export function getCopilotReply(rawInput, { solPrice = 0 } = {}) {
   }
   if (/(meteora|pool|liquidity|lp|curve|graduat)/.test(low)) {
     return A(
-      "Every coin launches on a **Meteora bonding curve**:\n- Starts at about **$1,560** market cap and trades straight away\n- **Graduates at about $5,000** market cap (about 3x the start price, after about $1,600 of buying): Meteora moves it into a normal pool automatically, with liquidity **permanently locked**\n- 1% trading fee: **half goes to the creator** (claim it on My Coins)\n- Creator gets a free **4% of supply** at graduation; CreateCrypto 3.69%\n- Before graduation nobody can withdraw the SOL in the curve, so no rug pull",
+      "Every coin launches on a **Meteora bonding curve**:\n- Starts at about **$1,560** market cap and trades straight away\n- **Graduates at about $10,000** market cap (the price rises about 540% from the start, after about $2,600 of buying): Meteora moves it into a normal pool automatically, with liquidity **permanently locked**\n- 1% trading fee: **half goes to the creator** (claim it on My Coins)\n- Creator gets a free **4% of supply** at graduation; CreateCrypto 3.69%\n- Before graduation nobody can withdraw the SOL in the curve, so no rug pull",
       [{ section: "portfolio", label: "Open My Coins" }]
     );
   }
@@ -64,7 +64,7 @@ export function getCopilotReply(rawInput, { solPrice = 0 } = {}) {
   }
   if (/(best|why|better|compare|pump\.fun)/.test(low)) {
     return A(
-      "**Why CreateCrypto:**\n- **All-in-one:** launch on a Meteora bonding curve, chart it and run 123 tools in one place\n- **Low cost:** about 0.045 SOL to launch with a $1 first buy\n- **Creators earn:** half of every trading fee + a free 4% at graduation\n- **Fast graduation:** at about $5,000 market cap, into a permanently locked pool\n- **Real data only:** pro charts down to 15-second candles",
+      "**Why CreateCrypto:**\n- **All-in-one:** launch on a Meteora bonding curve, chart it and run 123 tools in one place\n- **Low cost:** about 0.045 SOL to launch with a $1 first buy\n- **Creators earn:** half of every trading fee + a free 4% at graduation\n- **Fast graduation:** at about $10,000 market cap, into a permanently locked pool\n- **Real data only:** pro charts down to 15-second candles",
       [{ section: "create", label: "Launch a Coin" }]
     );
   }
