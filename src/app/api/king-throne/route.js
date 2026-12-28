@@ -4,14 +4,29 @@ import { checkCoins, checkCoinNow } from "../coinSafety";
 import { withRpc } from "../solanaRpc";
 import { readMetadata } from "../../tools/solanaTools";
 import { fromDexPair, cleanLogo } from "../../searchMappers";
+import { fxRates } from "../fxRates";
+import { getSolUsd } from "../solUsd";
+import { KING_INR } from "../../curveFacts";
 
 export const dynamic = "force-dynamic";
 
 // King of the Hill: a paid 24h spot on the #1 banner, seen by every visitor.
-// The blockchain is the record: a claim is a payment of at least 1 SOL to the fee wallet
-// carrying the memo "pumproyal-throne:<mint>". Claims queue: each one starts when the one
-// before it ends, so nobody's paid 24 hours is cut short.
-export const THRONE_LAMPORTS = 1_000_000_000;
+// The blockchain is the record: a claim is a payment to the fee wallet worth KING_INR (a flat ₹4,650, paid in SOL)
+// carrying the memo "pumproyal-throne:<mint>". The SOL it takes is worked out from today's rupee rate (fxRates) and SOL
+// price (getSolUsd); a payment counts when it holds at least 80% of today's figure, so a SOL move between paying and the
+// check never refuses an honest claim (claims paid before the change were 1 SOL, more than that). Claims queue: each one
+// starts when the one before it ends, so nobody's paid 24 hours is cut short.
+const P = (globalThis.__thronePrice ||= { lamports: 0, usd: 0, solUsd: 0, inrPerUsd: 0, at: 0 });
+async function price() {
+  if (P.lamports && Date.now() - P.at < 60000) return P;
+  try {
+    const [fx, sol] = await Promise.all([fxRates(), getSolUsd()]);
+    const inr = Number(fx?.rates?.INR) || 0;
+    if (inr > 0 && sol > 0) Object.assign(P, { usd: KING_INR / inr, solUsd: sol, inrPerUsd: inr, lamports: Math.ceil((KING_INR / inr / sol) * 1e9), at: Date.now() });
+  } catch {}
+  return P;
+}
+const minLamports = () => (P.lamports ? Math.floor(P.lamports * 0.8) : Infinity);
 const SLOT_MS = 24 * 3600 * 1000;
 const MEMO_PREFIX = "pumproyal-throne:";
 const LOOKBACK_SEC = 30 * 86400;
@@ -33,7 +48,7 @@ function memoMint(text) {
   return m ? m[1] : null;
 }
 
-// A claim needs both: a transfer of >= 1 SOL to the fee wallet and the throne memo.
+// A claim needs both: a transfer to the fee wallet worth the King price (minLamports) and the throne memo.
 function claimFromTx(tx, sig) {
   if (!tx || tx.meta?.err || !tx.blockTime) return null;
   const ixs = [...(tx.transaction?.message?.instructions || []), ...(tx.meta?.innerInstructions || []).flatMap((x) => x.instructions || [])];
@@ -47,7 +62,7 @@ function claimFromTx(tx, sig) {
       payer = payer || ix.parsed.info.source;
     }
   }
-  if (!mint || paid < THRONE_LAMPORTS) return null;
+  if (!mint || paid < minLamports()) return null;
   return { sig, mint, payer, paidAt: tx.blockTime * 1000, sol: paid / 1e9 };
 }
 
@@ -67,6 +82,7 @@ async function verifySig(sig) {
 
 async function scan() {
   if (S.scanning) return S.scanning;
+  if (!P.lamports) return; // no price to judge payments by yet: read the history next time
   if (Date.now() - S.scannedAt < 60000) return;
   S.scanning = withRpc(async (connection) => {
     const cutoff = Date.now() / 1000 - LOOKBACK_SEC;
@@ -137,7 +153,10 @@ async function state() {
     if (sv && !sv.ok) coin = null;
   }
   return {
-    priceSol: THRONE_LAMPORTS / 1e9,
+    priceInr: KING_INR,
+    priceUsd: P.usd || null,
+    priceSol: P.lamports ? P.lamports / 1e9 : null,
+    lamports: P.lamports || null,
     treasury: TREASURY,
     king: cur && coin ? { mint: cur.mint, coin, startsAt: cur.startsAt, expiresAt: cur.expiresAt, sig: cur.sig } : null,
     queue: slots.filter((s) => s.startsAt > now).map((s) => ({ mint: s.mint, startsAt: s.startsAt, expiresAt: s.expiresAt })),
@@ -154,6 +173,7 @@ export async function GET(request) {
     if (sv && !sv.ok) return NextResponse.json({ coin: null, error: `This coin can't be crowned: ${sv.why}.` });
     return NextResponse.json({ coin: await coinFor(mint.trim()) });
   }
+  await price();
   try {
     await scan();
   } catch {}
@@ -168,6 +188,7 @@ export async function POST(request) {
   } catch {}
   const sig = String(body?.sig || "").trim();
   if (!/^[1-9A-HJ-NP-Za-km-z]{80,90}$/.test(sig)) return NextResponse.json({ error: "Invalid transaction signature." }, { status: 400 });
+  await price();
   let claim = null;
   for (let i = 0; i < 5 && !claim; i++) {
     try {
@@ -176,7 +197,7 @@ export async function POST(request) {
     if (!claim) await new Promise((r) => setTimeout(r, 2000));
   }
   if (!claim || !MINT_RE.test(claim.mint)) {
-    return NextResponse.json({ error: "That transaction isn't a confirmed 1 SOL throne payment yet. If you just paid, wait a moment and refresh." }, { status: 404 });
+    return NextResponse.json({ error: "That transaction isn't a confirmed King of the Hill payment yet. If you just paid, wait a moment and refresh." }, { status: 404 });
   }
   S.claims[claim.sig] = claim;
   const st = await state();

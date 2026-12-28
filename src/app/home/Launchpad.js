@@ -190,7 +190,7 @@ export default function HomeLaunchpad({ onOpenCreate, onOpenLogo, onChart }) {
 
       <div className="grid gap-3 lg:grid-cols-3">
         {/* ---------- King of the Hill ---------- */}
-        <Card icon={Crown} title="King of the Hill" note={`${king?.priceSol || 1} SOL puts your coin on the top banner for 24 hours`}>
+        <Card icon={Crown} title="King of the Hill" note={`₹4,650${king?.priceSol ? ` (${Number(king.priceSol).toFixed(3)} SOL today)` : ", paid in SOL,"} puts your coin on the top banner for 24 hours`}>
           {k ? (
             <div className="rounded-xl border border-yellow-500/30 bg-yellow-500/[0.05] p-3">
               <p className="text-[11px] font-black text-yellow-200/80 uppercase tracking-wide">King right now</p>

@@ -7,7 +7,7 @@ import { wordsFlag } from "./site/siteWords";
 import React, { useEffect, useRef, useState } from "react";
 import LiveCoinPreview from "./LiveCoinPreview";
 import { getTreasuryPubkey as getSiteTreasury } from "./treasury";
-import { throneMemoIx } from "./KingClaim";
+import { throneMemoIx, kingPrice, kingPriceTxt } from "./KingClaim";
 import { lazyPart } from "./lazyPart";
 import XKitBox from "./xkit/XKitBox";
 import { restDecor } from "./speedWatch";
@@ -117,6 +117,14 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
   const firstBuyUsd = (Number(buyLocalNow) || 0) / curRate();
   const [curve, setCurve] = useState(null); // /api/curve: launch config + live SOL price
   const [kingOfHill, setKingOfHill] = useState(false);
+  const [king, setKing] = useState(null); // today's King of the Hill price: ₹4,650 in SOL ({ usd, lamports, sol })
+  useEffect(() => {
+    let live = true;
+    kingPrice().then((k) => live && k && setKing(k));
+    return () => {
+      live = false;
+    };
+  }, []);
   const [uploadedLogo, setUploadedLogo] = useState("");
   const [uploadedName, setUploadedName] = useState("");
   const [logoMaker, setLogoMaker] = useState(openLogo);
@@ -173,7 +181,7 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
   const buySol = solUsd > 0 ? buyUsd / solUsd : 0;
   // Tokens at the starting price (the first buy moves it only slightly); minus the 1% fee
   const estTokens = solUsd > 0 ? Math.floor((buyUsd * (1 - TRADE_FEE_PCT / 100)) / (START_MCAP_USD / CURVE_SUPPLY)) : 0;
-  const extrasSol = kingOfHill ? 1.0 : 0;
+  const extrasSol = kingOfHill && king ? king.sol : 0;
   const launchTotalSol = (buy) => LAUNCH_FEE_SOL + ACCOUNT_COSTS_SOL + buy + extrasSol;
   const totalSol = launchTotalSol(buySol);
 
@@ -299,15 +307,22 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
           referralTokenAccount: null,
         },
       });
-      if (extrasSol > 0) {
+      let kingLamports = 0;
+      if (kingOfHill) {
+        const k = await kingPrice();
+        if (!k) throw new Error("Couldn't read today's King of the Hill price. Untick it or try again in a minute.");
+        setKing(k);
+        kingLamports = k.lamports;
+      }
+      if (kingLamports > 0) {
         tx.add(
           SystemProgram.transfer({
             fromPubkey: creatorPubkey,
             toPubkey: treasuryPubkey,
-            lamports: Math.round(extrasSol * LAMPORTS_PER_SOL),
+            lamports: kingLamports,
           })
         );
-        // King of the Hill at launch: the memo makes the 1 SOL a throne claim on-chain,
+        // King of the Hill at launch: the memo makes the payment (₹4,650 in SOL) a throne claim on-chain,
         // so /api/king-throne crowns the new coin for every visitor
         if (kingOfHill) tx.add(throneMemoIx(creatorPubkey, mintPubkey.toBase58()));
       }
@@ -804,7 +819,7 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
                     <div className="text-[9px] text-emerald-200/60">Optional • #1 Homepage Banner</div>
                   </div>
                 </div>
-                <span className="text-[10px] font-mono font-black text-amber-400">+1 SOL</span>
+                <span className="text-right"><span className="block text-[11px] font-black text-amber-400">+{kingPriceTxt(king?.usd)}</span><span className="block text-[9px] font-mono text-amber-300/70">{king ? `paid in SOL · ${king.sol.toFixed(3)} SOL` : "paid in SOL"}</span></span>
               </button>
             </div>
 
@@ -834,16 +849,16 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
 
             <div className="text-[10px] text-emerald-200/60 text-center">
               Launch fee {LAUNCH_FEE_SOL} SOL + ~{ACCOUNT_COSTS_SOL} SOL Solana account costs + your first buy
-              {extrasSol > 0 ? ` + ${extrasSol} SOL extras` : ""}{solUsd > 0 ? ` ≈ ${totalTxt(totalSol * solUsd)} in all` : ""}. One wallet approval.
+              {extrasSol > 0 ? ` + King of the Hill ${extrasSol.toFixed(3)} SOL` : ""}{solUsd > 0 ? ` ≈ ${totalTxt(totalSol * solUsd)} in all` : ""}. One wallet approval.
             </div>
             <button
               type="submit"
               disabled={busy}
               className="relative overflow-hidden w-full py-3 rounded-xl bg-gradient-to-r from-emerald-500 via-emerald-400 to-teal-400 hover:brightness-110 text-black font-black text-sm flex items-center justify-center gap-1.5 transition disabled:opacity-50 shadow-lg shadow-emerald-500/25"
             >
-              <span aria-hidden="true" className="lc-btn-shine pointer-events-none absolute inset-y-0 left-0 w-1/4 bg-gradient-to-r from-transparent via-white/60 to-transparent" />
-              <Sparkles className="w-4 h-4" />
-              <span>{busy ? statusMsg || "Launching..." : solUsd > 0 ? `Launch Coin (~${totalTxt(totalSol * solUsd)} · ${totalSol.toFixed(3)} SOL)` : "Launch Coin"}</span>
+              <span aria-hidden="true" className="lc-btn-shine pointer-events-none absolute inset-y-0 left-0 w-1/4" style={{ background: "linear-gradient(90deg, rgba(255,255,255,0), rgba(255,255,255,0.45), rgba(255,255,255,0))" }} />
+              <Sparkles className="relative z-10 w-4 h-4" />
+              <span className="relative z-10">{busy ? statusMsg || "Launching..." : solUsd > 0 ? `Launch Coin (~${totalTxt(totalSol * solUsd)} · ${totalSol.toFixed(3)} SOL)` : "Launch Coin"}</span>
             </button>
               </div>
             </div>

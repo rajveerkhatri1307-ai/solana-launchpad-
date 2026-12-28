@@ -11,7 +11,7 @@ import { fmtPct } from "./pctFormat";
 import { moneyShort } from "./currency";
 
 // King of the Hill: the #1 banner on the Home page, Markets and the Pro Hub. It only shows the king: a paid claim
-// (1 SOL, verified on-chain by /api/king-throne) shows to every visitor for 24h; with no paid claim, the banner shows the
+// (₹4,650 paid in SOL, verified on-chain by /api/king-throne) shows to every visitor for 24h; with no paid claim, the banner shows the
 // top real 24h gainer. Claims are made only for a creator's own coins, in the launch form and on My Coins (KingClaim.js).
 
 const fmtUsd = (n) => {

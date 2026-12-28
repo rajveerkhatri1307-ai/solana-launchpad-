@@ -650,7 +650,9 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 
 ## King of the Hill
 
-- `KingSpotlight.js` (Home page, Markets page and Pro Hub) only shows the king: it has no claim button (the owner's choice). A claim is a 1 SOL
+- `KingSpotlight.js` (Home page, Markets page and Pro Hub) only shows the king: it has no claim button (the owner's choice). A claim is a flat ₹4,650 (`KING_INR` in `curveFacts.js`)
+  paid in SOL at today's rates (`/api/king-throne` works it out from `fxRates` + `getSolUsd` and returns `priceInr`/`priceUsd`/`lamports`; a payment counts
+  at 80%+ of today's figure, so a SOL move between paying and the check never refuses an honest claim; `kingPrice`/`kingPriceTxt` in `KingClaim.js`): a
   payment to the treasury with the memo `pumproyal-throne:<mint>`, made only for a creator's own coins: ticked in the launch form (same
   transaction) or with "King of the Hill · 1 SOL" on the coin in My Coins and on its coin page (`KingClaim.js`, which also holds `throneMemoIx`).
   `/api/king-throne` reads claims from the treasury's on-chain history, queues them 24h each and returns the current

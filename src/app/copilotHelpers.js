@@ -9,7 +9,7 @@ export const STEPS = [
   { num: "1", title: "Connect Wallet (Mainnet)", desc: "Have ~0.03 SOL ready (covers our 0.01 SOL flat fee + ~0.017 SOL Solana network rent)." },
   { num: "2", title: "Mint 1B Tokens in 10s", desc: "Tap 'Create', upload or auto-generate a logo, and approve. 1,000,000,000 tokens + revoked authorities land in your wallet." },
   { num: "3", title: "Track in My Coins", desc: "View your newly minted token's Mint Address, supply, and authority badges inside 'My Coins'." },
-  { num: "4", title: "Use Free Tools & Claim Crown", desc: "Burn supply, airdrop holders, reclaim empty SOL rent in 'Tools', or crown your coin King of the Hill for 1 SOL (launch form or My Coins)." },
+  { num: "4", title: "Use Free Tools & Claim Crown", desc: "Burn supply, airdrop holders, reclaim empty SOL rent in 'Tools', or crown your coin King of the Hill for ₹4,650 paid in SOL (launch form or My Coins)." },
 ];
 
 export function smartFallback(q) {

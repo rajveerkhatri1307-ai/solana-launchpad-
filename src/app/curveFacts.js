@@ -12,5 +12,7 @@ export const CREATOR_FEE_SPLIT_PCT = 50;
 export const LAUNCH_FEE_SOL = 0.01;
 export const GRADUATION_FEE_PCT = 1;
 export const MIN_FIRST_BUY_USD = 1;
+// King of the Hill: a flat ₹4,650 for 24 hours on the top banner, paid in SOL at today's rates (/api/king-throne works out the SOL).
+export const KING_INR = 4650;
 // Solana account costs of a launch (coin, metadata, curve accounts), measured on mainnet (the launch form adds them)
 export const ACCOUNT_COSTS_SOL = 0.016;
