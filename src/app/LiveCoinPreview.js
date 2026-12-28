@@ -5,6 +5,7 @@
 // With no logo yet the coin is blank and says "Upload image" (a tap opens the picker when onPick is given).
 import React from "react";
 import { ImagePlus } from "lucide-react";
+import { money } from "./currency";
 
 const SPARKS = [
   { left: "12%", top: "62%", delay: "0s" },
@@ -81,8 +82,8 @@ export default function LiveCoinPreview({ logo, name, symbol, accent = "#10b981"
           <span aria-hidden="true" className="lc-shine absolute inset-y-0 left-0 w-1/4 bg-gradient-to-r from-transparent via-white/70 to-transparent" />
         </div>
         <div className="flex items-center justify-between font-mono text-[11px] text-white">
-          <span>~${Number(startMcap).toLocaleString("en-US")}</span>
-          <span className="text-amber-300">~${Number(gradMcap).toLocaleString("en-US")} → Meteora</span>
+          <span>~{money(startMcap, { digits: 0 })}</span>
+          <span className="text-amber-300">~{money(gradMcap, { digits: 0 })} → Meteora</span>
         </div>
       </div>
       {firstBuyTokens > 0 && (

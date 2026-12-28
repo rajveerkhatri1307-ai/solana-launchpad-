@@ -34,6 +34,8 @@ import {
   Transaction,
   LAMPORTS_PER_SOL,
 } from "@solana/web3.js";
+import { money, curRate, cs, groupNum, decimalsOf, curCode } from "./currency";
+import { useCurrency } from "./useCurrency";
 import BN from "bn.js";
 import { DynamicBondingCurveClient } from "@meteora-ag/dynamic-bonding-curve-sdk";
 import {
@@ -88,6 +90,18 @@ function cutBytes(str, max) {
   return enc.encode(out);
 }
 
+// The first buy is typed in the visitor's currency (₹, €, $…); the SOL it comes to is written beside it.
+// Round amounts at or above $1, $5, $10 and $50: ₹100 ₹500 ₹1,000 ₹5,000, €1 €5 €10 €50, $1 $5 $10 $50.
+const niceUp = (usdV) => {
+  const want = usdV * curRate();
+  for (let k = -2; k < 12; k++) for (const m of [1, 2, 5]) if (m * 10 ** k >= want * 0.999) return m * 10 ** k;
+  return want;
+};
+const BUY_STEPS = [1, 5, 10, 50];
+const localTxt = (v) => `${cs()}${groupNum(v, 0, decimalsOf(curCode()) && v < 100 ? 2 : 0)}`;
+const mcapTxt = (usd) => money(usd, { digits: 0 });
+const totalTxt = (usd) => (usd * curRate() >= 100 ? money(usd, { digits: 0 }) : money(usd));
+
 export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }) {
   const [name, setName] = useState("");
   const [symbol, setSymbol] = useState("");
@@ -96,7 +110,11 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
   const [twitter, setTwitter] = useState("");
   const [telegram, setTelegram] = useState("");
   const [tgCode, setTgCode] = useState(""); // the one-tap Telegram group's setup code: its bot pins the address after launch
-  const [firstBuyUsd, setFirstBuyUsd] = useState(MIN_FIRST_BUY_USD);
+  useCurrency(); // re-draw when the visitor's currency or its rate changes
+  const [buyLocal, setBuyLocal] = useState(null); // what the creator typed, in their currency; null = the smallest round amount
+  const minLocal = MIN_FIRST_BUY_USD * curRate() >= 10 ? Math.ceil(MIN_FIRST_BUY_USD * curRate()) : Math.ceil(MIN_FIRST_BUY_USD * curRate() * 100) / 100;
+  const buyLocalNow = buyLocal == null ? niceUp(MIN_FIRST_BUY_USD) : buyLocal;
+  const firstBuyUsd = (Number(buyLocalNow) || 0) / curRate();
   const [curve, setCurve] = useState(null); // /api/curve: launch config + live SOL price
   const [kingOfHill, setKingOfHill] = useState(false);
   const [uploadedLogo, setUploadedLogo] = useState("");
@@ -428,7 +446,7 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
             <div className="bg-black/30 rounded-xl p-3 text-left text-[12px] space-y-1.5">
               <div className="flex justify-between gap-3"><span className="text-emerald-200/60">Coin</span><span className="font-bold text-white text-right">{name.trim()} (${symbol.trim().toUpperCase()})</span></div>
               {launchInfo && (
-                <div className="flex justify-between gap-3"><span className="text-emerald-200/60">Your first buy</span><span className="font-bold text-white text-right">{launchInfo.buySol.toFixed(4)} SOL (≈${Number(launchInfo.buyUsd).toFixed(2)}), in your wallet</span></div>
+                <div className="flex justify-between gap-3"><span className="text-emerald-200/60">Your first buy</span><span className="font-bold text-white text-right">{launchInfo.buySol.toFixed(4)} SOL (≈{money(launchInfo.buyUsd)}), in your wallet</span></div>
               )}
               <div className="flex justify-between gap-3"><span className="text-emerald-200/60">Launch fee</span><span className="font-bold text-white">{LAUNCH_FEE_SOL} SOL</span></div>
               {launchInfo?.extras?.length > 0 && (
@@ -466,7 +484,7 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
             </a>
             )}
             <div className="bg-emerald-500/10 border border-emerald-500/40 rounded-xl p-3 text-left text-[11px] text-emerald-100 leading-relaxed space-y-1">
-              <div>• It graduates to a Meteora pool automatically at a ~${GRADUATION_MCAP_USD.toLocaleString("en-US")} market cap.</div>
+              <div>• It graduates to a Meteora pool automatically at a ~{mcapTxt(GRADUATION_MCAP_USD)} market cap.</div>
               <div>• You earn {CREATOR_FEE_SPLIT_PCT}% of every trading fee from now on, and {CREATOR_SHARE_PCT}% of the supply unlocks for you at graduation.</div>
               <div>• Track progress and claim your fees in My Coins.</div>
             </div>
@@ -503,7 +521,7 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
               </div>
               <div>
                 <h2 className="text-base font-black text-white">Launch a Coin on Solana</h2>
-                <p className="text-[11px] text-emerald-200/65">Bonding curve • tradeable instantly • graduates to Meteora at ~${GRADUATION_MCAP_USD.toLocaleString("en-US")}</p>
+                <p className="text-[11px] text-emerald-200/65">Bonding curve • tradeable instantly • graduates to Meteora at ~{mcapTxt(GRADUATION_MCAP_USD)}</p>
               </div>
             </div>
 
@@ -598,8 +616,8 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
                   <div className="text-[10px] font-bold uppercase text-emerald-200/75">Same fair rules for every coin</div>
                   <div className="grid grid-cols-1 gap-y-1 text-[11px] text-emerald-100/90">
                     <div>Supply: <b className="text-white">1,000,000,000</b></div>
-                    <div>Starts at: <b className="text-white">~${START_MCAP_USD.toLocaleString("en-US")}</b> mcap</div>
-                    <div>Graduates at: <b className="text-white">~${GRADUATION_MCAP_USD.toLocaleString("en-US")}</b> mcap</div>
+                    <div>Starts at: <b className="text-white">~{mcapTxt(START_MCAP_USD)}</b> mcap</div>
+                    <div>Graduates at: <b className="text-white">~{mcapTxt(GRADUATION_MCAP_USD)}</b> mcap</div>
                     <div>Mint authority: <b className="text-white">none</b> (fixed supply)</div>
                     <div>You get: <b className="text-white">{CREATOR_SHARE_PCT}%</b> at graduation</div>
                     <div>Your fee share: <b className="text-white">{CREATOR_FEE_SPLIT_PCT}%</b> of trading fees</div>
@@ -724,42 +742,47 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
             <XKitBox name={name} symbol={symbol} about={description} logo={effectiveLogo} onLink={setTwitter} linked={twitter} />
 
             <div className="flex items-baseline gap-2 pt-1"><span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-emerald-500 text-black text-[11px] font-black shrink-0 translate-y-[3px]">4</span><span className="text-[13px] font-black text-white">Your first buy</span><span className="text-[11px] text-emerald-200/50">you buy first, at the launch price</span></div>
-            {/* Creator's first buy (minimum $1) */}
+            {/* Creator's first buy (minimum $1), typed in the visitor's currency */}
             <div className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-3 space-y-2">
               <div className="flex items-center justify-between gap-2">
-                <label className="text-[10px] font-bold uppercase text-emerald-200/75">Amount (min ${MIN_FIRST_BUY_USD})</label>
+                <label className="text-[10px] font-bold uppercase text-emerald-200/75">You pay (min {localTxt(minLocal)})</label>
                 <span className="text-[10px] text-emerald-200/60 font-mono">
                   {solUsd > 0 ? `≈ ${buySol.toFixed(4)} SOL · ~${estTokens.toLocaleString("en-US")} tokens` : "Loading live SOL price..."}
                 </span>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
                 <div className="flex items-center bg-[#08130e] border border-emerald-900/70 rounded-lg px-2">
-                  <span className="text-xs text-emerald-300">$</span>
+                  <span className="text-xs text-emerald-300">{cs()}</span>
                   <input
                     type="number"
-                    min={MIN_FIRST_BUY_USD}
-                    step="1"
-                    value={firstBuyUsd}
-                    onChange={(e) => setFirstBuyUsd(e.target.value)}
-                    onBlur={() => setFirstBuyUsd(Math.max(MIN_FIRST_BUY_USD, Number(firstBuyUsd) || MIN_FIRST_BUY_USD))}
-                    className="w-20 bg-transparent py-1 text-xs text-white font-mono outline-none"
+                    min={minLocal}
+                    step="any"
+                    inputMode="decimal"
+                    value={buyLocalNow}
+                    onChange={(e) => setBuyLocal(e.target.value)}
+                    onBlur={() => setBuyLocal(Math.max(minLocal, Number(buyLocalNow) || minLocal))}
+                    className="w-24 bg-transparent py-1 text-xs text-white font-mono outline-none"
                   />
                 </div>
-                {[1, 5, 10, 25, 50].map((v) => (
-                  <button
-                    key={v}
-                    type="button"
-                    onClick={() => setFirstBuyUsd(v)}
-                    className={`px-2 py-1 rounded font-bold text-[10px] border transition ${
-                      Number(firstBuyUsd) === v
-                        ? "bg-emerald-500 text-black border-emerald-400"
-                        : "bg-[#08130e] text-emerald-300 border-emerald-900/70 hover:border-emerald-500/50"
-                    }`}
-                  >
-                    ${v}
-                  </button>
-                ))}
+                {BUY_STEPS.map((u) => {
+                  const v = niceUp(u);
+                  return (
+                    <button
+                      key={u}
+                      type="button"
+                      onClick={() => setBuyLocal(v)}
+                      className={`px-2 py-1 rounded font-bold text-[10px] border transition ${
+                        Number(buyLocalNow) === v
+                          ? "bg-emerald-500 text-black border-emerald-400"
+                          : "bg-[#08130e] text-emerald-300 border-emerald-900/70 hover:border-emerald-500/50"
+                      }`}
+                    >
+                      {localTxt(v)}
+                    </button>
+                  );
+                })}
               </div>
+              {solUsd > 0 && <div className="text-[10.5px] text-emerald-200/55">You pay {localTxt(Number(buyLocalNow) || 0)} in SOL: {buySol.toFixed(4)} SOL from your wallet, at today&apos;s SOL price of {money(solUsd)}.</div>}
             </div>
 
             <div className="flex items-baseline gap-2 pt-1"><span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-emerald-500 text-black text-[11px] font-black shrink-0 translate-y-[3px]">5</span><span className="text-[13px] font-black text-white">Launch</span><span className="text-[11px] text-emerald-200/50">one wallet approval</span></div>
@@ -790,8 +813,8 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
                   <div className="text-[10px] font-bold uppercase text-emerald-200/75">Same fair rules for every coin</div>
                   <div className="grid grid-cols-1 gap-y-1 text-[11px] text-emerald-100/90">
                     <div>Supply: <b className="text-white">1,000,000,000</b></div>
-                    <div>Starts at: <b className="text-white">~${START_MCAP_USD.toLocaleString("en-US")}</b> mcap</div>
-                    <div>Graduates at: <b className="text-white">~${GRADUATION_MCAP_USD.toLocaleString("en-US")}</b> mcap</div>
+                    <div>Starts at: <b className="text-white">~{mcapTxt(START_MCAP_USD)}</b> mcap</div>
+                    <div>Graduates at: <b className="text-white">~{mcapTxt(GRADUATION_MCAP_USD)}</b> mcap</div>
                     <div>Mint authority: <b className="text-white">none</b> (fixed supply)</div>
                     <div>You get: <b className="text-white">{CREATOR_SHARE_PCT}%</b> at graduation</div>
                     <div>Your fee share: <b className="text-white">{CREATOR_FEE_SPLIT_PCT}%</b> of trading fees</div>
@@ -811,7 +834,7 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
 
             <div className="text-[10px] text-emerald-200/60 text-center">
               Launch fee {LAUNCH_FEE_SOL} SOL + ~{ACCOUNT_COSTS_SOL} SOL Solana account costs + your first buy
-              {extrasSol > 0 ? ` + ${extrasSol} SOL extras` : ""}. One wallet approval.
+              {extrasSol > 0 ? ` + ${extrasSol} SOL extras` : ""}{solUsd > 0 ? ` ≈ ${totalTxt(totalSol * solUsd)} in all` : ""}. One wallet approval.
             </div>
             <button
               type="submit"
@@ -820,7 +843,7 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
             >
               <span aria-hidden="true" className="lc-btn-shine pointer-events-none absolute inset-y-0 left-0 w-1/4 bg-gradient-to-r from-transparent via-white/60 to-transparent" />
               <Sparkles className="w-4 h-4" />
-              <span>{busy ? statusMsg || "Launching..." : solUsd > 0 ? `Launch Coin (~${totalSol.toFixed(3)} SOL total)` : "Launch Coin"}</span>
+              <span>{busy ? statusMsg || "Launching..." : solUsd > 0 ? `Launch Coin (~${totalTxt(totalSol * solUsd)} · ${totalSol.toFixed(3)} SOL)` : "Launch Coin"}</span>
             </button>
               </div>
             </div>
