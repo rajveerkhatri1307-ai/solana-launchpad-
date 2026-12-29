@@ -1,5 +1,5 @@
 import ContactEmail from "../ContactEmail";
-import { SECTIONS, TERMS_DATE } from "./termsText";
+import { ASCI_LINE, SECTIONS, TERMS_DATE } from "./termsText";
 
 export const metadata = {
   title: "Terms of Use, Risk Disclosure and Privacy | CreateCrypto",
@@ -14,8 +14,11 @@ export default function TermsPage() {
         <h1 className="mt-4 text-3xl sm:text-4xl font-black text-white leading-tight">Terms of Use, Risk Disclosure and Privacy Policy</h1>
         <p className="mt-2 text-[14px] text-emerald-200/60">Last updated {TERMS_DATE}</p>
         <div className="mt-5 rounded-2xl border border-amber-400/40 bg-amber-500/[0.07] p-4 text-[14px] leading-relaxed text-amber-50/90">
-          <b className="text-amber-200">In short:</b> CreateCrypto is non-custodial software, not an exchange or adviser. Crypto is very risky and you can lose everything. Nothing here is advice,
-          information can be wrong, trades run on independent services, and CreateCrypto is not liable for any losses. You must be 18 or older and follow your own country's laws and taxes.
+          <b className="text-amber-200">{ASCI_LINE}</b>
+          <span className="block mt-2">
+            <b className="text-amber-200">In short:</b> CreateCrypto is non-custodial software, not an exchange or adviser. You can lose everything. Nothing here is advice, information can be wrong,
+            paid spots are ads, trades run on independent services, and CreateCrypto is not liable for any losses. You must be 18 or older and follow your own country's laws and taxes.
+          </span>
         </div>
         <nav className="mt-6 grid gap-1 sm:grid-cols-2 text-[13.5px]">
           {SECTIONS.map((s) => (

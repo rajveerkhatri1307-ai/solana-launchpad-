@@ -284,7 +284,9 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   agree"); the site can't be used until it is ticked. Kept as `pr_terms_v1` `{v}` (kept, not a view key); a new `TERMS_VERSION` (`terms/version.js`, tiny: `page.js`
   imports it) asks everyone again. The full Terms of Use, Risk Disclosure and Privacy Policy are data in `terms/termsText.js`, drawn by `/terms` (`/privacy`,
   `/risk` redirect to its sections; "risk" is in the coin sites' `RESERVED`), linked in the site footer. Keep its fees, partners and country rules in step with
-  the code and bump the version when they change. Written by Claude, not a lawyer: the owner was told to have it checked.
+  the code and bump the version when they change. Written to Indian rules (IT Act s.79 + IT Rules 2021 3(1)(b) banned-content list and
+  grievance times, DPDP Act 2023 rights, ASCI's VDA risk line `ASCI_LINE`, also in the footer and first in the window; Contract Act s.28: no shortened claim
+  periods; no unilateral arbitrator). Written by Claude, not a lawyer: the owner was told to have it checked and to add their name as Grievance Officer.
 
 - Every POST body is read through `api/reqBody.js` (`bodyJson(req, max)` / `bodyText`): Next.js route handlers have no size limit of their own,
   so a plain `req.json()` would hold a 1 GB body in memory. New POST routes use it with a limit fitting the route.

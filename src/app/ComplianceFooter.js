@@ -13,8 +13,9 @@ export default function ComplianceFooter() {
         </div>
         <p className="text-center md:text-right max-w-2xl text-[11px] leading-relaxed flex items-center justify-center gap-1.5">
           <ShieldCheck className="w-4 h-4 text-emerald-500 shrink-0" />
-          Non-custodial software: coins are created and traded from your own wallet; we never hold your funds. Crypto is very risky and nothing here is
-          financial advice. CreateCrypto is not liable for any losses.
+          Non-custodial software: coins are created and traded from your own wallet; we never hold your funds. Crypto products and NFTs are unregulated and
+          can be highly risky. There may be no regulatory recourse for any loss from such transactions. Nothing here is financial advice; CreateCrypto is
+          not liable for any losses.
         </p>
       </div>
       <div className="max-w-7xl mx-auto mt-3 flex flex-col md:flex-row items-center justify-between gap-2 text-[10px] text-emerald-200/35">

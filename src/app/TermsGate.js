@@ -48,7 +48,7 @@ export default function TermsGate({ onAgree }) {
           <label className="flex items-start gap-2 cursor-pointer text-[11px] leading-snug text-emerald-50/90">
             <input type="checkbox" checked={ok} onChange={(e) => setOk(e.target.checked)} className="mt-px h-3.5 w-3.5 shrink-0 accent-emerald-500" />
             <span>
-              I am 18 or older and I have read and agree to the{" "}
+              I am 18 or older, I use CreateCrypto only where it is legal for me, and I have read and agree to the{" "}
               <a href="/terms" target="_blank" rel="noopener" className="font-bold text-emerald-300 underline underline-offset-2 hover:text-white">Terms of Use, Risk Disclosure and Privacy Policy</a>. I understand
               CreateCrypto is not liable for any losses.
             </span>
