@@ -151,13 +151,12 @@ function decodeCreate(b) {
 function decodeTrade(b) {
   try {
     const r = reader(b);
-    const t = { mint: r.key(), sol: r.u64() / 1e9, tok: r.u64() / 1e6, buy: r.u8() === 1 };
+    // amounts in raw units of the curve's quote coin (SOL, or the coin it is priced in)
+    const t = { mint: r.key(), qRaw: r.u64(), tokRaw: r.u64(), buy: r.u8() === 1 };
     r.key(); // trader
     t.ts = r.i64();
-    t.vSol = r.u64() / 1e9;
-    t.vTok = r.u64() / 1e6;
-    t.realSol = r.u64() / 1e9;
-    t.realTok = r.u64() / 1e6;
+    t.vQRaw = r.u64();
+    t.vTokRaw = r.u64();
     return t;
   } catch {
     return null;
@@ -222,15 +221,18 @@ const win = (born, v) => {
 };
 function curveRow(x, sol) {
   const e = x.e;
-  const priceSol = e.vSol / e.vTok;
-  const price = priceSol * sol;
-  const supply = e.supply > 0 ? e.supply : 1e9;
+  const cs = e.cs;
+  const u = unitOf(cs, sol);
+  if (!u || !(cs.vQRaw > 0) || !(cs.vTokRaw > 0)) return null;
+  // curve price in its quote coin x that coin's dollar price (SOL for most)
+  const price = ((cs.vQRaw / 10 ** u.dec) / (cs.vTokRaw / 1e6)) * u.usd;
+  const supply = cs.supply > 0 ? cs.supply : 1e9;
   const j = x.jup;
   // the launch's own trades are the coin's whole life so far, until Jupiter counts them
   const t = e.trades || [];
   const first = t[0];
-  const sinceFirst = first ? Number(((priceSol / (first.vSol / first.vTok) - 1) * 100).toFixed(2)) : null;
-  const vol = t.reduce((s, k) => s + k.sol * sol, 0);
+  const sinceFirst = first && first.vTokRaw > 0 && first.vQRaw > 0 ? Number(((cs.vQRaw / cs.vTokRaw / (first.vQRaw / first.vTokRaw) - 1) * 100).toFixed(2)) : null;
+  const vol = t.reduce((s, k) => s + (k.qRaw / 10 ** u.dec) * u.usd, 0);
   const tx = { buys: t.filter((k) => k.buy).length, sells: t.filter((k) => !k.buy).length };
   return {
     chainId: "solana",
@@ -246,7 +248,7 @@ function curveRow(x, sol) {
     info: { imageUrl: j?.icon || "" },
     priceUsd: price,
     marketCap: Math.round(price * supply),
-    liquidity: { usd: e.realSol > 0 ? Math.round(e.realSol * 2 * sol) : 0 },
+    liquidity: { usd: cs.realQRaw > 0 ? Math.round((cs.realQRaw / 10 ** u.dec) * 2 * u.usd) : 0 },
     priceChange: j?.priceChange || win(x.born, sinceFirst),
     volume: j?.volume || (t.length ? { m5: Math.round(vol * 100) / 100, h1: Math.round(vol * 100) / 100, h6: Math.round(vol * 100) / 100, h24: Math.round(vol * 100) / 100 } : { h24: null }),
     txns: j?.txns || (t.length ? { m5: tx, h1: tx, h6: tx, h24: tx } : null),
@@ -256,10 +258,13 @@ function curveRow(x, sol) {
 }
 
 function put(mint, x, sol) {
-  x.row = x.e ? curveRow(x, sol) : x.row;
+  const row = x.e ? curveRow(x, sol) : x.row;
+  if (!row) return false;
+  x.row = row;
   x.at = Date.now();
   x.ok = true;
   R.coins.set(mint, x);
+  return true;
 }
 
 // Jupiter's figures for a coin heard from the chain: volume, trades, holders, logo, change since its first trade
@@ -317,23 +322,69 @@ async function readPublic(keys) {
   }
   return null;
 }
-// a pump.fun curve account (as api/curveState.js reads it)
+// a pump.fun curve account (as api/curveState.js reads it): quote coin at bytes 83..115, all zeros = SOL
 function curveOf(info) {
   const d = info?.data ? Buffer.from(info.data) : null;
   if (!d || d.length < 49 || info.owner?.toBase58?.() !== PUMP) return null;
   const u = (o) => Number(d.readBigUInt64LE(o));
   const solQuote = d.length < 115 || d.subarray(83, 115).every((x) => x === 0);
   return {
-    vTok: u(8) / 1e6,
-    vSol: u(16) / 1e9,
-    realTok: u(24) / 1e6,
-    realSol: solQuote ? u(32) / 1e9 : null,
+    vTokRaw: u(8),
+    vQRaw: u(16),
+    realTokRaw: u(24),
+    realQRaw: u(32),
     supply: u(40) / 1e6 || 1e9,
     complete: d[48] === 1,
     mayhem: d.length > 81 && d[81] === 1,
     solQuote,
+    quote: solQuote ? null : new PublicKey(d.subarray(83, 115)).toBase58(),
+    // in SOL, as curveState keeps it (SOL curves only)
+    vTok: u(8) / 1e6,
+    vSol: u(16) / 1e9,
+    realTok: u(24) / 1e6,
+    realSol: solQuote ? u(32) / 1e9 : null,
   };
 }
+
+// The coin a curve is priced in (USDC, another pump.fun coin…): its decimals from its mint account, its dollar
+// price from its busiest pool on DexScreener (as the per-second feed prices such curves), else Jupiter's; 30 s
+const QUOTES = (R.quotes ||= new Map());
+async function quoteInfo(mints) {
+  const now = Date.now();
+  const need = [...new Set(mints)].filter((m) => !(QUOTES.get(m)?.at > now - 30000)).slice(0, 30);
+  if (!need.length) return;
+  const dec = new Map();
+  const got = await readPublic(need);
+  if (got) need.forEach((m, k) => {
+    const d = got.infos[k]?.data;
+    if (d && d.length >= 45) dec.set(m, d[44]); // SPL mint: decimals at byte 44 (both token programs)
+  });
+  const usd = new Map();
+  try {
+    const r = await timedFetch(`https://api.dexscreener.com/latest/dex/tokens/${need.join(",")}`, { cache: "no-store" });
+    const j = r.ok ? await r.json() : null;
+    const best = {};
+    for (const p of j?.pairs || []) {
+      const m = p?.baseToken?.address;
+      if (p.chainId !== "solana" || !need.includes(m) || !(Number(p.priceUsd) > 0)) continue;
+      if (!best[m] || Number(p.liquidity?.usd || 0) > Number(best[m].liquidity?.usd || 0)) best[m] = p;
+    }
+    for (const [m, p] of Object.entries(best)) usd.set(m, Number(p.priceUsd));
+  } catch {}
+  const miss = need.filter((m) => !usd.has(m));
+  if (miss.length && now > R.jup.pauseTo) {
+    try {
+      const r = await timedFetch(`https://lite-api.jup.ag/price/v3?ids=${miss.join(",")}`, { cache: "no-store" });
+      if (r.status === 429) R.jup.pauseTo = now + 30000;
+      const j = r.ok ? await r.json() : null;
+      for (const m of miss) if (Number(j?.[m]?.usdPrice) > 0) usd.set(m, Number(j[m].usdPrice));
+    } catch {}
+  }
+  for (const m of need) if (usd.get(m) > 0 && Number.isInteger(dec.get(m))) QUOTES.set(m, { usd: usd.get(m), dec: dec.get(m), at: now });
+  if (QUOTES.size > 500) QUOTES.clear();
+}
+// what one unit of the curve's quote coin is worth, and its decimals
+const unitOf = (cs, sol) => (!cs?.quote ? (sol > 0 ? { usd: sol, dec: 9 } : null) : QUOTES.get(cs.quote) || null);
 
 // launches heard: mint read on-chain, scam check, then listed
 async function checkLaunches(sol) {
@@ -351,29 +402,43 @@ async function checkLaunches(sol) {
   }
   const pre = new Map();
   const born = new Map();
-  const ready = [];
+  const seen = [];
   batch.forEach((e, k) => {
     const info = got.infos[2 * k];
     const cs = curveOf(got.infos[2 * k + 1]);
-    if (!info || !cs || !cs.solQuote || cs.complete || !(cs.vSol > 0) || !(cs.vTok > 0)) {
-      // not on this server yet (a slot behind): next turn; a curve quoted in another coin isn't priced here
-      if (cs && !cs.solQuote) drop("curve quoted in another coin");
-      else if (cs?.complete) drop("curve already finished");
+    if (!info || !cs || cs.complete || !(cs.vQRaw > 0) || !(cs.vTokRaw > 0)) {
+      // not on this server yet (a slot behind): next turn
+      if (cs?.complete) drop("curve already finished");
       else if (e.tries >= 8) drop(!info ? "mint not found" : !cs ? "curve not found" : "curve empty");
-      if (++e.tries > 8 || (cs && (!cs.solQuote || cs.complete))) R.wait.delete(e.mint);
+      if (++e.tries > 8 || cs?.complete) R.wait.delete(e.mint);
       return;
     }
-    Object.assign(e, cs);
+    e.cs = cs;
     e.stateAt = Date.now();
     pre.set(e.mint, info);
     born.set(e.mint, e.born);
-    // the curve just read: the checks and the price robot need no read of their own
-    seedCurve(e.mint, { ...cs, pda: e.curve, slot: got.slot });
-    ready.push(e);
+    // a SOL curve just read: the checks and the price robot need no read of their own
+    if (cs.solQuote) seedCurve(e.mint, { ...cs, pda: e.curve, slot: got.slot });
+    seen.push(e);
+  });
+  // curves priced in another coin (USDC, another pump.fun coin…): that coin's price first
+  const quotes = seen.filter((e) => e.cs.quote).map((e) => e.cs.quote);
+  if (quotes.length) await quoteInfo(quotes);
+  const ready = seen.filter((e) => {
+    if (unitOf(e.cs, sol)) return true;
+    if (++e.tries > 8) {
+      R.wait.delete(e.mint);
+      drop("its quote coin has no price");
+    }
+    return false;
   });
   if (!ready.length) return [];
+  const priceOf = (e) => {
+    const u = unitOf(e.cs, sol);
+    return ((e.cs.vQRaw / 10 ** u.dec) / (e.cs.vTokRaw / 1e6)) * u.usd;
+  };
   const res = await checkCoins(
-    ready.map((e) => ({ mint: e.mint, price: (e.vSol / e.vTok) * sol })),
+    ready.map((e) => ({ mint: e.mint, price: priceOf(e) })),
     { infos: pre, noJup: true, fresh: true, born }
   );
   const listed = [];
@@ -394,8 +459,13 @@ async function checkLaunches(sol) {
       continue;
     }
     const x = { e, born: e.born, stateAt: e.stateAt };
-    put(e.mint, x, sol);
+    if (!put(e.mint, x, sol)) continue;
+    if (e.viaJup) {
+      enrich(x, e.viaJup, sol);
+      delete e.viaJup;
+    }
     R.stats.listed++;
+    if (e.cs.quote) R.stats.otherQuote = (R.stats.otherQuote || 0) + 1;
     listed.push(x.row);
   }
   return listed;
@@ -419,6 +489,15 @@ async function readRecent(sol) {
       continue;
     }
     if (x) continue;
+    // a pump.fun coin the chain feed missed (launched before it connected, or its log was cut): read from its
+    // curve like any launch heard, so its figures are the curve's own
+    const pda = /pump/i.test(String(t?.launchpad || "")) && !t?.graduatedPool ? curvePda(m)?.toBase58() : null;
+    if (pda) {
+      const bornJ = Date.parse(t?.firstPool?.createdAt || t?.createdAt || "") || Date.now();
+      R.wait.set(m, { name: clean(t?.name, 40), symbol: clean(t?.symbol, 16), mint: m, curve: pda, trades: [], slot: 0, born: bornJ, heardAt: Date.now(), tries: 0, viaJup: t });
+      R.stats.curvesFromJupiter = (R.stats.curvesFromJupiter || 0) + 1;
+      continue;
+    }
     const c = toCoin(t);
     if (!c) continue;
     fresh.push([m, c]);
@@ -438,7 +517,8 @@ async function readRecent(sol) {
       noteWhy(r.why);
       continue;
     }
-    const row = { ...c, newCoin: true };
+    // another launchpad's curve: Jupiter's "liquidity" for it counts the unsold coins (about the market cap), so no figure
+    const row = { ...c, newCoin: true, ...(c.onCurve ? { liquidity: { usd: null } } : {}) };
     R.coins.set(m, { row, born: Number(c.createdAt) || Date.now(), at: Date.now(), ok: true, jupAt: Date.now() });
     R.stats.fromJupiter++;
     listed.push(row);
@@ -467,6 +547,16 @@ async function refreshFigures(sol) {
 
 function prune() {
   const now = Date.now();
+  // a listed coin the scam check failed later (its sell test, a later Jupiter audit): off the list, and browsers hide it
+  const SM = globalThis.__ccSafety?.map;
+  if (SM) {
+    const failed = {};
+    for (const [m, x] of R.coins) {
+      const v = SM.get(m);
+      if (x.ok && v && v.ok === false) failed[m] = v.why || "failed the scam check";
+    }
+    if (Object.keys(failed).length) failListed(failed);
+  }
   for (const [m, x] of R.coins) if (now - x.born > KEEP) R.coins.delete(m);
   if (R.coins.size > MAX) {
     const by = [...R.coins.entries()].sort((a, b) => a[1].born - b[1].born);

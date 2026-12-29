@@ -172,8 +172,12 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   launch's own trades from `CreateEvent` / `TradeEvent` lines that pump.fun's program itself wrote (call stack followed through the log; the curve
   must be the coin's own PDA). The reserves are NOT taken from the launch record (its reserve fields aren't laid out the same in every launch:
   a $870 coin read as $436K): the mint and the curve account are read together from public servers (`readPublic`, 8 s timeout on every chain
-  read: web3.js has none), seeded into `curveState` (`seedCurve`), then `checkCoins(…, { infos, noJup, fresh })` decides before the coin is
-  served (a curve quoted in another coin is left out). Jupiter's `tokens/v2/recent` (30 newest, ~45 s of launches) every 6 s while someone
+  read: web3.js has none), seeded into `curveState` (`seedCurve`, SOL curves), then `checkCoins(…, { infos, noJup, fresh })` decides before the coin
+  is served. About a fifth of launches are curves priced in another coin (USDC, another pump.fun coin; its mint at bytes 83..115,
+  byte 82 is another flag): priced as the curve's price in that coin x its dollar price (`quoteInfo`: decimals from its mint
+  account, price from its busiest DexScreener pool, else Jupiter's; 30 s), like the per-second feed. A pump.fun coin Jupiter's list
+  names that the chain feed missed goes through the same curve read (`viaJup`); another launchpad's curve gets no liquidity figure
+  (Jupiter's counts the unsold coins). Jupiter's `tokens/v2/recent` (30 newest, ~45 s of launches) every 6 s while someone
   watches (30 s otherwise; a 429 pauses 30 s) brings every other launchpad's new coins (checked with its record, `jup`) and the pump.fun
   coins' volume, trades, holders and logo; coins 1-30 min old are read again through `search` every 20 s. `noteJupAudit` fails a listed coin
   the moment Jupiter's audit does (answer `bad`, browser `dropSafety`). Rows are real: curve price x supply, real SOL x 2, the launch's own
