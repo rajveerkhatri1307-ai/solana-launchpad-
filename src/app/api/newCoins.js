@@ -208,15 +208,34 @@ function gateways(uri) {
   return /^https:\/\//.test(u) ? [u] : [];
 }
 let imgBusy = 0;
-async function launchImage(e) {
-  const urls = gateways(e.uri);
-  if (!urls.length || imgBusy > 12) return;
+const IMG_WAIT = [];
+// every launch gets its turn (8 at a time); a miss is tried once more 20 s later (IPFS gateways answer a new file late)
+function launchImage(e, again = false) {
+  if (!gateways(e.uri).length) return;
+  if (imgBusy >= 8) {
+    if (IMG_WAIT.length < 300) IMG_WAIT.push([e, again]);
+    return;
+  }
   imgBusy++;
+  readImage(e)
+    .then((ok) => {
+      if (ok) R.stats.logosFromLaunch = (R.stats.logosFromLaunch || 0) + 1;
+      else if (!again) setTimeout(() => launchImage(e, true), 20000).unref?.();
+      else R.stats.logoMisses = (R.stats.logoMisses || 0) + 1;
+    })
+    .finally(() => {
+      imgBusy--;
+      const next = IMG_WAIT.shift();
+      if (next) launchImage(...next);
+    });
+}
+async function readImage(e) {
+  const urls = gateways(e.uri);
   try {
     const ctl = new AbortController();
     const one = async (url) => {
       // the address comes from the coin's own launch record: public internet addresses only
-      const r = await publicFetch(url, { signal: AbortSignal.any ? AbortSignal.any([ctl.signal, AbortSignal.timeout(6000)]) : AbortSignal.timeout(6000), headers: { Accept: "application/json,*/*" } });
+      const r = await publicFetch(url, { signal: AbortSignal.any ? AbortSignal.any([ctl.signal, AbortSignal.timeout(8000)]) : AbortSignal.timeout(8000), headers: { Accept: "application/json,*/*" } });
       if (!r.ok) throw new Error(String(r.status));
       if ((r.headers.get("content-type") || "").startsWith("image/")) return url;
       const j = await r.json();
@@ -226,19 +245,17 @@ async function launchImage(e) {
     };
     const img = await Promise.any(urls.slice(0, 3).map(one));
     ctl.abort();
-    if (/^https:\/\//.test(img) && img.length < 600) {
-      e.img = img;
-      R.stats.logosFromLaunch = (R.stats.logosFromLaunch || 0) + 1;
-      const x = R.coins.get(e.mint);
-      if (x?.row && !x.row.info?.imageUrl) {
-        x.row = { ...x.row, info: { ...(x.row.info || {}), imageUrl: img } };
-        x.at = Date.now();
-      }
-      noteLogos([{ baseToken: { address: e.mint }, info: { imageUrl: img } }], 1);
+    if (!/^https:\/\//.test(img) || img.length >= 600) return false;
+    e.img = img;
+    const x = R.coins.get(e.mint);
+    if (x?.row && !x.row.info?.imageUrl) {
+      x.row = { ...x.row, info: { ...(x.row.info || {}), imageUrl: img } };
+      x.at = Date.now();
     }
+    noteLogos([{ baseToken: { address: e.mint }, info: { imageUrl: img } }], 1);
+    return true;
   } catch {
-  } finally {
-    imgBusy--;
+    return false;
   }
 }
 

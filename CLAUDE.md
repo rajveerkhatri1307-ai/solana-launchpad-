@@ -184,7 +184,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   trades until Jupiter counts them; marked `fillOnly` + `newCoin` (any other list wins). `page.js` asks every 2 s on Home and Trade (4 s
   phones, 20 s elsewhere), seeds the verdicts that come with the rows, and forgets robot-only rows after an hour. Kept 2 h, 3,000 coins.
   Measured: launches on the table 1-10 s after they happen (pump.fun's own list shows 4-11 s). Each launch's logo is read from the
-  metadata file its launch record names (`launchImage`, three IPFS gateways at once) and handed to the logo robot before the coin is listed;
+  metadata file its launch record names (`launchImage`, three IPFS gateways at once, 8 at a time in a queue, a miss tried again after 20 s) and handed to the logo robot before the coin is listed;
   its real line (`launchLine`: the launch's own trades, then every curve state read since, `R.line`) comes with the row (`sparks` in the
   answer → `seedLaunchSparks` in CoinTable.js) and from `/api/sparklines` while the coin has no longer line, so a row seconds old draws its
   small chart at once. Names `harmful` (socialWords.js: slurs, sexual) are never listed. A coin page of a coin under an hour old opens on its
