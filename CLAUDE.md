@@ -579,7 +579,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   No blank cells: `figures()` takes the list's figure (with `withLiveQuote`), else Jupiter's own (`spotStats.js`, `tokens/v2/search`, 100
   coins a call, 60 s); a coin younger than 24h (or 1h) shows its real change over the longest window it has lived (6h/1h/5m, tagged), and a
   row still missing any figure isn't shown. Top gainers/losers use only true 24h changes, Movers only true 1h ones.
-  Each category shows only its top 40 (`CAT_MAX`); any other coin is reached by search (up to 60 hits). The Futures market picker
+  Each category shows only its top 28 (`CAT_MAX`); any other coin is reached by search (up to 60 hits). The Futures market picker
   and board list every market of a group, with each group's count on its button (`groupCounts`).
   The list is drawn by the Market page's own `CoinTable` (`trade` prop: Buy instead of copy/chart, an interactive `.spot-buy` (globals.css: gradient, shine on hover,
   press; transform/opacity only); Sell (`.spot-sell`) only on coins the connected wallet holds (`owned`: `/api/wallet-tokens` every 30 s → CoinTable `owned` → row `own`); the change each list is ranked by:
