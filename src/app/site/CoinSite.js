@@ -2,7 +2,7 @@
 // The coin's own one-page website (see siteData.js): its look takes the colours of its logo, its figures are real and live
 // (the price robot's checked quote every 15 s, else the coin's curve read on-chain), and "Buy" opens the coin on CreateCrypto,
 // where the visitor's own wallet trades. Links to the coin's X, Telegram and website are the creator's own.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { setGlow } from "../AmbientGlow";
 import { loadRates, money } from "../currency";
 import { useCurrency } from "../useCurrency";
@@ -10,6 +10,7 @@ import { fmtPct } from "../pctFormat";
 import CoinVideo, { paletteFor } from "./CoinVideo";
 import PromoVideo from "./PromoVideo";
 import { DESIGN_COUNT, PALETTES, designFor } from "./designs";
+import { BuyBox, Facts, GiantBuy, LiveChart, Stage, Tiles, useLine, useReveal } from "./SiteExtras";
 import s from "./site.module.css";
 
 const short = (a) => (a ? `${a.slice(0, 5)}…${a.slice(-5)}` : "");
@@ -106,9 +107,13 @@ export default function CoinSite({ coin, main = "", siteUrl, want }) {
   const ageTxt = young ? `${Math.max(1, Math.round((Date.now() - live.born) / 3600000))}h` : "";
   const pct = live.progress != null ? Math.round(Math.min(1, Math.max(0, live.progress)) * 100) : null;
   const words = useMemo(() => Array.from({ length: 14 }, (_, i) => i), []);
+  const rootRef = useRef(null);
+  useReveal(rootRef);
+  const pts = useLine(coin.mint);
 
   return (
     <div
+      ref={rootRef}
       className={`${s.root} ${s[`lay${design.layout}`] || ""} ${s[`light${design.light}`]} ${s[`type${design.type}`] || ""}`}
       style={{ "--c1": rgb(cols[0]), "--c2": rgb(cols[1]), "--c3": rgb(third), "--bg": pal[4] }}
       data-design={design.n}
@@ -126,6 +131,7 @@ export default function CoinSite({ coin, main = "", siteUrl, want }) {
         </a>
         <nav className={s.nav}>
           <a href="#about">About</a>
+          <a href="#chart">Chart</a>
           <a href="#buy">How to buy</a>
           <a href="#video">Video</a>
         </nav>
@@ -217,7 +223,12 @@ export default function CoinSite({ coin, main = "", siteUrl, want }) {
         </div>
       </div>
 
-      <section className={s.stats}>
+      <div className={s.showcase}>
+        <Stage coin={coin} logo={logo} live={live} pts={pts} buy={buy} mounted={mounted} pct={pct} />
+        <BuyBox coin={coin} live={live} buy={buy} siteUrl={siteUrl} shareText={shareText} mounted={mounted} onCopy={copy} copied={copied} />
+      </div>
+
+      <section className={`${s.stats} ${s.rv}`}>
         <div className={s.stat}>
           <span>Price</span>
           <b>{mounted && live.priceUsd > 0 ? money(live.priceUsd, { price: true }) : "—"}</b>
@@ -262,7 +273,11 @@ export default function CoinSite({ coin, main = "", siteUrl, want }) {
         </div>
       </section>
 
-      <section id="buy" className={s.section}>
+      <LiveChart coin={coin} pts={pts} mounted={mounted} />
+
+      <Tiles coin={coin} logo={logo} buy={buy} />
+
+      <section id="buy" className={`${s.section} ${s.rv}`}>
         <h2>How to buy ${coin.symbol}</h2>
         <div className={s.steps}>
           <div className={s.step}>
@@ -287,6 +302,8 @@ export default function CoinSite({ coin, main = "", siteUrl, want }) {
           </a>
         )}
       </section>
+
+      <Facts coin={coin} live={live} mounted={mounted} />
 
       <section id="video" className={s.section}>
         <h2>{`$${coin.symbol} promo video`}</h2>
@@ -324,6 +341,8 @@ export default function CoinSite({ coin, main = "", siteUrl, want }) {
           </button>
         </div>
       </section>
+
+      <GiantBuy coin={coin} buy={buy} />
 
       <footer className={s.foot}>
         <p>

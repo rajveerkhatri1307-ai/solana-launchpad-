@@ -965,7 +965,11 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   metadata file holds: `metaMore` in `curveData.js`, metadata files read from several IPFS gateways at once) and real figures (server: `coinInfo`;
   browser every 15 s: `/api/quote` (the price robot), else `/api/curve?mint=` for price and progress). Its own look (`site.module.css`; its look is one of 4,576 designs drawn by lucky draw from the coin's address (`site/designs.js` `designFor`: 8 layouts (split, centre stage, mirror, poster, glass card, side panel, magazine, tilted) × 11
   lightings (aurora, spotlight, neon grid, nebula, light beams, halo rings, fireworks, waves, lasers, plasma orb, light rain; a fixed `.fx` layer, transform/opacity only, still on phones) × 13 colour sets (the
-  first = the logo's colours) × 4 type styles), the same coin always keeps its design; `/example?design=N` and its "Lucky draw" button show any of them; `setGlow("none")` hides the site's lighting; not Tailwind, so light mode never touches it), Buy opens the coin on CreateCrypto, a
+  first = the logo's colours) × 4 type styles), the same coin always keeps its design; `/example?design=N` and its "Lucky draw" button show any of them; `setGlow("none")` hides the site's lighting; not Tailwind, so light mode never touches it), Buy opens the coin on CreateCrypto. Interactive parts (`site/SiteExtras.js`): a stage of five live cards
+  (logo, price, real line, market cap/progress, Buy) turning on a glossy floor with ‹ pause › and pointer tilt; a glass buy box (amount in the visitor's
+  currency, round chips, ≈ coins at the live price, Chart / Share tabs); the coin's real price line from `/api/sparklines` with hover/drag readout and
+  1h/6h/24h (holes in the record: the table's rule, ≥45 min and 8× the usual spacing, dotted, no shade); three big tiles; the launch rules as big lines
+  revealed on scroll (`useReveal`); a giant outline "Buy $TICKER" that fills on hover. A
   coin the scam check fails shows a red notice and no Buy button, `badWords` descriptions are replaced, any other name shows "No coin website
   here". `CoinVideo.js`: the coin's logo (512 px copy from `/api/logo-proxy?size=512`, `logoCache.js` `BIG`) animated on a canvas, every
   movement a whole number of times per 6 s loop; "Make the video" records one loop (1080x1080) in the browser with MediaRecorder, MP4 where the
