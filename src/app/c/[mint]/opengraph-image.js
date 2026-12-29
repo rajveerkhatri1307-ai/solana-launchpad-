@@ -34,7 +34,7 @@ function Amount({ text, size = 60 }) {
 
 async function logoData(url) {
   if (!url) return null;
-  const src = url.startsWith("ipfs://") ? `https://ipfs.io/ipfs/${url.slice(7)}` : url;
+  const src = url.startsWith("ipfs://") ? `https://gateway.pinata.cloud/ipfs/${url.slice(7)}` : url;
   try {
     const r = await fetch(src, { signal: AbortSignal.timeout(4000) });
     const type = (r.headers.get("content-type") || "").split(";")[0];

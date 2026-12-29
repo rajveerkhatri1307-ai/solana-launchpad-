@@ -200,11 +200,12 @@ function onLogs(l, ctx) {
 
 // The coin's logo, from the metadata file its launch record names (several IPFS gateways at once, the first answer
 // wins), so the row and the logo robot have it before the coin is listed
-const GATES = ["https://ipfs.io/ipfs/", "https://gateway.pinata.cloud/ipfs/", "https://dweb.link/ipfs/"];
+// ipfs.io answers "429, switching to a service worker gateway only" (Dec 2026): never asked
+const GATES = ["https://gateway.pinata.cloud/ipfs/", "https://dweb.link/ipfs/", "https://w3s.link/ipfs/", "https://ipfs.filebase.io/ipfs/"];
 function gateways(uri) {
   const u = String(uri || "").trim();
   const cid = u.startsWith("ipfs://") ? u.slice(7).replace(/^ipfs\//, "") : u.includes("/ipfs/") ? u.split("/ipfs/")[1] : "";
-  if (cid) return [...new Set([u.startsWith("http") ? u : null, ...GATES.map((g) => g + cid)].filter(Boolean))];
+  if (cid) return [...new Set([u.startsWith("http") && !/ipfs\.io\//.test(u) ? u : null, ...GATES.map((g) => g + cid)].filter(Boolean))];
   return /^https:\/\//.test(u) ? [u] : [];
 }
 let imgBusy = 0;
@@ -243,7 +244,9 @@ async function readImage(e) {
       if (!img) throw new Error("no image");
       return img.startsWith("ipfs://") ? GATES[0] + img.slice(7) : img;
     };
-    const img = await Promise.any(urls.slice(0, 3).map(one));
+    const img0 = await Promise.any(urls.slice(0, 4).map(one));
+    // the picture itself is usually on ipfs.io too: the same file through the first gateway
+    const img = img0.includes("/ipfs/") && /ipfs\.io\//.test(img0) ? GATES[0] + img0.split("/ipfs/")[1] : img0;
     ctl.abort();
     if (!/^https:\/\//.test(img) || img.length >= 600) return false;
     e.img = img;

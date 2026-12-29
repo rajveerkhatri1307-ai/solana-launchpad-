@@ -9,12 +9,13 @@ const RESOLVED_SYM_LOGOS = new Map();
 function rewriteIpfsUrl(raw) {
   const s = String(raw || "").trim();
   if (!s) return "";
+  // ipfs.io answers "429, switching to a service worker gateway only" (Dec 2026): Pinata's gateway serves the same files
   if (s.startsWith("ipfs://")) {
-    return "https://ipfs.io/ipfs/" + s.slice(7).replace(/^ipfs\//, "");
+    return "https://gateway.pinata.cloud/ipfs/" + s.slice(7).replace(/^ipfs\//, "");
   }
   const ipfsMatch = s.match(/\/ipfs\/([a-zA-Z0-9]+)/);
-  if (ipfsMatch && !s.includes("ipfs.io")) {
-    return `https://ipfs.io/ipfs/${ipfsMatch[1]}`;
+  if (ipfsMatch && !s.includes("gateway.pinata.cloud")) {
+    return `https://gateway.pinata.cloud/ipfs/${ipfsMatch[1]}`;
   }
   return s.startsWith("http") ? s : "";
 }

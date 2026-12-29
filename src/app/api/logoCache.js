@@ -19,12 +19,13 @@ const CACHE = G.__prLogoCache;
 const INFLIGHT = G.__prLogoInflight;
 const MISS_TTL = 10 * 60 * 1000;
 
+// ipfs.io answers "429, switching to a service worker gateway only" (Dec 2026): last
 export const IPFS_GATEWAYS = [
-  "https://ipfs.io/ipfs/",
   "https://gateway.pinata.cloud/ipfs/",
   "https://dweb.link/ipfs/",
   "https://w3s.link/ipfs/",
   "https://cf-ipfs.com/ipfs/",
+  "https://ipfs.io/ipfs/",
 ];
 
 let sharpLib;

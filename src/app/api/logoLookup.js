@@ -11,7 +11,8 @@ const META_PROGRAM = new PublicKey("metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s"
 const CACHE = (globalThis.__prChainLogos ||= new Map()); // mint -> { img, t }
 const CACHE_MAX = 20000;
 const MISS_TTL = 10 * 60 * 1000;
-const IPFS_GATEWAYS = ["https://ipfs.io/ipfs/", "https://gateway.pinata.cloud/ipfs/", "https://dweb.link/ipfs/"];
+// ipfs.io answers "429, switching to a service worker gateway only" (Dec 2026): last
+const IPFS_GATEWAYS = ["https://gateway.pinata.cloud/ipfs/", "https://dweb.link/ipfs/", "https://w3s.link/ipfs/", "https://ipfs.io/ipfs/"];
 const MINT_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
 function remember(mint, img) {

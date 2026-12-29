@@ -52,7 +52,7 @@ const opt = (bytes) => (bytes ? [1, ...bytes] : [0]);
 export async function currentMetadataJson(uri, mint = "") {
   if (!uri) return null;
   try {
-    const r = await fetch(uri.replace(/^ipfs:\/\//, "https://ipfs.io/ipfs/"), { signal: AbortSignal.timeout(7000) });
+    const r = await fetch(uri.replace(/^ipfs:\/\//, "https://gateway.pinata.cloud/ipfs/"), { signal: AbortSignal.timeout(7000) });
     if (r.ok) return await r.json();
   } catch {}
   // many hosts refuse other websites' browsers: the site's server reads it instead

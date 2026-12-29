@@ -184,7 +184,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   trades until Jupiter counts them; marked `fillOnly` + `newCoin` (any other list wins). `page.js` asks every 2 s on Home and Trade (4 s
   phones, 20 s elsewhere), seeds the verdicts that come with the rows, and forgets robot-only rows after an hour. Kept 2 h, 3,000 coins.
   Measured: launches on the table 1-10 s after they happen (pump.fun's own list shows 4-11 s). Each launch's logo is read from the
-  metadata file its launch record names (`launchImage`, three IPFS gateways at once, 8 at a time in a queue, a miss tried again after 20 s) and handed to the logo robot before the coin is listed;
+  metadata file its launch record names (`launchImage`, four IPFS gateways at once, never ipfs.io, 8 at a time in a queue, a miss tried again after 20 s) and handed to the logo robot before the coin is listed;
   its real line (`launchLine`: the launch's own trades, then every curve state read since, `R.line`) comes with the row (`sparks` in the
   answer → `seedLaunchSparks` in CoinTable.js) and from `/api/sparklines` while the coin has no longer line, so a row seconds old draws its
   small chart at once. Names `harmful` (socialWords.js: slurs, sexual) are never listed. A coin page of a coin under an hour old opens on its
@@ -369,6 +369,9 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   coin addresses only, never picture addresses. `hd` (big logos) shows the small copy, then the original. Pictures found by ticker are for exchange coins only (a DEX coin
   calling itself ETH must not get Ethereum's logo). `publicFetch.js`: anything downloaded from an address in a coin's metadata goes through it (public
   internet addresses only, size limit), and `logoCache.js` always redraws the picture (an SVG passed through could run a script as this site). Status `/api/logo-bot`.
+  ipfs.io answers "429, switching to a service worker gateway only" (checked 29 Dec 2026), and most pump.fun launches point there: every IPFS
+  address goes through Pinata's gateway first (`gateway.pinata.cloud`, then dweb.link / w3s.link; ipfs.io last), in the browser's `TokenLogo`
+  fallbacks, the logo cache, metadata reads, coin websites and link previews.
 - A link that opens a section (`?coin=`, `?trade=`, `?hub=`, `?community=`, `?mycoin=`) starts downloading that section's code in the page's first script: `sectionFiles.js`
   reads the file names from the build's `react-loadable-manifest.json` when `layout.js` is rendered (`earlyScript(sectionFiles())`).
 - Fresh start (the owner's rule: a refresh shows the site new, only money stays): `earlyScript.js` clears `VIEW_KEYS` / `VIEW_PREFIXES` on every load

@@ -26,9 +26,10 @@ function str(buf, at, max) {
   const len = buf.readUInt32LE(at);
   return { v: buf.subarray(at + 4, at + 4 + Math.min(len, max)).toString("utf8").replace(/\0/g, "").trim(), next: at + 4 + len };
 }
-const IPFS = (u) => String(u || "").replace(/^ipfs:\/\//, "https://ipfs.io/ipfs/");
+const IPFS = (u) => String(u || "").replace(/^ipfs:\/\//, "https://gateway.pinata.cloud/ipfs/").replace("https://ipfs.io/ipfs/", "https://gateway.pinata.cloud/ipfs/");
 // a metadata file on IPFS: several gateways at once, the first real answer wins (one gateway is often slow or refused)
-const GATEWAYS = ["https://ipfs.io/ipfs/", "https://gateway.pinata.cloud/ipfs/", "https://dweb.link/ipfs/", "https://w3s.link/ipfs/"];
+// ipfs.io answers "429, switching to a service worker gateway only" (Dec 2026): last
+const GATEWAYS = ["https://gateway.pinata.cloud/ipfs/", "https://dweb.link/ipfs/", "https://w3s.link/ipfs/", "https://ipfs.io/ipfs/"];
 async function metaJson(uri) {
   const u = IPFS(uri);
   const path = u.includes("/ipfs/") ? u.split("/ipfs/")[1] : "";

@@ -287,7 +287,7 @@ export async function coinMeta(mintStr) {
   return memo(`meta:${mint}`, 600000, async () => {
     const m = await withRpc((c) => readMetadata(c, new PublicKey(mint)));
     if (!m?.uri) return { mint, json: null };
-    const r = await publicFetch(m.uri.replace(/^ipfs:\/\//, "https://ipfs.io/ipfs/"), { signal: AbortSignal.timeout(9000), headers: { Accept: "application/json" } });
+    const r = await publicFetch(m.uri.replace(/^ipfs:\/\//, "https://gateway.pinata.cloud/ipfs/"), { signal: AbortSignal.timeout(9000), headers: { Accept: "application/json" } });
     if (!r.ok) return { mint, json: null };
     return { mint, json: JSON.parse((await bytesOf(r, 200000)).toString("utf8")) };
   });
