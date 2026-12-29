@@ -27,7 +27,7 @@ var q=new URLSearchParams(location.search),c=q.get("coin")||"",h=(q.get("chain")
 var F=${JSON.stringify(files)};
 var sec=c?"coin":(q.get("trade")||q.get("hub")==="futures")?"trade":(q.get("community")||q.get("call")||q.get("hub")==="callouts")?"community":q.get("hub")?"hub":q.get("mycoin")?"mycoin":q.get("tool")?"tools":q.get("home")==="launchpad"?"launchpad":q.get("home")==="start"?"start":"";
 var WH=window.__prWhere;if(!sec&&WH){sec=({home:"hub",trade:"trade",community:"community",tools:"tools",portfolio:"mycoin",pool:"mycoin"})[WH.s]||(WH.s==="market"&&(WH.h==="launchpad"||WH.h==="start")?WH.h:"")}
-var P=function(s){(F[s]||[]).forEach(function(f){var l=document.createElement("link");l.rel="preload";l.as="script";l.href="/_next/static/chunks/"+f;document.head.appendChild(l)})};P(sec);
+var P=function(s){(F[s]||[]).forEach(function(f){var l=document.createElement("link");l.rel="preload";l.as="script";l.href="/_next/static/chunks/"+f;document.head.appendChild(l)})};P(sec);if(sec)P("wallet");
 var T=sec==="trade"&&!/^(futures|options)$/.test(q.get("trade")||"")&&q.get("hub")!=="futures";
 if(location.pathname==="/"&&((!sec&&!(WH&&WH.s&&WH.s!=="market"))||T)){var L="?l=1";try{if(localStorage.getItem("pr_coins_snap_v1"))L=""}catch(x){}
 window.__prHome=fetch("/api/first-screen"+L).then(function(r){return r.ok?r.json():null}).catch(function(){return null})}

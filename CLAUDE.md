@@ -455,7 +455,8 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   once, in parallel with the table: ConnectionProvider + WalletProvider + the picker; the 11 older adapters 0.8 s later) fills them
   in. Never wrap the page in the wallet providers again (that redraws every section). Every `lazyPart` waits for `walletReady()`
   (10 s at most), so a trade box never reads a missing connection. First-download code must not import `@solana/web3.js`:
-  use `web3Later.js` (`loadWeb3`, `web3Now`; curveStream's curve addresses and referral checks do).
+  use `web3Later.js` (`loadWeb3`, `web3Now`; curveStream's curve addresses and referral checks do). A link to a section also
+  preloads the wallet files in the page's first script (`wallet` in `sectionFiles.js`), so sections don't wait for them.
 - Logos the visitor saw lately are also kept in localStorage (`pr_logo_hot_v1`, ~140, read before the first frame), so a
   returning visitor's rows and logos appear in the same frame (the IndexedDB copy takes 0.3-1 s). Spot links ask for the
   first-screen pack too (`earlyScript.js`), so Spot's Top gainers draw from it like the Markets table.
