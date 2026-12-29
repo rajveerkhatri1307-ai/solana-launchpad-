@@ -5,6 +5,7 @@ import { savedCoinAges, lookupCoinAgesInBrowser } from "./browserCoinAges";
 import React, { memo, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Star, BarChart2, BadgeCheck, Copy, Check, Zap } from "lucide-react";
 import TokenLogo from "./TokenLogo";
+import { useLogoGate } from "./logoStore";
 import { gradeCoin } from "./coinGrader";
 import { formatExactPrice } from "./chartHelpers";
 import { queueBrowserSparks, watchRow, isOnScreen } from "./browserSparklines";
@@ -972,7 +973,7 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, show24 = true, cexCols =
 });
 
 export default function CoinTable({
-  list = [],
+  list: list0 = [],
   formatMoney,
   onChart,
   watchlist = [],
@@ -983,6 +984,8 @@ export default function CoinTable({
   trade = false, // Spot: Buy / Sell buttons instead of the copy and chart buttons
   owned = null, // Spot: the coins the connected wallet holds (Sell shows only on those)
 }) {
+  // a brand-new coin's row waits for its logo (logoStore.js)
+  const list = useLogoGate(list0);
   const watchSet = new Set(watchlist);
   const [copiedAddr, setCopiedAddr] = useState("");
   const [toastText, setToastText] = useState("");

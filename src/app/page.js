@@ -542,6 +542,7 @@ export default function HomePage() {
             if (d.bad && Object.keys(d.bad).length) dropSafety(d.bad);
             if (d.verdicts) seedSafety(d.verdicts);
             if (d.sparks) seedLaunchSparks(d.sparks);
+            if (d.logos) seedLogos(d.logos);
             if (Array.isArray(d.coins) && d.coins.length) applyCoinBatch(d.coins);
             if (d.ts > 0) since = d.ts;
           }

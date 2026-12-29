@@ -187,7 +187,11 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   metadata file its launch record names (`launchImage`, four IPFS gateways at once, never ipfs.io, 8 at a time in a queue, a miss tried again after 20 s) and handed to the logo robot before the coin is listed;
   its real line (`launchLine`: the launch's own trades, then every curve state read since, `R.line`) comes with the row (`sparks` in the
   answer → `seedLaunchSparks` in CoinTable.js) and from `/api/sparklines` while the coin has no longer line, so a row seconds old draws its
-  small chart at once. Names `harmful` (socialWords.js: slurs, sexual) are never listed. A coin page of a coin under an hour old opens on its
+  small chart at once. Names `harmful` (socialWords.js: slurs, sexual) are never listed. A new coin is never shown with letters standing in for
+  its logo (the owner's rule): the robot holds a coin until the logo robot has its picture, it is known to be missing, or 20 s
+  passed (`logoOf`, `LOGO_HOLD`; status `heldForLogo`, `waitedForLogoMs`), and sends each newly ready logo with the row
+  (`logos` → `seedLogos`); in the browser `useLogoGate` (logoStore.js, used by CoinTable) holds any row of a coin under 2
+  minutes old the same way, so coins from other lists follow the same rule. A coin page of a coin under an hour old opens on its
   last hour of 1-minute candles, and the chart's preview takes any real line of 2+ points ("Real prices since launch").
 - Coin safety (`api/coinSafety.js`, `/api/coin-safety`, browser `coinSafety.js`): a Solana coin is listed only after it passes: no mint or
   freeze authority left on, no Token-2022 trap (permanent delegate, transfer hook, non-transferable, frozen by default, pausable, transfer

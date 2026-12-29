@@ -227,6 +227,9 @@ export function logosFor(keys) {
   return { logos, soon };
 }
 
+/** True when the robot tried this coin's logo and found none it could use (it rests before trying again). */
+export const logoGone = (addr) => resting(logoKey(addr));
+
 /** The small copy of one coin's logo if the robot holds it (and it is fetched when it doesn't). */
 export function logoNow(addr) {
   const key = logoKey(addr);

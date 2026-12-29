@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 // Coin logos in this browser: small copies (96 px, about 3 KB) from the site's logo robot
 // (/api/logo-batch, a whole screen in one answer), remembered in IndexedDB, so a logo seen once is there
@@ -18,7 +18,19 @@ export const logoKey = (addr) => {
   return SOL.test(a) ? a : a.toLowerCase();
 };
 
-const tell = (key) => SUBS.get(key)?.forEach((fn) => fn());
+// `ver` moves whenever any logo arrives or is known to be missing (useLogoGate redraws on it, a few times a second at most)
+let ver = 0;
+const VER_SUBS = new Set();
+let verTimer = null;
+const tell = (key) => {
+  SUBS.get(key)?.forEach((fn) => fn());
+  if (verTimer || !VER_SUBS.size) return;
+  verTimer = setTimeout(() => {
+    verTimer = null;
+    ver++;
+    VER_SUBS.forEach((fn) => fn());
+  }, 120);
+};
 
 // The logos on screen lately, also kept in localStorage: read before the first frame, so a returning
 // visitor's table has them in the same frame as its rows (the IndexedDB copy above takes 0.3-1 s to read).
@@ -238,4 +250,54 @@ export function useStoredLogo(key, wanted = true) {
 if (typeof window !== "undefined") {
   readHot();
   loadSavedLogos();
+}
+
+// A coin under 2 minutes old is shown with its logo, never with letters standing in while the picture loads (the owner's
+// rule): its row waits until the logo is here or known to be missing, 20 s at most. Rows of older coins are never held.
+const GATE_YOUNG = 120000;
+const GATE_HOLD = 20000;
+const firstSeen = new Map();
+const bornOf = (c) => {
+  const t = c?.createdAt ?? c?.pairCreatedAt;
+  return typeof t === "number" ? t : Date.parse(t || "") || 0;
+};
+export function useLogoGate(list) {
+  const v = useSyncExternalStore(
+    (fn) => {
+      VER_SUBS.add(fn);
+      return () => VER_SUBS.delete(fn);
+    },
+    () => ver,
+    () => 0
+  );
+  const [tick, setTick] = useState(0);
+  const { out, next } = useMemo(() => {
+    if (typeof window === "undefined" || !Array.isArray(list)) return { out: list, next: 0 };
+    const now = Date.now();
+    let held = null;
+    let next = 0;
+    list.forEach((c, i) => {
+      const born = bornOf(c);
+      if (!born || now - born > GATE_YOUNG) return;
+      const k = logoKey(c?.baseToken?.address);
+      if (!k || LOGOS.has(k) || STATE.get(k) === "none") return;
+      if (!firstSeen.has(k)) {
+        firstSeen.set(k, now);
+        if (firstSeen.size > 3000) firstSeen.delete(firstSeen.keys().next().value);
+      }
+      const until = firstSeen.get(k) + GATE_HOLD;
+      if (until <= now) return;
+      wantLogo(k);
+      (held ||= new Set()).add(i);
+      next = next ? Math.min(next, until) : until;
+    });
+    return { out: held ? list.filter((_, i) => !held.has(i)) : list, next };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [list, v, tick]);
+  useEffect(() => {
+    if (!next) return undefined;
+    const t = setTimeout(() => setTick((n) => n + 1), Math.max(50, next - Date.now() + 20));
+    return () => clearTimeout(t);
+  }, [next]);
+  return out;
 }

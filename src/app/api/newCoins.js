@@ -5,7 +5,7 @@ import { getSolUsd } from "./solUsd";
 import { seedCurve, curvePda } from "./curveState";
 import { checkCoins, noteJupAudit, jupVerdictOf } from "./coinSafety";
 import { toCoin, noteRecent } from "./jupCoins";
-import { noteLogos } from "./logoBot";
+import { noteLogos, logoNow, logoGone } from "./logoBot";
 import { publicFetch } from "./publicFetch";
 import { peekCurve } from "./curveState";
 import { heardLinks } from "./socialInbox";
@@ -212,7 +212,10 @@ let imgBusy = 0;
 const IMG_WAIT = [];
 // every launch gets its turn (8 at a time); a miss is tried once more 20 s later (IPFS gateways answer a new file late)
 function launchImage(e, again = false) {
-  if (!gateways(e.uri).length) return;
+  if (!gateways(e.uri).length) {
+    e.imgDone = true;
+    return;
+  }
   if (imgBusy >= 8) {
     if (IMG_WAIT.length < 300) IMG_WAIT.push([e, again]);
     return;
@@ -222,7 +225,10 @@ function launchImage(e, again = false) {
     .then((ok) => {
       if (ok) R.stats.logosFromLaunch = (R.stats.logosFromLaunch || 0) + 1;
       else if (!again) setTimeout(() => launchImage(e, true), 20000).unref?.();
-      else R.stats.logoMisses = (R.stats.logoMisses || 0) + 1;
+      else {
+        e.imgDone = true;
+        R.stats.logoMisses = (R.stats.logoMisses || 0) + 1;
+      }
     })
     .finally(() => {
       imgBusy--;
@@ -367,6 +373,7 @@ function put(mint, x, sol) {
   }
   x.row = row;
   x.at = Date.now();
+  x.okAt ||= x.at;
   x.ok = true;
   R.coins.set(mint, x);
   if (x.e) launchPoints(x);
@@ -747,15 +754,50 @@ export function startNewCoins() {
   R.timer = setTimeout(tick, 1500);
 }
 
+// A new coin is shown with its logo, never with letters standing in while the picture loads (the owner's rule): it
+// waits until the logo robot holds its picture, the picture turned out to be missing, or LOGO_HOLD has passed.
+const LOGO_HOLD = 20000;
+function logoOf(x, now) {
+  const mint = x.row.baseToken.address;
+  const d = logoNow(mint); // also starts the download
+  if (d) return d;
+  if (logoGone(mint)) return "";
+  if (x.e && x.e.imgDone && !x.e.img && !x.row.info?.imageUrl) return "";
+  if (!x.e && !x.row.info?.imageUrl && now - (x.okAt || x.at) > 4000) return "";
+  return now - (x.okAt || x.at) > LOGO_HOLD ? "" : null;
+}
+
 /** Coins listed or changed after `since` (ms, the `ts` of the last answer), newest first; the first ask gets the
- *  newest 400. `bad` = listed coins that failed the scam check since then (the browser hides them at once). */
+ *  newest 400. `bad` = listed coins that failed the scam check since then (the browser hides them at once).
+ *  `logos`: the small logo of each coin that became ready since then (the newest 80 on the first ask). */
 export function newCoinsAnswer(since = 0) {
   const now = Date.now();
   R.askedAt = now;
   const list = [];
-  for (const x of R.coins.values()) if (x.ok && x.row && x.at > since) list.push(x);
+  const logos = {};
+  let held = 0;
+  for (const x of R.coins.values()) {
+    if (!x.ok || !x.row) continue;
+    if (x.readyAt == null) {
+      const d = logoOf(x, now);
+      if (d == null) {
+        held++;
+        continue;
+      }
+      x.readyAt = now;
+      x.logo = d;
+      R.stats.waitedForLogoMs = Math.round(((R.stats.waitedForLogoMs || 0) * 0.9 + (now - (x.okAt || now)) * 0.1));
+    }
+    if (x.at > since || x.readyAt > since) list.push(x);
+  }
+  R.stats.heldForLogo = held;
   list.sort((a, b) => b.born - a.born);
-  const coins = list.slice(0, since ? 600 : 400).map((x) => x.row);
+  const picked = list.slice(0, since ? 600 : 400);
+  for (const x of picked) {
+    if (!since && Object.keys(logos).length >= 80) break;
+    if ((x.readyAt > since || !since) && x.logo) logos[x.row.baseToken.address] = x.logo;
+  }
+  const coins = picked.map((x) => x.row);
   const verdicts = {};
   const S = globalThis.__ccSafety?.map;
   for (const c of coins) {
@@ -770,7 +812,7 @@ export function newCoinsAnswer(since = 0) {
     const l = launchLine(c.baseToken.address);
     if (l) sparks[c.baseToken.address] = l.length > 60 ? l.slice(-60) : l;
   }
-  return { ts: now - 1, coins, verdicts, bad, sparks };
+  return { ts: now - 1, coins, verdicts, bad, sparks, logos };
 }
 
 export function newCoinsGz(since) {
