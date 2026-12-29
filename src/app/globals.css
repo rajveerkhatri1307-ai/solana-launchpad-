@@ -556,3 +556,31 @@ html.light .fx-side { background: rgba(15, 23, 42, 0.05); color: #334155; }
 html.light .fx-side:hover { background: rgba(15, 23, 42, 0.09); color: #0f172a; }
 html.light .fx-long.fx-on, html.light .fx-long.fx-on:hover { background: rgba(22, 199, 132, 0.16); color: #047857; }
 html.light .fx-short.fx-on, html.light .fx-short.fx-on:hover { background: rgba(234, 57, 67, 0.13); color: #be123c; }
+
+/* Spot table: Buy (interactive) and Sell (only on coins the wallet holds). transform/opacity only for motion. */
+.spot-buy {
+  position: relative; overflow: hidden; display: inline-flex; align-items: center; gap: 5px;
+  padding: 7px 16px 7px 12px; border-radius: 10px; font-size: 13px; font-weight: 900; letter-spacing: 0.01em; color: #fff;
+  background: linear-gradient(135deg, #22d98f 0%, #16c784 45%, #0ea56b 100%);
+  box-shadow: 0 0 0 1px rgba(110, 255, 190, 0.35) inset, 0 6px 18px -6px rgba(22, 199, 132, 0.75);
+  transition: transform 0.16s ease, filter 0.16s ease;
+}
+.spot-buy::after {
+  content: ""; position: absolute; top: 0; bottom: 0; left: -60%; width: 45%;
+  background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.55), transparent);
+  transform: translateX(0) skewX(-18deg); opacity: 0; pointer-events: none;
+}
+.spot-buy:hover { transform: translateY(-1px) scale(1.04); filter: brightness(1.08); }
+.spot-buy:hover::after { opacity: 1; transform: translateX(380%) skewX(-18deg); transition: transform 0.6s ease, opacity 0.2s; }
+.spot-buy:active { transform: scale(0.95); }
+.spot-buy:focus-visible { outline: 2px solid #6effbe; outline-offset: 2px; }
+.spot-buy svg { transition: transform 0.2s ease; }
+.spot-buy:hover svg { transform: rotate(-12deg) scale(1.15); }
+.spot-sell {
+  display: inline-flex; align-items: center; padding: 6px 12px; border-radius: 10px; font-size: 12.5px; font-weight: 900;
+  color: #ff6b74; background: rgba(234, 57, 67, 0.1); border: 1px solid rgba(234, 57, 67, 0.55); transition: transform 0.16s ease, background 0.16s;
+}
+.spot-sell:hover { background: rgba(234, 57, 67, 0.2); transform: translateY(-1px); }
+.spot-sell:active { transform: scale(0.95); }
+html.light .spot-sell { color: #c81e2b; background: rgba(234, 57, 67, 0.07); }
+@media (prefers-reduced-motion: reduce) { .spot-buy, .spot-buy::after, .spot-buy svg, .spot-sell { transition: none; } .spot-buy:hover::after { opacity: 0; } }

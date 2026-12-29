@@ -3,7 +3,7 @@
 import { browserEase } from "./speedWatch";
 import { savedCoinAges, lookupCoinAgesInBrowser } from "./browserCoinAges";
 import React, { memo, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { Star, BarChart2, BadgeCheck, Copy, Check } from "lucide-react";
+import { Star, BarChart2, BadgeCheck, Copy, Check, Zap } from "lucide-react";
 import TokenLogo from "./TokenLogo";
 import { gradeCoin } from "./coinGrader";
 import { formatExactPrice } from "./chartHelpers";
@@ -606,7 +606,7 @@ const WinTag = ({ w, full, life = false }) => (
   </span>
 );
 
-const CoinRow = memo(function CoinRow({ c, idx, show1h, show24 = true, cexCols = false, trade = false, isWatched, isCopied, createdAt, sparkBase, formatMoney, onChart, onToggleWatch, onCopy, sparkW = 220, sparkH = 58 }) {
+const CoinRow = memo(function CoinRow({ c, idx, show1h, show24 = true, cexCols = false, trade = false, own = false, isWatched, isCopied, createdAt, sparkBase, formatMoney, onChart, onToggleWatch, onCopy, sparkW = 220, sparkH = 58 }) {
   const handleCopyCa = onCopy;
   const addr = c.baseToken?.address || String(idx);
   const price = Number(c.priceUsd || 0);
@@ -914,13 +914,17 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, show24 = true, cexCols =
 
       {trade ? (
       <td className="py-2.5 pl-2 pr-3 text-right">
+        {/* Sell only on coins the connected wallet holds (Spot reads its holdings: `owned`) */}
         <div className="inline-flex items-center gap-1.5">
-          <button type="button" onClick={(e) => { e.stopPropagation(); if (onChart) onChart({ ...c, tradeSide: "buy" }); }} className="px-3 py-1.5 rounded-lg text-[12px] font-black text-white" style={{ background: "#16c784" }}>
-            Buy
+          <button type="button" onClick={(e) => { e.stopPropagation(); if (onChart) onChart({ ...c, tradeSide: "buy" }); }} className="spot-buy" aria-label={`Buy ${sym}`}>
+            <Zap className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Buy</span>
           </button>
-          <button type="button" onClick={(e) => { e.stopPropagation(); if (onChart) onChart({ ...c, tradeSide: "sell" }); }} className="px-3 py-1.5 rounded-lg text-[12px] font-black text-white" style={{ background: "#ea3943" }}>
-            Sell
-          </button>
+          {own && (
+            <button type="button" onClick={(e) => { e.stopPropagation(); if (onChart) onChart({ ...c, tradeSide: "sell" }); }} className="spot-sell" aria-label={`Sell ${sym}: you hold it`} title="You hold this coin">
+              Sell
+            </button>
+          )}
         </div>
       </td>
       ) : (
@@ -963,6 +967,7 @@ export default function CoinTable({
   show24 = true,
   cexCols = false,
   trade = false, // Spot: Buy / Sell buttons instead of the copy and chart buttons
+  owned = null, // Spot: the coins the connected wallet holds (Sell shows only on those)
 }) {
   const watchSet = new Set(watchlist);
   const [copiedAddr, setCopiedAddr] = useState("");
@@ -1407,6 +1412,7 @@ export default function CoinTable({
                   show24={show24}
                   cexCols={cexCols}
                   trade={trade}
+                  own={Boolean(trade && owned?.has(addr))}
                   isWatched={watchSet.has(addr)}
                   isCopied={copiedAddr === addr}
                   createdAt={c.createdAt || resolvedAges[addr] || RESOLVED_AGES_CACHE.get(addr) || (resolvedAges[addr] === 0 || RESOLVED_AGES_CACHE.get(addr) === 0 ? 0 : null)}

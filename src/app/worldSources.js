@@ -86,7 +86,7 @@ export function why(c) {
     case "news":
       return `${f.w ? `${f.w}: ` : ""}“${f.q || ""}”`;
     case "tg":
-      return `${f.q ? `${f.w ? `${f.w}: ` : ""}“${f.q}”` : `${f.w || "A Telegram channel"} posted its contract address`}${f.age ? ` (posted ${ageText(f.age)} earlier)` : ""}`;
+      return `${f.q ? `${f.w ? `${f.w}: ` : ""}“${f.q}”` : `${f.w || "A Telegram channel"} posted its contract address`}${f.paid ? " (a trending list whose places are paid for)" : ""}${f.age ? ` (posted ${ageText(f.age)} earlier)` : ""}`;
     case "rug":
       return `#${f.r} most checked coin on RugCheck right now`;
     default:

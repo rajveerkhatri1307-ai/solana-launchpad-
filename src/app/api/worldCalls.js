@@ -163,7 +163,12 @@ function coinsIn(text) {
   }
   return [...out.values()].slice(0, 4);
 }
-const TG_CHANNELS = String(process.env.TG_CALL_CHANNELS || "")
+// Public channels checked in Dec 2026 that post coin calls every hour with the coin's own address: @trending (the "SOL Trending" list's
+// alerts; its places are bought by the coins' teams, so its callouts say "paid") and @OnchainLens (an on-chain analyst: whale buys
+// and sells, written with cashtags). TG_CALL_CHANNELS on Hostinger replaces this list ("name1,name2").
+const TG_DEFAULT = "trending,OnchainLens";
+const TG_PAID = new Set(["trending", "soltrending"]);
+const TG_CHANNELS = String(process.env.TG_CALL_CHANNELS || TG_DEFAULT)
   .split(/[\s,]+/)
   .map((s) => s.replace(/^@|^https?:\/\/t\.me\/(s\/)?/i, "").replace(/\/.*$/, ""))
   .filter((s) => /^[A-Za-z0-9_]{5,32}$/.test(s))
@@ -172,6 +177,7 @@ const unHtml = (s) =>
   String(s || "")
     .replace(/<br\s*\/?>/gi, " ")
     .replace(/<[^>]+>/g, " ")
+    .replace(/&#(\d{1,6});/g, (m, n) => (Number(n) < 0x110000 ? String.fromCodePoint(Number(n)) : " "))
     .replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#0?39;/g, "'").replace(/&nbsp;/g, " ")
     .replace(/\s+/g, " ")
     .trim();
@@ -186,10 +192,14 @@ async function readTelegram(ch) {
     const at = Date.parse((/<time datetime="([^"]+)"/.exec(part) || [])[1] || "");
     const id = (/data-post="([^"]+)"/.exec(part) || [])[1];
     const text = unHtml((/tgme_widget_message_text[^>]*>([\s\S]*?)<\/div>/.exec(part) || [])[1]);
+    // the coin's own address is often only in the post's links (Solscan, pump.fun, GMGN, Birdeye, Etherscan token pages)
+    const linked = [...part.matchAll(/href="https?:\/\/(?:www\.)?(?:solscan\.io\/token|pump\.fun(?:\/coin)?|gmgn\.ai\/sol\/token|birdeye\.so\/token|(?:etherscan\.io|bscscan\.com|basescan\.org)\/token)\/([1-9A-HJ-NP-Za-km-z]{32,44}|0x[0-9a-fA-F]{40})/g)].map((m) => m[1]);
     if (!id || !text || !(at > 0) || now - at > 2 * 3600000 || W.seenPosts.has(`tg:${id}`) || badWords(text)) continue;
     W.seenPosts.set(`tg:${id}`, now);
     const words = /[A-Za-z]{3,}\s+[A-Za-z]{2,}/.test(text.replace(SOL_IN, " ").replace(EVM_IN, " ").replace(/https?:\/\/\S+/g, " "));
-    for (const [chain, addr] of coinsIn(text)) heard("tg", chain, addr, { w: title, q: words ? quoteOf(text) : "", ...(now - at > 10 * 60000 ? { age: now - at } : {}) });
+    const paid = TG_PAID.has(ch.toLowerCase());
+    for (const [chain, addr] of coinsIn(`${text} ${[...new Set(linked)].join(" ")}`))
+      heard("tg", chain, addr, { w: title, q: words ? quoteOf(text) : "", ...(paid ? { paid: 1 } : {}), ...(now - at > 10 * 60000 ? { age: now - at } : {}) });
   }
 }
 function mentions() {

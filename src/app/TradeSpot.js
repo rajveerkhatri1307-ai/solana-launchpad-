@@ -6,6 +6,7 @@ import TokenLogo from "./TokenLogo";
 import { formatExactPrice } from "./chartHelpers";
 import { coinChain } from "./chains";
 import CoinTable from "./CoinTable";
+import { useWallet } from "@solana/wallet-adapter-react";
 import { isDollarCoin } from "./coinQuality";
 import { useCoinSearch } from "./useCoinSearch";
 import { withLiveQuote, useLiveQuotesVersion, putQuotes, keptPrice, liveQuote, genuineNow } from "./liveQuotes";
@@ -194,6 +195,29 @@ const toRow = (f) => ({
 });
 
 export default function TradeSpot({ coins = [], onChart, watchlist = [], onToggleWatch }) {
+  // the coins the connected wallet holds: Sell shows only on those (read every 30 s while the page is open)
+  const { publicKey } = useWallet();
+  const [owned, setOwned] = useState(null);
+  useEffect(() => {
+    if (!publicKey) {
+      setOwned(null);
+      return undefined;
+    }
+    let off = false;
+    const read = async () => {
+      try {
+        const r = await fetch(`/api/wallet-tokens?owner=${publicKey.toBase58()}`, { cache: "no-store" });
+        const d = r.ok ? await r.json() : null;
+        if (!off && Array.isArray(d?.tokens)) setOwned(new Set(d.tokens.filter((t) => Number(t.amount) > 0).map((t) => t.mint)));
+      } catch {}
+    };
+    read();
+    const id = setInterval(read, 30000);
+    return () => {
+      off = true;
+      clearInterval(id);
+    };
+  }, [publicKey]);
   const [filter, setFilter] = useState(() => {
     try {
       const v = localStorage.getItem("pr_spot_cat_v1");
@@ -408,6 +432,7 @@ export default function TradeSpot({ coins = [], onChart, watchlist = [], onToggl
             show1h={Boolean(q.trim()) || !["gainers", "losers"].includes(filter)}
             show24={Boolean(q.trim()) || !["new", "movers"].includes(filter)}
             cexCols={!q.trim() && filter === "big"}
+            owned={owned}
             trade
           />
         )}
