@@ -141,7 +141,9 @@ export default function TokenLogo({ src, mint = "", symbol = "SP", sizeClass = "
   const key = logoKey(cleanMint);
   const box = useRef(null);
   const [close, setClose] = useState(false);
-  const { src: stored, state } = useStoredLogo(key, close);
+  const { src: stored0, direct: loadedHere, state } = useStoredLogo(key, close);
+  // the robot's small copy, else a picture this browser already loaded for a new coin (logoStore.js)
+  const stored = stored0 || (hd ? "" : loadedHere);
   useEffect(() => {
     if (close || !box.current) return;
     return whenNear(box.current, () => setClose(true));

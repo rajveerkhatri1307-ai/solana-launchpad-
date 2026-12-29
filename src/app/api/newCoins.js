@@ -5,7 +5,7 @@ import { getSolUsd } from "./solUsd";
 import { seedCurve, curvePda } from "./curveState";
 import { checkCoins, noteJupAudit, jupVerdictOf } from "./coinSafety";
 import { toCoin, noteRecent } from "./jupCoins";
-import { noteLogos, logoNow, logoGone, logoMisses } from "./logoBot";
+import { noteLogos, logoNow, logoGone } from "./logoBot";
 import { publicFetch } from "./publicFetch";
 import { peekCurve } from "./curveState";
 import { heardLinks } from "./socialInbox";
@@ -201,7 +201,7 @@ function onLogs(l, ctx) {
 // The coin's logo, from the metadata file its launch record names (several IPFS gateways at once, the first answer
 // wins), so the row and the logo robot have it before the coin is listed
 // ipfs.io answers "429, switching to a service worker gateway only" (Dec 2026): never asked
-const GATES = ["https://gateway.pinata.cloud/ipfs/", "https://dweb.link/ipfs/", "https://w3s.link/ipfs/", "https://ipfs.filebase.io/ipfs/"];
+const GATES = ["https://pump.mypinata.cloud/ipfs/", "https://gateway.pinata.cloud/ipfs/", "https://dweb.link/ipfs/", "https://w3s.link/ipfs/", "https://ipfs.filebase.io/ipfs/"];
 function gateways(uri) {
   const u = String(uri || "").trim();
   const cid = u.startsWith("ipfs://") ? u.slice(7).replace(/^ipfs\//, "") : u.includes("/ipfs/") ? u.split("/ipfs/")[1] : "";
@@ -757,13 +757,14 @@ export function startNewCoins() {
 
 // A new coin is shown with its logo, never with letters standing in while the picture loads (the owner's rule): it
 // waits until the logo robot holds its picture, the picture turned out to be missing, or LOGO_HOLD has passed.
-const LOGO_HOLD = 40000;
+const LOGO_HOLD = 15000;
 function logoOf(x, now) {
   const mint = x.row.baseToken.address;
   const d = logoNow(mint); // also starts the download
   if (d) return d;
-  // a first miss is tried again 45 s later; a second one means there is no picture to get
-  if (logoGone(mint) && logoMisses(mint) >= 2) return "";
+  // the robot couldn't get it (IPFS gateways often refuse this server's address): the visitor's browser fetches it itself
+  // and its table shows the row once the picture is in (useLogoGate in logoStore.js)
+  if (logoGone(mint)) return "";
   if (x.e && x.e.imgDone && !x.e.img && !x.row.info?.imageUrl) return "";
   if (!x.e && !x.row.info?.imageUrl && now - (x.okAt || x.at) > 4000) return "";
   return now - (x.okAt || x.at) > LOGO_HOLD ? "" : null;

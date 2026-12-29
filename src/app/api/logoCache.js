@@ -45,6 +45,9 @@ export function logoHostStats() {
 
 // ipfs.io answers "429, switching to a service worker gateway only" (Dec 2026): last
 export const IPFS_GATEWAYS = [
+  // pump.fun's own (dedicated) gateway first: from the host's address the public ones refuse (Pinata 429, dweb/w3s/ipfs.io 403;
+  // measured with /api/logo-bot -> sources, Dec 2026)
+  "https://pump.mypinata.cloud/ipfs/",
   "https://gateway.pinata.cloud/ipfs/",
   "https://dweb.link/ipfs/",
   "https://w3s.link/ipfs/",

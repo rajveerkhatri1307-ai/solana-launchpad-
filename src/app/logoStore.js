@@ -222,6 +222,43 @@ export function seedLogos(map) {
 
 export const savedLogo = (key) => LOGOS.get(key) || "";
 
+// Pictures this browser loaded itself, for coins the robot couldn't get (IPFS gateways refuse the server's address but
+// answer visitors): key -> the address that loaded (the picture is then in the browser's cache, so it shows at once)
+const DIRECT = new Map();
+const DIRECT_TRIED = new Map(); // key -> "wait" | "failed"
+function pictureUrls(raw) {
+  const u = String(raw || "").trim();
+  const cid = u.startsWith("ipfs://") ? u.slice(7).replace(/^ipfs\//, "") : (u.match(/\/ipfs\/([^?#]+)/) || [])[1];
+  if (cid) return ["https://gateway.pinata.cloud/ipfs/" + cid, "https://dweb.link/ipfs/" + cid];
+  return /^https:\/\//.test(u) && u.length < 600 ? [u] : [];
+}
+function loadDirect(key, raw) {
+  if (DIRECT.has(key) || DIRECT_TRIED.has(key)) return;
+  const urls = pictureUrls(raw);
+  if (!urls.length) return DIRECT_TRIED.set(key, "failed");
+  DIRECT_TRIED.set(key, "wait");
+  if (DIRECT_TRIED.size > 3000) DIRECT_TRIED.delete(DIRECT_TRIED.keys().next().value);
+  const at = (i) => {
+    if (i >= urls.length) {
+      DIRECT_TRIED.set(key, "failed");
+      return tell(key);
+    }
+    const img = new Image();
+    img.decoding = "async";
+    img.referrerPolicy = "no-referrer";
+    img.onload = () => {
+      if (img.naturalWidth > 0) {
+        DIRECT.set(key, urls[i]);
+        if (DIRECT.size > 3000) DIRECT.delete(DIRECT.keys().next().value);
+        tell(key);
+      } else at(i + 1);
+    };
+    img.onerror = () => at(i + 1);
+    img.src = urls[i];
+  };
+  at(0);
+}
+
 /** { src, state }: the stored logo ("" while there is none) and what is known about it. */
 export function useStoredLogo(key, wanted = true) {
   const snap = useSyncExternalStore(
@@ -234,7 +271,7 @@ export function useStoredLogo(key, wanted = true) {
         if (!SUBS.get(key)?.size) SUBS.delete(key);
       };
     },
-    () => LOGOS.get(key) || STATE.get(key) || "",
+    () => LOGOS.get(key) || (DIRECT.has(key) ? "url:" + DIRECT.get(key) : "") || STATE.get(key) || "",
     () => ""
   );
   useEffect(() => {
@@ -244,7 +281,8 @@ export function useStoredLogo(key, wanted = true) {
   useEffect(() => {
     if (wanted && has) noteHot(key);
   }, [key, wanted, has]);
-  return { src: has ? snap : "", state: has ? "ready" : snap };
+  const direct = snap.startsWith("url:") ? snap.slice(4) : "";
+  return { src: has ? snap : "", direct, state: has ? "ready" : direct ? "direct" : snap };
 }
 
 if (typeof window !== "undefined") {
@@ -255,7 +293,8 @@ if (typeof window !== "undefined") {
 // A coin under 2 minutes old is shown with its logo, never with letters standing in while the picture loads (the owner's
 // rule): its row waits until the logo is here or known to be missing, 40 s at most. Rows of older coins are never held.
 const GATE_YOUNG = 120000;
-const GATE_HOLD = 40000;
+const GATE_HOLD = 15000;
+const GATE_ROWS = 40; // only rows near the top wait (and have their pictures fetched by this browser)
 const firstSeen = new Map();
 const bornOf = (c) => {
   const t = c?.createdAt ?? c?.pairCreatedAt;
@@ -277,10 +316,13 @@ export function useLogoGate(list) {
     let held = null;
     let next = 0;
     list.forEach((c, i) => {
+      if (i >= GATE_ROWS) return;
       const born = bornOf(c);
       if (!born || now - born > GATE_YOUNG) return;
       const k = logoKey(c?.baseToken?.address);
-      if (!k || LOGOS.has(k) || STATE.get(k) === "none") return;
+      if (!k || LOGOS.has(k) || DIRECT.has(k) || DIRECT_TRIED.get(k) === "failed") return;
+      // the robot's copy is asked for, and this browser loads the picture itself at the same time
+      loadDirect(k, c?.info?.imageUrl);
       if (!firstSeen.has(k)) {
         firstSeen.set(k, now);
         if (firstSeen.size > 3000) firstSeen.delete(firstSeen.keys().next().value);
