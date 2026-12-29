@@ -4,7 +4,7 @@ import { isGenuine } from "./coinQuality";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fetchSolanaCoins } from "./fetchSolanaCoins";
-import { useSafeCoins, seedSafety } from "./coinSafety";
+import { useSafeCoins, seedSafety, dropSafety } from "./coinSafety";
 import { seedLogos } from "./logoStore";
 import { setCheckedBaselines, withCheckedRefs } from "./useEverySecondPrices";
 import Navbar from "./Navbar";
@@ -101,6 +101,8 @@ function keepKnownChanges(prev, c) {
 export default function HomePage() {
   const [allCoins, setAllCoins] = useState([]);
   const [section, setSection] = useState("market");
+  const sectionRef = useRef(section);
+  sectionRef.current = section;
   // the visitor's currency (currency.js); a change redraws every amount on the page (the key on the page's box below)
   const cur = useCurrency();
   // Home's own pages (?home=markets|launchpad|start); the overview is the first one
@@ -516,6 +518,54 @@ export default function HomePage() {
     return () => {
       clearTimeout(first);
       clearInterval(id);
+    };
+  }, [applyCoinBatch]);
+
+  // Coins launched seconds ago (api/newCoins.js: pump.fun's launches heard from the chain itself, every other
+  // launchpad from Jupiter's newest list, each scam-checked first, with its verdict): every 2 s while the coin
+  // table can be on screen (Home, Trade), 4 s on phones, every 20 s elsewhere; only what changed is sent
+  useEffect(() => {
+    let since = 0;
+    let timer = null;
+    let stop = false;
+    let pruned = Date.now();
+    const phone = window.matchMedia && window.matchMedia("(max-width: 767px)").matches;
+    const run = async () => {
+      if (stop) return;
+      const seen = document.visibilityState === "visible";
+      const hot = seen && ["market", "trade"].includes(sectionRef.current);
+      if (seen) {
+        try {
+          const r = await fetch("/api/new-coins" + (since ? "?since=" + since : ""), { cache: "no-store" });
+          const d = r.ok ? await r.json() : null;
+          if (d) {
+            if (d.bad && Object.keys(d.bad).length) dropSafety(d.bad);
+            if (d.verdicts) seedSafety(d.verdicts);
+            if (Array.isArray(d.coins) && d.coins.length) applyCoinBatch(d.coins);
+            if (d.ts > 0) since = d.ts;
+          }
+        } catch {}
+        // a launch no other list named within an hour leaves this tab's memory (dozens arrive a minute)
+        if (Date.now() - pruned > 60000) {
+          pruned = Date.now();
+          const map = masterCoinsRef.current;
+          let cut = 0;
+          for (const [k, c] of map) {
+            const born = typeof c.createdAt === "number" ? c.createdAt : Date.parse(c.createdAt || "") || 0;
+            if (c.newCoin && c.fillOnly && born > 0 && Date.now() - born > 3600e3) {
+              map.delete(k);
+              cut++;
+            }
+          }
+          if (cut) setAllCoins(Array.from(map.values()));
+        }
+      }
+      if (!stop) timer = setTimeout(run, hot ? (phone ? 4000 : 2000) : 20000);
+    };
+    timer = setTimeout(run, 600);
+    return () => {
+      stop = true;
+      clearTimeout(timer);
     };
   }, [applyCoinBatch]);
 

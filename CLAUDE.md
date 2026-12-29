@@ -159,19 +159,35 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   highest real price on the coin's line, tagged with the stretch the line covers ("24h", "8h"; no tag only when the line starts within 10 min of a
   young coin's birth). A line under an hour, or none = "—", never today's market cap. The bar is current market cap / that high.
 - Endless coin list: `/api/jup-coins` (`api/jupCoins.js`, state `globalThis.__prJupCoins`) adds every coin Jupiter can trade with real figures (verified list every 10 min, top
-  traded/trending/organic 5m-24h and newest every minute; every coin seen in those lists, and the pump.fun finder's living coins (`wantJup`), is remembered and
+  traded/trending/organic 5m-24h every minute; its newest list comes from the new-coin robot, `noteRecent`; every coin seen in those lists, and the pump.fun finder's living coins (`wantJup`), is remembered and
   read again through Jupiter's `search` (100 a call, 5 calls a turn, each coin every 4 min, a 429 waits 4 s once) while it trades ($500+ a day) and passes the rules below,
   up to 9,000 coins for a day after a list last named it: a coin no longer vanishes when it slips off a top-100 list; busiest first, `?n=2500` for phones, `?since=` = only coins read
   again after that answer, `?status=1` counters; gzip; pool coins under $1K liquidity, $200B+ caps and 50x-mcap wash
   volume dropped; a window longer than the coin's life gives no % change). It only fills gaps for coins other sources list.
   A Solana token with an exchange coin's ticker and price (USDC, JUP…) is listed once, as the exchange coin. The table grows by
   100 rows as the visitor scrolls (no pages, no count) and `CoinTable.js` draws only the rows near the screen past 150 rows.
+- New coins in seconds (`api/newCoins.js`, robot "newcoins", state `globalThis.__prNewCoins`, `/api/new-coins?since=`, `?status=1` counters incl.
+  why coins failed or were dropped): pump.fun's launches are heard from the chain itself (web3.js `onLogs` on pump.fun's mint authority
+  `TSLvdd1…`, publicnode then mainnet-beta, `SOLANA_WS_URL` first if set; a 45 s silence switches server): name, ticker, curve, creator and the
+  launch's own trades from `CreateEvent` / `TradeEvent` lines that pump.fun's program itself wrote (call stack followed through the log; the curve
+  must be the coin's own PDA). The reserves are NOT taken from the launch record (its reserve fields aren't laid out the same in every launch:
+  a $870 coin read as $436K): the mint and the curve account are read together from public servers (`readPublic`, 8 s timeout on every chain
+  read: web3.js has none), seeded into `curveState` (`seedCurve`), then `checkCoins(…, { infos, noJup, fresh })` decides before the coin is
+  served (a curve quoted in another coin is left out). Jupiter's `tokens/v2/recent` (30 newest, ~45 s of launches) every 6 s while someone
+  watches (30 s otherwise; a 429 pauses 30 s) brings every other launchpad's new coins (checked with its record, `jup`) and the pump.fun
+  coins' volume, trades, holders and logo; coins 1-30 min old are read again through `search` every 20 s. `noteJupAudit` fails a listed coin
+  the moment Jupiter's audit does (answer `bad`, browser `dropSafety`). Rows are real: curve price x supply, real SOL x 2, the launch's own
+  trades until Jupiter counts them; marked `fillOnly` + `newCoin` (any other list wins). `page.js` asks every 2 s on Home and Trade (4 s
+  phones, 20 s elsewhere), seeds the verdicts that come with the rows, and forgets robot-only rows after an hour. Kept 2 h, 3,000 coins.
+  Measured: launches on the table 1-10 s after they happen (pump.fun's own list shows 4-11 s).
 - Coin safety (`api/coinSafety.js`, `/api/coin-safety`, browser `coinSafety.js`): a Solana coin is listed only after it passes: no mint or
   freeze authority left on, no Token-2022 trap (permanent delegate, transfer hook, non-transferable, frozen by default, pausable, transfer
-  fee >5%), not `audit.isSus` on Jupiter, top holders ≤60%, and Jupiter can sell $2 of it for SOL (background queue, ~1/s; a coin that can
+  fee >5%), not `audit.isSus` on Jupiter, top holders ≤60%, and Jupiter (or a live curve, below) can sell $2 of it for SOL (background queue, ~1/s; a coin that can
   only sell $0.20 is "too little money in its pools"). A pump.fun coin on its bonding curve fails at once, from the curve read on-chain, when coins
   were bought out of it (or it is a Mayhem-mode curve, byte 81 = 1) but its real SOL can't pay a $2 sell (`curveUnsellable`; Mayhem curves keep
-  ~0 real SOL, so sells fail everywhere); such a verdict (`curveNo`) is re-read after 2 min, and every passing coin is re-tested this way. Jupiter-"verified" coins may keep authorities and concentration; sus, no sell route,
+  ~0 real SOL, so sells fail everywhere); such a verdict (`curveNo`) is re-read after 2 min, and every passing coin is re-tested this way.
+  A live SOL curve that CAN pay a $2 sell passes the sell test from the curve itself (`sellBy: "curve"`, the curve buys coins back): a coin
+  launched seconds ago doesn't wait for Jupiter to list it; once it graduates its pool goes through Jupiter's test like any pool. Jupiter-"verified" coins may keep authorities and concentration; sus, no sell route,
   non-transferable and >10% transfer tax hide any coin. A market cap on paper hides too: Jupiter's liquidity under 1.5% of the market cap in the first week, 0.1% later
   (`backed`; a copy "Kaspa" shown with $12.66M liquidity had $56K of real SOL beside 97% of its own coins); other chains: `paperCap` in `coinQuality.js` (row flag `paper`). A new rule in
   `decide()` raises `RULES`, so kept passing verdicts are checked again at once. Verdicts cached 30 min (ok; 5 min for a coin under a day old, server and browser) / 6 h (bad), unsellable re-checked after 20 min; Jupiter liquidity under $300 (not a launch curve) fails,

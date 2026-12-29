@@ -26,7 +26,9 @@ import { getSolUsd } from "./solUsd";
 //   Jupiter's token data: flagged suspicious (audit.isSus), top holders owning over 60%;
 //   Jupiter's router: no route to sell the coin back for SOL (can be bought but not sold);
 //   pump.fun coins still on their bonding curve: the curve read on-chain holds no SOL to pay sellers
-//   (Mayhem mode, or coins bought out of it with no SOL left): decided at once, without the queue.
+//   (Mayhem mode, or coins bought out of it with no SOL left): decided at once, without the queue. A live SOL
+//   curve that can pay a $2 sell passes the sell test from the curve itself (the curve buys coins back), so a
+//   coin launched seconds ago doesn't wait for Jupiter to list it.
 // Coins Jupiter marks "verified" (USDC, JUP, big established coins) keep authorities and holder
 // concentration that are normal for them; a suspicious flag, a broken sell route, a non-transferable
 // coin or a big transfer tax hide any coin.
@@ -57,6 +59,12 @@ function save() {
   if (S.saveT) return;
   S.saveT = setTimeout(() => {
     S.saveT = null;
+    // a verdict past the longest wait is asked again anyway: dropped, so the memory stays bounded
+    if (S.map.size > 40000) {
+      const old = Date.now() - BAD_TTL;
+      for (const [k, v] of S.map) if ((v.at || 0) < old) S.map.delete(k);
+      while (S.map.size > 40000) S.map.delete(S.map.keys().next().value);
+    }
     try {
       const out = { __rules: RULES };
       let n = 0;
@@ -66,7 +74,7 @@ function save() {
       }
       fs.writeFileSync(FILE, JSON.stringify(out));
     } catch {}
-  }, 5000);
+  }, 30000);
 }
 
 const isMint = (a) => typeof a === "string" && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(a);
@@ -106,17 +114,32 @@ function mintVerdict(addr, info) {
   return r;
 }
 
-async function readMints(addrs) {
+async function readMints(addrs, opts = {}) {
   const out = new Map();
   for (let i = 0; i < addrs.length; i += 100) {
     const part = addrs.slice(i, i + 100);
-    const infos = await withRpc((c) => c.getMultipleAccountsInfo(part.map((a) => new PublicKey(a))));
+    const infos = await withRpc((c) => c.getMultipleAccountsInfo(part.map((a) => new PublicKey(a))), opts.publicRpc ? { skip: ["helius"] } : {});
     part.forEach((a, j) => out.set(a, mintVerdict(a, infos[j])));
   }
   return out;
 }
 
 // --- Jupiter's token data (100 mints per call) ---
+/** What the checks need from one Jupiter token record */
+export function jupVerdictOf(t) {
+  const tags = Array.isArray(t?.tags) ? t.tags : [];
+  return {
+    verified: tags.includes("verified") || tags.includes("strict"),
+    sus: !!t?.audit?.isSus,
+    top: Number(t?.audit?.topHoldersPercentage),
+    price: Number(t?.usdPrice) || 0,
+    // the real money side of its pools against its market cap (not for a coin still on a launch curve)
+    backed: t?.liquidity != null && Number(t.mcap) >= 100000 && !(t.launchpad && !t.graduatedPool) ? Number(t.liquidity) / Number(t.mcap) : null,
+    // money left in all its pools (not for a coin still on a launch curve, whose SOL is read on-chain)
+    liq: t?.liquidity != null && !(t.launchpad && !t.graduatedPool) ? Number(t.liquidity) : null,
+    born: Date.parse(t?.firstPool?.createdAt || t?.createdAt || "") || 0,
+  };
+}
 async function readJup(addrs) {
   const out = new Map();
   for (let i = 0; i < addrs.length; i += 100) {
@@ -125,25 +148,41 @@ async function readJup(addrs) {
       const r = await fetch(`${JUP}/tokens/v2/search?query=${part.join(",")}`, { cache: "no-store", signal: AbortSignal.timeout(12000) });
       if (!r.ok) continue;
       const list = await r.json();
-      for (const t of Array.isArray(list) ? list : []) {
-        const id = t?.id;
-        if (!id) continue;
-        const tags = Array.isArray(t.tags) ? t.tags : [];
-        out.set(id, {
-          verified: tags.includes("verified") || tags.includes("strict"),
-          sus: !!t.audit?.isSus,
-          top: Number(t.audit?.topHoldersPercentage),
-          price: Number(t.usdPrice) || 0,
-          // the real money side of its pools against its market cap (not for a coin still on a launch curve)
-          backed: t.liquidity != null && Number(t.mcap) >= 100000 && !(t.launchpad && !t.graduatedPool) ? Number(t.liquidity) / Number(t.mcap) : null,
-          // money left in all its pools (not for a coin still on a launch curve, whose SOL is read on-chain)
-          liq: t.liquidity != null && !(t.launchpad && !t.graduatedPool) ? Number(t.liquidity) : null,
-          born: Date.parse(t.firstPool?.createdAt || t.createdAt || "") || 0,
-        });
-      }
+      for (const t of Array.isArray(list) ? list : []) if (t?.id) out.set(t.id, jupVerdictOf(t));
     } catch {}
   }
   return out;
+}
+
+// The rules only Jupiter's record decides
+function jupWhy(jv) {
+  if (!jv) return null;
+  const v = jv.verified;
+  if (jv.sus) return "flagged as suspicious by Jupiter's token checks";
+  if (!v && Number.isFinite(jv.top) && jv.top > 60) return `the top holders own ${Math.round(jv.top)}% of the supply`;
+  // same limits as coinQuality.js: under 1.5% in its first week, 0.1% later
+  if (!v && jv.liq != null && jv.liq < 300) return "its pools hold almost no money: it can't really be sold";
+  if (!v && jv.backed != null && jv.backed < (jv.born && Date.now() - jv.born > 7 * 86400000 ? 0.001 : 0.015)) return "its market cap is only on paper: there is almost no real money in its pools";
+  return null;
+}
+
+/** Jupiter's records of coins that passed before Jupiter knew them (a launch seconds old): a coin they fail is
+ *  failed now, not at its next check. Returns { mint: why } of the coins failed. */
+export function noteJupAudit(records) {
+  load();
+  const now = Date.now();
+  const failed = {};
+  for (const t of records || []) {
+    const a = t?.id;
+    const v = a && S.map.get(a);
+    if (!v?.ok) continue;
+    const why = jupWhy(jupVerdictOf(t));
+    if (!why) continue;
+    S.map.set(a, { ...v, ok: false, why, at: now, sell: undefined });
+    failed[a] = why;
+  }
+  if (Object.keys(failed).length) save();
+  return failed;
 }
 
 function decide(addr, mv, jv) {
@@ -154,11 +193,8 @@ function decide(addr, mv, jv) {
   for (const t of mv?.t22 || []) if (t.hard || !v) return { ok: false, why: t.why };
   if (!v && mv?.freezeAuth) return { ok: false, why: "its creator can freeze holders' coins so they can't sell (freeze authority on)" };
   if (!v && mv?.mintAuth) return { ok: false, why: "its creator can still print unlimited new coins (mint authority on)" };
-  if (!v && Number.isFinite(jv?.top) && jv.top > 60) return { ok: false, why: `the top holders own ${Math.round(jv.top)}% of the supply` };
-  // same limits as coinQuality.js: under 1.5% in its first week, 0.1% later
-  if (!v && jv?.liq != null && jv.liq < 300) return { ok: false, why: "its pools hold almost no money: it can't really be sold" };
-  if (!v && jv?.backed != null && jv.backed < (jv.born && Date.now() - jv.born > 7 * 86400000 ? 0.001 : 0.015)) return { ok: false, why: "its market cap is only on paper: there is almost no real money in its pools" };
-  return { ok: true };
+  const why = jupWhy(jv);
+  return why ? { ok: false, why } : { ok: true };
 }
 
 // --- sell route: can Jupiter sell about $2 of the coin for SOL? (background, ~1 check a second) ---
@@ -222,7 +258,10 @@ function queueSell(addrs) {
 }
 
 // items: [{ mint, price }] -> { mint: { ok, why?, sell } }
-export async function checkCoins(items) {
+// opts (the new-coin robot): infos = Map mint -> mint account it read itself; jup = Map mint -> jupVerdictOf();
+// noJup = don't ask Jupiter (it doesn't know a coin launched seconds ago); publicRpc = public servers only;
+// fresh = these coins were seen launched moments ago: one this server can't see yet is asked again, never failed
+export async function checkCoins(items, opts = {}) {
   load();
   const now = Date.now();
   const want = new Map();
@@ -233,23 +272,33 @@ export async function checkCoins(items) {
     if (!v || now - (v.at || 0) > (v.ok ? (v.born && now - v.born < 86400000 ? OK_TTL_YOUNG : OK_TTL) : BAD_TTL)) need.push(a);
   }
   if (need.length) {
-    const [mv, jv] = await Promise.all([readMints(need).catch(() => null), readJup(need)]);
-    if (mv) {
-      for (const a of need) {
-        const d = decide(a, mv.get(a), jv.get(a));
-        const prev = S.map.get(a);
-        S.map.set(a, {
-          ...d,
-          at: now,
-          decimals: mv.get(a)?.decimals,
-          born: jv.get(a)?.born || prev?.born || 0,
-          price: jv.get(a)?.price || want.get(a) || prev?.price || 0,
-          sell: d.ok ? (prev?.sell === "yes" && now - (prev.sellAt || 0) < SELL_OK_TTL ? "yes" : "pending") : undefined,
-          sellAt: prev?.sellAt,
-        });
-      }
-      save();
+    const pre = opts.infos instanceof Map ? opts.infos : null;
+    const toRead = pre ? need.filter((a) => !pre.has(a)) : need;
+    const askJup = opts.noJup ? [] : need.filter((a) => !opts.jup?.has?.(a));
+    const [read, jv] = await Promise.all([toRead.length ? readMints(toRead, opts).catch(() => null) : new Map(), askJup.length ? readJup(askJup) : new Map()]);
+    const mv = new Map(read || []);
+    if (pre) for (const [a, info] of pre) mv.set(a, mintVerdict(a, info));
+    let n = 0;
+    for (const a of need) {
+      const m = mv.get(a);
+      if (!m) continue; // not read (the chain couldn't be reached): unknown, asked again
+      if (m.gone && opts.fresh) continue;
+      const j = opts.jup?.get?.(a) || jv.get(a);
+      const d = decide(a, m, j);
+      const prev = S.map.get(a);
+      S.map.set(a, {
+        ...d,
+        at: now,
+        decimals: m.decimals,
+        born: j?.born || opts.born?.get?.(a) || prev?.born || 0,
+        price: j?.price || want.get(a) || prev?.price || 0,
+        sell: d.ok ? (prev?.sell === "yes" && now - (prev.sellAt || 0) < SELL_OK_TTL ? "yes" : "pending") : undefined,
+        sellAt: prev?.sellAt,
+        sellBy: d.ok ? prev?.sellBy : undefined,
+      });
+      n++;
     }
+    if (n) save();
   }
   // Bonding curves that can't pay sellers (read on-chain, shared with the coin lists' curve reads;
   // a curve's state up to a minute old is fine here): failed at once instead of waiting in the sell
@@ -266,9 +315,15 @@ export async function checkCoins(items) {
       const v = S.map.get(a);
       const cs = st?.get(a);
       if (curveUnsellable(cs, Number(sol) || 0)) {
-        S.map.set(a, { ...v, ok: false, why: "its bonding curve holds almost no SOL to pay sellers, so it can be bought but not sold", sell: "no", sellAt: now, at: now, curveNo: true });
+        S.map.set(a, { ...v, ok: false, why: "its bonding curve holds almost no SOL to pay sellers, so it can be bought but not sold", sell: "no", sellAt: now, at: now, curveNo: true, sellBy: undefined });
+      } else if (cs && !cs.complete && cs.solQuote && (v.ok || v.sell === "no")) {
+        // a live SOL curve that can pay a $2 sell buys coins back itself: sellable without Jupiter's quote
+        if (v.sellBy !== "curve" || !v.ok) S.map.set(a, { ...v, ok: true, why: undefined, sell: "yes", sellAt: now, sellBy: "curve", curveNo: false });
       } else if (v.curveNo && cs) {
         S.map.set(a, { ...v, ok: true, why: undefined, sell: "pending", curveNo: false });
+      } else if (v.sellBy === "curve" && cs?.complete) {
+        // graduated: its new pool is tested by Jupiter like any pool
+        S.map.set(a, { ...v, sell: "pending", sellBy: undefined });
       }
     }
   }
@@ -278,7 +333,7 @@ export async function checkCoins(items) {
     const v = S.map.get(a);
     if (!v) continue; // the chain couldn't be read: unknown, the browser asks again
     if (v.ok && price > 0 && !(v.price > 0)) v.price = price;
-    if (v.ok && (v.sell !== "yes" || now - (v.sellAt || 0) > SELL_OK_TTL)) toSell.push(a);
+    if (v.ok && v.sellBy !== "curve" && (v.sell !== "yes" || now - (v.sellAt || 0) > SELL_OK_TTL)) toSell.push(a);
     if (!v.ok && v.sell === "no" && !v.curveNo && now - (v.sellAt || 0) > SELL_BAD_TTL) {
       // an unsellable coin gets another chance once its time is up
       S.map.set(a, { ...v, ok: true, why: undefined, sell: "pending" });

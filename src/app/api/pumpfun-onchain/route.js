@@ -126,11 +126,11 @@ export async function POST(request) {
         const accounts = rpcRes?.result?.value || [];
 
         // pump.fun custom pairs: some curves are priced in another token, not SOL. Its mint
-        // sits at bytes 82..114 of the curve account (all zeros = SOL). Price those with the
+        // sits at bytes 83..115 of the curve account (all zeros = SOL; byte 82 is another flag). Price those with the
         // quote token's own USD price and decimals; with no real quote price, no price at all.
         const quoteOf = (buf) => {
-          if (buf.length < 114) return null;
-          const key = buf.subarray(82, 114);
+          if (buf.length < 115) return null;
+          const key = buf.subarray(83, 115);
           return key.some((x) => x !== 0) ? new PublicKey(key).toBase58() : null;
         };
         const quoteMints = new Set();

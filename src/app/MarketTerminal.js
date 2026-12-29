@@ -591,6 +591,11 @@ export default function MarketTerminal({
         });
         return shuffleInBlocks(sorted, 4, shuffleTick);
       }, `trending|${shuffleTick}|${pageSlice.length}`);
+    } else if (filter === "new") {
+      // newest first by the age each row shows: a live tick can carry an earlier launch time than the list did
+      // (launch times don't change, so this order is steady between ticks)
+      const t = (c) => (typeof c.createdAt === "number" ? c.createdAt : Date.parse(c.createdAt || "")) || 0;
+      return [...shown].sort((a, b) => t(b) - t(a));
     }
     return shown;
   }, [pageSlice, secondPriceMap, liveMap, filter, query, shuffleTick]);

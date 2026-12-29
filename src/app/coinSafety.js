@@ -150,6 +150,20 @@ export function seedSafety(verdicts) {
   if (n) bump();
 }
 
+/** Coins the server failed after they were listed (the new-coin robot hears Jupiter's audit of a coin launched
+ *  seconds ago): hidden at once, not when this browser's verdict runs out. */
+export function dropSafety(bad) {
+  load();
+  const now = Date.now();
+  let n = 0;
+  for (const [m, why] of Object.entries(bad || {})) {
+    if (!MINT.test(m)) continue;
+    S.v.set(m, { ok: false, why: String(why || "failed the scam check").slice(0, 200), at: now, asked: now });
+    n++;
+  }
+  if (n) bump();
+}
+
 let bumpT = null;
 function bumpSoon() {
   if (bumpT) return;

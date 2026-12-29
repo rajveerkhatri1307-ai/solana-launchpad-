@@ -1,6 +1,7 @@
 // pump.fun bonding curves read on-chain (curve account: 8-byte discriminator, u64 virtual token
 // reserves @8, u64 virtual quote reserves @16, u64 real token @24, u64 real quote @32, u64 supply @40,
-// bool complete @48, quote mint @82..114 (all zeros = SOL)). Up to 100 coins per RPC call.
+// bool complete @48, creator @49..81, Mayhem flag @81, quote mint @83..115 (all zeros = SOL; byte 82 is another flag)).
+// Up to 100 coins per RPC call.
 // - finishedCurves(): coins that graduated. DexScreener/GeckoTerminal keep listing a finished curve
 //   at its frozen pre-graduation price, so such a coin is priced from its real pool instead.
 // - applyCurveTruth(): coin-list rows of coins still on a SOL curve get the curve's exact spot price
@@ -93,7 +94,7 @@ export async function readCurves(mints, { ttl = OPEN_TTL, prio = "list" } = {}) 
           const d = info?.data ? Buffer.from(info.data) : null;
           if (!d || d.length < 49 || !info.owner?.equals?.(PUMP_PROGRAM_ID)) return NONE.set(m, now);
           const complete = d[48] === 1;
-          const solQuote = d.length < 114 || d.subarray(82, 114).every((x) => x === 0);
+          const solQuote = d.length < 115 || d.subarray(83, 115).every((x) => x === 0);
           const vTok = u64(d, 8) / 1e6;
           const vSol = u64(d, 16) / 1e9;
           // real SOL the curve holds (what sellers can get out): liquidity = real SOL x 2, like pools
@@ -121,6 +122,28 @@ export async function readCurves(mints, { ttl = OPEN_TTL, prio = "list" } = {}) 
 
 // The last state read for a coin's curve (no RPC call), or null
 export const peekCurve = (mint) => STATE.get(mint) || null;
+
+/** A curve state read from the chain's own launch record (the new-coin robot hears pump.fun's launch and first
+ *  trades in the transaction's logs): kept like a read, unless a newer one (by slot) is already here. */
+export function seedCurve(mint, st) {
+  const old = STATE.get(mint);
+  if (!st || !(st.vTok > 0) || !(st.vSol > 0)) return;
+  if (old && (old.complete || Number(old.slot || 0) >= Number(st.slot || 0))) return;
+  STATE.set(mint, {
+    at: Date.now(),
+    complete: false,
+    solQuote: true,
+    vSol: st.vSol,
+    vTok: st.vTok,
+    realSol: st.realSol,
+    realTok: st.realTok,
+    mayhem: Boolean(st.mayhem),
+    priceSol: st.vSol / st.vTok,
+    supply: st.supply || 1e9,
+    pda: st.pda || null,
+    slot: Number(st.slot) || 0,
+  });
+}
 
 // A live SOL curve that can't pay sellers: coins have been bought out of it (or it is a Mayhem-mode
 // curve) but the real SOL it holds can't pay for a $2 sell (the site's sell test), so sells fail

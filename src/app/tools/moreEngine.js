@@ -265,8 +265,8 @@ export async function curveProgress(connection, mintStr) {
   const u64 = (o) => Number(d.readBigUInt64LE(o));
   const vToken = u64(8), vSol = u64(16), realToken = u64(24), realSol = u64(32), totalSupply = u64(40);
   const complete = d[48] === 1;
-  // Curves priced in another token (not SOL) keep a quote mint after byte 82
-  const customQuote = d.length >= 114 && d.slice(82, 114).some((b) => b !== 0);
+  // Curves priced in another token (not SOL) keep a quote mint at bytes 83..115
+  const customQuote = d.length >= 115 && d.slice(83, 115).some((b) => b !== 0);
   const left = realToken / 1e6;
   const pct = complete ? 100 : Math.max(0, Math.min(100, (1 - left / PUMP_INITIAL_REAL_TOKENS) * 100));
   return {

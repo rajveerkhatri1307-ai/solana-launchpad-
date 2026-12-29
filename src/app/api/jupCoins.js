@@ -19,10 +19,8 @@ import { heardLinks } from "./socialInbox";
 const JUP = "https://lite-api.jup.ag/tokens/v2";
 const WSOL = "So11111111111111111111111111111111111111112";
 const WINDOWS = { m5: ["stats5m", 5 * 60e3], h1: ["stats1h", 3600e3], h6: ["stats6h", 6 * 3600e3], h24: ["stats24h", 24 * 3600e3] };
-const LISTS = [
-  ...["toptraded", "toptrending", "toporganicscore"].flatMap((k) => ["5m", "1h", "6h", "24h"].map((w) => `${k}/${w}?limit=100`)),
-  "recent",
-];
+// (its newest coins are read every few seconds by the new-coin robot, api/newCoins.js, which hands them in: noteRecent)
+const LISTS = ["toptraded", "toptrending", "toporganicscore"].flatMap((k) => ["5m", "1h", "6h", "24h"].map((w) => `${k}/${w}?limit=100`));
 
 const J = (globalThis.__prJupCoins ||= {
   verified: { coins: [], ts: 0 },
@@ -44,7 +42,7 @@ const ms = (t) => {
   return Number.isFinite(n) ? n : null;
 };
 
-function toCoin(t) {
+export function toCoin(t) {
   const mint = String(t?.id || "");
   const price = num(t?.usdPrice);
   if (mint.length < 32 || mint === WSOL || !(price > 0)) return null;
@@ -105,6 +103,17 @@ async function getJson(path) {
 }
 
 const live = (c) => Boolean(c.verified) || Number(c.volume?.h24 || 0) >= MIN_VOL;
+
+/** Jupiter's newest coins, read by the new-coin robot: remembered like a list's, so the living ones are read again. */
+export function noteRecent(records) {
+  const now = Date.now();
+  for (const t of records || []) {
+    const c = toCoin(t);
+    if (!c) continue;
+    J.want.delete(c.baseToken.address);
+    J.mem.set(c.baseToken.address, { c, seen: now, read: now });
+  }
+}
 
 /** The pump.fun finder's living Solana coins: read through Jupiter's search at the next turn. */
 export function wantJup(mint) {

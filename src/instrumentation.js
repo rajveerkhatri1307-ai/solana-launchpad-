@@ -45,6 +45,10 @@ export async function register() {
       registerRobot({ ...alertJob, alive: () => true });
     } else registerRobot({ ...alertJob, off: "waiting for the Telegram bot token and channel on Hostinger" });
     // Telegram alert robot: people's price alerts reach their Telegram even with the site closed (only with TELEGRAM_BOT_TOKEN)
+    // every new Solana coin within seconds of its launch (pump.fun from the chain itself, other launchpads from Jupiter)
+    const { startNewCoins } = await import("./app/api/newCoins");
+    startNewCoins();
+
     const { startTgAlerts } = await import("./app/api/tgAlerts");
     startTgAlerts();
     // World callout robot: coins called all over the world, each one checked and followed to its real result

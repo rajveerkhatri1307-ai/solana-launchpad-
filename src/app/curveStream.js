@@ -301,7 +301,7 @@ function onState(mint, slot, b64) {
     return;
   }
   // a curve priced in another token is left to the server (it knows that token's price)
-  if (d.length >= 114 && d.subarray(82, 114).some((x) => x !== 0)) return;
+  if (d.length >= 115 && d.subarray(83, 115).some((x) => x !== 0)) return;
   const vTok = u64(8) / 1e6;
   const vSol = u64(16) / 1e9;
   const realSol = u64(32) / 1e9;

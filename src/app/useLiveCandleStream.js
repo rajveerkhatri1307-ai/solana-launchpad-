@@ -131,7 +131,7 @@ export function useLiveCandleStream({ addr, symbol, pair, isSolana, cexId = "", 
               const bytes = new Uint8Array(bin.length);
               for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
               // A curve priced in another token (pump.fun custom pair) is not SOL: skip it here
-              if (bytes.length >= 114 && bytes.subarray(82, 114).some((x) => x !== 0)) return;
+              if (bytes.length >= 115 && bytes.subarray(83, 115).some((x) => x !== 0)) return;
               // Only when the chart shows this curve: a graduated coin's chart is another pool
               if (pair && curvePair && pair !== curvePair) return;
               const vTok = readU64LE(bytes, 8) / 1e6;
