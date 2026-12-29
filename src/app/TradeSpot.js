@@ -60,8 +60,10 @@ const ageTxt = (t) => {
   const m = Math.max(1, Math.floor((Date.now() - t) / 60000));
   return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h`;
 };
-// each category shows its top 28 (the owner's choice); every other coin is reached by search
-const CAT_MAX = 28;
+// each category shows its top 35, New its 60 newest (the owner's choice); every other coin is reached by search
+const CAT_MAX = 35;
+const NEW_MAX = 60;
+const catMax = (filter) => (filter === "new" ? NEW_MAX : CAT_MAX);
 
 // Every figure a Spot row shows, from the coin list (with the table's live per-second price), else
 // Jupiter's own record of the coin. A coin younger than 24h has no 24h change: it shows its change
@@ -306,7 +308,7 @@ export default function TradeSpot({ coins = [], onChart, watchlist = [], onToggl
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cands, filter, q, statsV, quotesV, agesV, tickV]);
 
-  const rows = useMemo(() => list.slice(0, q.trim() ? 60 : CAT_MAX).map(toRow), [list, q]);
+  const rows = useMemo(() => list.slice(0, q.trim() ? 60 : catMax(filter)).map(toRow), [list, q, filter]);
   const liveCoins = useMemo(() => rows.filter((c) => coinChain(c) === "solana"), [rows]);
   // Overview cards above the list, from every listed Solana coin (whatever tab is open): the biggest true
   // 24h gain, the most money traded, the biggest 1h rise and the newest coin. Real figures only; a card
@@ -439,7 +441,7 @@ export default function TradeSpot({ coins = [], onChart, watchlist = [], onToggl
         {!list.length && <p className="text-xs text-emerald-200/50 p-4">{q.trim() ? (busy || cands.length ? "Searching…" : "No coin found (coins that fail the safety check or have no verified figures yet aren't shown).") : "Loading coins…"}</p>}
         {!q.trim() && list.length > 0 && (
           <p className="px-3 py-2.5 text-[11px] text-emerald-200/50 border-t border-emerald-950">
-            Top {Math.min(list.length, CAT_MAX)} in this list. Looking for another coin? Search any name, ticker or address above.
+            Top {Math.min(list.length, catMax(filter))} in this list. Looking for another coin? Search any name, ticker or address above.
           </p>
         )}
       </div>
