@@ -27,6 +27,7 @@ import { SectionLoading, CoinPageLoading, WindowLoading } from "./SectionLoading
 import { takeEarly, takeHome } from "./earlyLink";
 import { setGlow } from "./AmbientGlow";
 import { captureRef } from "./referral";
+import { useTgAlertSync } from "./tgAlerts";
 
 // Everything but the market table loads after it (lazyPart.js): the coin page first, then the rest one by
 // one while the browser is idle, so opening any section is instant
@@ -331,6 +332,8 @@ export default function HomePage() {
   const hitAlerts = (hits) => saveList("pumproyal_alerts", setAlerts, (p) => p.map((a) => { const h = hits.find((x) => x.id === a.id); return h ? { ...a, triggered: true, hitPrice: h.hitPrice, hitAt: h.hitAt } : a; }));
   // a trailing stop's new high (and the price it now goes off at)
   const raiseAlerts = (ups) => saveList("pumproyal_alerts", setAlerts, (p) => p.map((a) => { const u = ups.find((x) => x.id === a.id); return u && a.trail ? { ...a, target: u.target, trail: { ...a.trail, high: u.high } } : a; }));
+  // linked to Telegram: the server keeps a copy and checks it all day (tgAlerts.js)
+  useTgAlertSync(alerts, hitAlerts, raiseAlerts);
   // other parts (the trade box's trailing stop, profit cards) reach these through window events
   const addAlertRef = useRef(addAlert);
   addAlertRef.current = addAlert;

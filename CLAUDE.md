@@ -567,6 +567,15 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 - Price alerts (`PriceAlerts.js`, mounted in `page.js` only when there are any; list `pumproyal_alerts`): set on a coin's page (`ChartAlertsCard.js`), on a chart line or by a bell in the analyst's plan; while the
   site is open anywhere in the browser, every waiting coin's price is read every 12 s (exchange coins `/api/cex-live`, Solana `/api/verify-prices`, never a price in conflict; other chains their main pool), and a hit
   shows a card and a browser notification.
+- Alerts on Telegram (`api/tgAlerts.js` robot "tgalerts", every 15 s, state `globalThis.__prTgAlerts`, file `createcrypto-tg-alerts-v1.json`; route `/api/tg-alerts`;
+  browser `tgAlerts.js` + `TgAlertsButton.js`, in the coin page's alert card and "Your price alerts"): "Get alerts on Telegram" opens the site's bot
+  (`TELEGRAM_BOT_TOKEN`, the launch alerts' bot) with `?start=al_<code>` (15 min); "Start" links the chat and the browser receives a random key once
+  (`pr_tg_alerts_v1`, kept; the server stores only its SHA-256). The browser sends its whole alert list on every change and every minute (`useTgAlertSync`
+  in `page.js`); the robot prices them like `PriceAlerts.js` (exchange robot, `/api/verify-prices` without conflicts, another chain's main pool) and messages
+  the chat in the person's currency with dollars beside and a button to the coin; a hit the open site caught first is also sent once (if under 10 min old).
+  Answers `fired` (marked reached in the browser) and trailing stops' new highs. Bot commands /list, /stop; a chat that blocked the bot is dropped; 50 alerts
+  per browser. The bot's messages are read once for everyone through `api/tgUpdates.js` (`listen` / `pull`; group setup in `tgGroups.js` uses it too: two
+  getUpdates readers would steal each other's messages). Hidden while the bot token isn't set. `?status=1` counters.
 
 ## Trade (top menu, section "trade")
 

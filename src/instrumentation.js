@@ -44,6 +44,9 @@ export async function register() {
       startLaunchAlerts();
       registerRobot({ ...alertJob, alive: () => true });
     } else registerRobot({ ...alertJob, off: "waiting for the Telegram bot token and channel on Hostinger" });
+    // Telegram alert robot: people's price alerts reach their Telegram even with the site closed (only with TELEGRAM_BOT_TOKEN)
+    const { startTgAlerts } = await import("./app/api/tgAlerts");
+    startTgAlerts();
     // World callout robot: coins called all over the world, each one checked and followed to its real result
     const { startWorldCalls } = await import("./app/api/worldCalls");
     startWorldCalls();

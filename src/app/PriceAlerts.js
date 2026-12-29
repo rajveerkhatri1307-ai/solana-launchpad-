@@ -8,6 +8,8 @@ import { BellRing, X } from "lucide-react";
 import TokenLogo from "./TokenLogo";
 import { formatExactPrice } from "./chartHelpers";
 import { pickTradingPool } from "./pickPool";
+import TgAlertsButton from "./TgAlertsButton";
+import { useTgLink } from "./tgAlerts";
 
 const EVERY = 12000;
 const FAST = 6000; // while a trailing stop is waiting: memecoins move fast
@@ -103,11 +105,13 @@ export default function PriceAlerts({ alerts = [], onHit, onOpen, onRaise }) {
 
 /** The visitor's alerts, waiting and reached. */
 export function MyAlerts({ alerts = [], onDelete }) {
+  const tg = useTgLink();
   if (!alerts.length) return null;
   return (
     <section className="bg-[#08130e] border border-emerald-900/60 rounded-2xl p-3 sm:p-4">
       <h3 className="text-[15px] font-black text-white leading-tight">Your price alerts</h3>
-      <p className="text-[12px] text-emerald-200/60 mt-0.5 mb-2">Checked every few seconds while CreateCrypto is open in your browser.</p>
+      <p className="text-[12px] text-emerald-200/60 mt-0.5 mb-2">{tg ? "Checked all day: they also come to your Telegram when CreateCrypto is closed." : "Checked every few seconds while CreateCrypto is open in your browser."}</p>
+      <div className="mb-2 max-w-sm"><TgAlertsButton compact /></div>
       <ul className="grid gap-x-6 sm:grid-cols-2 xl:grid-cols-3">
         {alerts.slice(0, 30).map((a) => (
           <li key={a.id} className="flex items-center gap-2 py-1.5 border-b border-emerald-900/40 text-[13px]">

@@ -10,6 +10,7 @@
 import crypto from "crypto";
 import { publicFetch } from "./publicFetch";
 import { wordsFlag } from "../site/siteWords";
+import { listen, pull } from "./tgUpdates";
 
 const S = (globalThis.__prTgGroups ||= { jobs: new Map(), offset: 0, bot: null, running: false, timer: null, ips: new Map(), stats: { made: 0, done: 0, failed: 0 } });
 const API = () => (process.env.TELEGRAM_API_BASE || "https://api.telegram.org").replace(/\/+$/, "");
@@ -188,29 +189,22 @@ async function setUp(j, chat) {
   S.stats[j.invite ? "done" : "failed"]++;
 }
 
-async function poll() {
-  if (S.running || !TOKEN()) return;
-  S.running = true;
-  try {
-    const ups = await tg("getUpdates", { offset: S.offset, timeout: 0, limit: 50, allowed_updates: ["message"] });
-    for (const u of ups || []) {
-      S.offset = Math.max(S.offset, u.update_id + 1);
-      const m = u.message;
-      if (!m?.text || !["group", "supergroup"].includes(m.chat?.type)) continue;
-      const hit = /^\/(?:start|setup)(?:@\w+)?(?:\s+([A-Za-z0-9_-]{16,64}))?\s*$/.exec(m.text.trim());
-      if (!hit) continue;
-      // "/setup" alone in a group the bot was already asked to set up = try again after the rights were given
-      let j = hit[1] ? S.jobs.get(hit[1]) : [...S.jobs.values()].find((x) => x.chat === m.chat.id && x.state === "need");
-      if (!j) continue;
-      await setUp(j, m.chat).catch((e) => {
-        j.state = "failed";
-        j.errs = [...(j.errs || []), String(e.message).slice(0, 120)];
-        S.stats.failed++;
-      });
-    }
-  } catch {}
-  S.running = false;
+// a group's "/start <code>" (or "/setup"): every message the bot gets comes through tgUpdates.js, shared with the alert bot
+async function onMessage(m) {
+  if (!m?.text || !["group", "supergroup"].includes(m.chat?.type)) return;
+  const hit = /^\/(?:start|setup)(?:@\w+)?(?:\s+([A-Za-z0-9_-]{16,64}))?\s*$/.exec(m.text.trim());
+  if (!hit) return;
+  // "/setup" alone in a group the bot was already asked to set up = try again after the rights were given
+  const j = hit[1] ? S.jobs.get(hit[1]) : [...S.jobs.values()].find((x) => x.chat === m.chat.id && x.state === "need");
+  if (!j) return;
+  await setUp(j, m.chat).catch((e) => {
+    j.state = "failed";
+    j.errs = [...(j.errs || []), String(e.message).slice(0, 120)];
+    S.stats.failed++;
+  });
 }
+listen("groups", onMessage);
+const poll = () => pull();
 
 function ensureLoop() {
   if (S.timer) return;
