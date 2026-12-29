@@ -51,6 +51,30 @@ const SIG = {
 };
 
 /** One sentence saying why the coin was called: only the source's own figures at that moment */
+/** Callouts made by people (a writer, a channel, a coin's own creator streaming, a wallet): the Callouts feed shows only these,
+ *  under the person's name. The robots' own finds (big winners, trending lists, boosts…) stay in the boards and records. */
+export const PEOPLE = new Set(["x", "bsky", "tg", "news", "live", "wallet"]);
+const PLACE = { x: "on X", bsky: "on Bluesky", tg: "on Telegram", news: "in the news", live: "streaming on pump.fun", wallet: "on CreateCrypto" };
+const shortAddr = (a) => (a && a.length > 12 ? `${a.slice(0, 4)}…${a.slice(-4)}` : a || "");
+/** Who made a people's callout: { name, place } (the server adds `who` = a wallet's public pump.fun or .sol name). */
+export function caller(x) {
+  const f = x?.f || {};
+  if (x?.s === "live") return { name: x.who?.name || (f.u ? `Creator ${shortAddr(f.u)}` : "The coin's creator"), place: PLACE.live, wallet: f.u || "" };
+  if (x?.s === "wallet") return { name: x.who?.name || shortAddr(f.w), place: PLACE.wallet, wallet: f.w || "" };
+  return { name: String(f.w || "").trim() || "Someone", place: PLACE[x?.s] || "" };
+}
+/** What the person said or did, without repeating their name. */
+export function said(x) {
+  const f = x?.f || {};
+  const age = f.age ? ` · posted ${ageText(f.age)} before we saw it` : "";
+  if (x?.s === "live") return `Live with ${f.v} watching`;
+  if (x?.s === "wallet") return f.note || "Called this coin";
+  // quotes kept before the reader decoded numeric entities ("&#33;") are decoded here
+  const text = String(f.q || "").replace(/&#(\d{1,6});/g, (m, n) => (Number(n) < 0x110000 ? String.fromCodePoint(Number(n)) : " ")).replace(/&amp;/g, "&");
+  const q = text ? `“${text}”` : "Posted the coin's contract address";
+  return `${q}${f.paid ? " (a trending list whose places are paid for)" : ""}${age}`;
+}
+
 export function why(c) {
   const f = c.f || {};
   switch (c.s) {

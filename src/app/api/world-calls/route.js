@@ -35,6 +35,7 @@ export async function GET(request) {
     n: int("n", 1, 100, 40),
     coin: word("coin", 160),
     within: int("within", 0, 168, 0) * 3600000,
+    people: q.get("people") === "1",
   };
   return answer(JSON.stringify(o), 4000, () => worldFeed(o));
 }

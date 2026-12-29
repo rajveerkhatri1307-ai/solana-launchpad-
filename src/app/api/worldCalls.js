@@ -27,7 +27,8 @@ import { signalEntries } from "./signalLog";
 import { isGenuine, isDollarCoin } from "../coinQuality";
 import { badWords } from "./socialWords";
 import { noteLogos } from "./logoBot";
-import { SOURCE_IDS } from "../worldSources";
+import { SOURCE_IDS, PEOPLE } from "../worldSources";
+import { namesFor } from "./walletNames";
 
 const FILE = path.join(os.tmpdir(), "createcrypto-world-calls-v1.json");
 const DAY = 864e5;
@@ -251,7 +252,11 @@ async function listen() {
   if (due("live", 2 * 60000))
     jobs.push(
       getJson("https://frontend-api-v3.pump.fun/coins/currently-live?offset=0&limit=50&sort=currently_live&order=DESC&includeNsfw=false", { headers: { Accept: "application/json", Origin: "https://pump.fun" } }).then((j) => {
-        for (const c of Array.isArray(j) ? j : []) if (SOL.test(c?.mint || "") && Number(c.num_participants) >= 5 && !c.nsfw && !c.is_banned) heard("live", "solana", c.mint, { v: Number(c.num_participants) });
+        // who is streaming each live coin (its creator), also for callouts recorded before creators were kept
+        if (!W.liveBy) W.liveBy = new Map();
+        for (const c of Array.isArray(j) ? j : []) if (SOL.test(c?.mint || "") && SOL.test(c?.creator || "")) W.liveBy.set(c.mint, c.creator);
+        if (W.liveBy.size > 5000) W.liveBy = new Map([...W.liveBy].slice(-2500));
+        for (const c of Array.isArray(j) ? j : []) if (SOL.test(c?.mint || "") && Number(c.num_participants) >= 5 && !c.nsfw && !c.is_banned) heard("live", "solana", c.mint, { v: Number(c.num_participants), ...(SOL.test(c?.creator || "") ? { u: c.creator } : {}) });
       })
     );
   // the themes traders are moving into, over every chain (DexScreener's own totals)
@@ -662,7 +667,7 @@ function sortedCalls() {
 const nowX = (x, c) => (c.dead ? 0 : c.p / x.p0);
 
 /** A page of the feed. sort: new | now (best since the call) | peak (highest reached) | run (biggest multiples) */
-export function worldFeed({ src = "", chain = "", min = 0, sort = "new", from = 0, n = 40, coin = "", within = 0 } = {}) {
+export function worldFeed({ src = "", chain = "", min = 0, sort = "new", from = 0, n = 40, coin = "", within = 0, people = false } = {}) {
   start();
   const now = Date.now();
   const want = src ? new Set(src.split(",")) : null;
@@ -672,6 +677,7 @@ export function worldFeed({ src = "", chain = "", min = 0, sort = "new", from = 
   for (const x of sortedCalls()) {
     if (now - x.t > lim) break;
     if (want && !want.has(x.s)) continue;
+    if (people && !PEOPLE.has(x.s)) continue;
     const c = W.coins.get(x.k);
     if (!c || (chain && (chain === "exchanges" ? c.chain : c.chain !== chain))) continue;
     if (coin && c.addr !== coin) continue;
@@ -687,7 +693,20 @@ export function worldFeed({ src = "", chain = "", min = 0, sort = "new", from = 
   if (sort === "now") rows.sort((a, b) => nowX(b[0], b[1]) - nowX(a[0], a[1]));
   else if (sort === "peak") rows.sort((a, b) => b[0].pk / b[0].p0 - a[0].pk / a[0].p0);
   const page = rows.slice(from, from + n);
-  return { calls: page.map(([x, c]) => callView(x, c, now)), more: rows.length > from + n, ts: now };
+  // a streaming creator's or a calling wallet's public name (pump.fun profile, .sol), never invented
+  const walletOf = (x, c) => (x.s === "live" ? x.f?.u || W.liveBy?.get(c.addr) || "" : x.s === "wallet" ? x.f?.w || "" : "");
+  const wallets = page.map(([x, c]) => walletOf(x, c)).filter(Boolean);
+  const names = wallets.length ? namesFor(wallets) : {};
+  return {
+    calls: page.map(([x, c]) => {
+      let v = callView(x, c, now);
+      const w = walletOf(x, c);
+      if (x.s === "live" && w && !x.f?.u) v = { ...v, f: { ...v.f, u: w } };
+      return w && names[w] ? { ...v, who: names[w] } : v;
+    }),
+    more: rows.length > from + n,
+    ts: now,
+  };
 }
 
 function buildSums() {

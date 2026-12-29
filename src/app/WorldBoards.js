@@ -10,7 +10,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Rocket, Crown, Trophy, Layers, Waves } from "lucide-react";
 import TokenLogo from "./TokenLogo";
 import { fmtPct } from "./pctFormat";
-import { SOURCES, why, times, ageText } from "./worldSources";
+import { SOURCES, why, times, ageText, PEOPLE, caller } from "./worldSources";
 import { SrcIcon, usd, ago, moveText, moveTone, chainText, livePrice, CallLine } from "./WorldFeed";
 import { useLiveQuotesVersion } from "./liveQuotes";
 
@@ -329,7 +329,7 @@ export function WorldTicker({ sums, onOpen }) {
     for (const c of (sums?.club || []).slice(0, 14)) out.push({ k: `w${c.c}${c.a}`, c, value: times(c.x), up: true, sub: c.age ? `since launch ${ageText(c.age)} ago` : "in 24 h" });
     for (const c of (sums?.best?.day || []).slice(0, 14)) {
       const x = c.pk / c.p0;
-      if (x >= 1.3) out.push({ k: `b${c.id}`, c, value: moveText(x), up: true, sub: `after ${SOURCES[c.s]?.name} called it` });
+      if (x >= 1.3) out.push({ k: `b${c.id}`, c, value: moveText(x), up: true, sub: PEOPLE.has(c.s) ? `after ${caller(c).name} called it` : "since it was called" });
     }
     // winners and calls in turn
     const half = Math.ceil(out.length / 2);

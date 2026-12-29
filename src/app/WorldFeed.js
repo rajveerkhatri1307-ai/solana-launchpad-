@@ -11,7 +11,7 @@ import { formatExactPrice } from "./chartHelpers";
 import { fmtPct } from "./pctFormat";
 import { chainName } from "./chains";
 import { useLiveQuotesVersion, liveQuote } from "./liveQuotes";
-import { SOURCES, SOURCE_IDS, why, ageText } from "./worldSources";
+import { SOURCES, SOURCE_IDS, why, ageText, PEOPLE, caller, said } from "./worldSources";
 import { useLiveCallPrices, CallMove, CallGain } from "./callLive";
 import { openFlex, flexLink } from "./flexCard";
 import { moneyShort } from "./currency";
@@ -37,6 +37,25 @@ const LOOK = {
   tg: [Send, "bg-sky-500/15 text-sky-200 border-sky-300/40"],
   rug: [ShieldCheck, "bg-teal-500/15 text-teal-200 border-teal-300/40"],
 };
+// a person's round picture: their initial on a colour drawn from their name, with the place they called it as a small badge
+const HUES = [265, 285, 305, 330, 200, 160, 25, 45];
+function PersonMark({ x, name }) {
+  let h = 0;
+  for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  const hue = HUES[h % HUES.length];
+  const letter = (name.replace(/^[@$#\s]+/, "")[0] || "?").toUpperCase();
+  return (
+    <span className="relative shrink-0 w-11 h-11" title={name}>
+      <span className="w-11 h-11 rounded-full grid place-items-center text-[17px] font-black text-white border border-white/15" style={{ background: `linear-gradient(135deg, hsl(${hue} 70% 52%), hsl(${(hue + 40) % 360} 70% 38%))` }}>
+        {letter}
+      </span>
+      <span className="absolute -right-1 -bottom-1 rounded-full ring-2 ring-[#0c0714]">
+        <SrcIcon s={x.s} size="w-5 h-5" icon="w-3 h-3" />
+      </span>
+    </span>
+  );
+}
+
 export function SrcIcon({ s, size = "w-10 h-10", icon = "w-5 h-5", title }) {
   const [Icon, cls] = LOOK[s] || LOOK.sig;
   return (
@@ -187,14 +206,17 @@ const Post = memo(function Post({ x, p, m, fresh, delay, onOpen, onShare, onCopy
   const peak = Math.max(x.pk / x.p0, 1);
   const src = SOURCES[x.s] || {};
   const person = x.s === "wallet" && x.f?.w;
+  const who = PEOPLE.has(x.s) ? caller(x) : null;
   return (
     <article ref={watchCard} data-addr={x.a} className={`relative flex gap-3 px-3.5 sm:px-5 pt-4 pb-3 border-b border-purple-900/40 hover:bg-white/[0.02] ${fresh ? "callout-in" : ""}`} style={{ contentVisibility: "auto", containIntrinsicSize: "auto 200px", ...(fresh && delay ? { animationDelay: `${delay}ms` } : {}) }}>
       {/* who called it, with the thread line under it */}
       <div className="shrink-0 flex flex-col items-center">
         {person ? (
           <button type="button" onClick={() => onProfile?.(x.f.w)} aria-label="Caller's record">
-            <SrcIcon s={x.s} size="w-11 h-11" icon="w-5 h-5" title={src.about} />
+            <PersonMark x={x} name={x.f.w === me ? "You" : who.name} />
           </button>
+        ) : who ? (
+          <PersonMark x={x} name={who.name} />
         ) : (
           <SrcIcon s={x.s} size="w-11 h-11" icon="w-5 h-5" title={src.about} />
         )}
@@ -203,14 +225,19 @@ const Post = memo(function Post({ x, p, m, fresh, delay, onOpen, onShare, onCopy
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1.5 min-w-0 text-[14px]">
           {person ? (
-            <button type="button" onClick={() => onProfile?.(x.f.w)} className="font-black text-white truncate hover:underline font-mono">
-              {x.f.w === me ? "You" : short(x.f.w)}
+            <button type="button" onClick={() => onProfile?.(x.f.w)} className={`font-black text-white truncate hover:underline text-[15px] ${x.who ? "" : "font-mono"}`}>
+              {x.f.w === me ? "You" : who.name}
             </button>
+          ) : who ? (
+            <span className="font-black text-white truncate text-[15px]" title={who.wallet || who.name}>
+              {who.name}
+            </span>
           ) : (
             <span className="font-black text-white truncate text-[15px]" title={src.about}>
               {src.name}
             </span>
           )}
+          {who?.place && <span className="shrink-0 hidden sm:inline text-purple-100/50 text-[12.5px]">{who.place}</span>}
           <span className="shrink-0 text-[10.5px] font-black px-1.5 py-px rounded-md bg-sky-500/20 text-sky-300">{chainText(x.c)}</span>
           {src.paid && <span className="shrink-0 text-[10px] font-black px-1.5 rounded-md border border-slate-400/40 bg-slate-500/15 text-slate-300">paid</span>}
           <span className="shrink-0 text-purple-100/45" title={new Date(x.t).toLocaleString()}>
@@ -218,7 +245,7 @@ const Post = memo(function Post({ x, p, m, fresh, delay, onOpen, onShare, onCopy
           </span>
           {person && FollowBtn && <FollowBtn wallet={x.f.w} follows={follows} onFollow={onFollow} me={me} small />}
         </div>
-        <p className="mt-0.5 text-[15px] leading-snug text-white/90 break-words">{why(x)}</p>
+        <p className="mt-0.5 text-[15px] leading-snug text-white/90 break-words">{who ? said(x) : why(x)}</p>
 
         {/* the coin, as pump.fun shows it: who it is on the left, the result on the right */}
         <div className="mt-2.5 max-w-[600px] flex flex-wrap sm:flex-nowrap items-center gap-3 rounded-2xl bg-white/[0.04] border border-purple-500/20 px-3 sm:px-3.5 py-3">
@@ -326,7 +353,8 @@ export default function WorldFeed({ sums, onOpen, onShare, onCopy, copied, Follo
   useLiveQuotesVersion();
   useLiveCallPrices(st.rows);
 
-  const query = useMemo(() => new URLSearchParams({ ...(src.length ? { src: src.join(",") } : {}), ...(chain ? { chain } : {}), ...(min ? { min: String(min) } : {}), sort }).toString(), [src, chain, min, sort]);
+  // the feed shows callouts made by people (writers, channels, streaming creators, wallets), each under their name
+  const query = useMemo(() => new URLSearchParams({ ...(src.length ? { src: src.join(",") } : { people: "1" }), ...(chain ? { chain } : {}), ...(min ? { min: String(min) } : {}), sort }).toString(), [src, chain, min, sort]);
   const asking = useRef(query);
   const read = useCallback(async (q, from, n) => {
     const r = await fetch(`/api/world-calls?${q}&from=${from}&n=${n}`, { cache: "no-store" });
