@@ -253,9 +253,9 @@ if (typeof window !== "undefined") {
 }
 
 // A coin under 2 minutes old is shown with its logo, never with letters standing in while the picture loads (the owner's
-// rule): its row waits until the logo is here or known to be missing, 20 s at most. Rows of older coins are never held.
+// rule): its row waits until the logo is here or known to be missing, 40 s at most. Rows of older coins are never held.
 const GATE_YOUNG = 120000;
-const GATE_HOLD = 20000;
+const GATE_HOLD = 40000;
 const firstSeen = new Map();
 const bornOf = (c) => {
   const t = c?.createdAt ?? c?.pairCreatedAt;

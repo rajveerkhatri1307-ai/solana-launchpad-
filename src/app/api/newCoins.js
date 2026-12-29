@@ -5,7 +5,7 @@ import { getSolUsd } from "./solUsd";
 import { seedCurve, curvePda } from "./curveState";
 import { checkCoins, noteJupAudit, jupVerdictOf } from "./coinSafety";
 import { toCoin, noteRecent } from "./jupCoins";
-import { noteLogos, logoNow, logoGone } from "./logoBot";
+import { noteLogos, logoNow, logoGone, logoMisses } from "./logoBot";
 import { publicFetch } from "./publicFetch";
 import { peekCurve } from "./curveState";
 import { heardLinks } from "./socialInbox";
@@ -320,7 +320,8 @@ function curveRow(x, sol) {
     pairAddress: e.curve,
     createdAt: x.born,
     baseToken: { address: e.mint, name: e.name || e.symbol || "", symbol: e.symbol || "" },
-    info: { imageUrl: j?.icon || e.img || "" },
+    // the address read from the launch record works (Pinata); Jupiter's copy points at ipfs.io, which refuses
+    info: { imageUrl: e.img || j?.icon || "" },
     priceUsd: price,
     marketCap: Math.round(price * supply),
     liquidity: { usd: cs.realQRaw > 0 ? Math.round((cs.realQRaw / 10 ** u.dec) * 2 * u.usd) : 0 },
@@ -756,12 +757,13 @@ export function startNewCoins() {
 
 // A new coin is shown with its logo, never with letters standing in while the picture loads (the owner's rule): it
 // waits until the logo robot holds its picture, the picture turned out to be missing, or LOGO_HOLD has passed.
-const LOGO_HOLD = 20000;
+const LOGO_HOLD = 40000;
 function logoOf(x, now) {
   const mint = x.row.baseToken.address;
   const d = logoNow(mint); // also starts the download
   if (d) return d;
-  if (logoGone(mint)) return "";
+  // a first miss is tried again 45 s later; a second one means there is no picture to get
+  if (logoGone(mint) && logoMisses(mint) >= 2) return "";
   if (x.e && x.e.imgDone && !x.e.img && !x.row.info?.imageUrl) return "";
   if (!x.e && !x.row.info?.imageUrl && now - (x.okAt || x.at) > 4000) return "";
   return now - (x.okAt || x.at) > LOGO_HOLD ? "" : null;

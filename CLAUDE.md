@@ -188,10 +188,13 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   its real line (`launchLine`: the launch's own trades, then every curve state read since, `R.line`) comes with the row (`sparks` in the
   answer → `seedLaunchSparks` in CoinTable.js) and from `/api/sparklines` while the coin has no longer line, so a row seconds old draws its
   small chart at once. Names `harmful` (socialWords.js: slurs, sexual) are never listed. A new coin is never shown with letters standing in for
-  its logo (the owner's rule): the robot holds a coin until the logo robot has its picture, it is known to be missing, or 20 s
+  its logo (the owner's rule): the robot holds a coin until the logo robot has its picture, it missed twice, or 40 s
   passed (`logoOf`, `LOGO_HOLD`; status `heldForLogo`, `waitedForLogoMs`), and sends each newly ready logo with the row
   (`logos` → `seedLogos`); in the browser `useLogoGate` (logoStore.js, used by CoinTable) holds any row of a coin under 2
-  minutes old the same way, so coins from other lists follow the same rule. A coin page of a coin under an hour old opens on its
+  minutes old the same way, so coins from other lists follow the same rule. The row's logo address is the one read from the
+  launch record (Pinata) before Jupiter's (ipfs.io). The logo robot downloads 10 at a time with 20 s per picture, tries a first
+  miss again after 45 s (`MISS_FIRST`; IPFS gateways often answer a new file late), and `/api/logo-bot` → `sources` counts
+  which picture hosts answered and why the others failed. A coin page of a coin under an hour old opens on its
   last hour of 1-minute candles, and the chart's preview takes any real line of 2+ points ("Real prices since launch").
 - Coin safety (`api/coinSafety.js`, `/api/coin-safety`, browser `coinSafety.js`): a Solana coin is listed only after it passes: no mint or
   freeze authority left on, no Token-2022 trap (permanent delegate, transfer hook, non-transferable, frozen by default, pausable, transfer

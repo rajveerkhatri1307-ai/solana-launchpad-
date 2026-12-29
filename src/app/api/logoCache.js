@@ -17,7 +17,31 @@ G.__prLogoInflight = G.__prLogoInflight || new Map();
 G.__prLogoBig = G.__prLogoBig || new Map();
 const CACHE = G.__prLogoCache;
 const INFLIGHT = G.__prLogoInflight;
+// a first miss is asked again in 45 s (IPFS gateways often answer a brand-new file late), later ones in 10 min
 const MISS_TTL = 10 * 60 * 1000;
+const MISS_FIRST = 45 * 1000;
+// which picture hosts answer and which fail, so the status shows where logos really come from
+const HOSTS = (globalThis.__prLogoHosts ||= new Map());
+function noteHost(url, ok, why = "") {
+  let h = "";
+  try {
+    h = new URL(url).host;
+  } catch {
+    return;
+  }
+  const v = HOSTS.get(h) || { won: 0, failed: 0, why: {} };
+  if (ok) v.won++;
+  else {
+    v.failed++;
+    const w = String(why || "error").slice(0, 30);
+    v.why[w] = (v.why[w] || 0) + 1;
+  }
+  HOSTS.set(h, v);
+  if (HOSTS.size > 300) HOSTS.delete(HOSTS.keys().next().value);
+}
+export function logoHostStats() {
+  return Object.fromEntries([...HOSTS].sort((a, b) => b[1].won + b[1].failed - (a[1].won + a[1].failed)).slice(0, 15));
+}
 
 // ipfs.io answers "429, switching to a service worker gateway only" (Dec 2026): last
 export const IPFS_GATEWAYS = [
@@ -113,7 +137,7 @@ export async function getLogo(rawUrl, mint, timeoutMs = 12000, size = SIZE) {
   const key = `${big ? "b|" : ""}${mint}|${rawUrl}`;
   const hit = store.get(key);
   if (hit && hit.body) return hit;
-  if (hit && hit.miss && Date.now() - hit.miss < MISS_TTL) return null;
+  if (hit && hit.miss && Date.now() - hit.miss < ((hit.n || 1) > 1 ? MISS_TTL : MISS_FIRST)) return null;
   if (INFLIGHT.has(key)) return INFLIGHT.get(key);
   const job = (async () => {
     const urls = candidatesFor(rawUrl, mint);
@@ -121,13 +145,28 @@ export async function getLogo(rawUrl, mint, timeoutMs = 12000, size = SIZE) {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), timeoutMs);
     try {
-      const img = await Promise.any(urls.map((u) => fetchImage(u, ctrl.signal, big ? BIG : SIZE)));
+      let won = "";
+      const img = await Promise.any(
+        urls.map((u) =>
+          fetchImage(u, ctrl.signal, big ? BIG : SIZE).then(
+            (x) => {
+              won ||= u;
+              return x;
+            },
+            (e) => {
+              if (!won) noteHost(u, false, ctrl.signal.aborted ? "timeout" : e?.message);
+              throw e;
+            }
+          )
+        )
+      );
+      if (won) noteHost(won, true);
       ctrl.abort(); // stop the slower gateways
       if (store.size >= max) store.delete(store.keys().next().value);
       store.set(key, img);
       return img;
     } catch {
-      store.set(key, { miss: Date.now() });
+      store.set(key, { miss: Date.now(), n: (hit?.n || 0) + 1 });
       return null;
     } finally {
       clearTimeout(timer);

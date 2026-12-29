@@ -15,7 +15,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { getLogo } from "./logoCache";
+import { getLogo, logoHostStats } from "./logoCache";
 import { chainLogos, gtLogos } from "./logoLookup";
 import { gtNetworkOf } from "../chains";
 import { registerRobot, beat, easeLevel, onMemoryShort } from "./robots";
@@ -24,7 +24,7 @@ const FILE = path.join(os.tmpdir(), "createcrypto-logos-v1.json");
 const MAX_URLS = 30000;
 const MAX_LOGOS = 7000; // about 4 KB each
 const SAVE_LOGOS = 4000;
-const PARALLEL = 6;
+const PARALLEL = 10; // downloads wait on slow IPFS gateways (4-6 s a picture), not on this server
 const SOL = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
 const S = (globalThis.__prLogoBot ||= {
@@ -150,7 +150,8 @@ function fail(key, url = "") {
   const n = (f?.n || 0) + 1;
   const tried = [...new Set([...(f?.tried || []), url].filter(Boolean))].slice(-6);
   S.fails.delete(key);
-  S.fails.set(key, { n, tried, until: Date.now() + Math.min(6 * 3600000, 10 * 60000 * 2 ** (n - 1)) });
+  // the first miss is tried again in 45 s: a brand-new coin's picture is often not on the gateways yet
+  S.fails.set(key, { n, tried, until: Date.now() + (n === 1 ? 45000 : Math.min(6 * 3600000, 10 * 60000 * 2 ** (n - 2))) });
   if (S.fails.size > 8000) S.fails.delete(S.fails.keys().next().value);
 }
 
@@ -169,7 +170,7 @@ function pump() {
     if (S.img.get(key) && (!url || S.img.get(key).u === url)) continue;
     if (!url && !SOL.test(key)) continue;
     S.busy++;
-    getLogo(url, SOL.test(key) ? key : "", 11000)
+    getLogo(url, SOL.test(key) ? key : "", 20000)
       .then((img) => {
         if (!img) {
           S.stats.failed++;
@@ -229,6 +230,9 @@ export function logosFor(keys) {
 
 /** True when the robot tried this coin's logo and found none it could use (it rests before trying again). */
 export const logoGone = (addr) => resting(logoKey(addr));
+
+/** How many times in a row the robot failed to get this coin's logo. */
+export const logoMisses = (addr) => S.fails.get(logoKey(addr))?.n || 0;
 
 /** The small copy of one coin's logo if the robot holds it (and it is fetched when it doesn't). */
 export function logoNow(addr) {
@@ -300,5 +304,6 @@ export function logoBotStatus() {
     fromOnChainMetadata: S.stats.fromChain,
     otherChainsFromGeckoTerminal: S.stats.fromGt || 0,
     otherChainsWaiting: [...S.unknownX.values()].reduce((n, x) => n + x.size, 0),
+    sources: logoHostStats(),
   };
 }
