@@ -584,3 +584,8 @@ html.light .fx-short.fx-on, html.light .fx-short.fx-on:hover { background: rgba(
 .spot-sell:active { transform: scale(0.95); }
 html.light .spot-sell { color: #c81e2b; background: rgba(234, 57, 67, 0.07); }
 @media (prefers-reduced-motion: reduce) { .spot-buy, .spot-buy::after, .spot-buy svg, .spot-sell { transition: none; } .spot-buy:hover::after { opacity: 0; } }
+
+/* the first-visit terms box (TermsGate.js): a thin scrollbar that shows there is more to read */
+.terms-scroll { scrollbar-width: thin; scrollbar-color: rgba(16, 185, 129, 0.55) transparent; }
+.terms-scroll::-webkit-scrollbar { width: 5px; }
+.terms-scroll::-webkit-scrollbar-thumb { background: rgba(16, 185, 129, 0.55); border-radius: 9px; }

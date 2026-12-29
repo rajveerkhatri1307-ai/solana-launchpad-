@@ -280,7 +280,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 
 ## Security
 
-- Terms (the owner's rule, like pump.fun): on the first visit `TermsGate.js` (a `lazyPart` of `page.js`) shows six key points and a tick ("18 or older, read and
+- Terms (the owner's rule, like pump.fun): on the first visit `TermsGate.js` (a `lazyPart` of `page.js`; a small square box, 380 px, the points scroll inside it with a thin scrollbar `.terms-scroll`) shows six key points and a tick ("18 or older, read and
   agree"); the site can't be used until it is ticked. Kept as `pr_terms_v1` `{v}` (kept, not a view key); a new `TERMS_VERSION` (`terms/version.js`, tiny: `page.js`
   imports it) asks everyone again. The full Terms of Use, Risk Disclosure and Privacy Policy are data in `terms/termsText.js`, drawn by `/terms` (`/privacy`,
   `/risk` redirect to its sections; "risk" is in the coin sites' `RESERVED`), linked in the site footer. Keep its fees, partners and country rules in step with
