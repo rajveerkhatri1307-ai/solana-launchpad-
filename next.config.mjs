@@ -51,6 +51,13 @@ const nextConfig = {
   // A coin's free website at its short address (createcrypto.in/dogwif): a one-word address that is no page or file of the site
   // is answered by /site/<word> (a coin's site, or "No coin website here"). Real pages (/admin, /launchpad...) and files come
   // first; siteData.js RESERVED keeps coins off their names.
+  // the Privacy Policy and Risk Disclosure are sections of /terms
+  async redirects() {
+    return [
+      { source: "/privacy", destination: "/terms#privacy", permanent: false },
+      { source: "/risk", destination: "/terms#risks", permanent: false },
+    ];
+  },
   async rewrites() {
     return {
       afterFiles: [{ source: "/:name([a-z0-9][a-z0-9-]{0,40})", destination: "/site/:name" }],

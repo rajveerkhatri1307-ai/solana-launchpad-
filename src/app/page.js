@@ -28,6 +28,7 @@ import { takeEarly, takeHome } from "./earlyLink";
 import { setGlow } from "./AmbientGlow";
 import { captureRef } from "./referral";
 import { useTgAlertSync } from "./tgAlerts";
+import { TERMS_KEY, TERMS_VERSION } from "./terms/version";
 
 // Everything but the market table loads after it (lazyPart.js): the coin page first, then the rest one by
 // one while the browser is idle, so opening any section is instant
@@ -41,6 +42,7 @@ const CreatedCoinsPage = lazyPart(() => import("./CreatedCoinsPage"), SectionLoa
 const CreateModal = lazyPart(() => import("./CreateModal"), WindowLoading);
 const PriceAlerts = lazyPart(() => import("./PriceAlerts"));
 const ShareFlex = lazyPart(() => import("./ShareFlex"));
+const TermsGate = lazyPart(() => import("./TermsGate"));
 import UpdateBar from "./UpdateBar"; // tiny: in the first download, so its build stamp is the page's own
 const TradeCards = lazyPart(() => import("./TradeCards"));
 const HomeLaunchpad = lazyPart(() => import("./home/Launchpad"), SectionLoading);
@@ -119,6 +121,15 @@ export default function HomePage() {
   const [watchlist, setWatchlist] = useState([]);
   const [alerts, setAlerts] = useState([]);
   const [flex, setFlex] = useState(null); // the profit card being shared (flexCard.js)
+  // the first-visit window: the terms' key points and a tick to agree (TermsGate.js; asked again when the terms change)
+  const [needTerms, setNeedTerms] = useState(false);
+  useEffect(() => {
+    try {
+      if (JSON.parse(localStorage.getItem(TERMS_KEY) || "null")?.v !== TERMS_VERSION) setNeedTerms(true);
+    } catch {
+      setNeedTerms(true);
+    }
+  }, []);
   // A trade still being confirmed or a limit order waiting (of this or an earlier visit): the trade robot's cards watch them
   const [tradeOpen, setTradeOpen] = useState(false);
   useEffect(() => {
@@ -729,6 +740,7 @@ export default function HomePage() {
         />
       )}
       {flex && <ShareFlex data={flex} onClose={() => setFlex(null)} />}
+      {needTerms && <TermsGate onAgree={() => setNeedTerms(false)} />}
       {tradeOpen && <TradeCards />}
       <UpdateBar />
       <LaunchCopilot onOpenCreate={() => setShowCreate(true)} onNavigate={goTo} onOpenChart={setChartCoin} section={section} allCoins={safeCoins} focusCoin={chartCoin} />

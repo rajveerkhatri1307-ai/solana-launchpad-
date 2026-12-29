@@ -23,7 +23,7 @@ export const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,40}$/;
 // might type for the main site. A coin with such a ticker gets the start of its address added (admin-7xkp).
 export const RESERVED = new Set(
   ("admin launchpad mint-ages site c api example home hub lab logo social tools analyst xkit trade futures options spot " +
-    "community portfolio market markets create launch coin coins token tokens wallet my pro search news help about faq terms " +
+    "community portfolio market markets create launch coin coins token tokens wallet my pro search news help about faq terms risk " +
     "privacy contact login signup app www mail blog docs status robots sitemap manifest favicon icon static public assets images " +
     "index null undefined createcrypto").split(" ")
 );
