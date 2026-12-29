@@ -25,6 +25,7 @@ import { quotesFor, recentQuote, checkedRefsOf, notePriceView } from "./priceBot
 import { readCalls, countedCalls } from "./callsStore";
 import { signalEntries } from "./signalLog";
 import { isGenuine, isDollarCoin } from "../coinQuality";
+import { badWords } from "./socialWords";
 import { noteLogos } from "./logoBot";
 import { SOURCE_IDS } from "../worldSources";
 
@@ -162,6 +163,35 @@ function coinsIn(text) {
   }
   return [...out.values()].slice(0, 4);
 }
+const TG_CHANNELS = String(process.env.TG_CALL_CHANNELS || "")
+  .split(/[\s,]+/)
+  .map((s) => s.replace(/^@|^https?:\/\/t\.me\/(s\/)?/i, "").replace(/\/.*$/, ""))
+  .filter((s) => /^[A-Za-z0-9_]{5,32}$/.test(s))
+  .slice(0, 60);
+const unHtml = (s) =>
+  String(s || "")
+    .replace(/<br\s*\/?>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#0?39;/g, "'").replace(/&nbsp;/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+async function readTelegram(ch) {
+  const r = await fetch(`https://t.me/s/${ch}`, { cache: "no-store", redirect: "manual", signal: AbortSignal.timeout(9000), headers: { "User-Agent": "Mozilla/5.0 (CreateCrypto callout reader)" } });
+  if (!r.ok) return;
+  const html = (await r.text()).slice(0, 600000);
+  const title = unHtml((/<meta property="og:title" content="([^"]*)"/.exec(html) || [])[1] || ch).slice(0, 40);
+  const now = Date.now();
+  W.seenPosts ||= new Map();
+  for (const part of html.split("tgme_widget_message_wrap").slice(1)) {
+    const at = Date.parse((/<time datetime="([^"]+)"/.exec(part) || [])[1] || "");
+    const id = (/data-post="([^"]+)"/.exec(part) || [])[1];
+    const text = unHtml((/tgme_widget_message_text[^>]*>([\s\S]*?)<\/div>/.exec(part) || [])[1]);
+    if (!id || !text || !(at > 0) || now - at > 2 * 3600000 || W.seenPosts.has(`tg:${id}`) || badWords(text)) continue;
+    W.seenPosts.set(`tg:${id}`, now);
+    const words = /[A-Za-z]{3,}\s+[A-Za-z]{2,}/.test(text.replace(SOL_IN, " ").replace(EVM_IN, " ").replace(/https?:\/\/\S+/g, " "));
+    for (const [chain, addr] of coinsIn(text)) heard("tg", chain, addr, { w: title, q: words ? quoteOf(text) : "", ...(now - at > 10 * 60000 ? { age: now - at } : {}) });
+  }
+}
 function mentions() {
   const now = Date.now();
   const fresh = (at) => at > 0 && now - at < 2 * 3600000;
@@ -232,6 +262,16 @@ async function listen() {
       })
     );
   if (due("mentions", 60000)) mentions();
+  // the coins people look up most on RugCheck right now (its public list, no key)
+  if (due("rug", 5 * 60000))
+    jobs.push(
+      getJson("https://api.rugcheck.xyz/v1/stats/recent").then((j) => {
+        (Array.isArray(j) ? j : []).slice(0, 20).forEach((t, i) => SOL.test(t?.mint || "") && heard("rug", "solana", t.mint, { r: i + 1 }));
+      })
+    );
+  // public Telegram call channels the owner names (TG_CALL_CHANNELS="name1,name2"), one channel a minute, from Telegram's own
+  // public web preview (t.me/s/<channel>, the page anyone can open without the app)
+  if (TG_CHANNELS.length && due("tg", 60000)) jobs.push(readTelegram(TG_CHANNELS[(W.tgTurn = ((W.tgTurn || 0) + 1) % TG_CHANNELS.length)]));
   if (due("signals", 30000)) for (const [mint, x] of signalEntries()) if (Date.now() - x.at < DAY && !W.calls.has(`sig-${mint}-${x.at}`)) heard("sig", "solana", mint, { given: { id: `sig-${mint}-${x.at}`, t: x.at, p: x.price }, k: x.kind });
   const done = await Promise.allSettled(jobs);
   W.stats.errors += done.filter((d) => d.status === "rejected").length;

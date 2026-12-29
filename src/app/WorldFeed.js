@@ -5,7 +5,7 @@
 // the price now, and the highest price it reached since. The small line is the coin's real last 24 hours with the moment
 // of the call marked on it. Nothing here is estimated; a figure nobody has is left out.
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Rocket, Zap, BadgePlus, TrendingUp, Mountain, Search, Flame, Sparkles, Video, Users, Megaphone, Radio, UserRound, AtSign, Cloud, Newspaper, ArrowUp, Copy, Check, Share2, LineChart } from "lucide-react";
+import { Rocket, Zap, BadgePlus, TrendingUp, Mountain, Search, Flame, Sparkles, Video, Users, Megaphone, Radio, UserRound, AtSign, Cloud, Newspaper, Send, ShieldCheck, ArrowUp, Copy, Check, Share2, LineChart } from "lucide-react";
 import TokenLogo from "./TokenLogo";
 import { formatExactPrice } from "./chartHelpers";
 import { fmtPct } from "./pctFormat";
@@ -34,6 +34,8 @@ const LOOK = {
   x: [AtSign, "bg-zinc-500/15 text-zinc-100 border-zinc-300/40"],
   bsky: [Cloud, "bg-sky-500/15 text-sky-300 border-sky-400/40"],
   news: [Newspaper, "bg-amber-500/15 text-amber-200 border-amber-300/40"],
+  tg: [Send, "bg-sky-500/15 text-sky-200 border-sky-300/40"],
+  rug: [ShieldCheck, "bg-teal-500/15 text-teal-200 border-teal-300/40"],
 };
 export function SrcIcon({ s, size = "w-10 h-10", icon = "w-5 h-5", title }) {
   const [Icon, cls] = LOOK[s] || LOOK.sig;

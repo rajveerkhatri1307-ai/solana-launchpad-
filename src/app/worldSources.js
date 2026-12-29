@@ -20,6 +20,8 @@ export const SOURCES = {
   wallet: { name: "Callers", by: "People", about: "Called by a person with their own wallet" },
   x: { name: "Called on X", by: "X posts", about: "Someone posted about it on X ($TICKER or its contract address)" },
   bsky: { name: "Called on Bluesky", by: "Bluesky posts", about: "Someone posted about it on Bluesky ($TICKER or its contract address)" },
+  tg: { name: "Telegram calls", by: "Public Telegram channels", about: "A public Telegram call channel posted it" },
+  rug: { name: "RugCheck", by: "RugCheck", about: "Among the coins people check most on RugCheck right now" },
   news: { name: "In the news", by: "News sites and forums", about: "A news site, Hacker News or Lemmy named it in a story" },
 };
 export const SOURCE_IDS = Object.keys(SOURCES);
@@ -83,6 +85,10 @@ export function why(c) {
       return `${f.q ? `${f.w ? `${f.w}: ` : ""}“${f.q}”` : `${f.w || "Someone"} posted its contract address`}${f.age ? ` (posted ${ageText(f.age)} earlier)` : ""}`;
     case "news":
       return `${f.w ? `${f.w}: ` : ""}“${f.q || ""}”`;
+    case "tg":
+      return `${f.q ? `${f.w ? `${f.w}: ` : ""}“${f.q}”` : `${f.w || "A Telegram channel"} posted its contract address`}${f.age ? ` (posted ${ageText(f.age)} earlier)` : ""}`;
+    case "rug":
+      return `#${f.r} most checked coin on RugCheck right now`;
     default:
       return "";
   }
