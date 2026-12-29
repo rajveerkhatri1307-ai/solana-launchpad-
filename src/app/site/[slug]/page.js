@@ -5,7 +5,7 @@ import { cache } from "react";
 import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { siteFor } from "../siteData";
-import { money, priceText } from "../../c/coinInfo";
+import { inrPrice, inrRate, inrShort, money, priceText } from "../../c/coinInfo";
 import CoinSite from "../CoinSite";
 import SiteHeld from "../SiteHeld";
 
@@ -33,9 +33,11 @@ export async function generateMetadata({ params }) {
     return { metadataBase: new URL(base), title: t, description: d, alternates: { canonical: "/example" }, robots: { index: false }, openGraph: { title: t, description: d, url: "/example" } };
   }
   const title = `${c.name} ($${c.symbol}) | Official website`;
+  // rupees first (most visitors are in India; the app showing the preview can't tell where its reader is), dollars beside
+  const inr = await inrRate();
   const bits = [];
-  if (c.priceUsd > 0) bits.push(`Price ${priceText(c.priceUsd)}`);
-  if (c.mcapUsd > 0) bits.push(`Market cap ${money(c.mcapUsd)}`);
+  if (c.priceUsd > 0) bits.push(`Price ${inr ? `${inrPrice(c.priceUsd, inr)} (${priceText(c.priceUsd)})` : priceText(c.priceUsd)}`);
+  if (c.mcapUsd > 0) bits.push(`Market cap ${inr ? `${inrShort(c.mcapUsd, inr)} (${money(c.mcapUsd)})` : money(c.mcapUsd)}`);
   const description = `${c.description.slice(0, 220)}${bits.length ? ` · ${bits.join(" · ")}` : ""}`;
   const path = pathOf(c);
   return {

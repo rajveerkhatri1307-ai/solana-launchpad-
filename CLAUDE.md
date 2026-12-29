@@ -1144,13 +1144,16 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 - Every amount is a dollar figure underneath and is shown in the visitor's currency (`currency.js`, pure, server-safe: dollars on the server; the hook is
   `useCurrency.js`). The currency comes from the device's time zone, else its language's country (never an IP lookup); the picker beside night mode
   (`CurrencyPicker.js`, a portal on `body`: Auto, popular, all 160+ with search) saves `pr_cur_v1` (a preference, kept). Rates per dollar: `/api/fx`
-  (`api/fxRates.js`: open.er-api.com, else Frankfurter; 30 min, an older table kept up to 3 days; never a made-up rate), cached in the browser
+  (`api/fxRates.js`: open.er-api.com, checked against the European Central Bank's ~30 rates (Frankfurter) on every read: a currency more than 1% away takes the ECB figure;
+  `checked` in `/api/fx` (INR site vs ECB and what was fixed); either alone if the other is down; 30 min, an older table kept up to 3 days; never a made-up rate), cached in the browser
   (`pr_fx_v1`, 1 h) and asked for in the first script. No rate yet = dollars. `page.js` keys its outer box by the currency, so a change redraws everything.
 - Write amounts with `money`, `moneyShort`, `moneyAny`, `priceWith(write, usd)` (currency.js) or `formatExactPrice` (chartHelpers, converts); rupees use
   L / Cr and Indian grouping. Typed prices are turned back with `toUsd` (alerts, analyst targets). Keep dollars (`dollars`, `formatUsdPrice`) where the
   market is quoted in USDC: Futures (its chart `usdOnly`, the visitor's currency as the second figure; the size box takes Margin / Value in the visitor's
   currency or coins, with the USDC it comes to written under it, and the one-tap box's margin too) and Options, Polymarket and options strikes, and every text sent to an AI (analyst briefs) or written by the
-  server. Charts draw in the visitor's currency through `AnalyzerChart`'s `mult` (drawings and alert lines stay dollars underneath). A server-drawn
+  server. Exception: link previews (page descriptions and `/c/<mint>/opengraph-image`, also used by coin websites) are written in rupees first with dollars beside
+  (`inrRate` / `inrShort` / `inrPrice` in `c/coinInfo.js`): the app fetching a preview can't say where its reader is, and most visitors are in India; the preview
+  picture's font has no ₹, so `Amount` draws DejaVu Sans Bold's ₹ outline as an SVG. Charts draw in the visitor's currency through `AnalyzerChart`'s `mult` (drawings and alert lines stay dollars underneath). A server-drawn
   part must not change with the currency in the first frame (React error #418): gate it on `mounted` or on data that only arrives in the browser.
 - Trade boxes take money in the visitor's currency: `TradePanel` (market buy amount and limit total: `lcl` / `lclT` typed, `amount` / `lTotal` stay
   the SOL really sent, written under the box; presets ≈ $1/$5/$10/$50 as round local amounts (`nice`); "INR ⇄" switches to typing SOL; a typed

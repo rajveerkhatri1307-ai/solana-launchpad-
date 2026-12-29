@@ -1,6 +1,6 @@
 // Preview picture for a shared coin link (1200x630): the coin's real logo, name, price, market cap and 24h change.
 import { ImageResponse } from "next/og";
-import { coinInfo, money } from "../coinInfo";
+import { coinInfo, inrPrice, inrRate, inrShort, money } from "../coinInfo";
 
 export const runtime = "nodejs";
 export const revalidate = 60;
@@ -14,6 +14,22 @@ function plainPrice(v) {
   if (v >= 1) return `$${v.toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
   const z = Math.floor(-Math.log10(v));
   return `$${v.toFixed(Math.min(z + 4, 14))}`;
+}
+
+// The picture's font has no ₹ sign, so it is drawn as a shape: DejaVu Sans Bold's own outline of U+20B9 (free licence)
+const RUPEE =
+  "M103 1298 191 1493H1325L1239 1298H923Q955 1242 967 1168H1325L1239 973H962Q945 896 902 838Q830 743 686 698Q765 680 828 616Q891 552 954 424L1163 0H753L571 371Q516 483 459.5 524.0Q403 565 309 565H159V831H362Q483 831 536 898Q562 931 575 973H103L191 1168H572Q559 1205 536 1234Q483 1298 362 1298Z";
+function Amount({ text, size = 60 }) {
+  if (!String(text).startsWith("₹")) return <div style={{ fontSize: size, fontWeight: 800 }}>{text}</div>;
+  const h = size * 0.7;
+  return (
+    <div style={{ display: "flex", alignItems: "flex-end" }}>
+      <svg width={h * 0.954} height={h} viewBox="0 0 1425 1493" style={{ marginBottom: size * 0.19, marginRight: size * 0.05 }}>
+        <path d={RUPEE} transform="translate(0 1493) scale(1 -1)" fill="#fff" />
+      </svg>
+      <div style={{ fontSize: size, fontWeight: 800 }}>{String(text).slice(1)}</div>
+    </div>
+  );
 }
 
 async function logoData(url) {
@@ -32,7 +48,7 @@ async function logoData(url) {
 }
 
 export default async function Image({ params }) {
-  const c = await coinInfo(String(params.mint || "")).catch(() => null);
+  const [c, inr] = await Promise.all([coinInfo(String(params.mint || "")).catch(() => null), inrRate()]);
   const logo = await logoData(c?.image);
   const up = c?.change24 != null ? c.change24 >= 0 : null;
   const sym = c?.symbol || "?";
@@ -56,13 +72,15 @@ export default async function Image({ params }) {
           {c?.mcapUsd > 0 && (
             <div style={{ display: "flex", flexDirection: "column" }}>
               <div style={{ fontSize: 28, color: "#a1a1aa" }}>Market cap</div>
-              <div style={{ fontSize: 60, fontWeight: 800 }}>{money(c.mcapUsd)}</div>
+              <Amount text={inr ? inrShort(c.mcapUsd, inr) : money(c.mcapUsd)} />
+              {inr && <div style={{ fontSize: 26, color: "#a1a1aa" }}>{money(c.mcapUsd)}</div>}
             </div>
           )}
           {c?.priceUsd > 0 && (
             <div style={{ display: "flex", flexDirection: "column" }}>
               <div style={{ fontSize: 28, color: "#a1a1aa" }}>Price</div>
-              <div style={{ fontSize: 60, fontWeight: 800 }}>{plainPrice(c.priceUsd)}</div>
+              <Amount text={inr ? inrPrice(c.priceUsd, inr, true) : plainPrice(c.priceUsd)} />
+              {inr && <div style={{ fontSize: 26, color: "#a1a1aa" }}>{plainPrice(c.priceUsd)}</div>}
             </div>
           )}
           {up != null && (

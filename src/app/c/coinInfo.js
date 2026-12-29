@@ -75,3 +75,35 @@ export function priceText(v) {
   const sub = String(z).split("").map((d) => "₀₁₂₃₄₅₆₇₈₉"[d]).join("");
   return `$0.0${sub}${Math.round(v * 10 ** (z + 4)).toString().replace(/0+$/, "")}`;
 }
+
+// Rupees for text the server writes (link previews, page descriptions): the site's visitors are mostly in India, and the
+// app that fetches a preview (WhatsApp, Telegram, X) can't say where the person reading it is. Same live rate as the site's.
+export async function inrRate() {
+  try {
+    const { fxRates } = await import("../api/fxRates");
+    const r = Number((await fxRates())?.rates?.INR);
+    return r > 0 ? r : null;
+  } catch {
+    return null;
+  }
+}
+const IN = (v, d) => v.toLocaleString("en-IN", { maximumFractionDigits: d });
+/** ₹ short form with Indian units: ₹45.08 Cr, ₹9.35 L, ₹45,960. */
+export function inrShort(usd, rate) {
+  const v = usd * rate;
+  if (!(v > 0)) return "";
+  if (v >= 1e12) return `₹${(v / 1e12).toFixed(2)} L Cr`;
+  if (v >= 1e7) return `₹${(v / 1e7).toFixed(2)} Cr`;
+  if (v >= 1e5) return `₹${(v / 1e5).toFixed(2)} L`;
+  return `₹${IN(v, v >= 100 ? 0 : 2)}`;
+}
+/** ₹ price, 4 significant digits; tiny prices as ₹0.0₅3926 unless `plain` (fonts without subscript digits). */
+export function inrPrice(usd, rate, plain = false) {
+  const v = usd * rate;
+  if (!(v > 0)) return "";
+  if (v >= 1) return `₹${IN(v, 2)}`;
+  const z = Math.floor(-Math.log10(v));
+  if (z < 4 || plain) return `₹${v.toFixed(Math.min(z + 4, 14)).replace(/(\.\d*?)0+$/, "$1")}`;
+  const sub = String(z).split("").map((d) => "₀₁₂₃₄₅₆₇₈₉"[d]).join("");
+  return `₹0.0${sub}${Math.round(v * 10 ** (z + 4)).toString().replace(/0+$/, "")}`;
+}

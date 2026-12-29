@@ -2,7 +2,7 @@
 // Telegram, WhatsApp, X and Discord read this page's tags (no JavaScript) and show a preview card with the
 // coin's real name, logo, price and market cap. People who open it are sent straight to the coin page.
 import { headers } from "next/headers";
-import { coinInfo, money, priceText } from "../coinInfo";
+import { coinInfo, inrPrice, inrRate, inrShort, money, priceText } from "../coinInfo";
 import OpenCoin from "./OpenCoin";
 
 export const revalidate = 60;
@@ -23,8 +23,9 @@ export async function generateMetadata({ params, searchParams }) {
   const c = await coinInfo(mint, chain).catch(() => null);
   const name = c ? `${c.name} ($${c.symbol})` : "A coin on CreateCrypto";
   const bits = [];
-  if (c?.priceUsd > 0) bits.push(`Price ${priceText(c.priceUsd)}`);
-  if (c?.mcapUsd > 0) bits.push(`Market cap ${money(c.mcapUsd)}`);
+  const inr = await inrRate(); // rupees first, dollars beside (see coinInfo.js)
+  if (c?.priceUsd > 0) bits.push(`Price ${inr ? `${inrPrice(c.priceUsd, inr)} (${priceText(c.priceUsd)})` : priceText(c.priceUsd)}`);
+  if (c?.mcapUsd > 0) bits.push(`Market cap ${inr ? `${inrShort(c.mcapUsd, inr)} (${money(c.mcapUsd)})` : money(c.mcapUsd)}`);
   if (c?.change24 != null) bits.push(`24h ${c.change24 >= 0 ? "+" : ""}${c.change24.toFixed(1)}%`);
   if (c?.progress != null && c.progress < 1) bits.push(`${Math.round(c.progress * 100)}% to graduation`);
   const description = `${bits.join(" · ")}${bits.length ? ". " : ""}Live chart, safety check and buy/sell on CreateCrypto.`;
