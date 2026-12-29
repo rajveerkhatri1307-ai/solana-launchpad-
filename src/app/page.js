@@ -1,5 +1,5 @@
 "use client";
-import { preloadSparks, prefetchSparks, seedSparks } from "./CoinTable";
+import { preloadSparks, prefetchSparks, seedSparks, seedLaunchSparks } from "./CoinTable";
 import { isGenuine } from "./coinQuality";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -541,6 +541,7 @@ export default function HomePage() {
           if (d) {
             if (d.bad && Object.keys(d.bad).length) dropSafety(d.bad);
             if (d.verdicts) seedSafety(d.verdicts);
+            if (d.sparks) seedLaunchSparks(d.sparks);
             if (Array.isArray(d.coins) && d.coins.length) applyCoinBatch(d.coins);
             if (d.ts > 0) since = d.ts;
           }

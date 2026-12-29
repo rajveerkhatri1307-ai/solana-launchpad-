@@ -88,11 +88,25 @@ export function seedSparks(sparks, pools) {
   Object.entries(pools || {}).forEach(([k, v]) => SERVER_POOL.has(k) || SERVER_POOL.set(k, v));
   if (Object.keys(map).length) notifySparks(map);
 }
+/** New coins' real lines from their launch (launch trades + curve reads): taken while this browser holds no longer
+ *  line of the coin, so a row seconds old draws its chart with its first frame. */
+export function seedLaunchSparks(sparks) {
+  hydrateSparks();
+  const map = {};
+  for (const [k, pts] of Object.entries(sparks || {})) {
+    if (!(pts?.length >= 2)) continue;
+    const cur = SPARKLINE_CACHE.get(k)?.pts;
+    if (cur?.length >= pts.length && Number(cur[0]?.[0]) <= Number(pts[0][0])) continue;
+    SPARKLINE_CACHE.set(k, { pts, ts: 0 });
+    map[k] = pts;
+  }
+  if (Object.keys(map).length) notifySparks(map);
+}
 // A coin's real 24h price line as this browser holds it ([[unixSec, price], …]), for the coin page: its
 // chart shows this line at once while the candles load. Null for an exchange coin's untimed closes.
 export function lineOf(addr) {
   const pts = SPARKLINE_CACHE.get(addr)?.pts;
-  return Array.isArray(pts) && pts.length >= 6 && Array.isArray(pts[0]) && Number(pts[0][0]) > 1e9 ? pts : null;
+  return Array.isArray(pts) && pts.length >= 2 && Array.isArray(pts[0]) && Number(pts[0][0]) > 1e9 ? pts : null;
 }
 
 export function preloadSparks() {

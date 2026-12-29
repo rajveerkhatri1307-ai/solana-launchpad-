@@ -713,7 +713,10 @@ export async function POST(request) {
       if (Number(item?.warm) === 1) WARM.set(addr, now);
       if (POOLS.has(addr)) fromStore(addr); // a new coin the trade store already read: its line at once
       const line = servedLine(addr);
-      if (line) sparks[addr] = line;
+      // a coin heard at its launch seconds ago: its real line from its launch trades and curve reads
+      const launch = !line || line.length < 2 ? globalThis.__prNewCoins?.line?.(addr) : null;
+      if (launch) sparks[addr] = launch;
+      else if (line) sparks[addr] = line;
       // Earlier hours not filled in yet: the visitor's browser may fill them for rows on screen
       if (!BACKFILL.get(addr)?.pts?.length) partial.push(addr);
       const bf = BACKFILL.get(addr);
@@ -737,7 +740,8 @@ export async function POST(request) {
       await Promise.race([quickTrades(missing), sleep(robot ? 9000 : 2500)]);
       for (const a of missing) {
         const line = servedLine(a);
-        if (line) sparks[a] = line;
+        const launch = !line || line.length < 2 ? globalThis.__prNewCoins?.line?.(a) : null;
+        if (launch || line) sparks[a] = launch || line;
       }
     }
 

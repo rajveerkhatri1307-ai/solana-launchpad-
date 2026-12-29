@@ -183,7 +183,12 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   the moment Jupiter's audit does (answer `bad`, browser `dropSafety`). Rows are real: curve price x supply, real SOL x 2, the launch's own
   trades until Jupiter counts them; marked `fillOnly` + `newCoin` (any other list wins). `page.js` asks every 2 s on Home and Trade (4 s
   phones, 20 s elsewhere), seeds the verdicts that come with the rows, and forgets robot-only rows after an hour. Kept 2 h, 3,000 coins.
-  Measured: launches on the table 1-10 s after they happen (pump.fun's own list shows 4-11 s).
+  Measured: launches on the table 1-10 s after they happen (pump.fun's own list shows 4-11 s). Each launch's logo is read from the
+  metadata file its launch record names (`launchImage`, three IPFS gateways at once) and handed to the logo robot before the coin is listed;
+  its real line (`launchLine`: the launch's own trades, then every curve state read since, `R.line`) comes with the row (`sparks` in the
+  answer → `seedLaunchSparks` in CoinTable.js) and from `/api/sparklines` while the coin has no longer line, so a row seconds old draws its
+  small chart at once. Names `harmful` (socialWords.js: slurs, sexual) are never listed. A coin page of a coin under an hour old opens on its
+  last hour of 1-minute candles, and the chart's preview takes any real line of 2+ points ("Real prices since launch").
 - Coin safety (`api/coinSafety.js`, `/api/coin-safety`, browser `coinSafety.js`): a Solana coin is listed only after it passes: no mint or
   freeze authority left on, no Token-2022 trap (permanent delegate, transfer hook, non-transferable, frozen by default, pausable, transfer
   fee >5%), not `audit.isSus` on Jupiter, top holders ≤60%, and Jupiter (or a live curve, below) can sell $2 of it for SOL (background queue, ~1/s; a coin that can

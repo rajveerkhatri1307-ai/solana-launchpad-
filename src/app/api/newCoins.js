@@ -6,7 +6,10 @@ import { seedCurve, curvePda } from "./curveState";
 import { checkCoins, noteJupAudit, jupVerdictOf } from "./coinSafety";
 import { toCoin, noteRecent } from "./jupCoins";
 import { noteLogos } from "./logoBot";
+import { publicFetch } from "./publicFetch";
+import { peekCurve } from "./curveState";
 import { heardLinks } from "./socialInbox";
+import { harmful } from "./socialWords";
 import { registerRobot, beat, easeLevel, onMemoryShort } from "./robots";
 
 // New-coin robot: every coin launched on Solana is on the site within seconds, like pump.fun's own "New" list.
@@ -190,7 +193,53 @@ function onLogs(l, ctx) {
   delete e.vTok;
   delete e.realTok;
   delete e.supply;
-  R.wait.set(e.mint, { ...e, trades: trades.filter((t) => t.mint === e.mint), slot: Number(ctx?.slot) || 0, born, heardAt: now, tries: 0 });
+  const w = { ...e, trades: trades.filter((t) => t.mint === e.mint), slot: Number(ctx?.slot) || 0, born, heardAt: now, tries: 0 };
+  R.wait.set(e.mint, w);
+  launchImage(w);
+}
+
+// The coin's logo, from the metadata file its launch record names (several IPFS gateways at once, the first answer
+// wins), so the row and the logo robot have it before the coin is listed
+const GATES = ["https://ipfs.io/ipfs/", "https://gateway.pinata.cloud/ipfs/", "https://dweb.link/ipfs/"];
+function gateways(uri) {
+  const u = String(uri || "").trim();
+  const cid = u.startsWith("ipfs://") ? u.slice(7).replace(/^ipfs\//, "") : u.includes("/ipfs/") ? u.split("/ipfs/")[1] : "";
+  if (cid) return [...new Set([u.startsWith("http") ? u : null, ...GATES.map((g) => g + cid)].filter(Boolean))];
+  return /^https:\/\//.test(u) ? [u] : [];
+}
+let imgBusy = 0;
+async function launchImage(e) {
+  const urls = gateways(e.uri);
+  if (!urls.length || imgBusy > 12) return;
+  imgBusy++;
+  try {
+    const ctl = new AbortController();
+    const one = async (url) => {
+      // the address comes from the coin's own launch record: public internet addresses only
+      const r = await publicFetch(url, { signal: AbortSignal.any ? AbortSignal.any([ctl.signal, AbortSignal.timeout(6000)]) : AbortSignal.timeout(6000), headers: { Accept: "application/json,*/*" } });
+      if (!r.ok) throw new Error(String(r.status));
+      if ((r.headers.get("content-type") || "").startsWith("image/")) return url;
+      const j = await r.json();
+      const img = String(j?.image || j?.image_uri || "").trim();
+      if (!img) throw new Error("no image");
+      return img.startsWith("ipfs://") ? GATES[0] + img.slice(7) : img;
+    };
+    const img = await Promise.any(urls.slice(0, 3).map(one));
+    ctl.abort();
+    if (/^https:\/\//.test(img) && img.length < 600) {
+      e.img = img;
+      R.stats.logosFromLaunch = (R.stats.logosFromLaunch || 0) + 1;
+      const x = R.coins.get(e.mint);
+      if (x?.row && !x.row.info?.imageUrl) {
+        x.row = { ...x.row, info: { ...(x.row.info || {}), imageUrl: img } };
+        x.at = Date.now();
+      }
+      noteLogos([{ baseToken: { address: e.mint }, info: { imageUrl: img } }], 1);
+    }
+  } catch {
+  } finally {
+    imgBusy--;
+  }
 }
 
 function closeSocket() {
@@ -245,7 +294,7 @@ function curveRow(x, sol) {
     pairAddress: e.curve,
     createdAt: x.born,
     baseToken: { address: e.mint, name: e.name || e.symbol || "", symbol: e.symbol || "" },
-    info: { imageUrl: j?.icon || "" },
+    info: { imageUrl: j?.icon || e.img || "" },
     priceUsd: price,
     marketCap: Math.round(price * supply),
     liquidity: { usd: cs.realQRaw > 0 ? Math.round((cs.realQRaw / 10 ** u.dec) * 2 * u.usd) : 0 },
@@ -257,13 +306,50 @@ function curveRow(x, sol) {
   };
 }
 
+function addPoint(x, sec, price) {
+  if (!(price > 0) || !(sec > 0)) return;
+  const pts = (x.pts ||= []);
+  const last = pts.at(-1);
+  if (last && sec < last[0]) return;
+  if (last && sec === last[0]) last[1] = price;
+  else if (!last || last[1] !== price || sec - last[0] >= 60) pts.push([sec, price]);
+  if (pts.length > 240) pts.splice(1, pts.length - 240);
+}
+function launchPoints(x) {
+  const e = x.e;
+  const u = e?.cs && unitOf(e.cs, R.sol);
+  if (!u) return;
+  for (const t of e.trades || []) {
+    if (!(t.vQRaw > 0) || !(t.vTokRaw > 0) || !(t.ts > 0)) continue;
+    addPoint(x, t.ts, ((t.vQRaw / 10 ** u.dec) / (t.vTokRaw / 1e6)) * u.usd);
+  }
+  const p = x.row?.priceUsd;
+  if (p > 0) addPoint(x, Math.floor((x.stateAt || Date.now()) / 1000), p);
+}
+/** A coin heard at its launch: its real price line so far ([[unixSec, price], …]), or null. */
+export function launchLine(mint) {
+  const x = R.coins.get(mint);
+  if (!x?.e || !x.ok) return null;
+  // the price robot's newest read of a SOL curve (on visitors' screens: every 2.5 s)
+  const st = x.e.cs?.solQuote ? peekCurve(mint) : null;
+  if (st?.at && !st.complete && st.vSol > 0 && st.vTok > 0 && R.sol > 0) addPoint(x, Math.floor(st.at / 1000), (st.vSol / st.vTok) * R.sol);
+  return x.pts?.length >= 2 ? x.pts.slice() : null;
+}
+R.line = launchLine;
+
 function put(mint, x, sol) {
   const row = x.e ? curveRow(x, sol) : x.row;
   if (!row) return false;
+  // slurs and sexual names never reach the table
+  if (harmful(`${row.baseToken?.name || ""} ${row.baseToken?.symbol || ""}`)) {
+    drop("name not shown (slur or sexual)");
+    return false;
+  }
   x.row = row;
   x.at = Date.now();
   x.ok = true;
   R.coins.set(mint, x);
+  if (x.e) launchPoints(x);
   return true;
 }
 
@@ -519,6 +605,10 @@ async function readRecent(sol) {
     }
     // another launchpad's curve: Jupiter's "liquidity" for it counts the unsold coins (about the market cap), so no figure
     const row = { ...c, newCoin: true, ...(c.onCurve ? { liquidity: { usd: null } } : {}) };
+    if (harmful(`${row.baseToken?.name || ""} ${row.baseToken?.symbol || ""}`)) {
+      drop("name not shown (slur or sexual)");
+      continue;
+    }
     R.coins.set(m, { row, born: Number(c.createdAt) || Date.now(), at: Date.now(), ok: true, jupAt: Date.now() });
     R.stats.fromJupiter++;
     listed.push(row);
@@ -581,6 +671,7 @@ async function turn() {
   }
   const sol = await getSolUsd().catch(() => 0);
   if (!(sol > 0)) return; // no SOL price: no price to show
+  R.sol = sol;
   const listed = await checkLaunches(sol);
   const watched = now - R.askedAt < 120000;
   if (now > R.jup.pauseTo && now - R.jup.recentAt > (watched ? RECENT_EVERY : RECENT_IDLE)) {
@@ -653,7 +744,13 @@ export function newCoinsAnswer(since = 0) {
   }
   const bad = {};
   if (since) for (const [m, b] of R.bad) if (b.listed && b.at > since) bad[m] = b.why;
-  return { ts: now - 1, coins, verdicts, bad };
+  // each new coin's real line so far, so its small chart draws with the row
+  const sparks = {};
+  for (const c of coins.slice(0, 200)) {
+    const l = launchLine(c.baseToken.address);
+    if (l) sparks[c.baseToken.address] = l.length > 60 ? l.slice(-60) : l;
+  }
+  return { ts: now - 1, coins, verdicts, bad, sparks };
 }
 
 export function newCoinsGz(since) {

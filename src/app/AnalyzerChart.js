@@ -932,10 +932,10 @@ export default function AnalyzerChart({ usdOnly = false, candles: rawCandles, lo
             {/* a faint grid and a soft light passing over it: no candles are drawn until real ones arrive */}
             <span aria-hidden="true" className="chart-load-grid absolute inset-0" />
             <span aria-hidden="true" className="chart-load-sweep absolute inset-y-0 left-0 w-1/4" />
-            {previewLine?.length >= 6 && <PreviewLine pts={previewLine} />}
-            <span className={`flex items-center gap-2 text-xs font-semibold text-emerald-200/80 ${previewLine?.length >= 6 ? "absolute bottom-3 left-3 rounded-md bg-black/50 px-2 py-1" : "relative"}`}>
+            {previewLine?.length >= 2 && <PreviewLine pts={previewLine} />}
+            <span className={`flex items-center gap-2 text-xs font-semibold text-emerald-200/80 ${previewLine?.length >= 2 ? "absolute bottom-3 left-3 rounded-md bg-black/50 px-2 py-1" : "relative"}`}>
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-              {previewLine?.length >= 6 ? "Real 24h prices · candles loading…" : "Loading real candles…"}
+              {previewLine?.length >= 6 ? "Real 24h prices · candles loading…" : previewLine?.length >= 2 ? "Real prices since launch · candles loading…" : "Loading real candles…"}
             </span>
           </div>
         )}

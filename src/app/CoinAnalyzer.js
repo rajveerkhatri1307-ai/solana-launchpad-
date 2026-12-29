@@ -345,11 +345,14 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
     setChartSource("");
     setChartCheck(null);
     setCandles([]);
-    setTf("1d");
-    setEffectiveTf("1d");
-    // an exchange coin opens on its last 90 days of daily candles (the "90 days" period); a DEX coin on the view its link
-    // and the table's hover fetched ahead (daily candles, or a young coin's real 5-minute ones), no period picked yet
-    setRange(!chain && addr && addr.length < 32 ? "3mo" : "");
+    // an exchange coin opens on its last 90 days of daily candles (the "90 days" period); a coin under an hour old on its
+    // last hour of 1-minute candles (a daily candle of a coin minutes old is one bar); any other DEX coin on the view its
+    // link and the table's hover fetched ahead (daily candles, or a young coin's real 5-minute ones), no period picked yet
+    const bornAt = Number(coin.createdAt) || Date.parse(coin.createdAt || "") || Number(coin.pairCreatedAt) || 0;
+    const baby = addr && addr.length >= 32 && bornAt > 0 && Date.now() - bornAt < 3600000;
+    setTf(baby ? "1m" : "1d");
+    setEffectiveTf(baby ? "1m" : "1d");
+    setRange(!chain && addr && addr.length < 32 ? "3mo" : baby ? "1hr" : "");
     setIntel(null);
     setPoolStats(null);
     setQuote(null);
