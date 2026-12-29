@@ -567,6 +567,13 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 - Price alerts (`PriceAlerts.js`, mounted in `page.js` only when there are any; list `pumproyal_alerts`): set on a coin's page (`ChartAlertsCard.js`), on a chart line or by a bell in the analyst's plan; while the
   site is open anywhere in the browser, every waiting coin's price is read every 12 s (exchange coins `/api/cex-live`, Solana `/api/verify-prices`, never a price in conflict; other chains their main pool), and a hit
   shows a card and a browser notification.
+- Alerts on the device (Web Push, the owner's choice: no app needed): "Notify me on this device" asks the browser's permission, registers `public/sw.js`
+  (push + notification click only: no fetch handler, no cache) and subscribes with the server's VAPID key; `/api/tg-alerts` `{op:"push"}` keys it
+  (`pr_push_alerts_v1`, with the key it used: a changed server key re-subscribes by itself). `api/webPush.js` = VAPID (ES256) + aes128gcm with Node's
+  crypto only (no library: web-push's dependencies need Node 20+; checked against http_ece's decrypt); keys from `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY`,
+  else made once in `createcrypto-vapid-v1.json`; posts only to the browsers' push services (FCM, Mozilla, Apple, Windows; `cleanSub`), drops a 404/410/403
+  subscription. iPhone: only from the Home Screen app (iOS 16.4+), the box says how. The open site's own notifications go through the worker too (`localNotify`:
+  phones show none otherwise), and a hit it caught itself isn't pushed again to that device. Telegram is the second choice, under it.
 - Alerts on Telegram (`api/tgAlerts.js` robot "tgalerts", every 15 s, state `globalThis.__prTgAlerts`, file `createcrypto-tg-alerts-v1.json`; route `/api/tg-alerts`;
   browser `tgAlerts.js` + `TgAlertsButton.js`, in the coin page's alert card and "Your price alerts"): "Get alerts on Telegram" opens the site's bot
   (`TELEGRAM_BOT_TOKEN`, the launch alerts' bot) with `?start=al_<code>` (15 min); "Start" links the chat and the browser receives a random key once

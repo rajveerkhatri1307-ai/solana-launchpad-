@@ -1,4 +1,5 @@
-// Price alerts on Telegram: a visitor links their Telegram once ("Get alerts on Telegram" → the site's bot → Start), and from then
+// Price alerts on Telegram and on the device itself (Web Push, api/webPush.js: the phone's or computer's own notifications, after
+// the browser's permission). A visitor links their Telegram once ("Get alerts on Telegram" → the site's bot → Start), and from then
 // on the alerts they set on the site (price above / below, trailing stops) are also kept here and checked by this robot every
 // 15 s, so they arrive in Telegram even with CreateCrypto closed. Prices come from the site's own checked sources (the exchange
 // robot, the price robot through /api/verify-prices, never a price in conflict, and another chain's main pool).
@@ -13,16 +14,17 @@ import { askSelf } from "./speedGuard";
 import { fxRates } from "./fxRates";
 import { beat, easeLevel, registerRobot } from "./robots";
 import { pickTradingPool } from "../pickPool";
+import { cleanSub, sendPush } from "./webPush";
 
 const S = (globalThis.__prTgAlerts ||= {
-  users: new Map(), // sha256(key) -> { chat, cur, at, seen, alerts: { id: alert }, fired: [], raised: {} }
+  users: new Map(), // sha256(key) -> { chat | push, cur, at, seen, alerts: { id: alert }, told }
   codes: new Map(), // code -> { at, cur, key?, chat? }
   bot: null,
   timer: null,
   loaded: false,
   dirty: false,
   last: { at: 0, coins: 0, priced: 0, err: "" },
-  stats: { linked: 0, sent: 0, failed: 0, stopped: 0 },
+  stats: { linked: 0, sent: 0, failed: 0, stopped: 0, devices: 0, pushed: 0, pushFailed: 0 },
   dex: new Map(), // other-chain coin -> { at, price }
 });
 const FILE = path.join(os.tmpdir(), "createcrypto-tg-alerts-v1.json");
@@ -102,7 +104,32 @@ function dropChat(chat) {
   S.dirty = true;
 }
 
+async function push(u, payload) {
+  try {
+    const r = await sendPush(u.push, { icon: "/logo.png", ...payload });
+    if (r.gone) {
+      for (const [h, x] of S.users) if (x === u) S.users.delete(h);
+      S.dirty = true;
+      return false;
+    }
+    S.stats[r.ok ? "pushed" : "pushFailed"]++;
+    return r.ok;
+  } catch {
+    S.stats.pushFailed++;
+    return false;
+  }
+}
+
 async function tell(u, a, price, rates) {
+  if (u.push) {
+    const s = a.symbol || "Your coin";
+    return push(u, {
+      title: a.trail ? `${s} fell ${a.trail.pct}% from its high` : `${s} is ${a.direction === "above" ? "above" : "below"} ${fmt(a.target, u.cur, rates)}`,
+      body: a.trail ? `Now ${fmt(price, u.cur, rates)}. Your trailing stop: tap to sell ${a.trail.share || 100}%, your wallet confirms.` : `Now ${fmt(price, u.cur, rates)}. Tap to open ${s}.`,
+      url: coinUrl(a),
+      tag: a.id,
+    });
+  }
   const sym = esc(a.symbol || "Your coin");
   const text = a.trail
     ? `📉 <b>${sym}</b> fell ${a.trail.pct}% from its high of ${fmt(a.trail.high, u.cur, rates)}\nNow ${fmt(price, u.cur, rates)}.\n\nYour trailing stop on CreateCrypto: open the coin to sell ${a.trail.share || 100}%. Your wallet confirms the sale.`
@@ -157,6 +184,21 @@ export async function newCode(cur) {
   const bot = await botName();
   return bot ? { code, url: `https://t.me/${bot}?start=al_${code}` } : null;
 }
+/** This device's notifications: the browser's push subscription → a key (the same device again replaces its old one). */
+export function linkPush(sub, cur) {
+  load();
+  const clean = cleanSub(sub);
+  if (!clean) return null;
+  let old = null;
+  for (const [h, u] of S.users) if (u.push?.endpoint === clean.endpoint) ((old = u), S.users.delete(h));
+  if (!old && S.users.size >= MAX_USERS) return null;
+  const key = crypto.randomBytes(24).toString("base64url");
+  S.users.set(hash(key), { ...(old || { at: Date.now(), alerts: {}, told: new Set() }), push: clean, chat: null, cur: /^[A-Z]{3}$/.test(cur || "") ? cur : old?.cur || "USD", seen: Date.now() });
+  if (!old) S.stats.devices++;
+  S.dirty = true;
+  return key;
+}
+
 /** The browser asks every 2 s while it waits for "Start": the key is handed over once. */
 export function checkCode(code) {
   const c = S.codes.get(String(code || ""));
@@ -202,7 +244,8 @@ export async function sync(key, cur, list) {
     const old = u.alerts[a.id];
     if (a.triggered) {
       // the open site caught it first: Telegram still hears of it, once (only a fresh hit: not one from before linking)
-      if (!u.told.has(a.id) && !old?.firedAt && a.hitAt > Date.now() - 10 * 60e3 && a.hitPrice > 0 && old) {
+      // (not to a device: the open site already showed its own notification there)
+      if (!u.push && !u.told.has(a.id) && !old?.firedAt && a.hitAt > Date.now() - 10 * 60e3 && a.hitPrice > 0 && old) {
         u.told.add(a.id);
         await tell(u, { ...old, trail: old.trail || a.trail }, a.hitPrice, fx?.rates);
       }
@@ -234,13 +277,14 @@ export async function unlink(key) {
   if (!u) return false;
   S.users.delete(h);
   S.dirty = true;
-  await send(u.chat, "Telegram alerts were turned off from the site. Tap “Get alerts on Telegram” on CreateCrypto to turn them on again.");
+  if (u.chat) await send(u.chat, "Telegram alerts were turned off from the site. Tap “Get alerts on Telegram” on CreateCrypto to turn them on again.");
   return true;
 }
 export async function testMessage(key) {
   load();
   const u = S.users.get(hash(key));
   if (!u) return false;
+  if (u.push) return push(u, { title: "CreateCrypto alerts are on", body: "This is how your price alerts will look. They come even when CreateCrypto is closed.", url: "/", tag: "test" });
   return send(u.chat, "🔔 <b>Test:</b> this is how your CreateCrypto alerts will look. They come here when a coin reaches your price, even with the site closed.");
 }
 
@@ -294,7 +338,9 @@ async function turn() {
   for (const [c, x] of S.codes) if (now - x.at > CODE_TTL) S.codes.delete(c);
   // a browser that hasn't synced for 60 days: its alerts are let go
   for (const [h, u] of S.users) if (now - (u.seen || u.at) > 60 * 86400e3) (S.users.delete(h), (S.dirty = true));
-  if (S.codes.size) await pull(); // someone is about to tap Start
+  if (!botOn()) {
+    // device notifications only
+  } else if (S.codes.size) await pull(); // someone is about to tap Start
   else if (now - (S.lastPull || 0) > 60000) {
     S.lastPull = now;
     await pull(); // /list and /stop from linked chats, once a minute
@@ -327,8 +373,7 @@ async function turn() {
 }
 
 export function startTgAlerts() {
-  const def = { id: "tgalerts", name: "Telegram alert robot", job: "Sends people's price alerts and trailing stops to their Telegram, even with the site closed", everyMs: EVERY };
-  if (!botOn()) return registerRobot({ ...def, off: "waiting for TELEGRAM_BOT_TOKEN on Hostinger" });
+  const def = { id: "tgalerts", name: "Alert robot", job: "Sends people's price alerts and trailing stops to their device's notifications and Telegram, even with the site closed", everyMs: EVERY };
   registerRobot({ ...def, restart: () => ((S.timer = null), startTgAlerts()) });
   if (S.timer) return;
   load();
@@ -348,7 +393,10 @@ export function startTgAlerts() {
 
 export function tgAlertStats() {
   load();
-  let alerts = 0;
-  for (const u of S.users.values()) alerts += Object.values(u.alerts).filter((a) => !a.firedAt).length;
-  return { on: botOn(), bot: S.bot?.username || null, people: S.users.size, waitingAlerts: alerts, linking: S.codes.size, last: S.last, ...S.stats };
+  let alerts = 0, devices = 0;
+  for (const u of S.users.values()) {
+    alerts += Object.values(u.alerts).filter((a) => !a.firedAt).length;
+    if (u.push) devices++;
+  }
+  return { on: botOn(), bot: S.bot?.username || null, people: S.users.size, onDevices: devices, onTelegram: S.users.size - devices, waitingAlerts: alerts, linking: S.codes.size, last: S.last, ...S.stats };
 }
