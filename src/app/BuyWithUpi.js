@@ -3,8 +3,8 @@
 import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { X, IndianRupee, ShieldCheck, CheckCircle2, Loader2 } from "lucide-react";
-import { useWallet } from "@solana/wallet-adapter-react";
-import { useWalletModal } from "@solana/wallet-adapter-react-ui";
+import { useWallet } from "cc-wallet-context";
+import { useWalletModal } from "cc-wallet-modal-context";
 import { UPI_ON, ONMETA_KEY, ONMETA_ENV, SOLANA_CHAIN_ID, loadOnmeta, openUpi } from "./onmeta";
 
 // "Add money with UPI": Onmeta's buy window, filled in with the visitor's own Solana address, SOL and

@@ -20,8 +20,21 @@ function buildStamp() {
 }
 const BUILD_STAMP = buildStamp();
 
+// The wallet contexts alone (a few lines each), so the first screen's code can read and provide them without
+// pulling in the whole wallet library: that loads a moment later (WalletContextProvider.js -> WalletBridge.js).
+const SOLANA_ESM = (pkg, file) => path.join(process.cwd(), "node_modules", "@solana", pkg, "lib", "esm", file);
+const WALLET_CONTEXTS = {
+  "cc-wallet-context$": SOLANA_ESM("wallet-adapter-react", "useWallet.js"),
+  "cc-connection-context$": SOLANA_ESM("wallet-adapter-react", "useConnection.js"),
+  "cc-wallet-modal-context$": SOLANA_ESM("wallet-adapter-react-ui", "useWalletModal.js"),
+};
+
 const nextConfig = {
   env: { NEXT_PUBLIC_BUILD_STAMP: BUILD_STAMP },
+  webpack(config) {
+    config.resolve.alias = { ...(config.resolve.alias || {}), ...WALLET_CONTEXTS };
+    return config;
+  },
   images: { unoptimized: true },
   // Pages must never be cached for long, or visitors keep seeing an old version after a
   // deploy. Hashed files under /_next/static stay cached (their names change each build).

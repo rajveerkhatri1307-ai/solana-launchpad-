@@ -448,6 +448,17 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   and a returning visitor first sees their last real list (`pr_coins_snap_v1`, at most 5 min old) until the fresh one lands.
 - Anything that depends on the browser's saved wallet (e.g. `WalletMultiButton`) renders after mount, or the page
   fails hydration.
+- The wallet library is not in the first download (it was ~40% of it: 283 KB → 196 KB first-load JS). `WalletContextProvider.js`
+  provides only the contexts, imported through webpack aliases `cc-wallet-context` / `cc-connection-context` /
+  `cc-wallet-modal-context` (next.config.mjs → the wallet libraries' own esm files, so every import of
+  `@solana/wallet-adapter-react(-ui)` reads the same contexts), with a quiet "not connected" value; `WalletBridge.js` (loaded at
+  once, in parallel with the table: ConnectionProvider + WalletProvider + the picker; the 11 older adapters 0.8 s later) fills them
+  in. Never wrap the page in the wallet providers again (that redraws every section). Every `lazyPart` waits for `walletReady()`
+  (10 s at most), so a trade box never reads a missing connection. First-download code must not import `@solana/web3.js`:
+  use `web3Later.js` (`loadWeb3`, `web3Now`; curveStream's curve addresses and referral checks do).
+- Logos the visitor saw lately are also kept in localStorage (`pr_logo_hot_v1`, ~140, read before the first frame), so a
+  returning visitor's rows and logos appear in the same frame (the IndexedDB copy takes 0.3-1 s). Spot links ask for the
+  first-screen pack too (`earlyScript.js`), so Spot's Top gainers draw from it like the Markets table.
 
 ## Home
 

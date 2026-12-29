@@ -20,6 +20,57 @@ export const logoKey = (addr) => {
 
 const tell = (key) => SUBS.get(key)?.forEach((fn) => fn());
 
+// The logos on screen lately, also kept in localStorage: read before the first frame, so a returning
+// visitor's table has them in the same frame as its rows (the IndexedDB copy above takes 0.3-1 s to read).
+const HOT_KEY = "pr_logo_hot_v1";
+const HOT_MAX = 140;
+const HOT_CHARS = 520000;
+const hot = new Map(); // key -> data URL, oldest first
+function readHot() {
+  try {
+    const o = JSON.parse(localStorage.getItem(HOT_KEY) || "null");
+    if (!o || typeof o !== "object") return;
+    for (const [k, d] of Object.entries(o)) {
+      if (typeof d !== "string" || !d.startsWith("data:image/")) continue;
+      hot.set(k, d);
+      LOGOS.set(k, d);
+    }
+  } catch {}
+}
+let hotTimer = null;
+function noteHot(key) {
+  const d = LOGOS.get(key);
+  if (!d) return;
+  if (hot.get(key) === d) {
+    hot.delete(key);
+    hot.set(key, d);
+    return;
+  }
+  hot.delete(key);
+  hot.set(key, d);
+  if (hotTimer) return;
+  hotTimer = setTimeout(() => {
+    hotTimer = null;
+    const keys = [...hot.keys()];
+    let chars = 0;
+    const out = {};
+    for (let i = keys.length - 1; i >= 0 && Object.keys(out).length < HOT_MAX; i--) {
+      const d1 = hot.get(keys[i]);
+      if (chars + d1.length > HOT_CHARS) continue;
+      chars += d1.length;
+      out[keys[i]] = d1;
+    }
+    for (const k of keys) if (!(k in out)) hot.delete(k);
+    try {
+      localStorage.setItem(HOT_KEY, JSON.stringify(out));
+    } catch {
+      try {
+        localStorage.removeItem(HOT_KEY);
+      } catch {}
+    }
+  }, 2500);
+}
+
 // ---- saved between visits ----
 let dbJob = null;
 const db = () =>
@@ -178,7 +229,13 @@ export function useStoredLogo(key, wanted = true) {
     if (wanted) wantLogo(key);
   }, [key, wanted]);
   const has = snap.startsWith("data:");
+  useEffect(() => {
+    if (wanted && has) noteHot(key);
+  }, [key, wanted, has]);
   return { src: has ? snap : "", state: has ? "ready" : snap };
 }
 
-if (typeof window !== "undefined") loadSavedLogos();
+if (typeof window !== "undefined") {
+  readHot();
+  loadSavedLogos();
+}

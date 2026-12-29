@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import { walletReady } from "./walletReady";
 
 // A big section of the site (coin page, Pro Hub, Trade, Tools…) whose code loads after the market table, so
 // the first screen needs less than half the download. Once loaded it renders at once, with no flash.
@@ -20,9 +21,13 @@ function reloadOnce() {
 export function lazyPart(load, Loading = null) {
   let Comp = null;
   let job = null;
+  // a section is drawn once the wallet library is in too (it loads alongside, see WalletContextProvider.js);
+  // if that never comes (no connection), after 10 s the section shows anyway
+  const wallet = () => Promise.race([walletReady(), new Promise((r) => setTimeout(r, 10000))]);
   const preload = () =>
     (job ||= load()
       .catch(() => new Promise((r) => setTimeout(r, 1200)).then(load))
+      .then((m) => wallet().then(() => m))
       .then((m) => (Comp = m.default || m))
       .catch((e) => {
         job = null;

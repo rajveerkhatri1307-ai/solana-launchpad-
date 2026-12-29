@@ -1,0 +1,66 @@
+"use client";
+
+import React, { memo, useEffect, useMemo, useState } from "react";
+import { ConnectionProvider, WalletProvider, useWallet, useConnection } from "@solana/wallet-adapter-react";
+import { clusterApiUrl } from "@solana/web3.js";
+import "./walletAdapter.css";
+import WalletPickerModal from "./WalletPickerModal";
+
+// The real wallet connection (WalletContextProvider.js loads it right after the first screen). It runs the
+// wallet library and hands what it knows up to the site's own contexts, so the page itself is never wrapped
+// again (that would draw every section anew).
+//
+// Wallets that support Wallet Standard (Phantom, Solflare, Backpack, OKX, Magic Eden, Glow, Bitget, Binance,
+// Exodus, ...) are detected automatically when installed. The adapters below add wallets that still need one;
+// duplicates of a Standard wallet are dropped by the provider. They load a moment later still.
+let adaptersJob = null;
+const loadAdapters = () =>
+  (adaptersJob ||= import("@solana/wallet-adapter-wallets").then((w) => [
+    new w.PhantomWalletAdapter(),
+    new w.SolflareWalletAdapter(),
+    new w.CoinbaseWalletAdapter(),
+    new w.TrustWalletAdapter(),
+    new w.LedgerWalletAdapter(),
+    new w.Coin98WalletAdapter(),
+    new w.BitKeepWalletAdapter(),
+    new w.SafePalWalletAdapter(),
+    new w.TokenPocketWalletAdapter(),
+    new w.MathWalletAdapter(),
+    new w.NightlyWalletAdapter(),
+  ]));
+const NO_WALLETS = [];
+
+function Report({ onWallet, onConnection }) {
+  const wallet = useWallet();
+  const connection = useConnection();
+  useEffect(() => onWallet(wallet), [wallet, onWallet]);
+  useEffect(() => onConnection(connection), [connection, onConnection]);
+  return null;
+}
+
+function WalletBridge({ onWallet, onConnection, pickerOpen, closePicker }) {
+  const endpoint = useMemo(() => process.env.NEXT_PUBLIC_SOLANA_RPC_URL || clusterApiUrl("mainnet-beta"), []);
+  const [wallets, setWallets] = useState(NO_WALLETS);
+  useEffect(() => {
+    let on = true;
+    // at once when the wallet window is open, else a moment after the first screen
+    const t = setTimeout(
+      () => loadAdapters().then((list) => on && setWallets(list)).catch(() => (adaptersJob = null)),
+      pickerOpen ? 0 : 800
+    );
+    return () => {
+      on = false;
+      clearTimeout(t);
+    };
+  }, [pickerOpen]);
+  return (
+    <ConnectionProvider endpoint={endpoint}>
+      <WalletProvider wallets={wallets} autoConnect={true}>
+        <Report onWallet={onWallet} onConnection={onConnection} />
+        <WalletPickerModal open={pickerOpen} onClose={closePicker} />
+      </WalletProvider>
+    </ConnectionProvider>
+  );
+}
+
+export default memo(WalletBridge);

@@ -1,8 +1,8 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { useWallet } from "@solana/wallet-adapter-react";
-import { useWalletModal } from "@solana/wallet-adapter-react-ui";
+import { useWallet } from "cc-wallet-context";
+import { useWalletModal } from "cc-wallet-modal-context";
 import { Wallet, Copy, Check, LogOut, RefreshCw, Coins, ExternalLink, IndianRupee } from "lucide-react";
 import { UPI_ON, openUpi } from "./onmeta";
 

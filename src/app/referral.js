@@ -1,6 +1,6 @@
 "use client";
 
-import { PublicKey } from "@solana/web3.js";
+import { web3Now, loadWeb3 } from "./web3Later";
 
 // Referral rewards: a visitor who opens a link with ?ref=<Solana wallet> is remembered for 30 days
 // (first link wins). On their trades in the site's Buy/Sell box, REF_SHARE_BPS of the site fee
@@ -11,9 +11,12 @@ const KEY = "pr_ref_v1";
 const DAYS = 30;
 export { REF_SHARE_BPS } from "./siteFees"; // 0 while spot is free
 
+// a real wallet (on the curve), not a program-owned address; before web3.js has loaded only the format is checked
 const valid = (a) => {
   try {
-    return /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(a) && PublicKey.isOnCurve(new PublicKey(a).toBytes());
+    if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(a)) return false;
+    const W = web3Now();
+    return W ? W.PublicKey.isOnCurve(new W.PublicKey(a).toBytes()) : true;
   } catch {
     return false;
   }
@@ -29,7 +32,8 @@ function stored() {
 }
 
 // Opening a community call: its caller becomes this visitor's referrer, unless one is already kept (first wins)
-export function offerRef(addr) {
+export async function offerRef(addr) {
+  await loadWeb3();
   try {
     if (!valid(addr) || stored()) return;
     localStorage.setItem(KEY, JSON.stringify({ addr, at: Date.now() }));
@@ -37,7 +41,9 @@ export function offerRef(addr) {
 }
 
 // Call once on page load: keeps the first ?ref= seen in the last 30 days
-export function captureRef() {
+export async function captureRef() {
+  if (!new URLSearchParams(window.location.search).get("ref")) return;
+  await loadWeb3();
   try {
     const ref = new URLSearchParams(window.location.search).get("ref") || "";
     if (!valid(ref) || stored()) return;

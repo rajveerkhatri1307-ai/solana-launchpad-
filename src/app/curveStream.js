@@ -12,7 +12,7 @@
 // moment earlier) replace a newer one, so the price and the small chart only ever move forward in time.
 // Ticks reach the tables in batches (every 500 ms, 1 s on phones), the latest state of each coin.
 import { browserEase } from "./speedWatch";
-import { PublicKey } from "@solana/web3.js";
+import { web3Now, loadWeb3 } from "./web3Later";
 
 const PUMP = "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P";
 // publicnode first (free, open to browsers); the site can name its own with NEXT_PUBLIC_SOLANA_WS_URL
@@ -67,9 +67,15 @@ const SEED = typeof TextEncoder !== "undefined" ? new TextEncoder().encode("bond
 function pdaOf(mint) {
   const hit = S.pda.get(mint);
   if (hit) return hit;
+  const W = web3Now();
+  if (!W) {
+    // web3.js loads after the first screen; the subscriptions follow as soon as it is here
+    loadWeb3().then((m) => m && sync());
+    return null;
+  }
   try {
-    PUMP_PK ||= new PublicKey(PUMP);
-    const p = PublicKey.findProgramAddressSync([SEED, new PublicKey(mint).toBytes()], PUMP_PK)[0].toBase58();
+    PUMP_PK ||= new W.PublicKey(PUMP);
+    const p = W.PublicKey.findProgramAddressSync([SEED, new W.PublicKey(mint).toBytes()], PUMP_PK)[0].toBase58();
     S.pda.set(mint, p);
     return p;
   } catch {
