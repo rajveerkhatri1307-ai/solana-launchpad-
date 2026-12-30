@@ -15,7 +15,7 @@ const SPARKS = [
   { left: "50%", top: "86%", delay: "2.1s" },
 ];
 
-export default function LiveCoinPreview({ logo, name, symbol, accent = "#10b981", ring = "#6ee7b7", startMcap, gradMcap, firstBuyTokens, onPick }) {
+export default function LiveCoinPreview({ logo, name, symbol, accent = "#10b981", ring = "#6ee7b7", startMcap, gradMcap, firstBuyTokens, onPick, compact = false }) {
   const ticker = (symbol || "TICKER").toUpperCase().slice(0, 10);
   return (
     <div className="relative overflow-hidden rounded-2xl border border-emerald-500/30 bg-gradient-to-b from-[#0b1f17] to-[#040a07] p-4">
@@ -25,7 +25,7 @@ export default function LiveCoinPreview({ logo, name, symbol, accent = "#10b981"
         className="lc-glow pointer-events-none absolute left-1/2 top-6 -ml-24 h-48 w-48 rounded-full"
         style={{ background: `radial-gradient(circle, ${accent}66 0%, ${accent}22 45%, transparent 70%)` }}
       />
-      <div className="relative mx-auto h-44 w-44">
+      <div className={`relative mx-auto ${compact ? "h-36 w-36" : "h-44 w-44"}`}>
         {/* orbiting rings */}
         <div aria-hidden="true" className="lc-ring absolute inset-0 rounded-full border-2 border-dashed" style={{ borderColor: `${ring}66` }} />
         <div aria-hidden="true" className="lc-ring-rev absolute inset-3 rounded-full border" style={{ borderColor: `${ring}40` }} />

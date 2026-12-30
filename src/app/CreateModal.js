@@ -538,9 +538,10 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
               </div>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-[300px_1fr] gap-4 items-start">
-              {/* Left: live animated preview + logo */}
-              <div className="space-y-3 lg:sticky lg:top-0">
+            <div className="grid grid-cols-1 lg:grid-cols-[300px_1fr] gap-4 items-stretch">
+              {/* Left: live animated preview + logo + earnings. Both columns end on the same line: the earnings box grows to
+                  fill, and the right column spreads its sections over the same height. */}
+              <div className="flex flex-col gap-3">
                 <LiveCoinPreview
                   logo={effectiveLogo}
                   name={name.trim()}
@@ -549,6 +550,7 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
                   startMcap={START_MCAP_USD}
                   gradMcap={GRADUATION_MCAP_USD}
                   firstBuyTokens={estTokens}
+                  compact
                 />
             {/* Step 1, the logo (left column, under the preview): make one with AI or upload an image. Once there is a logo only
                     the logo and a remove button show; removing it brings the two choices back. */}
@@ -628,7 +630,8 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
               </div>
 
               {/* Right: details, first buy, boosts, launch */}
-              <div className="space-y-3 min-w-0">
+              <div className="flex flex-col gap-3 min-w-0 lg:justify-between">
+            <div className="space-y-3">
             <div className="flex items-baseline gap-2 pt-1"><span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-emerald-500 text-black text-[11px] font-black shrink-0 translate-y-[3px]">2</span><span className="text-[13px] font-black text-white">Name your coin</span></div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div>
@@ -669,6 +672,8 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
               )}
             </div>
 
+            </div>
+            <div className="space-y-3">
             <div className="flex items-baseline gap-2 pt-1"><span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-emerald-500 text-black text-[11px] font-black shrink-0 translate-y-[3px]">3</span><span className="text-[13px] font-black text-white">Get noticed</span><span className="text-[11px] text-emerald-200/50">optional: links and your free website</span></div>
             {/* Social Links with (Optional) labels */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -738,6 +743,8 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
               </div>
             )}
 
+            </div>
+            <div className="space-y-3">
             <div className="flex items-baseline gap-2 pt-1"><span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-emerald-500 text-black text-[11px] font-black shrink-0 translate-y-[3px]">4</span><span className="text-[13px] font-black text-white">Your first buy</span><span className="text-[11px] text-emerald-200/50">you buy first, at the launch price</span></div>
             {/* Creator's first buy (minimum $1), typed in the visitor's currency */}
             <div className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-3 space-y-2">
@@ -782,6 +789,8 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
               {solUsd > 0 && <div className="text-[10.5px] text-emerald-200/55">You pay {localTxt(Number(buyLocalNow) || 0)} in SOL: {buySol.toFixed(4)} SOL from your wallet, at today&apos;s SOL price of {money(solUsd)}.</div>}
             </div>
 
+            </div>
+            <div className="space-y-3">
             <div className="flex items-baseline gap-2 pt-1"><span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-emerald-500 text-black text-[11px] font-black shrink-0 translate-y-[3px]">5</span><span className="text-[13px] font-black text-white">Launch</span><span className="text-[11px] text-emerald-200/50">one wallet approval</span></div>
             {/* Optional boost: King of the Hill (+1 SOL) */}
             <div className="grid grid-cols-1 gap-2">
@@ -826,6 +835,7 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
               <Sparkles className="relative z-10 w-4 h-4" />
               <span className="relative z-10">{busy ? statusMsg || "Launching..." : solUsd > 0 ? `Launch Coin (~${totalTxt(totalSol * solUsd)} · ${totalSol.toFixed(3)} SOL)` : "Launch Coin"}</span>
             </button>
+            </div>
               </div>
             </div>
           </form>
@@ -843,13 +853,13 @@ function CreatorEarnings() {
   const traded = inr ? 100000 : 1000; // a round amount in the visitor's own currency
   const yours = (traded * CREATOR_TRADE_PCT) / 100;
   const rows = [
-    { Icon: Repeat, big: `${CREATOR_TRADE_PCT}%`, t: "of every trade", d: `${cs()}${groupNum(traded)} traded = ${cs()}${groupNum(yours)} to you` },
-    { Icon: TrendingUp, big: `${CREATOR_SHARE_PCT}%`, t: "of the supply", d: "Grows with every price rise, like your first buy" },
-    { Icon: Coins, big: "50%", t: "of LP fees", d: "From your Meteora pool after graduation, for ever" },
-    { Icon: Wallet, big: "1 tap", t: "to claim it all", d: "Every earning live in My Coins" },
+    { Icon: Repeat, big: `${CREATOR_TRADE_PCT}%`, t: "of every trade", d: `${cs()}${groupNum(traded)} traded → ${cs()}${groupNum(yours)}` },
+    { Icon: TrendingUp, big: `${CREATOR_SHARE_PCT}%`, t: "of the supply", d: "Grows with the price" },
+    { Icon: Coins, big: "50%", t: "of LP fees", d: "After graduation, for ever" },
+    { Icon: Wallet, big: "1 tap", t: "to claim it all", d: "Live in My Coins" },
   ];
   return (
-    <div className="cc-earn relative overflow-hidden rounded-xl p-3">
+    <div className="cc-earn relative flex flex-1 flex-col overflow-hidden rounded-xl p-3">
       <div className="relative mb-2.5 flex items-center gap-2">
         <span className="cc-earn-icon inline-flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-amber-300 to-emerald-400">
           <Coins className="h-4 w-4 text-black" />
@@ -859,11 +869,11 @@ function CreatorEarnings() {
           <div className="text-[10.5px] text-emerald-200/60">as your coin's creator</div>
         </div>
       </div>
-      <div className="relative grid grid-cols-2 gap-2">
+      <div className="relative grid flex-1 auto-rows-fr grid-cols-2 gap-2">
         {rows.map(({ Icon, big, t, d }) => (
-          <div key={t} className="cc-earn-tile rounded-lg p-2">
+          <div key={t} className="cc-earn-tile flex flex-col justify-center rounded-lg p-2">
             <div className="flex items-center justify-between gap-1">
-              <span className="cc-earn-big text-[19px] font-black leading-none">{big}</span>
+              <span className="cc-earn-big text-[18px] font-black leading-none">{big}</span>
               <Icon className="h-3.5 w-3.5 shrink-0 text-emerald-300/80" />
             </div>
             <div className="mt-1 text-[11px] font-bold text-white">{t}</div>
