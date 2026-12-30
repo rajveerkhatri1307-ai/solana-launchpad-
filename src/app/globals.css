@@ -546,6 +546,48 @@ html.light .cc-site {
 }
 html.light .cc-site .bg-black\/40 { background: #f0fdf4; }
 
+/* Launch form: the creator's "You earn" box (CreatorEarnings in CreateModal.js): gold-to-emerald figures, a slow light sweep
+   (transform only; still on phones and reduce-motion), tiles that lift a little on hover. */
+.cc-earn {
+  background: radial-gradient(110% 120% at 100% 0%, rgba(251, 191, 36, 0.16), transparent 55%),
+    radial-gradient(120% 140% at 0% 100%, rgba(52, 211, 153, 0.2), rgba(4, 10, 7, 0.96) 62%), #040a07;
+  box-shadow: 0 0 0 1px rgba(251, 191, 36, 0.22), 0 12px 40px -14px rgba(16, 185, 129, 0.6);
+}
+.cc-earn::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 30%, rgba(253, 230, 138, 0.12) 50%, transparent 70%);
+  transform: translateX(-100%);
+  animation: ccSiteSweep 6.5s ease-in-out 1.5s infinite;
+  pointer-events: none;
+}
+.cc-earn-icon { box-shadow: 0 0 16px rgba(251, 191, 36, 0.55); }
+.cc-earn-title, .cc-earn-big {
+  background: linear-gradient(90deg, #fde68a, #6ee7b7);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.cc-earn-tile {
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(52, 211, 153, 0.22);
+  transition: transform 0.2s ease, border-color 0.2s ease;
+}
+.cc-earn-tile:hover { transform: translateY(-2px); border-color: rgba(251, 191, 36, 0.45); }
+@media (max-width: 767px), (prefers-reduced-motion: reduce) {
+  .cc-earn::before { animation: none; display: none; }
+  .cc-earn-tile:hover { transform: none; }
+}
+html.light .cc-earn {
+  background: radial-gradient(110% 120% at 100% 0%, rgba(245, 158, 11, 0.12), transparent 55%),
+    radial-gradient(120% 140% at 0% 100%, rgba(16, 185, 129, 0.14), #ffffff 62%), #ffffff;
+  box-shadow: 0 0 0 1px rgba(217, 119, 6, 0.25), 0 10px 30px -14px rgba(5, 150, 105, 0.45);
+}
+html.light .cc-earn-title, html.light .cc-earn-big { background-image: linear-gradient(90deg, #b45309, #047857); }
+html.light .cc-earn-tile { background: #f8fffb; border-color: rgba(5, 150, 105, 0.25); }
+html.light .cc-earn-tile .text-white { color: #0f172a; }
+
 /* Futures: the slanted Long / Short switch (SideSwitch in futuresControls.js), see-through like pump.fun's.
    The picked side is a soft tint of its colour with coloured words; the other side is plain dark. */
 .fx-side { background: rgba(255, 255, 255, 0.045); color: rgba(255, 255, 255, 0.82); }

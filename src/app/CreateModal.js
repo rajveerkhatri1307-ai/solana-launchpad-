@@ -843,25 +843,31 @@ function CreatorEarnings() {
   const traded = inr ? 100000 : 1000; // a round amount in the visitor's own currency
   const yours = (traded * CREATOR_TRADE_PCT) / 100;
   const rows = [
-    { Icon: Repeat, t: "Every trade", d: `${CREATOR_TRADE_PCT}% of each buy and sell. ${cs()}${groupNum(traded)} traded = ${cs()}${groupNum(yours)} to you` },
-    { Icon: TrendingUp, t: "Price rises", d: `Your first buy and your ${CREATOR_SHARE_PCT}% of the supply grow with it` },
-    { Icon: Coins, t: "After graduation", d: "Half of your Meteora pool's fees, for ever" },
-    { Icon: Wallet, t: "All in one place", d: "Live in My Coins, claim it all in one tap" },
+    { Icon: Repeat, big: `${CREATOR_TRADE_PCT}%`, t: "of every trade", d: `${cs()}${groupNum(traded)} traded = ${cs()}${groupNum(yours)} to you` },
+    { Icon: TrendingUp, big: `${CREATOR_SHARE_PCT}%`, t: "of the supply", d: "Grows with every price rise, like your first buy" },
+    { Icon: Coins, big: "50%", t: "of LP fees", d: "From your Meteora pool after graduation, for ever" },
+    { Icon: Wallet, big: "1 tap", t: "to claim it all", d: "Every earning live in My Coins" },
   ];
   return (
-    <div className="rounded-xl border border-emerald-500/30 bg-gradient-to-b from-emerald-500/[0.07] to-[#040a07] p-3">
-      <div className="mb-2 flex items-baseline gap-2">
-        <span className="text-[13px] font-black text-white">You earn</span>
-        <span className="text-[11px] text-emerald-200/60">as your coin's creator</span>
+    <div className="cc-earn relative overflow-hidden rounded-xl p-3">
+      <div className="relative mb-2.5 flex items-center gap-2">
+        <span className="cc-earn-icon inline-flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-amber-300 to-emerald-400">
+          <Coins className="h-4 w-4 text-black" />
+        </span>
+        <div className="leading-tight">
+          <div className="cc-earn-title text-[14px] font-black">You earn</div>
+          <div className="text-[10.5px] text-emerald-200/60">as your coin's creator</div>
+        </div>
       </div>
-      <div className="grid grid-cols-2 gap-2">
-        {rows.map(({ Icon, t, d }) => (
-          <div key={t} className="rounded-lg border border-emerald-900/60 bg-[#06100b] p-2">
-            <div className="flex items-center gap-1.5">
-              <Icon className="h-3.5 w-3.5 shrink-0 text-emerald-300" />
-              <span className="text-[11.5px] font-black text-emerald-300">{t}</span>
+      <div className="relative grid grid-cols-2 gap-2">
+        {rows.map(({ Icon, big, t, d }) => (
+          <div key={t} className="cc-earn-tile rounded-lg p-2">
+            <div className="flex items-center justify-between gap-1">
+              <span className="cc-earn-big text-[19px] font-black leading-none">{big}</span>
+              <Icon className="h-3.5 w-3.5 shrink-0 text-emerald-300/80" />
             </div>
-            <div className="mt-1 text-[10.5px] leading-snug text-emerald-100/70">{d}</div>
+            <div className="mt-1 text-[11px] font-bold text-white">{t}</div>
+            <div className="mt-0.5 text-[10px] leading-snug text-emerald-100/60">{d}</div>
           </div>
         ))}
       </div>
