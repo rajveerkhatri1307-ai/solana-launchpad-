@@ -23,6 +23,10 @@ import {
   Send,
   Crown,
   Wand2,
+  Coins,
+  TrendingUp,
+  Repeat,
+  Wallet,
 } from "lucide-react";
 import {
   Connection,
@@ -620,6 +624,7 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
                   )}
                 </div>
 
+                <CreatorEarnings />
               </div>
 
               {/* Right: details, first buy, boosts, launch */}
@@ -825,6 +830,40 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
             </div>
           </form>
         )}
+      </div>
+    </div>
+  );
+}
+
+// What the creator gets, from the launch rules themselves (curveFacts.js): every figure is the config's own arithmetic.
+// 1% trading fee on the curve, Meteora keeps 20%, the rest split 50/50 with the treasury → the creator's share of each trade.
+const CREATOR_TRADE_PCT = (TRADE_FEE_PCT * 0.8 * CREATOR_FEE_SPLIT_PCT) / 100;
+function CreatorEarnings() {
+  const inr = curCode() === "INR";
+  const traded = inr ? 100000 : 1000; // a round amount in the visitor's own currency
+  const yours = (traded * CREATOR_TRADE_PCT) / 100;
+  const rows = [
+    { Icon: Repeat, t: "Every trade", d: `${CREATOR_TRADE_PCT}% of each buy and sell. ${cs()}${groupNum(traded)} traded = ${cs()}${groupNum(yours)} to you` },
+    { Icon: TrendingUp, t: "Price rises", d: `Your first buy and your ${CREATOR_SHARE_PCT}% of the supply grow with it` },
+    { Icon: Coins, t: "After graduation", d: "Half of your Meteora pool's fees, for ever" },
+    { Icon: Wallet, t: "All in one place", d: "Live in My Coins, claim it all in one tap" },
+  ];
+  return (
+    <div className="rounded-xl border border-emerald-500/30 bg-gradient-to-b from-emerald-500/[0.07] to-[#040a07] p-3">
+      <div className="mb-2 flex items-baseline gap-2">
+        <span className="text-[13px] font-black text-white">You earn</span>
+        <span className="text-[11px] text-emerald-200/60">as your coin's creator</span>
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        {rows.map(({ Icon, t, d }) => (
+          <div key={t} className="rounded-lg border border-emerald-900/60 bg-[#06100b] p-2">
+            <div className="flex items-center gap-1.5">
+              <Icon className="h-3.5 w-3.5 shrink-0 text-emerald-300" />
+              <span className="text-[11.5px] font-black text-emerald-300">{t}</span>
+            </div>
+            <div className="mt-1 text-[10.5px] leading-snug text-emerald-100/70">{d}</div>
+          </div>
+        ))}
       </div>
     </div>
   );

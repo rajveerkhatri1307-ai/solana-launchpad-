@@ -845,7 +845,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   browser: an SVG data link was being dropped), images ≤3MB. The logo box comes last in the form and offers only two choices, "Make with AI"
   (the logo maker) or "Upload image"; there are no built-in styles and no link box, the preview coin stays blank ("Upload image", a tap opens the
   picker) and a launch needs a logo. Once there is one it shows with a remove button. No paid "Verified" badge (it only ever showed in the creator's browser).
-- The launch form is five numbered steps for beginners: left column = the live preview and **1 Your logo** (Make with AI / Upload image); right =
+- The launch form is five numbered steps for beginners: left column = the live preview, **1 Your logo** (Make with AI / Upload image) and "You earn" (`CreatorEarnings` in CreateModal.js: four positive, true tiles from `curveFacts.js`: 0.4% of every trade = 1% fee x 80% after Meteora x 50%, the first buy and 4% grow with the price, half the graduated pool's fees, My Coins' one-tap claim; the owner wants only the upsides there); right =
   **2 Name your coin**, **3 Get noticed** (optional website / X / Telegram links and the free website card: a big highlighted card, `.cc-site` in
   globals.css: title, FREE badge, one line and "See an example"; no address, no feature chips, no small print, the owner's choice), **4 Your first buy**, **5 Launch**
   (King of the Hill extra, total, button). The "Same fair rules for every coin" box was removed at the owner's request (Dec 2026).
