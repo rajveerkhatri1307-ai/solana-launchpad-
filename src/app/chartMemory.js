@@ -29,6 +29,11 @@ export function recallChart(key) {
 }
 
 const ASKED = new Map(); // address -> when the server was last asked for its chart
+// Told about the rows the server had no chart ready for (browserSparklines.js fetches their real candles itself)
+let onMissing = null;
+export function setMissingCharts(fn) {
+  onMissing = fn;
+}
 let waiting = null;
 let pending = new Map();
 let lastSent = 0;
@@ -44,16 +49,19 @@ async function send() {
   try {
     const r = await fetch("/api/chart-pack", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items }), cache: "no-store" });
     const packs = r.ok ? (await r.json())?.packs || {} : {};
+    const missing = [];
     for (const it of items) {
       const p = packs[it.cg || it.addr];
       if (!p?.c?.length) {
         // not ready on the server yet: ask again in half a minute
         ASKED.set(it.cg || it.addr, Date.now() - 150000);
+        missing.push(it);
         continue;
       }
       const candles = p.c.map(([time, open, high, low, close, volume]) => ({ time, open, high, low, close, volume }));
       rememberChart(chartKey(it.cg || it.addr, it.cg ? "" : it.pair, it.cg ? "15m" : openTf(it.born)), p.tf, candles, 1, Number(p.at) || Date.now());
     }
+    if (missing.length && onMissing) onMissing(missing);
   } catch {}
 }
 

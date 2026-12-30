@@ -8,7 +8,8 @@ import { waitWhileChartOpen } from "./gtPriority";
 // GeckoTerminal allowance (~30 calls/min); this uses one call per coin at ~25/min.
 import { combine, finish, last24h, gtTradeRows, sameAddr } from "./sparkMath";
 import { openTf } from "./chartOpen";
-import { chartKey, rememberChart } from "./chartMemory";
+import { chartKey, rememberChart, recallChart, setMissingCharts } from "./chartMemory";
+import { gtNetworkOf } from "./chains";
 import { sound, badPool } from "./feedTruth";
 
 const GT_ROOT = "https://api.geckoterminal.com/api/v2/networks";
@@ -51,10 +52,11 @@ const rowsOf = (j, pool) => {
   return Array.isArray(list) ? list.map((r) => ({ t: Number(r[0]), c: Number(r[4]) })) : [];
 };
 
-// The coin page's chart of a coin younger than 8 days is drawn from 5-minute candles: these ones. Kept for
-// the page (chartMemory.js), so opening the coin draws its chart at once.
+// The coin page opens on the last 24 hours (chartOpen.js), which is exactly what these 288 real 5-minute candles
+// cover, for a coin of any age. Kept for the page (chartMemory.js), so tapping a row draws real candles at once while
+// the 15-minute (or a young coin's 1-minute) ones load.
 function keepForChart(j, addr, pool, row, born) {
-  if (!row || !sameAddr(pool, row) || !(born > 0) || Date.now() - born > 8 * 86400000) return;
+  if (!row || !sameAddr(pool, row)) return;
   const list = j?.data?.attributes?.ohlcv_list;
   if (!Array.isArray(list) || list.length < 8) return;
   const c = list
@@ -135,3 +137,44 @@ export function queueBrowserSparks(coins, isWanted, onSpark) {
   }
   work();
 }
+
+// Charts the server didn't have ready for the rows on screen (chartMemory.js): the same real 24 hours in 5-minute
+// candles straight from GeckoTerminal in this browser, one row at a time from its spare allowance (background
+// priority, never while a coin page is open), so tapping any row on screen draws real candles at once.
+const WARM = [];
+const WARMED = new Map(); // addr -> when its candles were fetched here
+let warming = false;
+async function warmNext() {
+  if (warming) return;
+  warming = true;
+  try {
+    while (WARM.length) {
+      const i = WARM.findIndex((w) => ON_SCREEN.has(w.addr));
+      if (i < 0) {
+        WARM.length = 0;
+        break;
+      }
+      const it = WARM.splice(i, 1)[0];
+      if (recallChart(chartKey(it.addr, it.pair, openTf(it.born)))) continue; // it arrived meanwhile
+      WARMED.set(it.addr, Date.now());
+      const net = it.chain ? gtNetworkOf(it.chain) : "solana";
+      if (!net) continue;
+      const pool = String(it.pair).startsWith("0x") ? String(it.pair).toLowerCase() : it.pair;
+      await waitWhileChartOpen();
+      const j = await gtQueue(`${GT_ROOT}/${net}/pools/${encodeURIComponent(pool)}/ohlcv/minute?aggregate=5&limit=288&token=${encodeURIComponent(it.addr)}`, GT_PRIORITY.BACKGROUND).catch(() => null);
+      if (!j || rowsOf(j, pool).length < 8 || badPool(pool)) continue; // rowsOf runs the price-feed check
+      keepForChart(j, it.addr, pool, it.pair, it.born);
+    }
+  } finally {
+    warming = false;
+  }
+}
+setMissingCharts((items) => {
+  for (const it of items) {
+    if (it.cg || !it.pair || !it.addr) continue;
+    if (Date.now() - (WARMED.get(it.addr) || 0) < 8 * 60000 || WARM.some((w) => w.addr === it.addr)) continue;
+    WARM.push(it);
+  }
+  while (WARM.length > 40) WARM.shift();
+  warmNext();
+});
