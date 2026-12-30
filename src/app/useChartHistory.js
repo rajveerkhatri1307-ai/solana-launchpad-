@@ -10,7 +10,7 @@ import { cgRangeFor, cgRowsToCandles } from "./cgOhlc";
 import { buildCandlesFromRealTrades } from "./tradeCandles";
 import { chartKey, recallChart, rememberChart } from "./chartMemory";
 import { takeEarly } from "./earlyLink";
-import { openTf, rowBorn } from "./chartOpen";
+import { openTf, rowBorn, bornMs } from "./chartOpen";
 import { gtNetworkOf } from "./chains";
 
 // 1s and 5s exist only for the coin pages' short periods (1 min, 5 min); menus of candle sizes leave them out (`short`)
@@ -95,6 +95,28 @@ function writeCandleCache(key, tf, candles, rank) {
   } catch {}
 }
 
+// One request per chart: the row's hover/touch prefetch, the coin page's first ask and its pool-less early ask all share
+// the same answer (they used to send two or three identical requests, and the page started its own ~150 ms after the tap
+// instead of using the one the touch had already begun). Kept 15 s, so the page's 20 s refresh always asks again.
+const SERVER_ASKS = new Map(); // mint|pair|tf|net -> { t, p }
+export function askServerChart({ mint, pair = "", symbol = "", tf, born = 0, net = "" }) {
+  const key = `${mint}|${pair}|${tf}|${net}`;
+  const hit = SERVER_ASKS.get(key);
+  if (hit && Date.now() - hit.t < 15000) return hit.p;
+  const q = new URLSearchParams({ mint, pair, symbol, tf });
+  if (born > 0) q.set("born", String(Math.floor(born)));
+  if (net) q.set("net", net);
+  const p = fetch(`/api/chart-candles?${q}`, { cache: "no-store" })
+    .then((r) => (r.ok ? r.json() : null))
+    .catch(() => null);
+  SERVER_ASKS.set(key, { t: Date.now(), p });
+  while (SERVER_ASKS.size > 60) SERVER_ASKS.delete(SERVER_ASKS.keys().next().value);
+  p.then((j) => { if (!j) SERVER_ASKS.delete(key); });
+  return p;
+}
+// The birth time the coin page sends with its chart request (ms)
+const pageBorn = (c) => bornMs(c?.pairCreatedAt || c?.createdAt || 0);
+
 // Starts a coin's chart before its page opens (row hover or touch): the server's real candles are
 // fetched once and kept in the browser cache the chart reads first, so the chart draws at once.
 // Only real candles from /api/chart-candles are stored; nothing is estimated.
@@ -117,10 +139,7 @@ export function prefetchChart(c, tf = "") {
     const hit = readCandleCache(key);
     if (hit && Date.now() - hit.t < 60e3) return;
     const get = (t) => {
-      const q = new URLSearchParams({ mint: addr, pair: pool, symbol: c?.baseToken?.symbol || "", tf: t });
-      if (net) q.set("net", net);
-      return fetch(`/api/chart-candles?${q}`, { cache: "no-store" })
-        .then((r) => (r.ok ? r.json() : null))
+      return askServerChart({ mint: addr, pair: pool, symbol: c?.baseToken?.symbol || "", tf: t, born: pageBorn(c), net })
         .then((j) => {
           const main = normalizeRealCandles(Array.isArray(j?.candles) ? j.candles : []);
           const alt = normalizeRealCandles(j?.alt?.candles || []);
@@ -217,15 +236,8 @@ export function useChartHistory({
     // The server's answer: real candles for the timeframe, `alt` (the same real trades in 5m or 1m
     // candles when this timeframe has few), the pool they come from, and the chart robot's check
     const fetchServerJson = async (targetTf, poolStr) => {
-      const params = new URLSearchParams({ mint: requestedAddr, pair: poolStr || "", symbol: sym, tf: targetTf });
-      if (born > 0) params.set("born", String(Math.floor(born)));
-      if (!isSolana) {
-        if (!network) return null; // an exchange coin's candles come from Binance (?cg=), never by an address
-        params.set("net", network);
-      }
-      const res = await fetch(`/api/chart-candles?${params.toString()}`, { cache: "no-store" }).catch(() => null);
-      if (!res || !res.ok) return null;
-      return res.json().catch(() => null);
+      if (!isSolana && !network) return null; // an exchange coin's candles come from Binance (?cg=), never by an address
+      return askServerChart({ mint: requestedAddr, pair: poolStr || "", symbol: sym, tf: targetTf, born, net: isSolana ? "" : network });
     };
     const fetchServerCandles = async (targetTf, poolStr) => {
       const json = await fetchServerJson(targetTf, poolStr);
