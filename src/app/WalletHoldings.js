@@ -364,6 +364,12 @@ export default function WalletHoldings({ onChart }) {
     } catch {}
     window.dispatchEvent(new CustomEvent("pr:goto", { detail: "trade" }));
   };
+  // a futures position's Close: Trade → Futures on that market, where its Close / Limit close buttons are
+  const closeFutures = (sym) => {
+    window.__prOpenTrade = { tab: "futures", market: sym, at: Date.now() };
+    goFutures();
+    setTimeout(() => window.dispatchEvent(new Event("pr:trade")), 50);
+  };
   const goOptions = () => {
     try {
       localStorage.setItem("pr_trade_tab", "options");
@@ -380,8 +386,11 @@ export default function WalletHoldings({ onChart }) {
       const plain = { baseToken: { address: "solana", symbol: "SOL", name: "Solana" }, info: { imageUrl: r.icon || "" }, priceUsd: r.price || 0, priceChange: {}, volume: {}, liquidity: {} };
       fetch("/api/big-coins")
         .then((x) => (x.ok ? x.json() : null))
-        .then((d) => onChart?.((d?.coins || []).find((c) => c?.baseToken?.address === "solana") || plain))
-        .catch(() => onChart?.(plain));
+        .then((d) => {
+          const c = (d?.coins || []).find((x) => x?.baseToken?.address === "solana") || plain;
+          onChart?.(side ? { ...c, tradeSide: side } : c);
+        })
+        .catch(() => onChart?.(side ? { ...plain, tradeSide: side } : plain));
       return;
     }
     onChart?.({ baseToken: { address: r.mint, symbol: r.symbol, name: r.name || r.symbol }, pairAddress: "", priceUsd: r.price || 0, ...(side ? { tradeSide: side } : {}) });
@@ -707,7 +716,7 @@ export default function WalletHoldings({ onChart }) {
                       )}
                     </td>
                     <td className="py-2 px-2 text-right whitespace-nowrap">
-                      {!r.isSol && (
+                      {(
                         <>
                           <button type="button" onClick={() => open(r, "buy")} className="px-2.5 py-1 rounded-md text-[11px] font-black text-white mr-1" style={{ background: "#16c784" }}>Buy</button>
                           <button type="button" onClick={() => open(r, "sell")} className="px-2.5 py-1 rounded-md text-[11px] font-black text-white" style={{ background: "#ea3943" }}>Sell</button>
@@ -752,7 +761,7 @@ export default function WalletHoldings({ onChart }) {
                     <Share2 className="w-3.5 h-3.5" /> Share profit card
                   </button>
                 )}
-                {!r.isSol && (
+                {(
                   <div className="mt-2 grid grid-cols-2 gap-1.5">
                     <button type="button" onClick={() => open(r, "buy")} className="py-1.5 rounded-lg text-[12px] font-black text-white" style={{ background: "#16c784" }}>Buy</button>
                     <button type="button" onClick={() => open(r, "sell")} className="py-1.5 rounded-lg text-[12px] font-black text-white" style={{ background: "#ea3943" }}>Sell</button>
@@ -806,6 +815,7 @@ export default function WalletHoldings({ onChart }) {
                           <th className="py-1.5 px-2 font-bold text-right">Margin</th>
                           <th className="py-1.5 px-2 font-bold text-right">Liq. price</th>
                           <th className="py-1.5 px-2 font-bold text-right">P&amp;L (ROE)</th>
+                          <th className="py-1.5 px-2 font-bold text-right"></th>
                         </tr>
                       </thead>
                       <tbody>
@@ -831,6 +841,9 @@ export default function WalletHoldings({ onChart }) {
                               <td className="py-2 px-2 text-right">
                                 <p className={`font-black ${tone(p.upnl)}`}>{signed(p.upnl)}</p>
                                 <p className={`text-[10.5px] font-bold ${tone(f.roe)}`}>{f.roe != null ? pct(f.roe) : "—"}</p>
+                              </td>
+                              <td className="py-2 px-2 text-right">
+                                <button type="button" onClick={() => closeFutures(p.sym)} className="px-2.5 py-1 rounded-md text-[11px] font-black text-white" style={{ background: "#ea3943" }}>Close</button>
                               </td>
                             </tr>
                           );
@@ -860,6 +873,7 @@ export default function WalletHoldings({ onChart }) {
                             <div><p className="text-emerald-200/45">Mark</p><p className="font-mono text-white truncate">{each(f.mark)}</p></div>
                             <div className="text-right"><p className="text-emerald-200/45">Liq.</p><p className="font-mono text-amber-200 truncate">{p.liq > 0 ? each(p.liq) : "—"}</p></div>
                           </div>
+                          <button type="button" onClick={() => closeFutures(p.sym)} className="mt-2 w-full py-1.5 rounded-lg text-[12px] font-black text-white" style={{ background: "#ea3943" }}>Close position</button>
                         </div>
                       );
                     })}
@@ -915,6 +929,7 @@ export default function WalletHoldings({ onChart }) {
                           <th className="py-1.5 px-2 font-bold text-right">Value</th>
                           <th className="py-1.5 px-2 font-bold text-right">P&amp;L</th>
                           <th className="py-1.5 px-2 font-bold text-right">Expires</th>
+                          <th className="py-1.5 px-2 font-bold text-right"></th>
                         </tr>
                       </thead>
                       <tbody>
@@ -940,6 +955,9 @@ export default function WalletHoldings({ onChart }) {
                               <td className="py-2 px-2 text-right">
                                 <p className="text-white">{o.n.exp ? new Date(o.n.exp).toLocaleDateString(undefined, { day: "numeric", month: "short" }) : "—"}</p>
                                 <p className="text-[10.5px] text-emerald-200/50">{o.n.exp ? left(o.n.exp - Date.now()) : ""}</p>
+                              </td>
+                              <td className="py-2 px-2 text-right">
+                                <button type="button" onClick={goOptions} className="px-2.5 py-1 rounded-md text-[11px] font-black text-white" style={{ background: o.bought ? "#ea3943" : "#16c784" }}>{o.bought ? "Sell" : "Buy back"}</button>
                               </td>
                             </tr>
                           );
@@ -969,6 +987,7 @@ export default function WalletHoldings({ onChart }) {
                             <div><p className="text-emerald-200/45">Mark</p><p className="font-mono text-white truncate">{each(o.mark)}</p></div>
                             <div className="text-right"><p className="text-emerald-200/45">Value</p><p className="text-white truncate">{o.value < 0 ? `−${money(-o.value)}` : money(o.value)}</p></div>
                           </div>
+                          <button type="button" onClick={goOptions} className="mt-2 w-full py-1.5 rounded-lg text-[12px] font-black text-white" style={{ background: o.bought ? "#ea3943" : "#16c784" }}>{o.bought ? "Sell" : "Buy back"}</button>
                         </div>
                       );
                     })}

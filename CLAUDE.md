@@ -460,7 +460,9 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   The AI button is a small round icon above the menu (`.copilot-fab` phone rule, hidden while the sheet is open: `body.mnav-more`),
   the ticker is 40 px (50 on md+), the top bar is slimmer, and a chart's toolbar and readout fold behind "Chart tools" below 640 px
   (`toolsOpen` in AnalyzerChart), so the chart is on the first screen.
-- My Coins holdings (`WalletHoldings.js`): a tap anywhere on a row or card opens the coin (its buttons keep their own action); SOL
+- My Coins holdings (`WalletHoldings.js`): a tap anywhere on a row or card opens the coin (its buttons keep their own action); every holding, SOL
+  included, has Buy and Sell (opens the coin page on that side; SOL is sold for ETH or BNB there); Futures positions have Close (Trade → Futures on
+  that market, `closeFutures`) and options Sell / Buy back (Trade → Options); SOL
   opens Solana's exchange page (big-coin list); the wallet's own SOL and a wrapped-SOL token account (shown as wSOL) have separate
   keys (`rowKey`: a shared key left stale SOL lines piling up, ignoring search and sort).
 - First paint of the table: `/api/pumpfun-exact` and `/api/pumpfun-live` answer from their last list at once and refresh in the
