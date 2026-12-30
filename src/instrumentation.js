@@ -84,6 +84,9 @@ export async function register() {
     // Trade robot: tries buys, sells and limit orders all day, stands beside every review, follows every trade
     const { startTradeBot } = await import("./app/api/tradeBot");
     startTradeBot();
+    // Sell guard: watches every coin on screen each second and hides one the moment it can't be sold
+    const { startSellGuard } = await import("./app/api/sellGuard");
+    startSellGuard();
     // Site doctor: checks every page, chart, price feed and data source, restarts stopped robots
     const { startSiteDoctor } = await import("./app/api/siteDoctor");
     startSiteDoctor();

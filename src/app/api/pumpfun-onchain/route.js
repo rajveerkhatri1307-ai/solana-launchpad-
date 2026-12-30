@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { failedOf } from "../coinSafety";
 import { getSolUsd } from "../solUsd";
 import { PublicKey } from "@solana/web3.js";
 import { freshTrades, ageFor } from "../tradeStore";
@@ -222,7 +223,9 @@ export async function POST(request) {
 
     // SOL/USD the curve prices were computed with: the browser prices the curves it follows live with it
     const curveSol = Object.values(exact).find((q) => q.sol > 0)?.sol;
-    return NextResponse.json({ prices, solUsd: curveSol || (solUsd > 0 ? solUsd : null) });
+    // coins asked for that the safety robot or the sell guard failed: the browser hides them within the second
+    const bad = failedOf(mints);
+    return NextResponse.json({ prices, solUsd: curveSol || (solUsd > 0 ? solUsd : null), ...(Object.keys(bad).length ? { bad } : {}) });
   } catch {
     return NextResponse.json({ prices: {} });
   }

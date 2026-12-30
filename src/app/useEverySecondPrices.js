@@ -6,6 +6,7 @@ import { isOnScreen } from "./browserSparklines";
 import { verifiedPoolFor, isStaleDexPrice } from "./priceVerifier";
 import { markCurveSeen } from "./useSolanaLiveTape";
 import { isOtherCurve } from "./curveDex";
+import { dropSafety } from "./coinSafety";
 import { followCurves, onCurveTicks, setStreamSolUsd, streamSlot, noteSlot, streamState, streaming } from "./curveStream";
 
 const BASELINE_24H_CACHE = new Map();
@@ -392,6 +393,7 @@ export function useEverySecondPrices(visibleCoins = [], onPriceUpdates) {
 
           if (onchainRes && onchainRes.ok) {
             const oJson = await onchainRes.json();
+            if (oJson?.bad) dropSafety(oJson.bad, 3 * 60e3); // failed by the safety robot or the sell guard: hidden within the second
             const map = oJson?.prices || {};
             setStreamSolUsd(oJson?.solUsd);
             curveCheckMints.slice(0, 30).forEach((m) => {

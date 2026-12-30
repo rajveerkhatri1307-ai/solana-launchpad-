@@ -231,6 +231,48 @@ async function sellCheck(addr) {
     save();
   } catch {}
 }
+// --- the sell guard (api/sellGuard.js) ---
+// Urgent sell tests skip the queue, within their own budget (Jupiter's free API is shared with the price robot)
+const URGENT_PER_MIN = 24;
+S.urgent ||= [];
+/** Test this coin's sell route now, ahead of the queue. false = over the urgent budget (tried again later) */
+export async function retestSell(mint) {
+  load();
+  const now = Date.now();
+  S.urgent = S.urgent.filter((t) => now - t < 60000);
+  if (S.urgent.length >= URGENT_PER_MIN) return false;
+  const v = S.map.get(mint);
+  if (!v?.ok || v.sellBy === "curve") return true;
+  S.urgent.push(now);
+  S.sellQ.delete(mint);
+  await sellCheck(mint);
+  return true;
+}
+/** A bonding curve read on-chain that can't pay a $2 sell: failed at once (read again after 2 min, as in checkCoins) */
+export function failCurve(mint) {
+  load();
+  const v = S.map.get(mint);
+  if (!v || (!v.ok && v.curveNo)) return;
+  const now = Date.now();
+  S.map.set(mint, { ...v, ok: false, why: "its bonding curve holds almost no SOL to pay sellers, so it can be bought but not sold", sell: "no", sellAt: now, at: now, curveNo: true, sellBy: undefined });
+  save();
+}
+/** What the guard needs to know of a coin: passing, how it sells, when its sell route was last tested */
+export function sellStateOf(mint) {
+  load();
+  const v = S.map.get(mint);
+  return v ? { ok: !!v.ok, sell: v.sell || null, sellAt: v.sellAt || 0, by: v.sellBy || null } : null;
+}
+/** The coins of this list that are failed now: sent to browsers with every price answer, so they hide them within a second */
+export function failedOf(mints) {
+  load();
+  const out = {};
+  for (const m of mints || []) {
+    const v = S.map.get(m);
+    if (v && !v.ok && v.why) out[m] = v.why;
+  }
+  return out;
+}
 /** The trade robot found no way to sell this coin: its "can be sold" is taken back and tested again right now */
 export async function doubtSell(mint) {
   load();

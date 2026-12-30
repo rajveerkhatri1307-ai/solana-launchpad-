@@ -223,6 +223,14 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   the scanner has no answer that time; "top holders" 40 min (its holder list of a new coin is often from its first minutes: ASTERMAS "100%", really 20%); other bad 6 h; temp file). `/api/coin-safety` takes `{mint, chain}` items (key `chain:address`, EVM lowercase); chains
   GoPlus doesn't cover (`unchecked`) and an unreachable check keep the old rule: $50K+ liquidity and a pool 3+ days old. A failing coin opened by link shows a red
   "Hidden from CreateCrypto" banner and its trade box is sell-only (`sellOnly`), with no Buy button.
+- Sell guard (`api/sellGuard.js`, robot "sellguard", every 1 s, state `globalThis.__prSellGuard`, status `/api/sell-guard`): watches every Solana coin on
+  visitors' screens through the price robot's own fresh quotes (no extra reads) and its last 5 minutes: a curve read on-chain that can't pay a $2 sell is failed
+  at once (`failCurve`); a pool coin whose liquidity is under $300, falls 60%+ or whose price falls 70%+ in 5 min gets its sell route tested now, ahead of the
+  queue (`retestSell`, 24 urgent tests a minute, one per coin a minute); every on-screen pool coin is re-tested when its last test is over 15 min old (one every
+  5 s). Failed coins of what was asked ride on every `/api/verify-prices` and `/api/pumpfun-onchain` answer (`bad` = `failedOf`), and the browser hides them
+  (`dropSafety(bad, 3 min)`: asked again after 3 min, not 6 h). The browser's own curve stream (`curveStream.js`) hides a curve the moment a state shows it
+  bought out with under $2 of real SOL (the same rule as `curveUnsellable`), and a pool whose live liquidity drops under $1K leaves through `isGenuine`.
+  Measured locally: 15 coins on screen caught in 90 s, gone from the screen 1-5 s later.
 - Coin table figures are the sources' own (pump.fun `price_change_24h_bps`, `volume_24h_usd`,
   `canonical_pool_liquidity_usd`; DexScreener/GeckoTerminal pools). A missing figure stays `null`
   and shows "—"; never derive 1h/6h from 24h or estimate volume/liquidity from market cap. A coin younger than a window

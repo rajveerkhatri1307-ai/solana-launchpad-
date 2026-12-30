@@ -5,6 +5,7 @@ import { isOnScreen } from "./browserSparklines";
 import { noteExactCurve, computeLiveGrowthRates, setCheckedBaselines } from "./useEverySecondPrices";
 import { curveSeenAt } from "./useSolanaLiveTape";
 import { putQuotes, liveQuote } from "./liveQuotes";
+import { dropSafety } from "./coinSafety";
 
 // Keeps the coin table honest: every few seconds the price, market cap, liquidity and 24h gain of the
 // rows on screen (then the rest, in turn) are sent to /api/verify-prices, where the server's price
@@ -124,7 +125,8 @@ export function usePriceVerifier(rows, onFix) {
           body: JSON.stringify({ coins: batch, chains: others.map(({ chain, addr, price, h24, mcap, liq }) => ({ chain, addr, price, h24, mcap, liq })) }),
         });
         if (!r.ok) return;
-        const { results = {}, chainResults = {} } = await r.json();
+        const { results = {}, chainResults = {}, bad } = await r.json();
+        if (bad) dropSafety(bad, 3 * 60e3); // failed by the safety robot or the sell guard: hidden now
         noteChecked(Object.keys(results));
         const updates = {};
         let fixed = 0;
@@ -327,7 +329,8 @@ export function useCoinCheck(mints, everyMs = 15000) {
           body: JSON.stringify({ coins: due.map((mint) => ({ mint })) }),
         });
         if (!r.ok || stop) return;
-        const { results = {} } = await r.json();
+        const { results = {}, bad } = await r.json();
+        if (bad) dropSafety(bad, 3 * 60e3);
         noteChecked(Object.keys(results));
         const out = {};
         for (const [mint, v] of Object.entries(results)) {

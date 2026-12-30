@@ -13,6 +13,7 @@
 // Ticks reach the tables in batches (every 500 ms, 1 s on phones), the latest state of each coin.
 import { browserEase } from "./speedWatch";
 import { web3Now, loadWeb3 } from "./web3Later";
+import { dropSafety } from "./coinSafety";
 
 const PUMP = "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P";
 // publicnode first (free, open to browsers); the site can name its own with NEXT_PUBLIC_SOLANA_WS_URL
@@ -27,7 +28,12 @@ const CONFIRM_MS = 10000;
 const NO_REPLY_MS = 20000;
 const BAD_URL_MS = 180000;
 
+// a new pump.fun curve's reserves (the same figures as api/curveState.js)
+const INIT_REAL_TOK = 793100000;
+const INIT_V_TOK = 1073000000;
+
 const S = {
+  noSell: new Set(), // curves this browser saw unable to pay sellers (hidden once)
   ws: null,
   open: false,
   urlIdx: 0,
@@ -313,6 +319,14 @@ function onState(mint, slot, b64) {
   const realSol = u64(32) / 1e9;
   const supply = u64(40) / 1e6 || 1e9;
   if (!(S.sol > 0) || !(vTok > 0) || !(vSol > 0)) return;
+  // The same rule as the server's safety check (curveUnsellable): coins were bought out of the curve (or it is a
+  // Mayhem curve, byte 81) but its real SOL can't pay a $2 sell. Hidden in this browser the moment the state arrives.
+  const realTok = u64(24) / 1e6;
+  const bought = (d.length > 81 && d[81] === 1) || (realTok > 0 && realTok < INIT_REAL_TOK - 0.5) || vTok < INIT_V_TOK - 0.5;
+  if (bought && realSol * S.sol < 2 && !S.noSell.has(mint)) {
+    S.noSell.add(mint);
+    dropSafety({ [mint]: "its bonding curve holds almost no SOL to pay sellers, so it can be bought but not sold" }, 3 * 60e3);
+  } else if (!(bought && realSol * S.sol < 2)) S.noSell.delete(mint);
   S.slot.set(mint, slot);
   const priceUsd = (vSol / vTok) * S.sol;
   const u = { priceUsd, mcap: Math.round(priceUsd * supply), liq: realSol > 0 ? Math.round(realSol * S.sol * 2) : 0, slot, at: Date.now() };

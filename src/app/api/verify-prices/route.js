@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { failedOf } from "../coinSafety";
 import { quotesFor, shownChangeMatches } from "../priceBot";
 import { chainQuotes } from "../chainCheck";
 import { bodyJson } from "../reqBody";
@@ -105,5 +106,7 @@ export async function POST(request) {
       liqOffPct: offPct(num(s?.liq), q.liq),
     };
   }
-  return NextResponse.json({ checkedAt: Date.now(), results: out, chainResults }, { headers: { "Cache-Control": "no-store" } });
+  // coins of this batch the safety robot or the sell guard failed: the browser hides them at once
+  const bad = failedOf(mints);
+  return NextResponse.json({ checkedAt: Date.now(), results: out, chainResults, ...(Object.keys(bad).length ? { bad } : {}) }, { headers: { "Cache-Control": "no-store" } });
 }

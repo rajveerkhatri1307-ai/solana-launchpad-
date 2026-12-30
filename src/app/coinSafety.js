@@ -152,13 +152,17 @@ export function seedSafety(verdicts) {
 
 /** Coins the server failed after they were listed (the new-coin robot hears Jupiter's audit of a coin launched
  *  seconds ago): hidden at once, not when this browser's verdict runs out. */
-export function dropSafety(bad) {
+export function dropSafety(bad, recheckMs = 0) {
   load();
   const now = Date.now();
+  // recheckMs: asked again after that long instead of after 6 h (a curve that gets buyers again can pay sellers again)
+  const at = recheckMs > 0 ? now - BAD_TTL + recheckMs : now;
   let n = 0;
   for (const [m, why] of Object.entries(bad || {})) {
     if (!MINT.test(m)) continue;
-    S.v.set(m, { ok: false, why: String(why || "failed the scam check").slice(0, 200), at: now, asked: now });
+    const old = S.v.get(m);
+    if (old && !old.ok && old.why === String(why || "").slice(0, 200)) continue; // already hidden for this
+    S.v.set(m, { ok: false, why: String(why || "failed the scam check").slice(0, 200), at, asked: now });
     n++;
   }
   if (n) bump();
