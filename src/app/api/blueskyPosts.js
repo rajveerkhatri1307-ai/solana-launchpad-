@@ -53,6 +53,17 @@ const FEEDS = [
   ["stocks", "did:plc:bdooipvlxsllpljot2mdukkp/app.bsky.feed.generator/stockmrkt"],
   ["emini", "did:plc:oyrf4ru27pk44uc5rtckcmw6/app.bsky.feed.generator/eMini-Futures"],
   ["macro", "did:plc:qseyrr6mycnpjfnktvqudkl7/app.bsky.feed.generator/aaalyo62kz6hi"],
+  // added Dec 2026 (each had fresh posts when checked): crypto traders, Solana and memecoins, trading and investing
+  ["ct", "did:plc:5cgr3vgieoz4dh5nkhofpn33/app.bsky.feed.generator/aaaekwiqyodf4"], // "Crypto Twitter" on Bluesky
+  ["sol", "did:plc:t26pw5zbvjkx5z5eo3axomoc/app.bsky.feed.generator/crypto-sol"],
+  ["solana2", "did:plc:xe6cc2x7lz42hkkt3gdep4ek/app.bsky.feed.generator/aaaiawdreymww"],
+  ["memecoin", "did:plc:t26pw5zbvjkx5z5eo3axomoc/app.bsky.feed.generator/crypto-meme"],
+  ["doge", "did:plc:t26pw5zbvjkx5z5eo3axomoc/app.bsky.feed.generator/crypto-doge"],
+  ["syndicate", "did:plc:fekomo3xzzblkcnj3c4k3zob/app.bsky.feed.generator/kizjixsrq2bqwin"], // daily crypto market talk
+  ["chippr", "did:plc:hyckc5a4scdii4oijbouaiug/app.bsky.feed.generator/aaapun77bak6i"], // price moves, trading signals, exchanges
+  ["investing", "did:plc:3zcfgju5ni2lb6ubwli4xdyq/app.bsky.feed.generator/aaaiad52tuzvo"],
+  ["finance", "did:plc:mp33qrwuvsxucbzoh7kykslu/app.bsky.feed.generator/pure-finance"],
+  ["quant", "did:plc:i3uimbnfm6bnebgql53rkl4i/app.bsky.feed.generator/aaai6qnetxe2y"],
 ];
 
 const S = (globalThis.__prBsky ||= {

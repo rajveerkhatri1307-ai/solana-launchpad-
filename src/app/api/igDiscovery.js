@@ -26,7 +26,7 @@ const ACCOUNTS = [
 // general business news accounts: only their posts naming crypto, a commodity or a futures market are kept
 const WIDE = ["cnbc", "bloombergbusiness", "reuters", "financialtimes", "wsj", "economictimes", "moneycontrolcom", "businessinsider"];
 // the newest posts under these hashtags (Meta allows 30 different ones a week; the same few are asked again and again)
-const TAGS = ["bitcoin", "crypto", "memecoin", "solana", "cryptonews", "ethereum", "gold", "commodities", "futurestrading"];
+const TAGS = ["bitcoin", "crypto", "memecoin", "solana", "cryptonews", "ethereum", "gold", "commodities", "futurestrading", "memecoins", "pumpfun", "dogecoin", "shibainu", "cryptotrading"];
 
 // The coins and markets a caption names, as a short line for the card's Buy / Futures finder (mentions.js reads it like a post's
 // words). Only these words are kept, never the caption.

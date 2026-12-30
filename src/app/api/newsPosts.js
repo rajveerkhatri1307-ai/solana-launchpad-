@@ -40,9 +40,11 @@ const EXTRA = [
   ["decrypt", "Decrypt", "https://decrypt.co/feed"],
   ["coinspeaker", "Coinspeaker", "https://www.coinspeaker.com/feed/"],
   ["investinglive", "investingLive", "https://investinglive.com/feed/"], // markets, gold, oil and crypto
+  ["ctmeme", "Cointelegraph", "https://cointelegraph.com/rss/tag/memecoin"], // memecoin stories (same site's tag feed)
+  ["cnmeme", "crypto.news", "https://crypto.news/tag/meme-coin/feed/"],
 ];
 // Hacker News searches, one a minute in turn
-const HN_Q = ["bitcoin", "crypto", "cryptocurrency", "ethereum", "stablecoin", "solana", "coinbase", "binance", "tether", "blockchain", "defi", "memecoin", "xrp", "gold price", "oil price", "commodities", "futures"];
+const HN_Q = ["bitcoin", "crypto", "cryptocurrency", "ethereum", "stablecoin", "solana", "coinbase", "binance", "tether", "blockchain", "defi", "memecoin", "xrp", "gold price", "oil price", "commodities", "futures", "meme coin", "pump.fun", "dogecoin", "shiba inu", "rug pull", "solana token"];
 // Lemmy communities about crypto and markets (read through lemmy.world, which follows them), one every 45 s in turn
 const LEMMY = ["cryptonews@lemmy.zip", "crypto@lemmy.ml", "cryptocurrency@lemmy.world", "cryptocurrency@lemmy.ml", "bitcoin@lemmy.ml", "bitcoin@lemmy.world", "bitcoin@sh.itjust.works", "ethereum@lemmy.ml", "ethereum@lemmy.world", "solana@lemmy.ml", "monero@monero.town", "trading_and_crypto_memes@lemmy.world", "economics@lemmy.ml", "economics@lemmy.world", "investing@lemmy.world", "stocks@lemmy.world"];
 
