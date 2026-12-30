@@ -505,9 +505,11 @@ export function useChartHistory({
               needFiner ? fetchServerJson("5m", poolToUse).then((j) => offerServer(j, "5m")).catch(() => {}) : null,
             ]);
           });
-          // Brand-new coin: 1m candles straight from individual on-chain swaps
+          // Brand-new coin: 1m candles straight from individual on-chain swaps. A coin under 15 hours old opens on
+          // 1-minute candles (chartOpen.js), where its trades are the main source, so they are asked for at once;
+          // older coins give GeckoTerminal and the server a second first
           const trades = isSolana
-            ? wait(1000).then(async () => {
+            ? wait(tf === "1m" ? 0 : 1000).then(async () => {
                 if (cancelled || loadRank() >= 2) return;
                 offer(await fetchTradeCandles(60), "1m");
               })
