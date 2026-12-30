@@ -21,7 +21,7 @@ export default function Navbar({ section, setSection, onOpenCreate }) {
   useEffect(() => setMounted(true), []);
   return (
     <header className="sticky top-0 z-40 bg-[#050d0a] border-b border-emerald-900/60">
-      <div className="max-w-[1880px] mx-auto px-3 sm:px-4 py-2.5 flex items-center justify-between gap-2">
+      <div className="max-w-[1880px] mx-auto px-3 sm:px-4 py-1.5 md:py-2.5 flex items-center justify-between gap-2">
         <button
           type="button"
           onClick={() => setSection("market")}
@@ -34,7 +34,7 @@ export default function Navbar({ section, setSection, onOpenCreate }) {
             <span className="font-black text-sm sm:text-base tracking-tight text-white block leading-none">
               Create<span className="text-emerald-400">Crypto</span>
             </span>
-            <span className="text-[9px] font-bold tracking-widest text-emerald-300/60 uppercase">
+            <span className="hidden sm:block text-[9px] font-bold tracking-widest text-emerald-300/60 uppercase">
               Solana Terminal
             </span>
           </div>

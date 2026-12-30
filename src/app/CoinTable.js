@@ -578,6 +578,8 @@ const LiveSparkline = memo(function LiveSparkline({ addr, price, points, times, 
 function useSparkSize() {
   const pick = () => {
     const vw = typeof window === "undefined" ? 1400 : window.innerWidth;
+    // phones: a small line so name, line, market cap and change fit on the first screen (CoinDCX-style rows)
+    if (vw < 768) return [62, 26];
     const table = Math.min(vw, 1880) - 32;
     const w = Math.max(84, Math.round(table * 0.079));
     return [w, Math.round(w * 0.355)];

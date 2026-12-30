@@ -273,11 +273,12 @@ export default function WalletHoldings({ onChart }) {
           const x = extra[m] || {};
           const jp = Number(t.usdPrice) || 0;
           const price = jp > 0 ? jp : Number(x.price) || 0;
+          const wsol = m === SOL_MINT; // wrapped SOL kept in a token account, apart from the wallet's own SOL
           return {
             mint: m,
             amount: byMint[m],
-            symbol: t.symbol || x.symbol || m.slice(0, 4),
-            name: t.name || x.name || "",
+            symbol: wsol ? "wSOL" : t.symbol || x.symbol || m.slice(0, 4),
+            name: wsol ? "Wrapped SOL" : t.name || x.name || "",
             icon: t.icon || x.icon || "",
             price,
             value: byMint[m] * price,
@@ -372,7 +373,27 @@ export default function WalletHoldings({ onChart }) {
   // a holding at a profit (bought here) as a profit card
   const flex = (r) =>
     openFlex({ kind: "holding", symbol: r.symbol, name: r.name, mint: r.mint, logo: r.icon || "", pct: r.upnlPct, profitUsd: r.upnl, fromUsd: r.avg, toUsd: r.price, fromLabel: "Bought at", toLabel: "Now", label: "Open profit", link: flexLink(r.mint, "solana", publicKey?.toBase58() || ""), ref: Boolean(publicKey), at: Date.now() });
-  const open = (r, side) => onChart?.({ baseToken: { address: r.mint, symbol: r.symbol, name: r.name || r.symbol }, pairAddress: "", priceUsd: r.price || 0, ...(side ? { tradeSide: side } : {}) });
+  // A holding opens its coin page. SOL (the wallet's own SOL and wrapped SOL alike) opens Solana's exchange page, from the
+  // server's big-coin list when it has it.
+  const open = (r, side) => {
+    if (r.isSol || r.mint === SOL_MINT) {
+      const plain = { baseToken: { address: "solana", symbol: "SOL", name: "Solana" }, info: { imageUrl: r.icon || "" }, priceUsd: r.price || 0, priceChange: {}, volume: {}, liquidity: {} };
+      fetch("/api/big-coins")
+        .then((x) => (x.ok ? x.json() : null))
+        .then((d) => onChart?.((d?.coins || []).find((c) => c?.baseToken?.address === "solana") || plain))
+        .catch(() => onChart?.(plain));
+      return;
+    }
+    onChart?.({ baseToken: { address: r.mint, symbol: r.symbol, name: r.name || r.symbol }, pairAddress: "", priceUsd: r.price || 0, ...(side ? { tradeSide: side } : {}) });
+  };
+  // One key per line: the wallet's own SOL and a wrapped-SOL token account share the mint, and a shared key left old SOL lines on
+  // screen (piling up, ignoring search and sort)
+  const rowKey = (r) => (r.isSol ? "sol:native" : r.mint);
+  // Tapping anywhere on a holding opens it; its own buttons (Buy, Sell, share) keep their action
+  const tapRow = (r) => (e) => {
+    if (e.target.closest("button, a, input")) return;
+    open(r);
+  };
 
   // ---- figures (all from the wallet's real balances, live prices and the visitor's own saved trades) ----
   const book = useMemo(() => ledger(trades), [trades]);
@@ -641,9 +662,9 @@ export default function WalletHoldings({ onChart }) {
               </thead>
               <tbody>
                 {shown.map((r) => (
-                  <tr key={r.mint} className="border-t border-emerald-900/40 hover:bg-emerald-950/30">
+                  <tr key={rowKey(r)} onClick={tapRow(r)} className="border-t border-emerald-900/40 hover:bg-emerald-950/30 cursor-pointer">
                     <td className="py-2 px-2">
-                      <button type="button" onClick={() => !r.isSol && open(r)} className="flex items-center gap-2 text-left min-w-0">
+                      <button type="button" onClick={() => open(r)} className="flex items-center gap-2 text-left min-w-0">
                         <TokenLogo src={r.icon} mint={r.mint} symbol={r.symbol} sizeClass="w-8 h-8 rounded-full text-xs" />
                         <span className="min-w-0">
                           <span className="block font-black text-white truncate max-w-[160px]">
@@ -702,9 +723,9 @@ export default function WalletHoldings({ onChart }) {
           {/* phones: one card per coin */}
           <div className="md:hidden space-y-1.5">
             {shown.map((r) => (
-              <div key={r.mint} className="rounded-xl bg-black/25 border border-emerald-900/50 p-2.5">
+              <div key={rowKey(r)} onClick={tapRow(r)} role="link" className="rounded-xl bg-black/25 border border-emerald-900/50 p-2.5 cursor-pointer active:bg-emerald-950/40">
                 <div className="flex items-center gap-2.5">
-                  <button type="button" onClick={() => !r.isSol && open(r)} className="flex items-center gap-2 min-w-0 flex-1 text-left">
+                  <button type="button" onClick={() => open(r)} className="flex items-center gap-2 min-w-0 flex-1 text-left">
                     <TokenLogo src={r.icon} mint={r.mint} symbol={r.symbol} sizeClass="w-9 h-9 rounded-full text-xs" />
                     <span className="min-w-0">
                       <span className="block font-black text-white text-[13px] truncate">

@@ -452,7 +452,17 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   price, liquidity and volume are taken from (a coin whose main pool isn't in that second's answer is held).
   Phones turn off decorative motion (edge glow, hero/king rims, create-button glow) in `globals.css`.
 - On phones (<768px) the coin table scrolls sideways and shows every column; star + coin stay pinned (`.ctm` rules in
-  `globals.css`, column widths by `data-col` on the header cells). Wider screens keep their breakpoint layout.
+  `globals.css`, column widths by `data-col` on the header cells, sized so name, small line (`useSparkSize`: 62 px on phones),
+  market cap and change fit a 360-390 px screen, CoinDCX-style). Wider screens keep their breakpoint layout.
+- Phone layout (CoinDCX / CoinSwitch style; desktop unchanged): bottom menu `MobileBottomNav.js` = Home · Trade · Create · Portfolio
+  · More; More opens a sheet with every other page in groups (Markets, Spot, Futures, Options; Pro Hub's four tabs via `pr_hub_tab` +
+  `pr:hubtab`; Community's five categories via `pr_comm_cat_v1` + `pr:ccat`; Launch, Launchpad, Tools, Start here via `onHomePage`).
+  The AI button is a small round icon above the menu (`.copilot-fab` phone rule, hidden while the sheet is open: `body.mnav-more`),
+  the ticker is 40 px (50 on md+), the top bar is slimmer, and a chart's toolbar and readout fold behind "Chart tools" below 640 px
+  (`toolsOpen` in AnalyzerChart), so the chart is on the first screen.
+- My Coins holdings (`WalletHoldings.js`): a tap anywhere on a row or card opens the coin (its buttons keep their own action); SOL
+  opens Solana's exchange page (big-coin list); the wallet's own SOL and a wrapped-SOL token account (shown as wSOL) have separate
+  keys (`rowKey`: a shared key left stale SOL lines piling up, ignoring search and sort).
 - First paint of the table: `/api/pumpfun-exact` and `/api/pumpfun-live` answer from their last list at once and refresh in the
   background (stale-while-revalidate, 15 s; a list older than 2 min waits up to 4 s for the fresh one); the browser shows each Solana list as it arrives (`onEarly` in `fetchSolanaCoins`)
   and a returning visitor first sees their last real list (`pr_coins_snap_v1`, at most 5 min old) until the fresh one lands.

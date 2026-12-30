@@ -752,7 +752,7 @@ export default function HomePage() {
       </main>
 
       <ComplianceFooter />
-      <MobileBottomNav section={section} setSection={go} onOpenCreate={() => setShowCreate(true)} />
+      <MobileBottomNav section={section} setSection={go} onOpenCreate={() => setShowCreate(true)} onHomePage={(p) => { closeAnalyzer(); setSection("market"); goHome(p); }} />
       {showCreate && (
         <CreateModal
           openLogo={showCreate === "logo"}

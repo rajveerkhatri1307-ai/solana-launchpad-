@@ -39,7 +39,7 @@ const Item = memo(function Item({ c, rank, onSelectCoin }) {
 export default function LiveTicker({ coins = [], onSelectCoin }) {
   const list = coins.slice(0, 20);
   return (
-    <div className="group bg-[#050d0a] border-b border-emerald-900/60 overflow-hidden h-[50px] relative">
+    <div className="group bg-[#050d0a] border-b border-emerald-900/60 overflow-hidden h-[40px] md:h-[50px] relative">
       {list.length === 0 ? (
         <div className="h-full flex items-center px-4 text-[14.5px] text-emerald-200/40">Loading trending coins…</div>
       ) : (

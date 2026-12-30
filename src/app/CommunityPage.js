@@ -627,6 +627,12 @@ export default function CommunityPage({ allCoins = [], onChart }) {
     } catch {}
     setCatState(CATS.some((c) => c[0] === id) ? id : "callouts");
   }, []);
+  // the phone menu's "More" sheet opens a category directly
+  useEffect(() => {
+    const to = (e) => CATS.some((c) => c[0] === e.detail) && setCatState(e.detail);
+    window.addEventListener("pr:ccat", to);
+    return () => window.removeEventListener("pr:ccat", to);
+  }, []);
   // the way to their pictures is opened before a page needs it
   useEffect(() => {
     for (const href of ["https://www.instagram.com", "https://static.cdninstagram.com", "https://platform.twitter.com", "https://cdn.bsky.app"]) {

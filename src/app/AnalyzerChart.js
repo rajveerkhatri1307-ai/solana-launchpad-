@@ -208,6 +208,7 @@ export default function AnalyzerChart({ usdOnly = false, candles: rawCandles, lo
   const [magnet, setMagnet] = useState(false);
   const [hideDrawings, setHideDrawings] = useState(false);
   const [drawOpen, setDrawOpen] = useState(false);
+  const [toolsOpen, setToolsOpen] = useState(false); // phones: the toolbar folds behind one button so the chart comes first
   const [full, setFull] = useState(false);
   const [vh, setVh] = useState(800);
   const [awayFromNow, setAwayFromNow] = useState(false);
@@ -815,7 +816,17 @@ export default function AnalyzerChart({ usdOnly = false, candles: rawCandles, lo
 
   return (
     <div className={full ? "fixed inset-0 z-[80] bg-[#020604] p-2 sm:p-3 space-y-2 overflow-y-auto" : "space-y-2"}>
-      <div className="flex flex-wrap items-center gap-1.5">
+      {!full && (
+        <button
+          type="button"
+          onClick={() => setToolsOpen((v) => !v)}
+          aria-expanded={toolsOpen}
+          className={`sm:hidden ${btn(toolsOpen || indCount > 0 || drawOpen)}`}
+        >
+          Chart tools{indCount ? ` · ${indCount}` : ""} <ChevronDown className={`w-3 h-3 inline transition ${toolsOpen ? "rotate-180" : ""}`} />
+        </button>
+      )}
+      <div className={`${toolsOpen || full ? "flex" : "hidden sm:flex"} flex-wrap items-center gap-1.5`}>
         <div className="relative">
           <button type="button" onClick={() => setTypeOpen((v) => !v)} aria-expanded={typeOpen} className={btn(true)}>
             {TYPES.find((t) => t.id === style)?.label} <ChevronDown className="w-3 h-3 inline" />
@@ -883,7 +894,7 @@ export default function AnalyzerChart({ usdOnly = false, candles: rawCandles, lo
         </button>
       </div>
 
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-mono text-emerald-200/80 min-h-[18px]">
+      <div className={`${toolsOpen || full ? "flex" : "hidden sm:flex"} flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-mono text-emerald-200/80 min-h-[18px]`}>
         {r ? (
           <>
             <span className="text-emerald-200/50">{intervalSec >= 86400 ? `${dayTime(r.time)} (UTC day)` : new Date(r.time * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: intervalSec < 60 ? "2-digit" : undefined })}</span>
