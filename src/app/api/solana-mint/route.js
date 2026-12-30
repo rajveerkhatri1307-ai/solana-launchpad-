@@ -29,6 +29,8 @@ const NATIVE = {
   "polygon-ecosystem-token": "polygon",
   "matic-network": "polygon",
   solana: "solana",
+  tron: "tron",
+  sui: "sui",
 };
 const B58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const HEX = /^0x[0-9a-fA-F]{40}$/;

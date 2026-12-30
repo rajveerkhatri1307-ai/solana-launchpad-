@@ -24,8 +24,8 @@ import {
   runSolana,
   lifiStatus,
   phantomBtcAddress,
-  isBtcAddress,
   isEvmAddress,
+  PASTE_NET,
   savedXTrades,
   saveXTrade,
   savedApprovals,
@@ -82,8 +82,13 @@ export default function CrossChainPanel({ target, priceUsd = 0, heading = "", si
   const wallet = useWallet();
   const { setVisible } = useWalletModal();
   const tChainId = lifiChainId(target.chain);
+  // a network with no wallet here (Bitcoin, TRON, Sui): bought and sent to an address the visitor pastes, never sold here
+  const paste = PASTE_NET[target.chain] || null;
   const isBtc = target.chain === "bitcoin";
-  const tIsEvm = !isBtc && target.chain !== "solana";
+  // SOL itself: bought with an EVM network's coin (ETH, BNB…) into the Solana wallet, sold from it the same way
+  const isSolT = target.chain === "solana";
+  const tIsEvm = !paste && !isSolT;
+  const canSell = tIsEvm || isSolT;
 
   const [tInfo, setTInfo] = useState(null); // LI.FI token facts of the target coin
   const [nInfo, setNInfo] = useState(null); // native coin of the target chain
@@ -100,7 +105,7 @@ export default function CrossChainPanel({ target, priceUsd = 0, heading = "", si
   }, [sellOnly]);
   // The bar's Buy / Sell buttons switch the side (selling needs an EVM coin)
   useEffect(() => {
-    if (!sideReq?.side || (sideReq.side === "sell" && !tIsEvm) || (sellOnly && sideReq.side === "buy")) return;
+    if (!sideReq?.side || (sideReq.side === "sell" && !canSell) || (sellOnly && sideReq.side === "buy")) return;
     setSide(sideReq.side);
     setAmount("");
     setResult(null);
@@ -183,30 +188,37 @@ export default function CrossChainPanel({ target, priceUsd = 0, heading = "", si
 
   // Pay / receive options
   const payOptions = useMemo(() => {
+    // SOL: the other side is an EVM network's own coin (both ways)
+    if (isSolT)
+      return [
+        { key: "base", label: "ETH (Base)", chainId: 8453, token: ZERO, dec: 18, sym: "ETH", w: "evm" },
+        { key: "eth", label: "ETH (Ethereum)", chainId: 1, token: ZERO, dec: 18, sym: "ETH", w: "evm" },
+        { key: "bnb", label: "BNB", chainId: 56, token: ZERO, dec: 18, sym: "BNB", w: "evm" },
+      ];
     if (side === "buy") {
       const o = [{ key: "sol", label: "SOL", chainId: SOL_CHAIN, token: SOL_NATIVE, dec: 9, sym: "SOL", w: "sol" }];
       if (tIsEvm && nInfo && target.token.toLowerCase() !== ZERO) o.push({ key: "native", label: nInfo.symbol, chainId: tChainId, token: ZERO, dec: nInfo.decimals, sym: nInfo.symbol, w: "evm" });
-      if (isBtc) o.push({ key: "eth", label: "ETH (Ethereum)", chainId: 1, token: ZERO, dec: 18, sym: "ETH", w: "evm" });
+      if (paste) o.push({ key: "eth", label: "ETH (Ethereum)", chainId: 1, token: ZERO, dec: 18, sym: "ETH", w: "evm" });
       return o;
     }
     const o = [{ key: "sol", label: "SOL", chainId: SOL_CHAIN, token: SOL_NATIVE, dec: 9, sym: "SOL", w: "sol" }];
     if (nInfo && target.token.toLowerCase() !== ZERO) o.unshift({ key: "native", label: nInfo.symbol, chainId: tChainId, token: ZERO, dec: nInfo.decimals, sym: nInfo.symbol, w: "evm" });
     return o;
-  }, [side, tIsEvm, isBtc, nInfo, target.token, tChainId]);
+  }, [side, tIsEvm, paste, isSolT, nInfo, target.token, tChainId]);
   const opt = payOptions.find((o) => o.key === pay) || payOptions[0];
   useEffect(() => {
     if (opt && opt.key !== pay) setPay(opt.key);
   }, [opt, pay]);
 
-  const tDec = Number(tInfo?.decimals ?? (isBtc ? 8 : 18));
+  const tDec = Number(tInfo?.decimals ?? (paste ? paste.dec : isSolT ? 9 : 18));
   const tSym = tInfo?.symbol || target.symbol;
   // trade direction
-  const from = side === "buy" ? opt : { chainId: tChainId, token: target.token, dec: tDec, sym: tSym, w: "evm" };
+  const from = side === "buy" ? opt : { chainId: tChainId, token: target.token, dec: tDec, sym: tSym, w: isSolT ? "sol" : "evm" };
   const to = side === "buy" ? { chainId: tChainId, token: target.token, dec: tDec, sym: tSym } : opt;
   const fromAddress = from?.w === "sol" ? wallet.publicKey?.toBase58() || "" : evm?.address || "";
   const toAddress = (() => {
     if (to?.chainId === SOL_CHAIN) return wallet.publicKey?.toBase58() || "";
-    if (isBtc && side === "buy") return isBtcAddress(btcAddr) ? btcAddr.trim() : "";
+    if (paste && side === "buy") return paste.ok(btcAddr) ? btcAddr.trim() : "";
     if (isEvmAddress(toEvm)) return toEvm.trim();
     return evm?.address || "";
   })();
@@ -359,7 +371,7 @@ export default function CrossChainPanel({ target, priceUsd = 0, heading = "", si
     if (from.w === "evm" && !evm) return connectEvm();
     if (to.chainId === SOL_CHAIN && !wallet.publicKey) return setVisible(true);
     if (!toAddress) {
-      if (isBtc) return setResult({ ok: false, text: "Enter the Bitcoin address the BTC should be sent to." });
+      if (paste) return setResult({ ok: false, text: `Enter the ${paste.name} address the ${tSym} should be sent to.` });
       if (!evm) return connectEvm();
     }
     if (!best || !facts) return;
@@ -451,13 +463,13 @@ export default function CrossChainPanel({ target, priceUsd = 0, heading = "", si
     : needSol
     ? "Connect Solana wallet"
     : needEvm
-    ? `Connect ${chainName || "EVM"} wallet`
+    ? `Connect ${isSolT || paste ? "Ethereum-type" : chainName || "EVM"} wallet`
     : tooMuch
     ? `Not enough ${from.sym}`
     : !(inRaw > 0n)
     ? "Enter an amount"
-    : isBtc && side === "buy" && !toAddress
-    ? "Enter your BTC address"
+    : paste && side === "buy" && !toAddress
+    ? `Enter your ${tSym} address`
     : quoting && !facts
     ? "Finding the best route…"
     : `${side === "buy" ? "Buy" : "Sell"} ${tSym}`;
@@ -477,7 +489,7 @@ export default function CrossChainPanel({ target, priceUsd = 0, heading = "", si
         <span className={`text-xs font-black uppercase tracking-wide ${side === "buy" ? "text-emerald-300" : "text-red-300"}`}>
           {side === "buy" ? "Buy" : "Sell"} {tSym}
         </span>
-        <span className="text-[10px] text-emerald-200/50">{tIsEvm ? "Switch with the Buy / Sell bar below" : "Buy only on this network"}</span>
+        <span className="text-[10px] text-emerald-200/50">{canSell ? "Switch with the Buy / Sell bar below" : "Buy only on this network"}</span>
       </div>
 
       <div className="flex items-center gap-1.5 mb-2 text-[11px] flex-wrap">
@@ -528,30 +540,33 @@ export default function CrossChainPanel({ target, priceUsd = 0, heading = "", si
       </div>
 
       {/* Receiving address */}
-      {isBtc && side === "buy" && (
+      {paste && side === "buy" && (
         <div className="mt-2">
           <div className="flex justify-between text-[10px] text-emerald-200/50 font-bold mb-0.5">
-            <span>Your Bitcoin address (BTC is sent here)</span>
-            <button type="button" className="text-sky-300 font-black" onClick={async () => setBtcAddr(await phantomBtcAddress())}>
-              From Phantom
-            </button>
+            <span>Your {paste.name} address ({tSym} is sent here)</span>
+            {isBtc && (
+              <button type="button" className="text-sky-300 font-black" onClick={async () => setBtcAddr(await phantomBtcAddress())}>
+                From Phantom
+              </button>
+            )}
           </div>
-          <input value={btcAddr} onChange={(e) => setBtcAddr(e.target.value.trim())} placeholder="bc1…" className="w-full bg-black/40 border border-emerald-900/70 rounded-lg px-3 py-2 text-xs font-mono text-white outline-none focus:border-sky-400" />
-          {btcAddr && !isBtcAddress(btcAddr) && <p className="text-[10px] text-red-300 mt-0.5">That isn&apos;t a valid Bitcoin address.</p>}
+          <input value={btcAddr} onChange={(e) => setBtcAddr(e.target.value.trim())} placeholder={paste.ph} className="w-full bg-black/40 border border-emerald-900/70 rounded-lg px-3 py-2 text-xs font-mono text-white outline-none focus:border-sky-400" />
+          {btcAddr && !paste.ok(btcAddr) && <p className="text-[10px] text-red-300 mt-0.5">That isn&apos;t a valid {paste.name} address.</p>}
+          {!isBtc && <p className="text-[10px] text-emerald-200/45 mt-0.5">Copy it from your {paste.name} wallet or your exchange&apos;s {tSym} deposit page ({paste.name} network).</p>}
         </div>
       )}
-      {tIsEvm && to?.chainId !== SOL_CHAIN && (
+      {(tIsEvm || isSolT) && to?.chainId !== SOL_CHAIN && (
         <div className="mt-2 text-[10px] text-emerald-200/60">
           {evm ? (
             <p>
-              Coins arrive at <b className="text-white font-mono">{short(toEvm && isEvmAddress(toEvm) ? toEvm : evm.address)}</b> on {chainName} ({evm.name}).{" "}
+              Coins arrive at <b className="text-white font-mono">{short(toEvm && isEvmAddress(toEvm) ? toEvm : evm.address)}</b> on {isSolT ? opt.label : chainName} ({evm.name}).{" "}
               <button type="button" className="text-sky-300 font-black" onClick={() => setToEvm(toEvm ? "" : evm.address)}>
                 {toEvm ? "Use my wallet" : "Change"}
               </button>
             </p>
           ) : (
             <button type="button" onClick={() => connectEvm()} className="text-sky-300 font-black">
-              Connect your {chainName || "EVM"} wallet to receive {tSym}
+              Connect your {isSolT ? opt.label : chainName || "EVM"} wallet to receive {isSolT ? opt.sym : tSym}
             </button>
           )}
           {toEvm && <input value={toEvm} onChange={(e) => setToEvm(e.target.value.trim())} placeholder="0x…" className="mt-1 w-full bg-black/40 border border-emerald-900/70 rounded-lg px-3 py-1.5 font-mono text-white outline-none" />}
@@ -672,7 +687,7 @@ export default function CrossChainPanel({ target, priceUsd = 0, heading = "", si
                 <Row k="At least" v={`${fmt(fromUnits(f.toAmountMin, to.dec))} ${to.sym}`} />
                 <Row k="Value" v={`${usd(f.fromUsd)} → ${usd(f.toUsd)}`} />
                 <Row k="Fees and network costs" v={usd(f.feesUsd)} />
-                <Row k="Sent to" v={`${short(toAddress)} on ${to.chainId === SOL_CHAIN ? "Solana" : chainName || (to.chainId === 1 ? "Ethereum" : "")}`} />
+                <Row k="Sent to" v={`${short(toAddress)} on ${to.chainId === SOL_CHAIN ? "Solana" : isSolT ? opt.label : chainName || (to.chainId === 1 ? "Ethereum" : "")}`} />
                 <Row k="Arrives in about" v={mins(f.seconds)} />
                 <Row k="Route" v={f.via} />
               </div>

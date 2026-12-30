@@ -7,7 +7,7 @@ import CopyText from "./CopyText";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import TradePanel, { useTradeCheck } from "./TradePanel";
 import CrossChainPanel from "./CrossChainPanel";
-import { lifiChainId, ZERO } from "./lifi";
+import { lifiChainId, ZERO, NATIVE_TOKEN, PASTE_NET } from "./lifi";
 import {
   ArrowLeft, Star, Copy, Check, ExternalLink, ShieldCheck, ShieldAlert, Activity, Users,
   Share2, RefreshCw, FlaskConical,
@@ -207,11 +207,13 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
   const [cexMint, setCexMint] = useState("");
   const [cexWrapped, setCexWrapped] = useState(false);
   const [cexTarget, setCexTarget] = useState(null);
+  const [cexLooked, setCexLooked] = useState(false); // the trade-route lookup has answered
   const coinPrice0 = Number(coin?.priceUsd || 0);
   useEffect(() => {
     setCexMint("");
     setCexWrapped(false);
     setCexTarget(null);
+    setCexLooked(false);
     if (chain || !/^[a-z0-9-]{1,80}$/.test(addr)) return;
     let off = false;
     let tries = 0;
@@ -231,13 +233,14 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
           }
           if (off) return;
           if (d?.pending && !d.mint && tries++ < 4) return setTimeout(ask, 4000);
+          setCexLooked(true);
           if (d?.mint) {
             setCexMint(d.mint);
             setCexWrapped(Boolean(d.wrapped));
           }
-          if (d?.native && d.native !== "solana") {
-            setCexTarget({ chain: d.native, token: d.native === "bitcoin" ? "bitcoin" : ZERO, symbol: sym });
-          } else if (d?.native !== "solana") {
+          if (d?.native) {
+            setCexTarget({ chain: d.native, token: NATIVE_TOKEN[d.native] || ZERO, symbol: sym });
+          } else {
             const k = ["ethereum", "base", "binance-smart-chain", "arbitrum-one", "polygon-pos", "avalanche", "optimistic-ethereum"].find((c) => d?.platforms?.[c]);
             if (k) setCexTarget({ chain: k, token: d.platforms[k], symbol: sym });
           }
@@ -257,7 +260,18 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
   const tradeBoxes = () => {
     const solBox = tradable ? <TradePanel mint={tradeMint} symbol={sym} priceUsd={price} solanaVersion={!isSolana} wrapped={cexWrapped} sideReq={sideReq} sellOnly={unsafe} /> : null;
     // a coin on another chain that failed its check: its box only sells (where the chain allows selling)
-    const realBox = xTarget ? <CrossChainPanel target={xTarget} priceUsd={price} heading={chain ? "" : `Real ${sym} on its own network`} sideReq={sideReq} sellOnly={unsafe && !isSolana && Boolean(chain)} /> : null;
+    const realBox = xTarget ? <CrossChainPanel target={xTarget} priceUsd={price} heading={chain ? "" : xTarget.chain === "solana" ? `Buy or sell ${sym} with ETH or BNB` : `Real ${sym} on its own network`} sideReq={sideReq} sellOnly={unsafe && !isSolana && Boolean(chain)} /> : null;
+    // an exchange coin none of the partners can route: say so plainly instead of leaving the space empty
+    if (!solBox && !realBox && !chain && cexLooked)
+      return (
+        <div id="pr-trade-box" className="rounded-2xl border border-emerald-900/60 bg-[#08130e] p-4 text-[12px] text-emerald-100/80 leading-relaxed">
+          <p className="font-black text-white text-[13px] mb-1">Buying {sym} isn&apos;t possible here yet</p>
+          <p>
+            {sym} lives on its own blockchain, and none of our trading partners (Jupiter on Solana, LI.FI across networks) can deliver it right now. Its live
+            price, chart and order book above are real; you can trade it on an exchange that lists it, or follow it with a price alert.
+          </p>
+        </div>
+      );
     if (!realFirst) return <div id="pr-trade-box" className="space-y-4 scroll-mt-24">{solBox}{realBox}</div>;
     return (
       <div id="pr-trade-box" className="space-y-4 scroll-mt-24">
@@ -285,6 +299,8 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
   const [sideReq, setSideReq] = useState({ side: "buy", n: 0 });
   const tradeCheck = useTradeCheck(tradable ? tradeMint : "");
   const showBar = Boolean(xTarget || (tradable && tradeCheck !== "no"));
+  // Sell only where this page can really sell: a Solana coin (or wrapped version), an EVM coin, or SOL itself (TRX / SUI are bought only)
+  const canSellHere = Boolean((tradable && tradeCheck !== "no") || (xTarget && !PASTE_NET[xTarget.chain]));
   const pickSide = (side, extra = {}) => {
     const sellWrapped = side === "sell" && realFirst && xTarget?.chain === "bitcoin";
     if (sellWrapped) setShowWrapped(true);
@@ -923,14 +939,14 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
             >
               Buy
             </button>}
-            <button
+            {canSellHere && <button
               type="button"
               onClick={() => pickSide("sell")}
               style={{ backgroundColor: "#ea3943" }}
               className={`flex-1 py-3 rounded-xl text-white text-sm font-black uppercase tracking-wide hover:brightness-110 active:scale-[0.98] transition ${sideReq.side === "sell" ? "ring-2 ring-white/70" : ""}`}
             >
               Sell
-            </button>
+            </button>}
             </div>
           </div>
         </div>

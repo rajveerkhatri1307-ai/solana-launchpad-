@@ -210,7 +210,12 @@ export default function TradeSpot({ coins = [], onChart, watchlist = [], onToggl
       try {
         const r = await fetch(`/api/wallet-tokens?owner=${publicKey.toBase58()}`, { cache: "no-store" });
         const d = r.ok ? await r.json() : null;
-        if (!off && Array.isArray(d?.tokens)) setOwned(new Set(d.tokens.filter((t) => Number(t.amount) > 0).map((t) => t.mint)));
+        if (!off && Array.isArray(d?.tokens)) {
+          const set = new Set(d.tokens.filter((t) => Number(t.amount) > 0).map((t) => t.mint));
+          // the wallet's own SOL: the Solana row (exchange id "solana") can be sold for ETH or BNB on its page
+          if (Number(d.sol) > 0.01) set.add("solana");
+          setOwned(set);
+        }
       } catch {}
     };
     read();

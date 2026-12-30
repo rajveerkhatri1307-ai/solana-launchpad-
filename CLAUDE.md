@@ -1188,6 +1188,12 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   (max 400 coins; coins Jupiter can't price yet: a coin launched here from `/api/curve` × SOL/USD, else DexScreener's most-liquid pool), plus the trades made on this site (`pr_trades_v1:<wallet>`, `pr_xtrades_v1`). Coins sold to zero aren't listed.
   Shown like an exchange portfolio: total in ₹ (live USD/INR from open.er-api.com; no rate → $ only) and $, 24h change (Jupiter `stats24h.priceChange` / DexScreener h24), per-coin value and %, and P&L on coins bought here
   (average cost from market buys that saved `solUsd`; older trades without it are skipped).
+- Big coins on their own networks (`PASTE_NET` / `NATIVE_TOKEN` in `lifi.js`, `NATIVE` in `/api/solana-mint`): Bitcoin, TRON and Sui have no wallet
+  here, so their box buys only (pay SOL or ETH) and sends the coin to an address the visitor pastes (checked by format; LI.FI routes: 0.5 SOL -> TRX via
+  NEAR ~75 s, -> SUI via Mayan ~35 s, Dec 2026); SOL itself is bought with ETH (Base / Ethereum) or BNB into the Solana wallet and sold the same way
+  ("Buy or sell SOL with ETH or BNB"). The coin page's Sell button shows only where the page can sell (`canSellHere`: a Solana / wrapped coin, an EVM
+  coin, SOL); an exchange coin no partner can route (Cardano…) says so in the trade column instead of an empty space. Spot's Solana row offers Sell
+  when the wallet holds SOL.
 - BTC, ETH, BNB… (exchange coins whose Solana token is wrapped): the real-coin cross-chain box comes first; the wrapped Solana
   version opens from a button under it, so nobody buys the wrapped one thinking it's the real coin.
 - After a trade, `TradeSuccess.js` shows a success screen (real figures from the trade; "My wallet" fires `pr:goto` → My Coins).

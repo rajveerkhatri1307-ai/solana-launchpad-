@@ -25,6 +25,8 @@ export const SITE_FEE_ON = CROSS_FEE_ON && Boolean(INTEGRATOR && FEE > 0 && FEE 
 export const LIFI_CHAIN = {
   solana: 1151111081099710,
   bitcoin: 20000000000001,
+  tron: 728126428,
+  sui: 9270000000000000,
   ethereum: 1,
   base: 8453,
   bsc: 56,
@@ -368,6 +370,20 @@ export async function phantomBtcAddress() {
 }
 export const isBtcAddress = (a) => /^(bc1[02-9ac-hj-np-z]{11,71}|[13][1-9A-HJ-NP-Za-km-z]{25,34})$/.test(String(a || "").trim());
 export const isEvmAddress = (a) => /^0x[0-9a-fA-F]{40}$/.test(String(a || "").trim());
+// Networks the site connects no wallet to: the coin is bought from SOL / ETH and sent to an address the visitor pastes
+// (LI.FI routes them; TRON and Sui checked Dec 2026: 0.5 SOL -> TRX via NEAR in ~75 s, -> SUI via Mayan in ~35 s)
+export const PASTE_NET = {
+  bitcoin: { name: "Bitcoin", ph: "bc1…", ok: isBtcAddress, dec: 8 },
+  tron: { name: "TRON", ph: "T…", ok: (a) => /^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(String(a || "").trim()), dec: 6 },
+  sui: { name: "Sui", ph: "0x… (64 characters)", ok: (a) => /^0x[0-9a-fA-F]{64}$/.test(String(a || "").trim()), dec: 9 },
+};
+// A network's own coin as LI.FI names it (EVM networks: the zero address)
+export const NATIVE_TOKEN = {
+  bitcoin: "bitcoin",
+  tron: "T9yD14Nj9j7xAB4dbGeiX9h8unkKHxuWwb",
+  sui: "0x2::sui::SUI",
+  solana: SOL_NATIVE,
+};
 
 export function savedXTrades() {
   try {
