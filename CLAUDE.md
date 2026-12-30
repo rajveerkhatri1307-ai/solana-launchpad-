@@ -957,8 +957,13 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 - Every Community page shows only the last 48 hours: X (`isFresh`), Instagram (`freshI`: the post's own time from its address, `postTime`; older posts
   stay for coin pages), Bluesky, News and callouts. Instagram's fresh crypto posts come from `api/igDiscovery.js` (Meta's Business Discovery:
   the newest 25 posts of ~30 crypto news, exchange and project accounts (`ACCOUNTS`), plus recent posts under 5 hashtags (`TAGS`); one call every
-  20 s, each account every 30 min; only the address and time kept, `p.ig`/`p.cr`), on only when Hostinger has `IG_ACCESS_TOKEN` (long-lived) and
-  `IG_USER_ID` (the owner's Instagram professional account, 1784…); status in `/api/social?status=1` → `instagram.fromCryptoAccounts`.
+  22 s (Meta allows 200 per user an hour), each account and hashtag every ~12-20 min; the address and time kept, `p.ig`/`p.cr`, and `p.mw` = only the coins and
+  markets its caption names (`mentionWords`: cashtags, capital tickers, coin and market names; never the caption), so Instagram cards get Buy / Futures
+  through `MentionStrip` like X and Bluesky; `WIDE` = general business news accounts, kept only when the caption names crypto, a commodity or futures),
+  on only when Hostinger has `IG_ACCESS_TOKEN` (the owner's long-lived user key with instagram_basic, instagram_manage_insights, pages_read_engagement,
+  pages_show_list, business_management; Meta's "data access" lapses after ~3 months: Generate + Extend again) and `IG_USER_ID` (17841478012690811);
+  a new key clears the skip list; status in `/api/social?status=1` → `instagram.fromCryptoAccounts`. Bluesky cards also read the quoted post and the shared
+  article's title for coins named.
 - X and Instagram pages open at once, are never blank, never lead out of the site and never show accounts (the owner's rules): the data comes from `social/store.js` (memory 30 min, `loadBoot()`,
   asked for by `earlyScript.js`), and `CommunityPage.js` keeps both pages ready behind the open one (`.soc-behind`, `PaneOn` = false: nothing plays; not on phones, slow devices or saved data) and
   preconnects to their hosts. No external links, no "copy link", no "N new" badges, no "View on X / Instagram" wording (the "Watch on X" pill on videos is inside X's frame).

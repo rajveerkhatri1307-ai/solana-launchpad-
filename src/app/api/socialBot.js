@@ -138,6 +138,7 @@ function igPut(m) {
   p.ig = 1;
   p.cr = 1;
   if (m.reel) p.reel = true;
+  if (m.mw) p.mw = m.mw; // the coins and markets its caption names (never the caption): Buy / Futures on the card
   S.dirty = true;
 }
 function takeInbox() {
@@ -477,7 +478,7 @@ function coinView(ck) {
   const g = gainOf(ck, c, r);
   return { c: ck.slice(0, i), a: ck.slice(i + 1), y: c.y, n: c.n, i: c.i || "", p: c.p, m: Math.round(c.m), l: c.l ? Math.round(c.l) : null, v: c.v24 != null ? Math.round(c.v24) : null, g: g ?? null, b: c.b || null, k: c.pk > c.m * 1.05 ? Math.round(c.pk) : undefined };
 }
-const view = (e) => ({ key: e.p.key, k: e.p.k, id: e.p.id, by: e.p.by || undefined, nm: e.p.nm, tx: e.p.tx, lg: e.p.lg, med: e.p.med, reel: e.p.reel, at: e.p.at || undefined, f: e.one ?? e.p.f, l: e.last ?? e.p.f, n: e.p.n, r: e.p.r, ...(e.p.k === "i" ? seenBy(e.p.id) : null), v: e.p.v, w: e.p.w?.map((s) => PRESS[s]).filter(Boolean).slice(-2).join(", ") || undefined, ln: e.p.ln, cs: e.ok.slice(0, 3).map(coinView), more: Math.max(0, e.ok.length - 3) || undefined });
+const view = (e) => ({ key: e.p.key, k: e.p.k, id: e.p.id, by: e.p.by || undefined, nm: e.p.nm, tx: e.p.tx, lg: e.p.lg, med: e.p.med, reel: e.p.reel, at: e.p.at || undefined, f: e.one ?? e.p.f, l: e.last ?? e.p.f, n: e.p.n, r: e.p.r, ...(e.p.k === "i" ? seenBy(e.p.id) : null), v: e.p.v, w: e.p.w?.map((s) => PRESS[s]).filter(Boolean).slice(-2).join(", ") || undefined, ln: e.p.ln, mw: e.p.mw, cs: e.ok.slice(0, 3).map(coinView), more: Math.max(0, e.ok.length - 3) || undefined });
 
 export function socialFeed({ k = "x", sort = "hot", cat = "", q = "", from = 0, n = 24 } = {}) {
   load();

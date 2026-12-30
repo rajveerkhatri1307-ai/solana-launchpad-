@@ -68,8 +68,14 @@ const Tool = ({ onClick, label, children }) => (
   </button>
 );
 
-// the words of a post a coin can be named in (Instagram keeps none: its posts carry only the coins made from them)
-const wordsOf = (p) => (p.k === "n" ? `${p.tt || ""}\n${p.tx || ""}` : p.k === "x" || p.k === "b" ? p.tx || "" : "");
+// the words of a post a coin can be named in: a Bluesky post's own text, the text it quotes and its shared article's title; an
+// Instagram post carries only the coins and markets its caption names (`mw`, read by igDiscovery.js; the caption isn't kept)
+const wordsOf = (p) =>
+  p.k === "n" ? `${p.tt || ""}\n${p.tx || ""}`
+  : p.k === "b" ? [p.tx, p.qt?.tx, p.ex?.t].filter(Boolean).join("\n")
+  : p.k === "x" ? p.tx || ""
+  : p.k === "i" ? (p.mw || "").replace(/ · /g, "\n")
+  : "";
 export const PostCard = memo(function PostCard({ post, onOpen, onHide, onGone, active, plain, warm, onView, find, onCoin }) {
   const [all, setAll] = useState(false);
   const [flag, setFlag] = useState(0);

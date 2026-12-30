@@ -1,14 +1,16 @@
 // Fresh Instagram posts about crypto, read with Meta's own Instagram API (Business Discovery): the newest posts of crypto news
 // sites', exchanges' and projects' public professional accounts, and the newest posts under a few crypto hashtags.
-// Only each post's address and the time it was posted are taken (Instagram's frame then shows it); captions, names and
-// counts are never kept. It needs the owner's free Meta key in Hostinger: IG_ACCESS_TOKEN (a long-lived token of their
+// Each post's address and the time it was posted are taken (Instagram's frame then shows it). The caption is read only for
+// the coins and markets it names (`mentionWords`: cashtags, tickers in capitals, coin and market names), so the card can offer
+// Buy / Futures; the caption itself, names and counts are never kept. A general news account's post is kept only when it
+// names crypto, a commodity or a futures market. It needs the owner's free Meta key in Hostinger: IG_ACCESS_TOKEN (a long-lived token of their
 // Instagram professional account's app) and IG_USER_ID (that account's id, 1784…). Without them it does nothing.
 // The post robot (socialBot.js) calls igTurn() on its turns and keeps what it hands back like any other Instagram post.
 const S = (globalThis.__prIgDisc ||= { i: 0, next: new Map(), bad: new Map(), calls: [], tags: {}, found: 0, last: 0, err: "", errAt: 0, busy: false, off: 0 });
 
 const FRESH = 48 * 3600e3; // the Instagram page shows posts of the last 48 hours
-const EVERY = 30 * 60e3; // each account and hashtag about every 30 minutes
-const GAP = 20e3; // one call every 20 s at most (about 100 an hour; Meta allows more)
+const EVERY = 12 * 60e3; // each account and hashtag about every 12 minutes (the round takes ~20 at one call per 22 s)
+const GAP = 22e3; // one call every 22 s at most (~160 an hour; Meta allows 200 per user an hour)
 const GRAPH = "https://graph.facebook.com/v25.0";
 
 // Public professional accounts that post about crypto every day. A name Meta doesn't know as a professional account
@@ -18,9 +20,33 @@ const ACCOUNTS = [
   "binance", "coinbase", "krakenfx", "okx", "bybit_official", "bitget", "kucoinexchange", "cryptocom", "bingxofficial",
   "coindcx", "coinswitch", "mudrex", "zebpay", "wazirxindia",
   "solana", "ethereum", "phantom", "dexscreener", "jupiterexchange", "tether_to", "circle",
+  "coingecko", "coinmarketcap", "trustwallet", "metamask", "ledger", "chainlink", "ripple", "polygon", "avalanche", "bitcoin.com",
+  "cryptopotato", "beincrypto", "u.today", "cryptoslate", "thedefiant", "kitconews",
 ];
+// general business news accounts: only their posts naming crypto, a commodity or a futures market are kept
+const WIDE = ["cnbc", "bloombergbusiness", "reuters", "financialtimes", "wsj", "economictimes", "moneycontrolcom", "businessinsider"];
 // the newest posts under these hashtags (Meta allows 30 different ones a week; the same few are asked again and again)
-const TAGS = ["bitcoin", "crypto", "memecoin", "solana", "cryptonews"];
+const TAGS = ["bitcoin", "crypto", "memecoin", "solana", "cryptonews", "ethereum", "gold", "commodities", "futurestrading"];
+
+// The coins and markets a caption names, as a short line for the card's Buy / Futures finder (mentions.js reads it like a post's
+// words). Only these words are kept, never the caption.
+const NAMES = ["bitcoin", "ethereum", "ether", "solana", "ripple", "dogecoin", "cardano", "tron", "toncoin", "chainlink", "avalanche", "polkadot",
+  "litecoin", "shiba inu", "pepe", "bonk", "dogwifhat", "hyperliquid", "sui", "aptos", "arbitrum", "optimism", "polygon", "uniswap", "aave",
+  "monero", "zcash", "stellar", "tether", "usdc", "bnb", "binance coin", "pump.fun", "jupiter", "raydium", "trump coin", "world liberty",
+  "gold", "silver", "brent", "crude", "oil price", "oil prices", "natural gas", "nat gas", "copper", "platinum", "palladium", "nasdaq",
+  "s&p 500", "s&p500", "nvidia", "tesla", "apple inc", "microsoft", "alphabet", "amazon", "meta platforms", "microstrategy", "coinbase",
+  "robinhood", "circle internet", "palantir", "spacex"];
+const NAME_RE = new RegExp(`(?<![\\w$])(${NAMES.map((n) => n.replace(/[.*+?^${}()|[\]\\&]/g, "\\$&").replace(/ /g, "\\s+")).join("|")})(?![\\w])`, "gi");
+const MARKET_RE = /\b(crypto|bitcoin|btc|ethereum|eth|solana|blockchain|token|memecoin|altcoin|stablecoin|defi|nft|web3|gold|silver|oil|crude|brent|commodit\w*|futures?|copper|natural gas|nasdaq|s&p ?500)\b/i;
+export function mentionWords(caption) {
+  const t = String(caption || "").slice(0, 2200);
+  if (!t) return "";
+  const out = new Set();
+  for (const m of t.matchAll(/\$[A-Za-z][A-Za-z0-9]{1,11}\b/g)) out.add(m[0]);
+  for (const m of t.matchAll(/(?<![\w$#@])[A-Z][A-Z0-9]{1,5}(?![\w])/g)) out.add(m[0]);
+  for (const m of t.matchAll(NAME_RE)) out.add(m[0].replace(/\s+/g, " "));
+  return [...out].slice(0, 24).join(" · ").slice(0, 300);
+}
 
 const token = () => (process.env.IG_ACCESS_TOKEN || "").trim();
 const me = () => (process.env.IG_USER_ID || "").trim();
@@ -39,14 +65,15 @@ async function graph(path, params) {
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
   return j;
 }
-const media = "id,permalink,media_type,media_product_type,timestamp";
-function hand(list, onPost) {
+const media = "id,permalink,media_type,media_product_type,timestamp,caption";
+function hand(list, onPost, wide = false) {
   const now = Date.now();
   let n = 0;
   for (const m of list || []) {
     const at = Date.parse(String(m?.timestamp || "").replace(/\+0000$/, "Z"));
     if (!m?.permalink || !(at > 0) || now - at > FRESH) continue;
-    onPost({ url: m.permalink, at, reel: m.media_product_type === "REELS" || /\/reel\//.test(m.permalink) });
+    if (wide && !MARKET_RE.test(String(m.caption || ""))) continue; // a general news account's post about something else
+    onPost({ url: m.permalink, at, reel: m.media_product_type === "REELS" || /\/reel\//.test(m.permalink), mw: mentionWords(m.caption) || undefined });
     n++;
   }
   S.found += n;
@@ -54,7 +81,7 @@ function hand(list, onPost) {
 }
 // the job due first: an account or a hashtag that wasn't read in the last half hour
 function nextJob(now) {
-  const jobs = [...ACCOUNTS.map((a) => ["a", a]), ...TAGS.map((t) => ["t", t])];
+  const jobs = [...ACCOUNTS.map((a) => ["a", a]), ...TAGS.map((t) => ["t", t]), ...WIDE.map((a) => ["w", a])];
   for (let k = 0; k < jobs.length; k++) {
     const j = jobs[(S.i + k) % jobs.length];
     const id = j.join(":");
@@ -69,6 +96,14 @@ function nextJob(now) {
 export async function igTurn(onPost) {
   if (!igKeyOn() || S.busy) return;
   const now = Date.now();
+  // a new key (the owner replaced it in Hostinger) gets a clean slate: what the old one couldn't do may work now
+  const kh = token().slice(-12);
+  if (S.key !== kh) {
+    S.key = kh;
+    S.bad.clear();
+    S.off = 0;
+    S.err = "";
+  }
   if (now < S.off || now - S.last < GAP) return;
   const job = nextJob(now);
   if (!job) return;
@@ -76,9 +111,9 @@ export async function igTurn(onPost) {
   S.last = now;
   const id = job.join(":");
   try {
-    if (job[0] === "a") {
+    if (job[0] === "a" || job[0] === "w") {
       const j = await graph(me(), { fields: `business_discovery.username(${job[1]}){media.limit(25){${media}}}` });
-      hand(j?.business_discovery?.media?.data, onPost);
+      hand(j?.business_discovery?.media?.data, onPost, job[0] === "w");
     } else {
       let tag = S.tags[job[1]];
       if (!tag) {
@@ -95,7 +130,7 @@ export async function igTurn(onPost) {
   } catch (e) {
     S.err = `${id}: ${e.message}`;
     S.errAt = now;
-    if (e.code === 190) S.off = now + 30 * 60e3; // the key ran out or was changed: try again in half an hour
+    if (e.code === 190 || e.code === 10 || e.code === 200) S.off = now + 30 * 60e3; // the key ran out, or lacks a permission: try again in half an hour
     else if ([4, 17, 32, 613].includes(e.code)) S.off = now + 15 * 60e3; // Meta's limit: rest
     else S.bad.set(id, now + 7 * 86400e3); // not a professional account, or hashtag search not allowed for this app
   } finally {
