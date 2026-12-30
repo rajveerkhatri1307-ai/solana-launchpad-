@@ -197,8 +197,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   first 40 until the robot's copy or the browser's own load of the picture (`loadDirect`: Pinata, then dweb.link; `TokenLogo`
   then shows it from the cache) is in, 15 s at most. The row's logo address is the one read from the launch record before
   Jupiter's (ipfs.io). The logo robot downloads 10 at a time with 20 s per picture and tries a first miss again after 45 s
-  (`MISS_FIRST`). A coin page of a coin under an hour old opens on its
-  last hour of 1-minute candles, and the chart's preview takes any real line of 2+ points ("Real prices since launch").
+  (`MISS_FIRST`). The chart's preview takes any real line of 2+ points ("Real prices since launch").
 - Coin safety (`api/coinSafety.js`, `/api/coin-safety`, browser `coinSafety.js`): a Solana coin is listed only after it passes: no mint or
   freeze authority left on, no Token-2022 trap (permanent delegate, transfer hook, non-transferable, frozen by default, pausable, transfer
   fee >5%), not `audit.isSus` on Jupiter, top holders ≤60%, and Jupiter (or a live curve, below) can sell $2 of it for SOL (background queue, ~1/s; a coin that can
@@ -791,8 +790,9 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   (every button is a stretch of time, the owner's choice: "1 min / 5 min / 15 min / 1 hour / 4 hours / 24 hours / 7 days / 30 days / 90 days / 1 year" (`CEX_RANGES`),
   each drawn with candles small enough to fill it (1s, 5s, 15s from Binance's real 1-second klines; 1m, 5m, 15m, 1h, 4h, daily), the view set to exactly that
   much time (`visibleSecs` on `AnalyzerChart`, at least 20 candles) and the candle size written at the row's end (`CANDLE_WORDS`); second periods only for
-  coins Binance trades; the page opens on "90 days"; DEX coin pages have the same row (from "1 hour" unless Binance has the coin) and open on the view
-  their link and the table's hover fetched ahead (daily candles, or a young coin's real 5-minute ones) with no period picked; `useOlderCandles` loads older
+  coins Binance trades; DEX coin pages have the same row (from "1 hour" unless Binance has the coin). Every coin page opens on "24 hours" (15-minute
+  candles), a coin under 15 hours old on "1 hour" (1-minute candles) (the owner's rule; `chartOpen.js` `openTf` / `openRange`, used by the coin page,
+  `prefetchChart`, the first script's link request, the chart pack and the chart robot, so what is kept ready is what opens); `useOlderCandles` loads older
   real candles while scrolling back, not for second candles) | order book / trades / depth | trade boxes, a futures
   card (`FuturesCard` → `window.__prOpenTrade` + `pr:goto`/`pr:trade` opens Trade → Futures on that market; `api/lighterMarkets.js`: same ticker and a price
   within 3%) and alerts; under them the coin on every exchange (gap to the busiest one, both read in the same minute; rupee prices at the bank rate), buyers

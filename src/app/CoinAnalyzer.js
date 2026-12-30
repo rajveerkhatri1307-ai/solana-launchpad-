@@ -32,6 +32,7 @@ import { coinChain, gtNetworkOf, chainLabel, explorerUrl } from "./chains";
 import { fmtPct } from "./pctFormat";
 import { useUsdInr } from "./fx";
 import { useCexMarket, CexStrip, CexBook, CexInfo, FuturesCard, CEX_RANGES, CANDLE_WORDS } from "./CexTrade";
+import { openTf, openRange, rowBorn, YOUNG_MS } from "./chartOpen";
 import { useOlderCandles } from "./olderCandles";
 import { moneyShort } from "./currency";
 import { pickWrapped } from "./wrappedPick";
@@ -157,9 +158,12 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
   // a coin that failed the safety check (opened from a direct link): warned, and buying is off
   const coinCheck = useCoinSafety(coin);
   const unsafe = coinCheck.state === "bad";
-  const [tf, setTf] = useState("1d");
-  const [effectiveTf, setEffectiveTf] = useState("1d");
+  // the opening view from the first frame (chartOpen.js), so no request goes out for another candle size first
+  const firstTf = () => openTf((coin?.baseToken?.address || "").length >= 32 ? rowBorn(coin) : 0);
+  const [tf, setTf] = useState(firstTf);
+  const [effectiveTf, setEffectiveTf] = useState(firstTf);
   const [candles, setCandles] = useState([]);
+  const pickedRange = useRef(false); // the visitor chose a period (the opening view is then never changed)
   const [loadingChart, setLoadingChart] = useState(true);
   const [livePrice, setLivePrice] = useState(0);
   const [liveMcap, setLiveMcap] = useState(0);
@@ -324,7 +328,7 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
   const cexId = !chain && addr && addr.length < 32 ? coin?.cgId || addr : "";
   const market = useCexMarket(cexId, sym, coin?.cex?.live || "", phone);
   const rate = useUsdInr();
-  const [range, setRange] = useState(""); // a chosen period ("7d") or "" when a candle size was picked
+  const [range, setRange] = useState(() => openRange((coin?.baseToken?.address || "").length >= 32 ? rowBorn(coin) : 0)); // the chosen period ("1d" = 24 hours)
   const otherChain = Boolean(chain) && !isSolana;
   const gtNet = gtNetworkOf(chain);
   const isWatched = watchlist.includes(addr);
@@ -345,14 +349,13 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
     setChartSource("");
     setChartCheck(null);
     setCandles([]);
-    // an exchange coin opens on its last 90 days of daily candles (the "90 days" period); a coin under an hour old on its
-    // last hour of 1-minute candles (a daily candle of a coin minutes old is one bar); any other DEX coin on the view its
-    // link and the table's hover fetched ahead (daily candles, or a young coin's real 5-minute ones), no period picked yet
-    const bornAt = Number(coin.createdAt) || Date.parse(coin.createdAt || "") || Number(coin.pairCreatedAt) || 0;
-    const baby = addr && addr.length >= 32 && bornAt > 0 && Date.now() - bornAt < 3600000;
-    setTf(baby ? "1m" : "1d");
-    setEffectiveTf(baby ? "1m" : "1d");
-    setRange(!chain && addr && addr.length < 32 ? "3mo" : baby ? "1hr" : "");
+    // every coin opens on its last 24 hours in 15-minute candles, a coin under 15 hours old on its last hour in
+    // 1-minute candles (chartOpen.js: the same view the table's hover, the link and the chart robot fetch ahead)
+    const bornAt = addr && addr.length >= 32 ? rowBorn(coin) : 0;
+    setTf(openTf(bornAt));
+    setEffectiveTf(openTf(bornAt));
+    setRange(openRange(bornAt));
+    pickedRange.current = false;
     setIntel(null);
     setPoolStats(null);
     setQuote(null);
@@ -463,6 +466,20 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
   const clean = useMemo(() => cleanCandles(candles), [candles]);
   // exchange coins: scrolling back loads older real candles, as far as the exchange has them
   const [allCandles, needOlder] = useOlderCandles({ id: cexId, sym, tf: effectiveTf, source: chartSource, candles });
+
+  // A coin opened by its link before any list knew its age (a launch seconds old): its real candles tell. When the
+  // first one is under 15 hours old, the chart moves to the young coins' view (last hour, 1-minute candles) once.
+  useEffect(() => {
+    if (pickedRange.current || range !== "1d" || !candles.length || !addr || addr.length < 32 || rowBorn(coin)) return;
+    const first = Number(candles[0]?.time) * 1000;
+    if (!(first > 0) || Date.now() - first > YOUNG_MS) return;
+    pickedRange.current = true;
+    setCandles([]);
+    setLoadingChart(true);
+    setRange("1hr");
+    setTf("1m");
+    setEffectiveTf("1m");
+  }, [candles, range, addr, coin]);
 
   if (!coin) return null;
 
@@ -583,6 +600,7 @@ export default function CoinAnalyzer({ coin, onClose, watchlist = [], onToggleWa
               setLoadingChart(true);
               setEffectiveTf(r.tf);
             }
+            pickedRange.current = true;
             setRange(id);
             setTf(r.tf);
           }} className={`px-1.5 py-0.5 rounded-md text-[11.5px] font-black whitespace-nowrap border ${range === id ? "bg-emerald-500 text-black border-emerald-500" : "border-transparent text-emerald-200/60 hover:text-white"}`}>{r.label}</button>

@@ -6,6 +6,8 @@
 //   - the table's own small-chart fetches (the same pool's 5-minute candles from GeckoTerminal),
 //   - charts opened earlier in this visit.
 // A copy is shown only while it is under 10 minutes old, and any fresh real series replaces it.
+import { openTf } from "./chartOpen";
+
 const MEM = new Map(); // key -> { t: ms, tf, c: [{time,open,high,low,close,volume}], rank }
 const MAX = 160;
 export const MEMORY_MS = 10 * 60000;
@@ -50,7 +52,7 @@ async function send() {
         continue;
       }
       const candles = p.c.map(([time, open, high, low, close, volume]) => ({ time, open, high, low, close, volume }));
-      rememberChart(chartKey(it.cg || it.addr, it.cg ? "" : it.pair, "1d"), p.tf, candles, 1, Number(p.at) || Date.now());
+      rememberChart(chartKey(it.cg || it.addr, it.cg ? "" : it.pair, it.cg ? "15m" : openTf(it.born)), p.tf, candles, 1, Number(p.at) || Date.now());
     }
   } catch {}
 }

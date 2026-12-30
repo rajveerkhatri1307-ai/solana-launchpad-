@@ -13,8 +13,10 @@ export function takeHome() {
 }
 
 /** The early request for this coin ("pairs" | "chart" | "big"), once, or null when there was none. */
-export function takeEarly(coin, what, tf = "1d") {
-  if (typeof window === "undefined" || tf !== "1d") return null;
+// The first script asks for the 24-hour view (15-minute candles, chartOpen.js): a coin under 15 hours old opens
+// on 1-minute candles and asks for its own.
+export function takeEarly(coin, what, tf = "15m") {
+  if (typeof window === "undefined" || (what === "chart" && tf !== "15m")) return null;
   const e = window.__prEarly;
   if (!e || !e[what] || Date.now() - e.t > 30000 || String(e.coin).toLowerCase() !== String(coin || "").toLowerCase()) return null;
   const p = e[what];

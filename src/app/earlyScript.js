@@ -38,7 +38,7 @@ if(!c)return;
 var e=window.__prEarly={coin:c,chain:h,t:Date.now()};
 var j=function(u){return fetch(u).then(function(r){return r.ok?r.json():null}).catch(function(){return null})};
 var sol=/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(c);
-if(sol&&(!h||h==="solana")){e.pairs=j("https://api.dexscreener.com/token-pairs/v1/solana/"+c);e.chart=j("/api/chart-candles?mint="+c+"&tf=1d")}
+if(sol&&(!h||h==="solana")){e.pairs=j("https://api.dexscreener.com/token-pairs/v1/solana/"+c);e.chart=j("/api/chart-candles?mint="+c+"&tf=15m")}
 else if(h||/^0x[a-fA-F0-9]{40}$/.test(c)){e.pairs=j("https://api.dexscreener.com/latest/dex/tokens/"+encodeURIComponent(c))}
-else if(/^[a-z0-9.-]{1,60}$/.test(c)){e.big=j("/api/big-coins?id="+encodeURIComponent(c));e.chart=j("/api/chart-candles?cg="+encodeURIComponent(c)+"&tf=1d")}
+else if(/^[a-z0-9.-]{1,60}$/.test(c)){e.big=j("/api/big-coins?id="+encodeURIComponent(c));e.chart=j("/api/chart-candles?cg="+encodeURIComponent(c)+"&tf=15m")}
 })()}catch(x){}`.replace(/\n/g, "");

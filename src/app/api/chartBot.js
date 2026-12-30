@@ -22,6 +22,7 @@ import { bigCoins } from "./bigCoins";
 import { gtNetworkOf } from "../chains";
 import { freshTrades, deepenTrades, tradeCoin, tradesFor, inPumpFeed, tradeStoreStatus, pumpPressure, ageFor } from "./tradeStore";
 import { latestObserved } from "./priceObs";
+import { openTf } from "../chartOpen";
 
 const SOL = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const CYCLE_MS = 10000;
@@ -43,7 +44,7 @@ const S = (globalThis.__prChartBot ||= {
 export function noteView(mint, pair, tf, born = 0, net = "") {
   if (!mint || net) return; // another chain's open chart is refreshed by its own page (GeckoTerminal in the browser)
   const v = S.views.get(mint);
-  S.views.set(mint, { pair: pair || "", tf: tf || "1d", born: born || v?.born || 0, at: Date.now(), n: (v?.n || 0) + 1 });
+  S.views.set(mint, { pair: pair || "", tf: tf || openTf(born), born: born || v?.born || 0, at: Date.now(), n: (v?.n || 0) + 1 });
   if (S.views.size > 600) S.views.delete(S.views.keys().next().value);
 }
 
@@ -58,7 +59,7 @@ export function noteTop(items) {
     if (!net || !pair || !mint || mint.length > 90 || others >= 8 || Number(it?.vis) !== 1) return;
     others += 1;
     const k = `${net}:${mint}`;
-    S.others.set(k, { mint, pair, net, at: now, seen: (S.others.get(k)?.seen || 0) + 1 });
+    S.others.set(k, { mint, pair, net, born: Number(it?.born) || 0, at: now, seen: (S.others.get(k)?.seen || 0) + 1 });
   });
   while (S.others.size > 400) S.others.delete(S.others.keys().next().value);
   (items || []).filter((it) => !it?.chain || it.chain === "solana").slice(0, 16).forEach((it, i) => {
@@ -180,12 +181,12 @@ async function careBig() {
   const { coins } = await bigCoins();
   const due = coins
     .slice(0, 60)
-    .filter((c) => c.priceUsd > 0 && Date.now() - (cacheEntry(cacheKey("", "", "", "1d", "", c.cgId))?.ts || S.bigTried?.get(c.cgId) || 0) > 4 * 60000)
+    .filter((c) => c.priceUsd > 0 && Date.now() - (cacheEntry(cacheKey("", "", "", "15m", "", c.cgId))?.ts || S.bigTried?.get(c.cgId) || 0) > 4 * 60000)
     .slice(0, 6);
   S.bigTried ||= new Map();
   for (const c of due) {
     S.bigTried.set(c.cgId, Date.now());
-    await refreshCandles(cacheKey("", "", "", "1d", "", c.cgId), { mint: "", pair: "", symbol: c.baseToken.symbol, tf: "1d", cg: c.cgId, price: Number(c.priceUsd), prio: "warm" }).catch(() => null);
+    await refreshCandles(cacheKey("", "", "", "15m", "", c.cgId), { mint: "", pair: "", symbol: c.baseToken.symbol, tf: "15m", cg: c.cgId, price: Number(c.priceUsd), prio: "warm" }).catch(() => null);
     S.stats.prepared++;
   }
 }
@@ -196,11 +197,11 @@ async function careOther() {
   for (const [k, v] of S.others) if (now - v.at > 5 * 60000) S.others.delete(k);
   if (!gtRoom()) return;
   const due = [...S.others.values()]
-    .filter((v) => now - (cacheEntry(cacheKey(v.mint, v.pair, "", "1d", v.net))?.ts || v.tried || 0) > 6 * 60000)
+    .filter((v) => now - (cacheEntry(cacheKey(v.mint, v.pair, "", openTf(v.born), v.net))?.ts || v.tried || 0) > 6 * 60000)
     .sort((a, b) => b.seen - a.seen)[0];
   if (!due) return;
   due.tried = now;
-  await refreshCandles(cacheKey(due.mint, due.pair, "", "1d", due.net), { mint: due.mint, pair: due.pair, symbol: "", tf: "1d", net: due.net, prio: "warm" }).catch(() => null);
+  await refreshCandles(cacheKey(due.mint, due.pair, "", openTf(due.born), due.net), { mint: due.mint, pair: due.pair, symbol: "", tf: openTf(due.born), net: due.net, prio: "warm" }).catch(() => null);
   S.stats.prepared++;
 }
 
@@ -233,7 +234,7 @@ async function cycle() {
       .filter(([m, v]) => now - v.at < 5 * 60000 && !isOpen.has(m))
       .sort((a, b) => b[1].seen - a[1].seen || a[1].pos - b[1].pos)
       .slice(0, 20)
-      .map(([mint, v]) => ({ mint, pair: v.pair, tf: "1d", born: v.born, open: false }));
+      .map(([mint, v]) => ({ mint, pair: v.pair, tf: openTf(v.born), born: v.born, open: false }));
     // a busy server only looks after the charts visitors have open (speedGuard.js)
     const jobs = easeLevel() ? open : [...open, ...top];
     // four at a time; the gates decide how fast pump.fun and GeckoTerminal are actually asked

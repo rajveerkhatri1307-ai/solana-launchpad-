@@ -10,6 +10,7 @@ import { cgRangeFor, cgRowsToCandles } from "./cgOhlc";
 import { buildCandlesFromRealTrades } from "./tradeCandles";
 import { chartKey, recallChart, rememberChart } from "./chartMemory";
 import { takeEarly } from "./earlyLink";
+import { openTf, rowBorn } from "./chartOpen";
 import { gtNetworkOf } from "./chains";
 
 // 1s and 5s exist only for the coin pages' short periods (1 min, 5 min); menus of candle sizes leave them out (`short`)
@@ -98,8 +99,9 @@ function writeCandleCache(key, tf, candles, rank) {
 // fetched once and kept in the browser cache the chart reads first, so the chart draws at once.
 // Only real candles from /api/chart-candles are stored; nothing is estimated.
 const PREFETCHED = new Map();
-export function prefetchChart(c, tf = "1d") {
+export function prefetchChart(c, tf = "") {
   try {
+    tf ||= openTf(rowBorn(c));
     const addr = c?.baseToken?.address || "";
     if (!addr || BINANCE_SOLANA_MINTS[addr] || c?.cex) return;
     const chain = c?.chainId ? String(c.chainId) : "solana";

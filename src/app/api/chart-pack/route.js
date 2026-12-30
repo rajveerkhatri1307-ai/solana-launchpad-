@@ -4,6 +4,7 @@ import { packed, cleanNet } from "../chartData";
 import { gtNetworkOf } from "../../chains";
 import { noteTop, notePack } from "../chartBot";
 import { bodyJson } from "../reqBody";
+import { openTf } from "../../chartOpen";
 
 // Charts sent ahead of the click: the rows on a visitor's screen are listed here right after the table
 // loads, and the charts this server already holds for them (real candles, at most 8 minutes old, kept
@@ -26,7 +27,7 @@ export async function POST(request) {
     const pair = String(it?.pair || "").trim().slice(0, 100);
     const cg = String(it?.cg || "").trim().toLowerCase();
     if (cg) {
-      const p = /^[a-z0-9.-]{1,60}$/.test(cg) ? packed({ mint: "", cg }) : null;
+      const p = /^[a-z0-9.-]{1,60}$/.test(cg) ? packed({ mint: "", cg, tf: "15m" }) : null;
       if (p) packs[cg] = p;
       continue;
     }
@@ -34,7 +35,7 @@ export async function POST(request) {
     const chain = String(it?.chain || "");
     const net = chain && chain !== "solana" ? cleanNet(gtNetworkOf(chain)) : "";
     if (chain && chain !== "solana" && !net) continue;
-    const p = packed({ mint, pair, net });
+    const p = packed({ mint, pair, net, tf: openTf(it?.born) });
     if (p) packs[mint] = { ...p, pair };
   }
   // rows not ready yet: the chart robot prepares them next (Solana rows in table order, others with room)

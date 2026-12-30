@@ -7,6 +7,7 @@ import { waitWhileChartOpen } from "./gtPriority";
 // often block or rate-limit shared hosting IPs). Each visitor has their own
 // GeckoTerminal allowance (~30 calls/min); this uses one call per coin at ~25/min.
 import { combine, finish, last24h, gtTradeRows, sameAddr } from "./sparkMath";
+import { openTf } from "./chartOpen";
 import { chartKey, rememberChart } from "./chartMemory";
 import { sound, badPool } from "./feedTruth";
 
@@ -60,7 +61,7 @@ function keepForChart(j, addr, pool, row, born) {
     .map((r) => ({ time: Number(r[0]), open: Number(r[1]), high: Number(r[2]), low: Number(r[3]), close: Number(r[4]), volume: Number(r[5] || 0) }))
     .filter((x) => x.time > 0 && x.open > 0 && x.close > 0)
     .sort((a, b) => a.time - b.time);
-  rememberChart(chartKey(addr, row, "1d"), "5m", c, 1);
+  rememberChart(chartKey(addr, row, openTf(born)), "5m", c, 1);
 }
 
 async function lineFor(addr, pair, net = "solana", row = "", born = 0) {
