@@ -5,7 +5,8 @@
 // terms' version: a new version asks again). The full text is at /terms.
 import { useEffect, useState } from "react";
 import { ShieldAlert } from "lucide-react";
-import { KEY_POINTS, TERMS_DATE } from "./terms/termsText";
+import { KEY_POINTS } from "./terms/keyPoints";
+import { TERMS_DATE } from "./terms/version";
 import { TERMS_KEY, TERMS_VERSION } from "./terms/version";
 
 export default function TermsGate({ onAgree }) {

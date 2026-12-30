@@ -64,8 +64,13 @@ const hasWin = typeof window !== "undefined";
 const S = (hasWin && (window.__prCur ||= { code: "USD", auto: true, rates: null, at: 0, subs: new Set(), v: 0, from: "" })) || { code: "USD", auto: true, rates: null, at: 0, subs: new Set(), v: 0, from: "" };
 
 /** Where the device says it is: its time zone's country, else its language's country. */
+let HOME = null; // the device's place doesn't change during a visit: worked out once
 export function homeCountry() {
   if (!hasWin) return "";
+  if (HOME == null) HOME = findHome();
+  return HOME;
+}
+function findHome() {
   try {
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
     if (TZ[tz]) return TZ[tz];
@@ -215,8 +220,12 @@ export function setCurrency(code, auto = false) {
 
 const grouping = (code) => (code === "INR" || code === "PKR" || code === "BDT" || code === "NPR" ? "en-IN" : "en-US");
 /** A number with the currency's grouping ("3,74,210" for rupees). */
+const NF = new Map(); // number writers made once per (grouping, decimals): building one per call was slow
 export function groupNum(v, minD = 0, maxD = 2) {
-  return Number(v).toLocaleString(grouping(curCode()), { minimumFractionDigits: minD, maximumFractionDigits: Math.max(minD, maxD) });
+  const loc = grouping(curCode()), hi = Math.max(minD, maxD), k = `${loc}|${minD}|${hi}`;
+  let f = NF.get(k);
+  if (!f) NF.set(k, (f = new Intl.NumberFormat(loc, { minimumFractionDigits: minD, maximumFractionDigits: hi })));
+  return f.format(Number(v));
 }
 /** Big amounts short, the way the site always wrote them: "$1.23M", "$986.4K"; rupees the Indian way: "₹1.51 L Cr", "₹45.85 L",
  *  "₹12.30 Cr". `v` is already in the visitor's currency. */

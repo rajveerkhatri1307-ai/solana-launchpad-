@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { walletReady } from "./walletReady";
+import { onFirstUse, prefetchFiles } from "./firstUse";
 
 // A big section of the site (coin page, Pro Hub, Trade, Tools…) whose code loads after the market table, so
 // the first screen needs less than half the download. Once loaded it renders at once, with no flash.
@@ -62,10 +63,20 @@ export function lazyPart(load, Loading = null) {
   return Part;
 }
 
-/** Loads sections one after another while the browser is idle, so opening one later is instant. */
+/** Loads sections one after another while the browser is idle, so opening one later is instant. Their files are
+ *  downloaded (not run) once the page has loaded; running them waits for the visitor's first touch or scroll
+ *  (firstUse.js), so the first seconds of a visit go to the page itself. */
 export function preloadIdle(parts, startMs = 2500) {
   if (typeof window === "undefined" || navigator.connection?.saveData) return () => {};
   let stop = false;
+  let cancelUse = () => {};
+  const fetchFiles = () => {
+    const all = Object.values(window.__prFiles || {}).flat();
+    const idleFn = typeof requestIdleCallback === "function" ? (f) => requestIdleCallback(f, { timeout: 3000 }) : (f) => setTimeout(f, 300);
+    idleFn(() => !stop && prefetchFiles(all));
+  };
+  if (document.readyState === "complete") setTimeout(fetchFiles, 1500);
+  else window.addEventListener("load", () => setTimeout(fetchFiles, 1500), { once: true });
   const idle = (fn) => (typeof requestIdleCallback === "function" ? requestIdleCallback(fn, { timeout: 4000 }) : setTimeout(fn, 200));
   const next = (i) => {
     if (stop || i >= parts.length) return;
@@ -74,9 +85,13 @@ export function preloadIdle(parts, startMs = 2500) {
       Promise.resolve(parts[i].preload()).finally(() => setTimeout(() => next(i + 1), 250));
     });
   };
-  const t = setTimeout(() => next(0), startMs);
+  let t = null;
+  cancelUse = onFirstUse(() => {
+    t = setTimeout(() => next(0), Math.min(startMs, 600));
+  }, 25000);
   return () => {
     stop = true;
+    cancelUse();
     clearTimeout(t);
   };
 }

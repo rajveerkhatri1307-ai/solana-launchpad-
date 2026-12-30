@@ -1,5 +1,6 @@
 "use client";
 
+import { onFirstUse } from "./firstUse";
 import React, { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { WalletContext } from "cc-wallet-context";
 import { ConnectionContext } from "cc-connection-context";
@@ -45,7 +46,24 @@ export default function WalletContextProvider({ children }) {
   const [wallet, setWallet] = useState(null);
   const [connection, setConnection] = useState(null);
   const [Bridge, setBridge] = useState(null);
+  const [visible, setVisible] = useState(false);
+  const [want, setWant] = useState(false);
   useEffect(() => {
+    // The wallet library (with Solana's web3.js) is heavy to start. It starts at once for a visitor who connected a
+    // wallet before (to reconnect it) or who came by a link to a section; anyone else gets it at the first touch,
+    // click or scroll, or when they open the wallet window, or after 20 s, so the first screen draws without it.
+    let saved = false;
+    try {
+      saved = Boolean(localStorage.getItem("walletName")) || Boolean(window.location.search);
+    } catch {}
+    if (saved) {
+      setWant(true);
+      return undefined;
+    }
+    return onFirstUse(() => setWant(true), 20000);
+  }, []);
+  useEffect(() => {
+    if (!want && !visible) return undefined;
     let on = true;
     let tries = 0;
     const go = () =>
@@ -57,12 +75,11 @@ export default function WalletContextProvider({ children }) {
     return () => {
       on = false;
     };
-  }, []);
+  }, [want, visible]);
   useEffect(() => {
     if (wallet && connection) setWalletReady();
   }, [wallet, connection]);
 
-  const [visible, setVisible] = useState(false);
   const close = useCallback(() => setVisible(false), []);
   const modal = useMemo(() => ({ visible, setVisible }), [visible]);
 

@@ -105,7 +105,7 @@ export default function KingSpotlight({ allCoins = [], onChart }) {
             </div>
 
             <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex flex-nowrap items-center gap-1.5 overflow-hidden whitespace-nowrap">
                 <span className="king-title text-[9px] sm:text-[10px] font-black uppercase tracking-[0.18em]">King of the Hill</span>
                 {h24 != null && Number.isFinite(h24) && (
                   <span className={`inline-flex items-center gap-0.5 text-[10px] font-black px-1.5 rounded ${h24 >= 0 ? "bg-emerald-500/20 text-emerald-300" : "bg-red-500/20 text-red-300"}`}>
@@ -121,9 +121,9 @@ export default function KingSpotlight({ allCoins = [], onChart }) {
                   <span className="text-[9px] font-black px-1.5 rounded bg-emerald-500/10 border border-emerald-500/30 text-emerald-300/80">TOP REAL GAINER</span>
                 )}
               </div>
-              <h3 className="font-black text-xs sm:text-sm text-white truncate mt-0.5">
+              <p className="font-black text-xs sm:text-sm text-white truncate mt-0.5">
                 {name} {sym && <span className="text-yellow-300">(${sym})</span>}
-              </h3>
+              </p>
             </div>
           </div>
 

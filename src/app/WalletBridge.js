@@ -43,7 +43,14 @@ function WalletBridge({ onWallet, onConnection, pickerOpen, closePicker }) {
   const [wallets, setWallets] = useState(NO_WALLETS);
   useEffect(() => {
     let on = true;
-    // at once when the wallet window is open, else a moment after the first screen
+    // The older adapters (WalletConnect, Ledger, Trust…: ~1 MB) are needed only to list them in the wallet window
+    // or to reconnect a visitor who last used one of them. Wallet Standard wallets (Phantom, Solflare, Backpack…)
+    // and phones' Mobile Wallet Adapter connect without them, so a first visit no longer downloads them.
+    let saved = null;
+    try {
+      saved = JSON.parse(localStorage.getItem("walletName") || "null");
+    } catch {}
+    if (!pickerOpen && !saved && !adaptersJob) return () => (on = false);
     const t = setTimeout(
       () => loadAdapters().then((list) => on && setWallets(list)).catch(() => (adaptersJob = null)),
       pickerOpen ? 0 : 800

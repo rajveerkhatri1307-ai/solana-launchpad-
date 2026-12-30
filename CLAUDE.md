@@ -323,7 +323,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 
 ## Security
 
-- Terms (the owner's rule, like pump.fun): on the first visit `TermsGate.js` (a `lazyPart` of `page.js`; a small square box, 380 px, the points scroll inside it with a thin scrollbar `.terms-scroll`) shows six key points and a tick ("18 or older, read and
+- Terms (the owner's rule, like pump.fun): on the first visit `TermsGate.js` (imported directly by `page.js`, never a `lazyPart`: it must show with the first screen; its points are in the small `terms/keyPoints.js`; a small square box, 380 px, the points scroll inside it with a thin scrollbar `.terms-scroll`) shows six key points and a tick ("18 or older, read and
   agree"); the site can't be used until it is ticked. Kept as `pr_terms_v1` `{v}` (kept, not a view key); a new `TERMS_VERSION` (`terms/version.js`, tiny: `page.js`
   imports it) asks everyone again. The full Terms of Use, Risk Disclosure and Privacy Policy are data in `terms/termsText.js`, drawn by `/terms` (`/privacy`,
   `/risk` redirect to its sections; "risk" is in the coin sites' `RESERVED`), linked in the site footer. Keep its fees, partners and country rules in step with
@@ -406,7 +406,9 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   (a phone wallet leaves the page while a trade is signed).
 - `withCheckedChanges` (priceBot.js): the coin lists carry the % changes the price robot has already checked, so a row is right in its first frame.
 - The first download holds only the market table (241 KB instead of 743 KB): every other section (coin page, Pro Hub, Trade, Tools, Community, My Coins,
-  launch form, Copilot) is a `lazyPart` (`lazyPart.js`), loaded one by one while the browser is idle (`preloadIdle`), so opening one later is instant. A section
+  launch form, Copilot) is a `lazyPart` (`lazyPart.js`). `preloadIdle` downloads their files (link prefetch, not run) once the page has loaded and runs
+  them one by one only after the visitor's first touch, click, key or scroll (`onFirstUse` in `firstUse.js`, 25 s at most), so opening one later is instant
+  and the first seconds stay free (Lighthouse phone score 54 → ~92-97 locally, Dec 2026). The coin page (`CoinAnalyzer`) is mounted only while a coin is open. A section
   whose file vanished in a deploy is asked for twice, then the page reloads once. Never import those sections statically into `page.js`, and keep heavy
   libraries (Meteora SDKs, Anchor, lightweight-charts) out of the table's code.
 - Coin links (`api/coinLinks.js`, `/api/coin-links`, browser `coinLinks.js`): each coin's own website / X / Telegram as small icons under its name in the
@@ -480,11 +482,15 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 - The wallet library is not in the first download (it was ~40% of it: 283 KB → 196 KB first-load JS). `WalletContextProvider.js`
   provides only the contexts, imported through webpack aliases `cc-wallet-context` / `cc-connection-context` /
   `cc-wallet-modal-context` (next.config.mjs → the wallet libraries' own esm files, so every import of
-  `@solana/wallet-adapter-react(-ui)` reads the same contexts), with a quiet "not connected" value; `WalletBridge.js` (loaded at
-  once, in parallel with the table: ConnectionProvider + WalletProvider + the picker; the 11 older adapters 0.8 s later) fills them
-  in. Never wrap the page in the wallet providers again (that redraws every section). Every `lazyPart` waits for `walletReady()`
+  `@solana/wallet-adapter-react(-ui)` reads the same contexts), with a quiet "not connected" value; `WalletBridge.js` (ConnectionProvider +
+  WalletProvider + the picker) fills them in: at once for a visitor with a saved wallet (`walletName`) or a link with a query, else at the first
+  touch / click / scroll (`onFirstUse`), when the wallet window opens, or after 20 s. The 11 older adapters (~1 MB: WalletConnect, Ledger, Trust…)
+  load only when the wallet window opens or a saved wallet needs them; Wallet Standard wallets and Mobile Wallet Adapter connect without them. Never wrap the page in the wallet providers again (that redraws every section). Every `lazyPart` waits for `walletReady()`
   (10 s at most), so a trade box never reads a missing connection. First-download code must not import `@solana/web3.js`:
-  use `web3Later.js` (`loadWeb3`, `web3Now`; curveStream's curve addresses and referral checks do). A link to a section also
+  use `web3Later.js` (`loadWeb3`, `web3Now`; curveStream's curve addresses (it uses the server's `pda` first and loads web3.js only at first use or after 15 s) and referral checks do).
+  Coin lists after the first are gathered for 60 ms and drawn with `startTransition` (`applyCoinBatch` in page.js), and per-second figures (ticker, King
+  banner) are recalculated from their leading candidates only (`hotPool`, `kingPool`), never from every listed coin; the ticker's boxes have fixed widths
+  and are keyed by place, and Home's board placeholders are five rows high, so nothing jumps while data arrives. A link to a section also
   preloads the wallet files in the page's first script (`wallet` in `sectionFiles.js`), so sections don't wait for them.
 - Logos the visitor saw lately are also kept in localStorage (`pr_logo_hot_v1`, ~140, read before the first frame), so a
   returning visitor's rows and logos appear in the same frame (the IndexedDB copy takes 0.3-1 s). Spot links ask for the

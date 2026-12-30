@@ -2,7 +2,7 @@
 import { preloadSparks, prefetchSparks, seedSparks, seedLaunchSparks } from "./CoinTable";
 import { isGenuine } from "./coinQuality";
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fetchSolanaCoins } from "./fetchSolanaCoins";
 import { useSafeCoins, seedSafety, dropSafety } from "./coinSafety";
 import { seedLogos } from "./logoStore";
@@ -22,6 +22,8 @@ import MobileBottomNav from "./MobileBottomNav";
 import { startBrowserDiscovery } from "./browserDiscovery";
 import { startChainScout } from "./chainScout";
 import { lazyPart, preloadIdle } from "./lazyPart";
+// the first-visit window is small and must show with the first screen (never wait for the big sections or the wallet)
+import TermsGate from "./TermsGate";
 import { loadBoot } from "./social/store";
 import { SectionLoading, CoinPageLoading, WindowLoading } from "./SectionLoading";
 import { takeEarly, takeHome } from "./earlyLink";
@@ -42,7 +44,6 @@ const CreatedCoinsPage = lazyPart(() => import("./CreatedCoinsPage"), SectionLoa
 const CreateModal = lazyPart(() => import("./CreateModal"), WindowLoading);
 const PriceAlerts = lazyPart(() => import("./PriceAlerts"));
 const ShareFlex = lazyPart(() => import("./ShareFlex"));
-const TermsGate = lazyPart(() => import("./TermsGate"));
 import UpdateBar from "./UpdateBar"; // tiny: in the first download, so its build stamp is the page's own
 const TradeCards = lazyPart(() => import("./TradeCards"));
 const HomeLaunchpad = lazyPart(() => import("./home/Launchpad"), SectionLoading);
@@ -370,9 +371,11 @@ export default function HomePage() {
     window.dispatchEvent(new CustomEvent("pr:alerts"));
   }, [alerts]);
 
+  const flushRef = useRef(0);
   const applyCoinBatch = useCallback((batch) => {
     if (!Array.isArray(batch) || batch.length === 0) return;
     const map = masterCoinsRef.current;
+    const firstRows = map.size === 0;
 
     for (const c0 of batch) {
       // an EVM address is one coin whatever its letter case (sources differ): kept lowercase
@@ -433,8 +436,20 @@ export default function HomePage() {
       }
     }
 
-    // Unlimited coin accumulation — never slices or discards daily newly generated coins
-    setAllCoins(Array.from(map.values()));
+    // Unlimited coin accumulation — never slices or discards daily newly generated coins.
+    // The first rows are drawn at once (sliced); later lists (thousands of coins, several a second at start) are gathered for
+    // a moment and drawn as one low-priority update that React does in small slices, so the page never freezes
+    // and taps, scrolling and live prices stay instant while they come in.
+    if (firstRows) {
+      // drawn at once too, but in small slices (with the loading switch, which goes in the same update)
+      startTransition(() => setAllCoins(Array.from(map.values())));
+      return;
+    }
+    if (flushRef.current) return;
+    flushRef.current = setTimeout(() => {
+      flushRef.current = 0;
+      startTransition(() => setAllCoins(Array.from(masterCoinsRef.current.values())));
+    }, 60);
   }, []);
 
   // The table's first screen (api/firstScreen.js), asked for in the page's very first script: safe rows with
@@ -451,7 +466,7 @@ export default function HomePage() {
       seedSparks(d.sparks, d.pools);
       seedLogos(d.logos);
       applyCoinBatch(d.coins);
-      setLoading(false);
+      startTransition(() => setLoading(false));
     });
   }, [applyCoinBatch]);
 
@@ -468,13 +483,13 @@ export default function HomePage() {
       const list = await fetchSolanaCoins(applyCoinBatch, (early) => {
         homeRef.current.listsIn = true;
         applyCoinBatch(early);
-        setLoading(false);
+        startTransition(() => setLoading(false));
       });
       applyCoinBatch(list);
       saveCoinSnapshot(list);
     } catch {} finally {
       isFetchingRef.current = false;
-      setLoading(false);
+      startTransition(() => setLoading(false));
       setRefreshing(false);
     }
   }, [applyCoinBatch]);
@@ -485,7 +500,7 @@ export default function HomePage() {
     const saved = loadCoinSnapshot();
     if (saved.length) {
       applyCoinBatch(saved);
-      setLoading(false);
+      startTransition(() => setLoading(false));
     }
   }, [applyCoinBatch]);
 
@@ -669,16 +684,26 @@ export default function HomePage() {
     };
   }, [haveCoins]);
   const quotesVersion = useLiveQuotesVersion();
+  // the ticker's coins: same coins as the Trending tab (real priced coins that pass the quality check), biggest 24h
+  // rise first. The candidates are picked once per list update (thousands of coins); each second only they get the
+  // table's live figures (same pool, same second) and are put in order again.
+  const hotPool = useMemo(
+    () =>
+      safeCoins
+        .filter((c) => Number(c.priceUsd || 0) > 0 && c.priceChange?.h24 != null && (c.isRoyalVerified || isGenuine(c)))
+        .sort((a, b) => Number(b.priceChange.h24) - Number(a.priceChange.h24))
+        .slice(0, 80),
+    [safeCoins]
+  );
   const hotCoins = useMemo(
     () =>
-      // the table's live figures (same pool, same second) when it has them
-      safeCoins.map(withLiveQuote)
-        // same coins as the Trending tab: real priced coins that pass the quality check
+      hotPool
+        .map(withLiveQuote)
         .filter((c) => Number(c.priceUsd || 0) > 0 && c.priceChange?.h24 != null && (c.isRoyalVerified || isGenuine(c)))
         .sort((a, b) => Number(b.priceChange.h24) - Number(a.priceChange.h24))
         .slice(0, 20),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [safeCoins, quotesVersion]
+    [hotPool, quotesVersion]
   );
   // the ticker's Solana coins get the robot's checked figures like the table's rows (one price and one %
   // per coin on the whole page, whichever tab the table shows)
@@ -770,15 +795,18 @@ export default function HomePage() {
           }}
         />
       )}
-      <CoinAnalyzer
-        coin={chartCoin}
-        onClose={closeAnalyzer}
-        watchlist={watchlist}
-        onToggleWatch={toggleWatch}
-        alerts={alerts}
-        onAddAlert={addAlert}
-        onDeleteAlert={deleteAlert}
-      />
+      {/* mounted only while a coin is open: its code and Solana's library no longer load on every first screen */}
+      {chartCoin && (
+        <CoinAnalyzer
+          coin={chartCoin}
+          onClose={closeAnalyzer}
+          watchlist={watchlist}
+          onToggleWatch={toggleWatch}
+          alerts={alerts}
+          onAddAlert={addAlert}
+          onDeleteAlert={deleteAlert}
+        />
+      )}
       {alerts.length > 0 && (
         <PriceAlerts
           alerts={alerts}

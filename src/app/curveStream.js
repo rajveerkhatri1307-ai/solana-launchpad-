@@ -13,6 +13,7 @@
 // Ticks reach the tables in batches (every 500 ms, 1 s on phones), the latest state of each coin.
 import { browserEase } from "./speedWatch";
 import { web3Now, loadWeb3 } from "./web3Later";
+import { onFirstUse } from "./firstUse";
 import { dropSafety } from "./coinSafety";
 
 const PUMP = "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P";
@@ -69,14 +70,16 @@ const phone = () => typeof window !== "undefined" && window.matchMedia?.("(max-w
 const visible = () => typeof document === "undefined" || document.visibilityState === "visible";
 
 let PUMP_PK = null;
+let webWait = null;
 const SEED = typeof TextEncoder !== "undefined" ? new TextEncoder().encode("bonding-curve") : null;
 function pdaOf(mint) {
   const hit = S.pda.get(mint);
   if (hit) return hit;
   const W = web3Now();
   if (!W) {
-    // web3.js loads after the first screen; the subscriptions follow as soon as it is here
-    loadWeb3().then((m) => m && sync());
+    // The server's answers carry each curve's address (followCurves), usually within a second, so web3.js (heavy to
+    // start) is only loaded for the rest at the visitor's first touch or scroll, or after 15 s
+    if (!webWait) webWait = onFirstUse(() => loadWeb3().then((m) => m && sync()), 15000);
     return null;
   }
   try {

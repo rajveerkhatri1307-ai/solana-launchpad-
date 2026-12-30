@@ -133,7 +133,7 @@ export const Row = memo(function Row({ c, rank, figure, tag, sub, onOpen }) {
           className={`block font-mono font-black text-[12px] leading-tight ${up == null ? "text-emerald-200/40" : up ? "text-emerald-400" : "text-red-400"}`}
         >
           {fmtPct(figure)}
-          {tag && <span className="ml-1 text-[9.5px] font-bold text-emerald-200/45">{tag}</span>}
+          {tag && <span className="ml-1 text-[9.5px] font-bold text-emerald-200/70">{tag}</span>}
         </span>
       </span>
     </button>
@@ -149,7 +149,7 @@ export function Board({ icon: Icon, title, note, rows, empty, onAll, allLabel = 
         </span>
         <span className="min-w-0 flex-1">
           <span className="block text-[13.5px] font-black text-white leading-tight">{title}</span>
-          <span className="block text-[10.5px] text-emerald-200/45 leading-tight truncate">{note}</span>
+          <span className="block text-[10.5px] text-emerald-200/65 leading-tight truncate">{note}</span>
         </span>
         {onAll && (
           <button type="button" onClick={onAll} className="shrink-0 inline-flex items-center gap-0.5 text-[11px] font-black text-emerald-300 hover:text-emerald-200 px-1.5 py-1">
@@ -161,9 +161,12 @@ export function Board({ icon: Icon, title, note, rows, empty, onAll, allLabel = 
         {rows.length ? (
           rows
         ) : (
-          <div className="space-y-1.5 p-1.5" aria-label={empty}>
-            {[0, 1, 2, 3].map((i) => (
-              <div key={i} className="h-10 rounded-xl bg-emerald-500/[0.04] animate-pulse" />
+          // the same height as five real rows, so nothing below moves when the coins arrive
+          <div aria-label={empty}>
+            {[0, 1, 2, 3, 4].map((i) => (
+              <div key={i} className="h-12 py-1">
+                <div className="h-full rounded-xl bg-emerald-500/[0.04] animate-pulse" />
+              </div>
             ))}
           </div>
         )}
@@ -355,10 +358,22 @@ export default function HomeOverview({ allCoins = [], onChart, onOpenCreate, onO
   const [phoneBoard, setPhoneBoard] = useState("gainers");
   const vis = (id) => (phoneBoard === id ? "flex" : "hidden md:flex");
   // the King banner gets the coins the Markets page gives it: priced, live and genuine
+  // (its contenders are the biggest 24h gains: the 100 leading candidates are picked once per list update, and only they
+  // get the live figures each second, instead of every listed coin; a paid king outside them uses its own record)
+  const kingPool = useMemo(
+    () =>
+      allCoins
+        // the throne's own rules first (KingSpotlight.js: Solana coins with $1,000+ traded today)
+        .filter((c) => num(c.priceUsd) > 0 && c.priceChange?.h24 != null && num(c.volume?.h24) > 1000 && coinChain(c) === "solana")
+        .filter((c) => isGenuine(c) || c.isRoyalVerified || c.isLocalPool)
+        .sort((a, b) => num(b.priceChange.h24) - num(a.priceChange.h24))
+        .slice(0, 100),
+    [allCoins]
+  );
   const kingCoins = useMemo(
-    () => allCoins.map(withLiveQuote).filter((c) => num(c.priceUsd) > 0 && (isGenuine(c) || c.isRoyalVerified || c.isLocalPool)),
+    () => kingPool.map(withLiveQuote).filter((c) => num(c.priceUsd) > 0 && (isGenuine(c) || c.isRoyalVerified || c.isLocalPool)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [allCoins, quotesV]
+    [kingPool, quotesV]
   );
   const rowsOf = (keys, figureOf, rankBy) =>
     keys
@@ -485,15 +500,15 @@ export default function HomeOverview({ allCoins = [], onChart, onOpenCreate, onO
           >
             {topNow.length > 0 && (
               <span className="relative mt-4 block rounded-xl border border-emerald-900/60 bg-black/25 p-2">
-                <span className="block px-1 pb-1 text-[10px] font-black uppercase tracking-wide text-emerald-200/45">Biggest real gains right now</span>
+                <span className="block px-1 pb-1 text-[10px] font-black uppercase tracking-wide text-emerald-200/70">Biggest real gains right now</span>
                 {topNow.map(({ c, g }) => (
                   <span key={keyOf(c)} className="flex items-center gap-2 px-1 py-1">
                     <TokenLogo src={c.info?.imageUrl} mint={c.baseToken?.address} symbol={c.baseToken?.symbol} sizeClass="w-6 h-6 rounded-full text-[9px] shrink-0" />
                     <span className="font-black text-white text-[13px] truncate">{c.baseToken?.symbol}</span>
-                    <span className="text-[11px] text-emerald-100/45 truncate">{chainName(coinChain(c) || "solana")}</span>
+                    <span className="text-[11px] text-emerald-100/65 truncate">{chainName(coinChain(c) || "solana")}</span>
                     <span className="ml-auto font-black text-emerald-400 text-[13px] tabular-nums" title={pctTitle(g)}>
                       {fmtPct(g)}
-                      {lifeAge(c) ? <span className="ml-1 text-[10px] font-bold text-emerald-200/45">{lifeAge(c)}</span> : null}
+                      {lifeAge(c) ? <span className="ml-1 text-[10px] font-bold text-emerald-200/70">{lifeAge(c)}</span> : null}
                     </span>
                   </span>
                 ))}
