@@ -623,7 +623,7 @@ const WinTag = ({ w, full, life = false }) => (
   </span>
 );
 
-const CoinRow = memo(function CoinRow({ c, idx, show1h, show24 = true, cexCols = false, trade = false, own = false, isWatched, isCopied, createdAt, sparkBase, formatMoney, onChart, onToggleWatch, onCopy, sparkW = 220, sparkH = 58 }) {
+const CoinRow = memo(function CoinRow({ c, idx, show1h, show24 = true, cexCols = false, trade = false, buy = false, own = false, isWatched, isCopied, createdAt, sparkBase, formatMoney, onChart, onToggleWatch, onCopy, sparkW = 220, sparkH = 58 }) {
   const handleCopyCa = onCopy;
   const addr = c.baseToken?.address || String(idx);
   const price = Number(c.priceUsd || 0);
@@ -947,6 +947,12 @@ const CoinRow = memo(function CoinRow({ c, idx, show1h, show24 = true, cexCols =
       ) : (
       <td className="py-2.5 pl-2 pr-4 text-right hidden sm:table-cell">
         <div className="inline-flex items-center gap-1.5">
+          {buy && (
+            <button type="button" onClick={(e) => { e.stopPropagation(); if (onChart) onChart({ ...c, tradeSide: "buy" }); }} className="spot-buy" aria-label={`Buy ${sym}`}>
+              <Zap className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Buy</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={(e) => handleCopyCa(e, addr, sym)}
@@ -984,6 +990,7 @@ export default function CoinTable({
   show24 = true,
   cexCols = false,
   trade = false, // Spot: Buy / Sell buttons instead of the copy and chart buttons
+  buy = false, // Markets' Big Market Cap: a Buy button beside the copy and chart buttons
   owned = null, // Spot: the coins the connected wallet holds (Sell shows only on those)
 }) {
   // a brand-new coin's row waits for its logo (logoStore.js)
@@ -1410,7 +1417,7 @@ export default function CoinTable({
               <th data-col="vol" className="py-2.5 px-3 font-medium hidden lg:table-cell w-[8%]">Volume 24h</th>
               <th data-col="liq" className="py-2.5 px-3 font-medium hidden xl:table-cell w-[8.5%]">{cexCols ? <span title="Coins in circulation (CoinGecko)">Supply</span> : "Liquidity"}</th>
               <th data-col="tx" className="py-2.5 px-3 font-medium hidden lg:table-cell w-[7.5%]">{cexCols ? <span title="How far the price is below its all-time high (CoinGecko)">From ATH</span> : "Trades 24h"}</th>
-              {trade ? <th data-col="trade" className="py-3 pl-2 pr-3 font-medium text-right w-[128px]">Trade</th> : <th data-col="btn" className="py-3 pl-2 pr-4 font-medium text-right hidden sm:table-cell w-[92px]">Chart</th>}
+              {trade ? <th data-col="trade" className="py-3 pl-2 pr-3 font-medium text-right w-[128px]">Trade</th> : <th data-col={buy ? "buybtn" : "btn"} className={`py-3 pl-2 pr-4 font-medium text-right hidden sm:table-cell ${buy ? "w-[170px]" : "w-[92px]"}`}>{buy ? "Trade" : "Chart"}</th>}
             </tr>
           </thead>
           <tbody ref={tbodyRef} className="divide-y divide-emerald-950/70">
@@ -1431,6 +1438,7 @@ export default function CoinTable({
                   show24={show24}
                   cexCols={cexCols}
                   trade={trade}
+                  buy={buy}
                   own={Boolean(trade && owned?.has(addr))}
                   isWatched={watchSet.has(addr)}
                   isCopied={copiedAddr === addr}

@@ -1193,7 +1193,8 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   NEAR ~75 s, -> SUI via Mayan ~35 s, Dec 2026); SOL itself is bought with ETH (Base / Ethereum) or BNB into the Solana wallet and sold the same way
   ("Buy or sell SOL with ETH or BNB"). The coin page's Sell button shows only where the page can sell (`canSellHere`: a Solana / wrapped coin, an EVM
   coin, SOL); an exchange coin no partner can route (Cardano…) says so in the trade column instead of an empty space. Spot's Solana row offers Sell
-  when the wallet holds SOL.
+  when the wallet holds SOL. The Markets table's Big Market Cap tab has a Buy button beside copy and chart (`buy` prop on CoinTable, column
+  `buybtn`), opening the coin page on its Buy side.
 - BTC, ETH, BNB… (exchange coins whose Solana token is wrapped): the real-coin cross-chain box comes first; the wrapped Solana
   version opens from a button under it, so nobody buys the wrapped one thinking it's the real coin.
 - After a trade, `TradeSuccess.js` shows a success screen (real figures from the trade; "My wallet" fires `pr:goto` → My Coins).

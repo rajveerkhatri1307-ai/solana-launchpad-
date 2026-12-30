@@ -749,6 +749,7 @@ export default function MarketTerminal({
               show1h={filter === "movers" || filter === "new" || filter === "mcap"}
               show24
               cexCols={filter === "mcap"}
+              buy={filter === "mcap"}
             />
           )}
         </div>
