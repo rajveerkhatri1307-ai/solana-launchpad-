@@ -350,7 +350,6 @@ html[data-ease] .cp-sweep, html[data-ease] .cp-spark { display: none; }
 @media (max-width: 767px) {
   .copilot-fab { padding: 9px !important; right: 12px !important; bottom: calc(var(--mnav-h, 64px) + 12px) !important; }
   .copilot-fab .copilot-label { display: none; }
-  body.mnav-more .copilot-fab { display: none; }
 }
 
 /* Futures page below 1280px: the AI button shrinks to an icon so it covers less of the order book. */

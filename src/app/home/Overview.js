@@ -1,14 +1,14 @@
 "use client";
 
-// The Home page's first screen: what CreateCrypto does in one look, the market today, four live boards of real coins
+// The Home page's first screen: what CreateCrypto does in one look, King of the Hill, four live boards of real coins
 // (top gainers, hot this hour, just launched, big coins), the biggest callouts, top headlines, every section of the
 // site in one grid and how a launch works. Every figure is a real one the site already reads; a missing one isn't
 // drawn. Kept light: it is the first thing a visitor's phone downloads (no chart library, no Solana SDK).
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Rocket, Wand2, ArrowLeftRight, ShieldCheck, Zap, Crown, Flame, Sparkles, BarChart3, CandlestickChart, Layers, LayoutGrid,
-  FlaskConical, Brain, Users, Wrench, Wallet, Newspaper, Trophy, ChevronRight, Lock, Gauge, Globe2, IndianRupee, Radar, Bell,
-  ArrowDownToLine, Network, Bitcoin, MessageCircle,
+  FlaskConical, Brain, Users, Wrench, Wallet, Newspaper, Trophy, ChevronRight, Lock, Radar, Bell,
+  MessageCircle,
 } from "lucide-react";
 import TokenLogo from "../TokenLogo";
 import KingSpotlight from "../KingSpotlight";
@@ -22,14 +22,13 @@ import { prefetchChart } from "../useChartHistory";
 import { requestCharts } from "../chartMemory";
 import { fmtPct, pctTitle } from "../pctFormat";
 import { formatExactPrice } from "../chartHelpers";
-import { money as moneyCur, cv as cvCur, cs as csCur, curCode, groupNum, isUsd as isUsdCur } from "../currency";
+import { money as moneyCur } from "../currency";
 import { lifeAge } from "../lifeAge";
 import { times, ageText } from "../worldSources";
-import { useUsdInr } from "../fx";
 import { markRows } from "../speedWatch";
 import { useTheme, cyanize } from "../theme";
 import { START_MCAP_USD, GRADUATION_MCAP_USD, CREATOR_SHARE_PCT, LAUNCH_FEE_SOL, ACCOUNT_COSTS_SOL, MIN_FIRST_BUY_USD } from "../curveFacts";
-import { money, rupees, ago, moodName, useFeed, openTrade, openHub, openCommunity, openSection } from "./kit";
+import { money, ago, useFeed, openTrade, openHub, openCommunity, openSection } from "./kit";
 
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 const HOUR = 3600e3;
@@ -174,20 +173,6 @@ export function Board({ icon: Icon, title, note, rows, empty, onAll, allLabel = 
 }
 
 /* ---------- small pieces ---------- */
-function Tile({ icon: Icon, label, value, sub, tone = "" }) {
-  return (
-    <div className="snap-start shrink-0 w-[46%] sm:w-auto rounded-xl border border-emerald-900/60 bg-[#06100b] px-3 py-2.5 min-w-0">
-      <span className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wide text-emerald-200/45 truncate">
-        <Icon className="w-3.5 h-3.5 text-emerald-300/80 shrink-0" /> {label}
-      </span>
-      <span className="block mt-1 font-black text-[17px] sm:text-[19px] leading-none text-white truncate">{value}</span>
-      {sub && <span className={`block mt-1 text-[11px] font-bold truncate ${tone || "text-emerald-200/55"}`}>{sub}</span>}
-    </div>
-  );
-}
-
-const upTone = (v) => (v == null ? "" : v >= 0 ? "text-emerald-400" : "text-red-400");
-
 // a callout's coin as the coin page wants it (the coin list's own row when the site lists it)
 function callCoin(c, byAddr) {
   const own = byAddr.get(c.a) || byAddr.get(String(c.a || "").toLowerCase());
@@ -202,62 +187,6 @@ function callCoin(c, byAddr) {
     volume: { h24: c.v },
     priceChange: {},
   };
-}
-
-// "Happening now": five live figures from Pro Hub's Radar (one shared read every 20 s, after the first screen)
-// a network fee in the visitor's currency: "under ₹0.01", "₹0.143", "$0.0017"
-const rupeeTiny = (usdV) => {
-  if (!(usdV >= 0)) return null;
-  const x = cvCur(usdV);
-  return x < 0.01 && curCode() !== "USD" ? `under ${csCur()}0.01` : x < 0.0001 ? `under ${csCur()}0.0001` : `${csCur()}${groupNum(x, 0, x < 1 ? 4 : 2)}`;
-};
-function Happening({ open, byAddr, rate }) {
-  const r = useFeed("/api/radar?k=sol,fees,btcq,lighter", 20000, 3500);
-  const sol = r?.sol?.d;
-  const fees = r?.fees?.d;
-  const q = r?.btcq?.d;
-  const lt = r?.lighter?.d;
-  const coin = (x) => callCoin({ ...x, c: "solana" }, byAddr);
-  const items = [];
-  const buy = sol?.buys?.[0];
-  if (buy) items.push({ k: "buy", icon: Flame, label: "Biggest buy · 15 min", value: money(buy.usd), sub: `${buy.y} · ${ago(buy.ms)}`, c: buy, go: () => open(coin(buy)) });
-  const inflow = sol?.inflow?.[0];
-  if (inflow) items.push({ k: "in", icon: ArrowDownToLine, label: "Money flowing in", value: `+${money(inflow.net)}`, sub: `${inflow.y} · ${inflow.n} trades`, c: inflow, go: () => open(coin(inflow)) });
-  const cheap = fees?.rows?.[0];
-  const ethFee = fees?.rows?.find((x) => x.name === "Ethereum");
-  if (cheap) items.push({ k: "fee", icon: Network, label: "Cheapest network now", value: cheap.name, sub: `${rupeeTiny(cheap.send) || money(cheap.send)} to send${ethFee ? ` · Ethereum ${rupeeTiny(ethFee.send, rate) || money(ethFee.send)}` : ""}`, go: () => openHub("radar") });
-  if (q?.next?.[0]) items.push({ k: "btc", icon: Bitcoin, label: "Bitcoin's next block", value: `${q.next[0].fee} sat/vB`, sub: `${q.count.toLocaleString("en-US")} payments waiting`, go: () => openHub("radar") });
-  const bet = lt?.top?.[0];
-  if (bet) items.push({ k: "fut", icon: CandlestickChart, label: "Biggest futures bet", value: `${bet.s} ${money(bet.oi)}`, sub: `${money(lt.oi)} open on Lighter`, go: () => openTrade("futures") });
-  if (!items.length) return null;
-  return (
-    <section className="rounded-2xl border border-emerald-900/60 bg-[#06100b] p-2.5 sm:p-3">
-      <header className="flex items-center gap-2 mb-2 px-0.5">
-        <span className="relative inline-flex w-2 h-2">
-          <span className="absolute inset-0 rounded-full bg-emerald-400 animate-ping opacity-60" />
-          <span className="relative w-2 h-2 rounded-full bg-emerald-400" />
-        </span>
-        <span className="font-black text-white text-[14px] flex-1">Happening now</span>
-        <button type="button" onClick={() => openHub("radar")} className="inline-flex items-center gap-0.5 text-[11px] font-black text-emerald-300 hover:text-emerald-200">
-          Open Radar <ChevronRight className="w-3.5 h-3.5" />
-        </button>
-      </header>
-      <div className="flex sm:grid sm:grid-cols-3 lg:grid-cols-5 gap-2 overflow-x-auto no-scrollbar snap-x">
-        {items.map((x) => (
-          <button key={x.k} type="button" onClick={x.go} className="snap-start shrink-0 w-[62%] sm:w-auto text-left rounded-xl border border-emerald-900/50 bg-[#050d0a] hover:border-emerald-500/50 px-3 py-2.5 min-w-0">
-            <span className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wide text-emerald-200/45 truncate">
-              <x.icon className="w-3.5 h-3.5 text-emerald-300/80 shrink-0" /> {x.label}
-            </span>
-            <span className="flex items-center gap-1.5 mt-1 min-w-0">
-              {x.c && <TokenLogo src={x.c.i} mint={x.c.a} symbol={x.c.y} sizeClass="w-5 h-5 shrink-0" />}
-              <span className="font-black text-[16px] leading-none text-white truncate">{x.value}</span>
-            </span>
-            <span className="block mt-1 text-[11px] font-bold text-emerald-200/55 truncate">{x.sub}</span>
-          </button>
-        ))}
-      </div>
-    </section>
-  );
 }
 
 // "Everything on CreateCrypto": the site's parts in four groups
@@ -322,7 +251,6 @@ function Feature({ icon: Icon, title, text, proof, cta, onClick, big, hue, child
 export default function HomeOverview({ allCoins = [], onChart, onOpenCreate, onOpenLogo, onPage }) {
   const light = useTheme() === "light";
   const paint = (css) => (light ? cyanize(css) : css);
-  const rate = useUsdInr();
   const quotesV = useLiveQuotesVersion();
 
   // one lookup of every listed coin by address
@@ -462,11 +390,6 @@ export default function HomeOverview({ allCoins = [], onChart, onOpenCreate, onO
   const big = rowsOf(picks.big, (c) => ({ figure: pct(c, "h24"), tag: "", sub: `${c.baseToken?.name || ""} · ${money(num(c.marketCap))}` }), (r) => num(r.c.marketCap));
 
   // the market today
-  const hub = useFeed("/api/hub-data?k=world,mood", 120000, 900);
-  const w = hub?.world;
-  const mood = hub?.mood?.days?.length ? hub.mood.days[hub.mood.days.length - 1][1] : null;
-  const btc = cexLive.bitcoin;
-  const eth = cexLive.ethereum;
   const sol = cexLive.solana;
   const launchSol = sol?.p > 0 ? LAUNCH_FEE_SOL + ACCOUNT_COSTS_SOL + MIN_FIRST_BUY_USD / sol.p : null;
 
@@ -542,23 +465,7 @@ export default function HomeOverview({ allCoins = [], onChart, onOpenCreate, onO
         </div>
       </section>
 
-      {/* ---------- the market today ---------- */}
-      <section aria-label="The market today" className="flex sm:grid sm:grid-cols-3 lg:grid-cols-6 gap-2 overflow-x-auto no-scrollbar snap-x -mx-3 px-3 sm:mx-0 sm:px-0">
-        {w?.mcap > 0 && <Tile icon={Globe2} label="All crypto" value={money(w.mcap)} sub={w.pct != null ? `${fmtPct(w.pct)} today` : null} tone={upTone(w.pct)} />}
-        {btc?.p > 0 && <Tile icon={Gauge} label="Bitcoin" value={bigPrice(btc.p)} sub={[rupees(btc.p), fmtPct(btc.c)].filter(Boolean).join(" · ")} tone={upTone(btc.c)} />}
-        {eth?.p > 0 && <Tile icon={Layers} label="Ethereum" value={bigPrice(eth.p)} sub={[rupees(eth.p), fmtPct(eth.c)].filter(Boolean).join(" · ")} tone={upTone(eth.c)} />}
-        {sol?.p > 0 && <Tile icon={Zap} label="Solana" value={bigPrice(sol.p)} sub={[rupees(sol.p), fmtPct(sol.c)].filter(Boolean).join(" · ")} tone={upTone(sol.c)} />}
-        {mood != null && <Tile icon={Radar} label="Fear & Greed" value={`${mood} / 100`} sub={moodName(mood)} tone={mood < 45 ? "text-red-400" : mood >= 55 ? "text-emerald-400" : ""} />}
-        {w?.up != null ? (
-          <Tile icon={BarChart3} label="Big coins up" value={`${Math.round(w.up)}%`} sub="of the 200 biggest, 24h" />
-        ) : (
-          rate > 0 && !isUsdCur() && <Tile icon={IndianRupee} label="Dollar" value={moneyCur(1, { digits: 2 })} sub="for $1 today" />
-        )}
-      </section>
-
       <KingSpotlight allCoins={kingCoins} onChart={onChart} />
-
-      <Happening open={open} byAddr={byAddr} rate={rate} />
 
       {/* ---------- why CreateCrypto: the main features, each with a real figure ---------- */}
       <section aria-label="What you can do here">

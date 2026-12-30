@@ -462,10 +462,9 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 - On phones (<768px) the coin table scrolls sideways and shows every column; star + coin stay pinned (`.ctm` rules in
   `globals.css`, column widths by `data-col` on the header cells, sized so name, small line (`useSparkSize`: 62 px on phones),
   market cap and change fit a 360-390 px screen, CoinDCX-style). Wider screens keep their breakpoint layout.
-- Phone layout (CoinDCX / CoinSwitch style; desktop unchanged): bottom menu `MobileBottomNav.js` = Home · Trade · Create · Portfolio
-  · More; More opens a sheet with every other page in groups (Markets, Spot, Futures, Options; Pro Hub's four tabs via `pr_hub_tab` +
-  `pr:hubtab`; Community's five categories via `pr_comm_cat_v1` + `pr:ccat`; Launch, Launchpad, Tools, Start here via `onHomePage`).
-  The AI button is a small round icon above the menu (`.copilot-fab` phone rule, hidden while the sheet is open: `body.mnav-more`),
+- Phone layout (CoinDCX / CoinSwitch style; desktop unchanged): bottom menu `MobileBottomNav.js` has the SAME sections as the desktop
+  menu, in the same order (the owner's rule: a phone never has fewer): Home · Trade · Pro Hub · Create · Community · Tools · My Coins; each
+  section's own pages are inside it (no "More" sheet). The AI button is a small round icon above the menu (`.copilot-fab` phone rule),
   the ticker is 40 px (50 on md+), the top bar is slimmer, and a chart's toolbar and readout fold behind "Chart tools" below 640 px
   (`toolsOpen` in AnalyzerChart), so the chart is on the first screen.
 - My Coins holdings (`WalletHoldings.js`): a tap anywhere on a row or card opens the coin (its buttons keep their own action); every holding, SOL
@@ -496,11 +495,10 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 - Section "market" (menu "Home") has four pages (`home/HomeTabs.js` `HOME_PAGES`, link `?home=markets|launchpad|start`, not saved: a new visit and
   the menu's Home open the first one), with one coin search for any coin on any chain (`useCoinSearch`, "/" focuses it).
   - Home (`home/Overview.js`, part of the first download, so keep it light: no chart library, no Solana SDK, no `curveSettings.js`): what
-    CreateCrypto does, the market today (`/api/hub-data?k=world,mood`, BTC/ETH/SOL from `/api/cex-live` with ₹), `KingSpotlight`, four boards
+    CreateCrypto does, `KingSpotlight` (the market-today strip and "Happening now" were removed at the owner's request, Dec 2026), four boards
     (top gainers, hot this hour, just launched, big coins; membership re-picked every 15 s, prices live through `useEverySecondPrices` +
     `useCoinCheck` for Solana coins and `/api/cex-live` every 4 s for exchange coins; "See all" opens Markets on that tab via `filterReq`), coins
-    up 500%+ (`/api/world-calls?sums=1` club, up to 10, 6 on phones), "Happening now" (`Happening`: five live figures from Pro Hub's Radar, `/api/radar?k=sol,fees,btcq,lighter`
-    every 20 s after the first screen: biggest buy, money flowing in, cheapest network, Bitcoin's next block, biggest futures bet), "Why people use CreateCrypto" (five feature cards with a real figure each; the big one lists the three
+    up 500%+ (`/api/world-calls?sums=1` club, up to 10, 6 on phones), "Why people use CreateCrypto" (five feature cards with a real figure each; the big one lists the three
     biggest real 24h gains right now), top news (`/api/social?k=n`), every section in four groups (Trade, Research, People and help, Build and keep; `Group`/`Item`) and how a launch works. Data shared per URL
     by `useFeed` (`home/kit.js`, which also holds the links into Trade / Pro Hub / Community tabs). It calls `markRows()` for the speed guard.
   - Markets = market blocks (`home/MarketBlocks.js`, CoinDCX-style but our own: Top gainers, Top losers, Hot this hour, New listings, Big market cap,
