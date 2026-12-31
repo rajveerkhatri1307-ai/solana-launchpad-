@@ -346,6 +346,11 @@ html[data-ease] .cp-sweep, html[data-ease] .cp-spark { display: none; }
 .ai-orb { animation: aiOrb 4s ease-in-out infinite; will-change: transform, opacity; }
 @media (max-width: 767px), (prefers-reduced-motion: reduce) { .ai-orb { animation: none; } }
 
+/* The small LIVE button (LiveButton.js): its dot pulses by transform/opacity only; still on reduced motion */
+@keyframes ytLivePing { 0% { transform: scale(1); opacity: 0.8; } 100% { transform: scale(2.4); opacity: 0; } }
+.yt-live-dot { animation: ytLivePing 1.6s ease-out infinite; }
+@media (prefers-reduced-motion: reduce) { .yt-live-dot { animation: none; } }
+
 /* Phones: the AI button is a small round icon just above the bottom menu, so it never covers a list, a price or a button. */
 @media (max-width: 767px) {
   .copilot-fab { padding: 9px !important; right: 12px !important; bottom: calc(var(--mnav-h, 64px) + 12px) !important; }

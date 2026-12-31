@@ -89,6 +89,7 @@ const OWN = [
   ["world", "Callouts from the whole world", { url: "/api/world-calls?n=5" }, (j) => (Array.isArray(j?.calls) ? null : "no answer"), 3000],
   ["social", "Posts and reels behind coins", { url: "/api/social?status=1" }, (j) => (!j?.running ? "the robot isn't running" : j.x?.shown > 0 || j.turns < 60 ? null : "no posts"), 1500],
   ["blueskyposts", "Bluesky posts", { url: "/api/social?status=1" }, (j) => (!j?.bluesky?.running ? "the robot isn't running" : j.bluesky.shown > 0 || j.bluesky.turns < 60 ? null : "no posts"), 1500],
+  ["ytlive", "YouTube live button", { url: "/api/yt-live?status=1" }, (j) => (!j ? "no answer" : !j.on ? null : j.err && j.failed > j.calls / 2 ? j.err : null), 1500],
   ["newsposts", "News & forums", { url: "/api/social?status=1" }, (j) => (!j?.news?.running ? "the robot isn't running" : j.news.shown > 0 || j.news.turns < 60 ? null : "no news"), 1500],
   ["deriv", "Pro Hub: futures data", { url: "/api/derivatives" }, (j) => (j && !j.error && Object.keys(j).length > 1 ? null : j?.error || "no answer"), 6000],
   ["hub", "Pro Hub: market desk", { url: "/api/hub-data?k=world,themes,chains,stables,odds" }, (j) => (!(j?.world?.mcap > 0) ? "no market totals" : ["themes", "chains", "stables", "odds"].filter((k) => !j?.[k]?.rows?.length && !j?.[k]?.total).length > 1 ? "two or more of its sources are missing" : null), 7000],

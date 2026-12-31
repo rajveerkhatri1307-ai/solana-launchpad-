@@ -975,6 +975,17 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   Not used: Google News' RSS search (its robots.txt disallows `/rss`); Economic Times, Mint, Moneycontrol, Financial Express, The Hindu BusinessLine, NDTV
   Profit, CNBC TV18 and India Today couldn't be reached from the build sandbox to test (the environment tool refuses those hosts); Business Standard, Zee
   Business, The Crypto Times, ZebPay, Giottus and CoinDCX's blog answer 403 to programs.
+- YouTube live button (`LiveButton.js`, a `lazyPart` in `page.js`, hidden while a coin page is open): a small red "LIVE" pill at the bottom left
+  (above the phone menu) only while a big Indian crypto YouTuber is streaming; a tap plays the stream in our own player (youtube-nocookie
+  embed, sandboxed, other live streams beside it), never a link out. Robot `api/ytLive.js` ("ytlive", every 5 s, state `globalThis.__prYtLive`,
+  file `createcrypto-yt-live-v1.json`, `/api/yt-live`, `?status=1`): YouTube's official Data API v3 only (its robots.txt disallows
+  `/feeds/videos.xml` and its pages for programs), key `YOUTUBE_API_KEY` in Hostinger (sent as `X-Goog-Api-Key`; nothing runs without
+  it). Names = `INDIAN_VOICES` + `YT_LIVE_HANDLES` (comma list) looked up as handles (`channels.list forHandle`, every 3 days, a miss
+  after a week); channels with `YT_MIN_SUBS` (100,000) subscribers are big: one channel's newest uploads every 20 s (`playlistItems`),
+  candidates checked every 60 s (`videos.list`, 50 a call): live, embeddable, `isMarket` title/description, no `badWords`; biggest
+  audience first, 12 at most. 6,000 units a day at most (YouTube's free day: 10,000). Checked by the site doctor (`ytlive`).
+- More Indian X posts: X has no free way to follow accounts; the Indian news sites tried (CoinGape, Coinpedia, Dec 2026) quote no X posts
+  in their feeds, so Indian X posts still come from Mudrex / Bitcoin World quotes, `INDIAN_VOICES` tagging and visitors' adds.
 - Every Community page shows only the last 48 hours: X (`isFresh`), Instagram (`freshI`: the post's own time from its address, `postTime`; older posts
   stay for coin pages), Bluesky, News and callouts. Instagram's fresh crypto posts come from `api/igDiscovery.js` (Meta's Business Discovery:
   the newest 25 posts of ~30 crypto news, exchange and project accounts (`ACCOUNTS`), plus recent posts under 5 hashtags (`TAGS`); one call every

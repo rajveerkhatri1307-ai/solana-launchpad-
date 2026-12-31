@@ -46,6 +46,7 @@ const PriceAlerts = lazyPart(() => import("./PriceAlerts"));
 const ShareFlex = lazyPart(() => import("./ShareFlex"));
 import UpdateBar from "./UpdateBar"; // tiny: in the first download, so its build stamp is the page's own
 const TradeCards = lazyPart(() => import("./TradeCards"));
+const LiveButton = lazyPart(() => import("./LiveButton")); // small LIVE button while a big Indian crypto YouTuber streams
 const HomeLaunchpad = lazyPart(() => import("./home/Launchpad"), SectionLoading);
 const HomeStart = lazyPart(() => import("./home/StartHere"), SectionLoading);
 if (typeof window !== "undefined" && /[?&]coin=/.test(window.location.search)) CoinAnalyzer.preload();
@@ -823,6 +824,7 @@ export default function HomePage() {
       {needTerms && <TermsGate onAgree={() => setNeedTerms(false)} />}
       {tradeOpen && <TradeCards />}
       <UpdateBar />
+      <LiveButton hidden={!!chartCoin} />
       <LaunchCopilot onOpenCreate={() => setShowCreate(true)} onNavigate={goTo} onOpenChart={setChartCoin} section={section} allCoins={safeCoins} focusCoin={chartCoin} />
     </div>
   );

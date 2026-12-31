@@ -63,6 +63,9 @@ export async function register() {
     // News & forums robot: crypto and markets news headlines, Hacker News and Lemmy threads of the last 48 hours
     const { startNewsBot } = await import("./app/api/newsPosts");
     startNewsBot();
+    // YouTube live robot: big Indian crypto YouTubers streaming now (official YouTube Data API; needs YOUTUBE_API_KEY)
+    const { startYtLive } = await import("./app/api/ytLive");
+    startYtLive();
     // pump.fun coin finder: its living coins that no trending list carries
     const { startPumpFinder } = await import("./app/api/pumpFinder");
     startPumpFinder();
