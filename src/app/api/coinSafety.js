@@ -37,6 +37,11 @@ const RULES = 3; // raised when decide() gets a new rule: kept passing verdicts 
 const OK_TTL = 30 * 60e3; // static checks of a passing coin
 const OK_TTL_YOUNG = 5 * 60e3; // a coin under a day old: rugs happen in its first hours (Jupiter flags it, its pool is drained)
 const BAD_TTL = 6 * 3600e3; // a failing coin is re-checked after 6 h
+// Jupiter's "suspicious" flag on a coin minutes old often clears once its checks finish (a site launch was
+// flagged for its first minutes, then not): such a verdict is asked again after 10 min, not 6 h
+const SUS_TTL = 10 * 60e3;
+const SUS_WHY = "flagged as suspicious by Jupiter's token checks";
+const ttlOf = (v, now) => (v.ok ? (v.born && now - v.born < 86400000 ? OK_TTL_YOUNG : OK_TTL) : v.why === SUS_WHY ? SUS_TTL : BAD_TTL);
 const SELL_OK_TTL = 2 * 3600e3;
 const SELL_BAD_TTL = 20 * 60e3; // a pool can come back: re-check unsellable coins sooner
 const CURVE_NO_TTL = 2 * 60e3; // a bonding curve with no SOL to pay sellers: its curve is read again after 2 min
@@ -158,7 +163,7 @@ async function readJup(addrs) {
 function jupWhy(jv) {
   if (!jv) return null;
   const v = jv.verified;
-  if (jv.sus) return "flagged as suspicious by Jupiter's token checks";
+  if (jv.sus) return SUS_WHY;
   if (!v && Number.isFinite(jv.top) && jv.top > 60) return `the top holders own ${Math.round(jv.top)}% of the supply`;
   // same limits as coinQuality.js: under 1.5% in its first week, 0.1% later
   if (!v && jv.liq != null && jv.liq < 300) return "its pools hold almost no money: it can't really be sold";
@@ -189,7 +194,7 @@ function decide(addr, mv, jv) {
   if (mv?.notToken) return { ok: false, why: "not a Solana token" };
   if (mv?.gone) return { ok: false, why: "the token no longer exists on Solana" };
   const v = jv?.verified;
-  if (jv?.sus) return { ok: false, why: "flagged as suspicious by Jupiter's token checks" };
+  if (jv?.sus) return { ok: false, why: SUS_WHY };
   for (const t of mv?.t22 || []) if (t.hard || !v) return { ok: false, why: t.why };
   if (!v && mv?.freezeAuth) return { ok: false, why: "its creator can freeze holders' coins so they can't sell (freeze authority on)" };
   if (!v && mv?.mintAuth) return { ok: false, why: "its creator can still print unlimited new coins (mint authority on)" };
@@ -311,7 +316,7 @@ export async function checkCoins(items, opts = {}) {
   const need = [];
   for (const [a] of want) {
     const v = S.map.get(a);
-    if (!v || now - (v.at || 0) > (v.ok ? (v.born && now - v.born < 86400000 ? OK_TTL_YOUNG : OK_TTL) : BAD_TTL)) need.push(a);
+    if (!v || now - (v.at || 0) > ttlOf(v, now)) need.push(a);
   }
   if (need.length) {
     const pre = opts.infos instanceof Map ? opts.infos : null;
@@ -382,7 +387,7 @@ export async function checkCoins(items, opts = {}) {
       toSell.push(a);
     }
     const cur = S.map.get(a);
-    out[a] = cur.ok ? { ok: true, sell: cur.sell || "pending" } : { ok: false, why: cur.why };
+    out[a] = cur.ok ? { ok: true, sell: cur.sell || "pending" } : cur.why === SUS_WHY ? { ok: false, why: cur.why, soon: true } : { ok: false, why: cur.why };
   }
   if (toSell.length) queueSell(toSell);
   return out;

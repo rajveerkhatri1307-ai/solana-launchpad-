@@ -16,6 +16,9 @@ const KEY = "pr_safe_v2"; // v1 could hold "top holders" verdicts from a coin's 
 const OK_TTL = 30 * 60e3;
 const OK_TTL_YOUNG = 5 * 60e3; // a coin under a day old is asked again sooner: rugs happen in its first hours (the server re-reads it as often)
 const BAD_TTL = 6 * 3600e3;
+const SOON_TTL = 10 * 60e3; // the server says this verdict can change soon (Jupiter's first-minutes "suspicious" flag)
+// (verdicts saved before the server said so are recognised by their words)
+const soonOf = (v) => !v.ok && (v.soon || /suspicious by Jupiter/.test(v.why || ""));
 const RECHECK = 45e3; // ask again for coins whose sell check is still running
 const MINT = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const EVM = /^0x[0-9a-fA-F]{40}$/;
@@ -28,7 +31,7 @@ function load() {
   try {
     const j = JSON.parse(localStorage.getItem(KEY) || "{}");
     const now = Date.now();
-    for (const [k, v] of Object.entries(j)) if (v && now - v.at < (v.ok ? OK_TTL : BAD_TTL)) S.v.set(k, v);
+    for (const [k, v] of Object.entries(j)) if (v && now - v.at < (v.ok ? OK_TTL : soonOf(v) ? SOON_TTL : BAD_TTL)) S.v.set(k, v);
   } catch {}
 }
 function save() {
@@ -71,7 +74,7 @@ function due(key, young) {
   if (!v) return true;
   const age = Date.now() - v.at;
   if (v.wait) return Date.now() - (v.asked || 0) > RECHECK;
-  if (age > (v.ok || v.unchecked || v.soft ? (young && v.ok ? OK_TTL_YOUNG : OK_TTL) : BAD_TTL)) return true;
+  if (age > (v.ok || v.unchecked || v.soft ? (young && v.ok ? OK_TTL_YOUNG : OK_TTL) : soonOf(v) ? SOON_TTL : BAD_TTL)) return true;
   return v.ok && v.sell === "pending" && Date.now() - (v.asked || 0) > RECHECK;
 }
 
@@ -94,7 +97,7 @@ async function flush() {
     if (!d?.verdicts) throw new Error("no verdicts");
     const now = Date.now();
     for (const [m, x] of Object.entries(d.verdicts))
-      S.v.set(m, { ok: !!x.ok, why: x.why, sell: x.sell, wait: x.wait || undefined, soft: x.soft, unchecked: x.unchecked || undefined, at: now, asked: now });
+      S.v.set(m, { ok: !!x.ok, why: x.why, sell: x.sell, wait: x.wait || undefined, soft: x.soft, unchecked: x.unchecked || undefined, soon: x.soon || undefined, at: now, asked: now });
     S.fails = 0;
     if (S.open) S.open = false;
     save();
@@ -162,7 +165,8 @@ export function dropSafety(bad, recheckMs = 0) {
     if (!MINT.test(m)) continue;
     const old = S.v.get(m);
     if (old && !old.ok && old.why === String(why || "").slice(0, 200)) continue; // already hidden for this
-    S.v.set(m, { ok: false, why: String(why || "failed the scam check").slice(0, 200), at, asked: now });
+    const w = String(why || "failed the scam check").slice(0, 200);
+    S.v.set(m, { ok: false, why: w, soon: /suspicious by Jupiter/.test(w) || undefined, at, asked: now });
     n++;
   }
   if (n) bump();
