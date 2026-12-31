@@ -5,6 +5,13 @@
 // 30 s for a plain rate limit). Only Solana JSON-RPC bodies pass through here; nothing is signed.
 
 const PUBLIC = ["https://solana-rpc.publicnode.com", "https://api.mainnet-beta.solana.com"];
+// more paid servers (Helius, QuickNode, Triton, Alchemy…), comma-separated in NEXT_PUBLIC_SOLANA_RPC_URLS: tried after the
+// site's own RPC and before the public ones, and every signed transaction is sent to all of them
+const EXTRA = String(process.env.NEXT_PUBLIC_SOLANA_RPC_URLS || "")
+  .split(",")
+  .map((u) => u.trim())
+  .filter((u) => /^https:\/\//.test(u));
+const BACKUPS = [...new Set([...EXTRA, ...PUBLIC])];
 const out = new Map(); // url -> until
 
 const isOut = (u) => (out.get(u) || 0) > Date.now();
@@ -37,7 +44,7 @@ export async function rpcFetch(input, init) {
     }
   }
   let last = null;
-  for (const p of PUBLIC) {
+  for (const p of BACKUPS) {
     if (p === url || isOut(p)) continue;
     try {
       const res = await fetch(p, init);
@@ -91,4 +98,30 @@ export function patchConfirm(conn) {
     }
   };
   return conn;
+}
+
+/** Sends a signed transaction to every Solana server at once (the connection's own, NEXT_PUBLIC_SOLANA_RPC_URLS, the
+ *  public ones). It is one signature, so it can only ever land once; the more leaders hear it, the sooner it lands, and
+ *  one server that is slow, busy or out of its allowance no longer holds a trade back. Returns the signature from the
+ *  first server that accepts it. */
+export async function sendEverywhere(connection, raw) {
+  const bytes = raw instanceof Uint8Array ? raw : Uint8Array.from(raw);
+  let bin = "";
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "sendTransaction", params: [btoa(bin), { encoding: "base64", skipPreflight: true, maxRetries: 0 }] });
+  const own = connection?.rpcEndpoint;
+  const side = BACKUPS.filter((u) => u !== own && !isOut(u)).map((u) =>
+    fetch(u, { method: "POST", headers: { "Content-Type": "application/json" }, body, signal: AbortSignal.timeout(8000) })
+      .then((r) => r.json())
+      .then((j) => {
+        if (j?.result) return j.result;
+        throw new Error(j?.error?.message || "refused");
+      })
+  );
+  const main = connection.sendRawTransaction(bytes, { skipPreflight: true, maxRetries: 0 });
+  try {
+    return await Promise.any([main, ...side]);
+  } catch {
+    return main; // every server refused: the connection's own reason
+  }
 }

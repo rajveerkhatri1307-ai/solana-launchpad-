@@ -858,6 +858,13 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   Helius and went silent when it refused. Tested against a stand-in answering Helius's exact "max usage reached": the plain
   connection failed like the live site, the fallback read blockhashes, fees and confirmations; the trade robot's test buy,
   sell, limit and cross-chain trade passed; the launch form reached the wallet in 2.8 s.
+  `sendEverywhere` (rpcFallback.js): every signed trade (`jupiterSwap.js`), limit order sent by the site (`jupiterLimit.js`) and
+  launch (re-sends in `CreateModal.js`) goes to every server at once (the connection's own, `NEXT_PUBLIC_SOLANA_RPC_URLS` = more
+  paid servers, comma-separated, tried before the public ones, and publicnode / mainnet-beta) and again while it waits; one
+  signature, so it lands once. Site doctor line `siterpc` asks Helius itself and turns red (Telegram alert to the owner) on "max
+  usage" / 401 / 403, since trades quietly use the public servers meanwhile. Scale limits that need the owner's money, not code:
+  Helius's plan (free = 1M credits a month), the Hostinger plan (the server is killed at ~1 GB, 20 times on 31 Dec 2026), and
+  Jupiter's paid API once lite-api.jup.ag ends.
 - **Launches use Meteora's Dynamic Bonding Curve** (`@meteora-ag/dynamic-bonding-curve-sdk`, program
   `dbcij3LWUppWqq96dh6gJWwBifmcGfLSB5D4DuSMaqN`). All rules live in `src/app/curveSettings.js`: 1B supply, 6 decimals,
   no mint authority, start ~$1,560 market cap, graduation (auto-migration to a DAMM v2 pool by Meteora's migrator) at

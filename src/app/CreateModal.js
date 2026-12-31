@@ -9,7 +9,7 @@ import { getTreasuryPubkey as getSiteTreasury } from "./treasury";
 import { throneMemoIx, kingPrice, kingPriceTxt } from "./KingClaim";
 import { lazyPart } from "./lazyPart";
 import { restDecor } from "./speedWatch";
-import { rpcFetch, patchConfirm } from "./rpcFallback";
+import { rpcFetch, patchConfirm, sendEverywhere } from "./rpcFallback";
 import { ACCOUNT_COSTS_SOL } from "./curveFacts"; // Solana account costs of a launch, measured on mainnet
 import {
   X,
@@ -414,7 +414,9 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
       // Re-send until Solana confirms it or the blockhash expires
       setStatusMsg("Confirming on Solana mainnet...");
       let confirmed = false;
-      const resend = setInterval(() => connection.sendRawTransaction(raw, { skipPreflight: true }).catch(() => {}), 2000);
+      // re-sent to every Solana server at once until it lands (one signature: it can only land once)
+      sendEverywhere(connection, raw).catch(() => {});
+      const resend = setInterval(() => sendEverywhere(connection, raw).catch(() => {}), 2000);
       try {
         const res = await connection.confirmTransaction({ signature, blockhash, lastValidBlockHeight }, "confirmed");
         if (res?.value?.err) throw new Error("The launch failed on Solana. Nothing was created.");

@@ -1,5 +1,6 @@
 import { ComputeBudgetProgram, SystemProgram, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
 import { checkAndSign, plain, toTx, siteFeeFor, SOL_MINT } from "./jupiterSwap";
+import { sendEverywhere } from "./rpcFallback";
 import { getTreasuryPubkey } from "./treasury";
 import { Buffer } from "buffer";
 
@@ -31,14 +32,14 @@ async function call(path, body) {
 }
 
 async function confirmOwn(raw, connection, onStep) {
-  const signature = await connection.sendRawTransaction(raw, { skipPreflight: true, maxRetries: 0 });
+  const signature = await sendEverywhere(connection, raw);
   onStep("Confirming on Solana…");
   const until = Date.now() + 60000;
   while (Date.now() < until) {
     const st = (await connection.getSignatureStatuses([signature]).catch(() => null))?.value?.[0];
     if (st?.err) throw new Error(`The order failed on Solana: ${JSON.stringify(st.err)}`);
     if (st && (st.confirmationStatus === "confirmed" || st.confirmationStatus === "finalized")) return signature;
-    await connection.sendRawTransaction(raw, { skipPreflight: true, maxRetries: 0 }).catch(() => {});
+    await sendEverywhere(connection, raw).catch(() => {});
     await new Promise((r) => setTimeout(r, 2000));
   }
   throw new Error("The order wasn't confirmed in time. Check Open orders before trying again.");

@@ -1,5 +1,6 @@
 import { REF_SHARE_BPS, SITE_FEE_BPS } from "./siteFees";
 import { testRun, judge } from "./tradeGuard";
+import { sendEverywhere } from "./rpcFallback";
 import { ComputeBudgetProgram, PublicKey, SystemProgram, TransactionInstruction, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
 import { getTreasuryPubkey } from "./treasury";
 import { Buffer } from "buffer";
@@ -384,7 +385,8 @@ export async function executeTrade({ quote, wallet, connection, onStep = () => {
   }
 
   onStep("Sending…");
-  const signature = await connection.sendRawTransaction(raw, { skipPreflight: true, maxRetries: 0 });
+  // to every Solana server at once (rpcFallback.js): one slow or refusing server no longer holds a trade back
+  const signature = await sendEverywhere(connection, raw);
   onSent(signature);
   onStep("Confirming on Solana…");
   const until = Date.now() + 60000;
@@ -397,7 +399,7 @@ export async function executeTrade({ quote, wallet, connection, onStep = () => {
     if (st && (st.confirmationStatus === "confirmed" || st.confirmationStatus === "finalized")) {
       return { signature, inAmount: quote.inAmount, outAmount: quote.outAmount };
     }
-    if (i % 2) connection.sendRawTransaction(raw, { skipPreflight: true, maxRetries: 0 }).catch(() => {});
+    if (i % 2) sendEverywhere(connection, raw).catch(() => {});
     await new Promise((r) => setTimeout(r, 1000));
   }
   const late = new Error("Solana hasn't confirmed this trade yet. The trade robot keeps watching it and tells you here what happened; please don't send it again until then.");

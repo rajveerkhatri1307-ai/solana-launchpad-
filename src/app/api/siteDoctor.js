@@ -141,6 +141,18 @@ const OUT = [
   ["jupswap", "Jupiter trading", "Buy and Sell", async () => Number((await getJson(`https://lite-api.jup.ag/swap/v1/quote?inputMint=${SOL}&outputMint=${BONK}&amount=10000000&slippageBps=100`))?.outAmount) > 0 || "no route"],
   ["pumpfun", "pump.fun", "new coins and their trades", async () => ((await getJson("https://frontend-api-v3.pump.fun/coins/currently-live?limit=1&offset=0", { headers: { Origin: "https://pump.fun" } })) || []).length > 0 || "no coins"],
   ["solana", "Solana network (RPC)", "wallets, trades, launches", async () => Boolean((await withRpc((c) => c.getLatestBlockhash("confirmed")))?.blockhash) || "no answer"],
+  // the site's own paid server (Helius): visitors' trades go through it first. Trades fall back to the public servers when
+  // it refuses, but the owner should top it up: this line turns red (and alerts on Telegram) when it says "max usage"
+  ["siterpc", "Site's own Solana server (Helius)", "fast trades and launches (the free public servers stand in while it refuses)", async () => {
+    const url = process.env.NEXT_PUBLIC_SOLANA_RPC_URL;
+    if (!url) return true;
+    const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getSlot" }), cache: "no-store", signal: AbortSignal.timeout(8000) });
+    const t = await r.text().catch(() => "");
+    if (/max usage|credits/i.test(t)) return "out of its monthly allowance (max usage reached): top it up on helius.dev; trades use the free public servers meanwhile";
+    if (r.status === 401 || r.status === 403) return `refuses this server (${r.status}): check the key's allowed domains`;
+    if (!r.ok) return `answered ${r.status}`;
+    return /"result":\s*\d+/.test(t) || "no answer";
+  }],
   ["lighter", "Lighter", "Futures", async () => ((await getJson("https://mainnet.zklighter.elliot.ai/api/v1/orderBooks"))?.order_books || []).length > 0 || "no markets"],
   ["derive", "Derive", "Options orders", async () => Boolean((await getJson("https://api.derive.xyz/v3/public/get_time", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }))?.result) || "no answer"],
   ["fxrates", "Exchange rates", "the currency picker (prices in every currency)", async () => Number((await getJson("https://open.er-api.com/v6/latest/USD"))?.rates?.INR) > 0 || "no rates"],
