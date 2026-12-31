@@ -195,7 +195,8 @@ export function noteJupAudit(records) {
     const a = t?.id;
     const v = a && S.map.get(a);
     if (!v?.ok) continue;
-    const why = jupWhy(jupVerdictOf(t));
+    const jv = jupVerdictOf(t);
+    const why = jupWhy(isSiteLaunch(a) ? { ...jv, sus: false } : jv);
     if (!why) continue;
     S.map.set(a, { ...v, ok: false, why, at: now, sell: undefined });
     failed[a] = why;
@@ -204,15 +205,33 @@ export function noteJupAudit(records) {
   return failed;
 }
 
+/** Coins launched with CreateCrypto's own launch settings (the curve route marks each one it reads on that config):
+ *  their rules are fixed on-chain (no mint or freeze authority, a fixed supply, a normal SPL token, a curve that buys
+ *  coins back), so they are judged from the chain at once: never left waiting for Jupiter's record, and Jupiter's early
+ *  "suspicious" flag (which it raises on many coins in their first minutes) doesn't hide them. Every other rule applies. */
+const SITE = (globalThis.__prSiteMints ||= new Map());
+export function noteSiteLaunch(mints) {
+  for (const m of mints || []) {
+    if (!isMint(m)) continue;
+    if (!SITE.has(m)) {
+      const v = S.map.get(m);
+      if (v && !v.ok && (v.wait || v.why === SUS_WHY)) S.map.delete(m);
+    }
+    SITE.set(m, Date.now());
+  }
+  while (SITE.size > 20000) SITE.delete(SITE.keys().next().value);
+}
+const isSiteLaunch = (a) => SITE.has(a);
+
 function decide(addr, mv, jv) {
   if (mv?.notToken) return { ok: false, why: "not a Solana token" };
   if (mv?.gone) return { ok: false, why: "the token no longer exists on Solana" };
   const v = jv?.verified;
-  if (jv?.sus) return { ok: false, why: SUS_WHY };
+  if (jv?.sus && !isSiteLaunch(addr)) return { ok: false, why: SUS_WHY };
   for (const t of mv?.t22 || []) if (t.hard || !v) return { ok: false, why: t.why };
   if (!v && mv?.freezeAuth) return { ok: false, why: "its creator can freeze holders' coins so they can't sell (freeze authority on)" };
   if (!v && mv?.mintAuth) return { ok: false, why: "its creator can still print unlimited new coins (mint authority on)" };
-  const why = jupWhy(jv);
+  const why = jupWhy(jv && isSiteLaunch(addr) ? { ...jv, sus: false } : jv);
   return why ? { ok: false, why } : { ok: true };
 }
 
@@ -347,7 +366,7 @@ export async function checkCoins(items, opts = {}) {
       const j = opts.jup?.get?.(a) || jv.get(a);
       const prev = S.map.get(a);
       // Jupiter didn't answer for this coin: keep a verdict that had Jupiter's record, else wait (hidden), asked again in a minute
-      if (!j && jv.failed?.has(a)) {
+      if (!j && jv.failed?.has(a) && !isSiteLaunch(a)) {
         if (prev?.jupSeen) S.map.set(a, { ...prev, at: now - ttlOf(prev, now) + NOJUP_TTL });
         else S.map.set(a, { ...(prev || {}), ok: false, wait: true, why: "being checked", at: now, decimals: m.decimals, sell: undefined, sellBy: undefined, curveNo: undefined });
         n++;

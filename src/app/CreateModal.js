@@ -35,6 +35,7 @@ import {
   SystemProgram,
   Transaction,
   LAMPORTS_PER_SOL,
+  ComputeBudgetProgram,
 } from "@solana/web3.js";
 import { money, curRate, cs, groupNum, decimalsOf, curCode } from "./currency";
 import { useCurrency } from "./useCurrency";
@@ -170,12 +171,77 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
   const effectiveLogo = uploadedLogo;
   const pickPhoto = () => fileInputRef.current?.click();
 
+  // the launch settings and SOL price, kept fresh while the form is open (read again every 45 s), so the Launch button
+  // doesn't wait for them
+  const curveAt = useRef(0);
   useEffect(() => {
-    fetch("/api/curve", { cache: "no-store" })
-      .then((r) => r.json())
-      .then((j) => setCurve(j && !j.error ? j : null))
-      .catch(() => setCurve(null));
+    let off = false;
+    const read = () =>
+      fetch("/api/curve", { cache: "no-store" })
+        .then((r) => r.json())
+        .then((j) => {
+          if (off) return;
+          setCurve(j && !j.error ? j : null);
+          if (j && !j.error) curveAt.current = Date.now();
+        })
+        .catch(() => !off && setCurve(null));
+    read();
+    const id = setInterval(read, 45000);
+    return () => {
+      off = true;
+      clearInterval(id);
+    };
   }, []);
+
+  // The coin's address and its logo + details on IPFS are made while the visitor is still filling in the form (2.5 s after
+  // name, ticker, logo and links stop changing; 6 uploads at most per form), so the Launch button goes straight to the
+  // wallet. A launch with different details uploads again; the same address is kept until a launch is sent.
+  const mintRef = useRef(null);
+  const upRef = useRef({ key: "", job: null, n: 0 });
+  const mintKp = () => (mintRef.current ||= Keypair.generate());
+  const uploadBody = () => {
+    const cleanName = name.trim();
+    const cleanSym = symbol.trim().toUpperCase();
+    const ownSite = `${window.location.origin}/site/${mintKp().publicKey.toBase58()}`;
+    return {
+      name: cleanName,
+      symbol: cleanSym,
+      description: description.trim() || `${cleanName} ($${cleanSym}) launched on CreateCrypto`,
+      image: effectiveLogo,
+      website: website.trim() || ownSite,
+      twitter: twitter.trim(),
+      telegram: telegram.trim(),
+    };
+  };
+  const uploadMeta = () => {
+    const body = uploadBody();
+    const key = JSON.stringify(body);
+    if (upRef.current.key === key && upRef.current.job) return upRef.current.job;
+    const job = (async () => {
+      if (/^data:image\/svg/i.test(body.image || "")) {
+        body.image = await svgToPngDataUrl(body.image).catch(() => "");
+        if (!body.image) throw new Error("Couldn't read this logo. Please upload a PNG or JPG instead.");
+      }
+      const res = await fetch("/api/token-metadata", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const j = await res.json().catch(() => ({}));
+      // Without real metadata the coin would have no name/logo in wallets and explorers: stop here
+      if (!res.ok || !j?.uri) throw new Error(j?.error || "Could not upload the coin's metadata. Please try again.");
+      return j;
+    })();
+    upRef.current = { key, job, n: upRef.current.n + 1 };
+    job.catch(() => {
+      if (upRef.current.job === job) upRef.current = { ...upRef.current, key: "", job: null }; // a failed upload is tried again at launch
+    });
+    return job;
+  };
+  useEffect(() => {
+    if (busy || createdMint || !name.trim() || !symbol.trim() || !effectiveLogo || upRef.current.n >= 6) return;
+    const t = setTimeout(() => {
+      if (upRef.current.key !== JSON.stringify(uploadBody())) uploadMeta().catch(() => {});
+    }, 2500);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [name, symbol, description, effectiveLogo, website, twitter, telegram, busy, createdMint]);
 
   const solUsd = Number(curve?.solUsd || 0);
   const buyUsd = Math.max(MIN_FIRST_BUY_USD, Number(firstBuyUsd) || 0);
@@ -236,9 +302,13 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
 
     setBusy(true);
     try {
-      setStatusMsg("Connecting wallet...");
-      const resp = await provider.connect();
-      const creatorPubkey = new PublicKey((resp?.publicKey || provider.publicKey).toString());
+      let pk = provider.isConnected && provider.publicKey ? provider.publicKey : null;
+      if (!pk) {
+        setStatusMsg("Connecting wallet...");
+        const resp = await provider.connect();
+        pk = resp?.publicKey || provider.publicKey;
+      }
+      const creatorPubkey = new PublicKey(pk.toString());
       const treasuryPubkey = getTreasuryPubkey();
 
       const rpcEndpoint =
@@ -247,39 +317,22 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
         "https://" + ["api", "mainnet-beta", "solana", "com"].join(".");
       const connection = new Connection(rpcEndpoint, "confirmed");
 
-      setStatusMsg("Uploading metadata...");
       // the coin's address is made first: with no website of its own, its free CreateCrypto website (/site/<address>, which
-      // forwards to its short address, createcrypto.in/<ticker>) is the website in its metadata, so wallets, DexScreener and Jupiter link to it
-      const mintKeypair = Keypair.generate();
+      // forwards to its short address, createcrypto.in/<ticker>) is the website in its metadata, so wallets, DexScreener and Jupiter link to it.
+      // Usually already uploaded while the form was filled in (uploadMeta reuses that upload when nothing changed).
+      const mintKeypair = mintKp();
       const mintPubkey = mintKeypair.publicKey;
-      const ownSite = `${window.location.origin}/site/${mintPubkey.toBase58()}`;
-      let logoForUpload = effectiveLogo;
-      if (/^data:image\/svg/i.test(logoForUpload)) {
-        logoForUpload = await svgToPngDataUrl(logoForUpload).catch(() => "");
-        if (!logoForUpload) throw new Error("Couldn't read this logo. Please upload a PNG or JPG instead.");
-      }
-      const metaRes = await fetch("/api/token-metadata", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: cleanName,
-          symbol: cleanSym,
-          description: description.trim() || `${cleanName} ($${cleanSym}) launched on CreateCrypto`,
-          image: logoForUpload,
-          website: website.trim() || ownSite,
-          twitter: twitter.trim(),
-          telegram: telegram.trim(),
-        }),
-      });
-      const metaJson = await metaRes.json().catch(() => ({}));
-      // Without real metadata the coin would have no name/logo in wallets and explorers: stop here
-      if (!metaRes.ok || !metaJson?.uri) {
-        throw new Error(metaJson?.error || "Could not upload the coin's metadata. Please try again.");
-      }
+      setStatusMsg("Preparing your launch...");
+      // the upload, the launch settings, a fresh blockhash and the network's going priority fee, all at once
+      const [metaJson, curveInfo, bh, prio] = await Promise.all([
+        uploadMeta(),
+        curve?.config?.address && Number(curve?.solUsd) > 0 && Date.now() - curveAt.current < 60000
+          ? Promise.resolve(curve)
+          : fetch("/api/curve", { cache: "no-store" }).then((r) => r.json()).catch(() => null),
+        connection.getLatestBlockhash("confirmed"),
+        connection.getRecentPrioritizationFees().catch(() => []),
+      ]);
       const metadataUri = metaJson.uri;
-
-      setStatusMsg("Building your bonding-curve launch...");
-      const curveInfo = await fetch("/api/curve", { cache: "no-store" }).then((r) => r.json()).catch(() => null);
       const configAddr = curveInfo?.config?.address;
       if (!configAddr) throw new Error("Launches are being set up right now. Please try again in a little while.");
       const liveSolUsd = Number(curveInfo?.solUsd || 0);
@@ -308,6 +361,11 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
           referralTokenAccount: null,
         },
       });
+      // a priority fee so the launch lands within seconds when Solana is busy: the middle of the last blocks' fees, between
+      // 20,000 and 200,000 micro-lamports per unit (at most about 0.0003 SOL)
+      const fees = (Array.isArray(prio) ? prio : []).map((x) => Number(x?.prioritizationFee) || 0).filter((x) => x > 0).sort((x, y) => x - y);
+      const microLamports = Math.min(200000, Math.max(20000, fees.length ? fees[Math.floor(fees.length / 2)] : 0));
+      tx.instructions.unshift(ComputeBudgetProgram.setComputeUnitPrice({ microLamports }));
       let kingLamports = 0;
       if (kingOfHill) {
         const k = await kingPrice();
@@ -328,7 +386,7 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
         if (kingOfHill) tx.add(throneMemoIx(creatorPubkey, mintPubkey.toBase58()));
       }
 
-      const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash("confirmed");
+      const { blockhash, lastValidBlockHeight } = bh;
       tx.recentBlockhash = blockhash;
       tx.feePayer = creatorPubkey;
       tx.partialSign(mintKeypair);
@@ -348,6 +406,8 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
       const signedTx = await provider.signTransaction(tx);
       const raw = signedTx.serialize();
       const signature = await connection.sendRawTransaction(raw, { skipPreflight: false });
+      mintRef.current = null; // sent: a next launch gets a new address
+      upRef.current = { key: "", job: null, n: 0 };
 
       // Re-send until Solana confirms it or the blockhash expires
       setStatusMsg("Confirming on Solana mainnet...");
@@ -403,6 +463,25 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
       try {
         window.dispatchEvent(new CustomEvent("pumproyal:coin-created", { detail: { mint: mintPubkey.toBase58() } }));
       } catch {}
+      {
+        const m = mintPubkey.toBase58();
+        const tell = () =>
+          fetch(`/api/curve?mint=${m}&fresh=1`, { cache: "no-store" })
+            .then((r) => r.json())
+            .then((j) => {
+              if (!j?.coin) return false;
+              fetch("/api/coin-safety", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items: [{ mint: m, chain: "solana" }] }) }).catch(() => {});
+              return true;
+            })
+            .catch(() => false);
+        // tried at once, then after 2, 5 and 10 s while the server's Solana connection catches up
+        (async () => {
+          for (const ms of [0, 2000, 3000, 5000]) {
+            if (ms) await new Promise((r) => setTimeout(r, ms));
+            if (await tell()) break;
+          }
+        })();
+      }
       setCreatedMint(mintPubkey.toBase58());
       setTxSig(signature);
       setLaunchInfo({ buySol: buyLamports / LAMPORTS_PER_SOL, buyUsd, extras: [kingOfHill && "King of the Hill (24h)"].filter(Boolean) });

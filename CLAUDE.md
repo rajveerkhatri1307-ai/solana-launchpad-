@@ -886,7 +886,16 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   globals.css: title, FREE badge, one line and "See an example"; no address, no feature chips, no small print, the owner's choice), **4 Your first buy**, **5 Launch**
   (King of the Hill extra, total, button). The "Same fair rules for every coin" box was removed at the owner's request (Dec 2026).
 - `CreateModal.js` launches with `createPoolWithFirstBuy` (minimum $1 first buy by the creator, `MIN_FIRST_BUY_USD`),
-  simulates, then re-sends the signed transaction until confirmed. There is no separate liquidity-pool step any more
+  simulates, then re-sends the signed transaction until confirmed. Fast path (measured 1.1 s from the Launch tap to the wallet's request): the coin's address and its logo +
+  details are uploaded while the form is filled in (`uploadMeta`, 2.5 s after the fields stop changing, 6 uploads at most, reused
+  when nothing changed), the launch settings are kept fresh every 45 s, and the upload, settings, blockhash and the network's
+  priority fees are read at once; a priority fee (`setComputeUnitPrice`: the median of recent fees, 20,000-200,000 micro-lamports,
+  at most ~0.0003 SOL) lands it in busy blocks. Right after it confirms the form tells the server (`/api/curve?mint=&fresh=1`, at
+  0/2/5/10 s, then `/api/coin-safety`). `fresh=1` (launch form, My Coins) skips the 10-minute "not a curve coin" memory, which
+  used to hide a coin asked about a moment before the server's Solana connection saw it. Coins the curve route reads on the site's
+  config are noted as the site's own (`noteSiteLaunch` in coinSafety.js, `globalThis.__prSiteMints`): their rules are fixed
+  on-chain, so the safety check never leaves them waiting for Jupiter's record and Jupiter's early `isSus` flag doesn't hide
+  them (every other rule applies). Phantom and Jupiter decide their own listing and warnings. There is no separate liquidity-pool step any more
   (the old Meteora DAMM v1 pool page and `/api/meteora-pool` were removed).
 - My Coins (`CreatedCoinsPage.js`, section "portfolio"; "pool" renders it too) lists each coin with its curve progress;
   "Open coin page" shows `MyCoinPage.js` (link `?mycoin=<mint>`; a new launch opens it): on-chain price, market cap and

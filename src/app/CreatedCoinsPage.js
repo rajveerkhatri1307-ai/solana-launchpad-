@@ -94,7 +94,7 @@ export default function CreatedCoinsPage({ onOpenCreate, onChart }) {
   const checkCoin = useCallback(async (mint) => {
     const [j, cv] = await Promise.all([
       fetch(`/api/verify-pool?mint=${mint}`, { cache: "no-store" }).then((r) => r.json()).catch(() => null),
-      fetch(`/api/curve?mint=${mint}`, { cache: "no-store" }).then((r) => r.json()).catch(() => null),
+      fetch(`/api/curve?mint=${mint}&fresh=1`, { cache: "no-store" }).then((r) => r.json()).catch(() => null),
     ]);
     if (j && !j.error) setStatus((s) => ({ ...s, [mint]: j }));
     if (cv?.coin) setCurve((s) => ({ ...s, [mint]: cv.coin }));

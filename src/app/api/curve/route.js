@@ -9,6 +9,7 @@ import { TREASURY_ADDRESS } from "../../treasury";
 import { isAddr, num, addMeta, cached, findConfig, poolView } from "../curveData";
 import { botKeypair, feeBotStatus, kickFeeBot } from "../feeBot";
 import { noteLogos } from "../logoBot";
+import { noteSiteLaunch } from "../coinSafety";
 
 export const dynamic = "force-dynamic";
 
@@ -24,6 +25,9 @@ export async function GET(req) {
   const mint = String(searchParams.get("mint") || "").trim();
   const creator = String(searchParams.get("creator") || "").trim();
   const all = searchParams.get("all") === "1";
+  // fresh=1: the creator's own coin (launch form, My Coins): never answered from the "not a curve coin" memory, so a
+  // coin launched seconds ago (before this server's Solana connection saw it) is read again at once
+  const fresh = searchParams.get("fresh") === "1";
   try {
     const found = await findConfig();
     const solUsd = await getSolUsd().catch(() => 0);
@@ -44,16 +48,17 @@ export async function GET(req) {
     if (isAddr(mint)) {
       // Coins that aren't on any bonding curve are remembered for 10 min (coin pages ask for every coin)
       const miss = (globalThis.__prCurveMiss ||= new Map());
-      if (Date.now() - (miss.get(mint) || 0) < 600_000) {
+      if (!fresh && Date.now() - (miss.get(mint) || 0) < 600_000) {
         return NextResponse.json({ config, solUsd, coin: null }, { headers: { "Cache-Control": "no-store" } });
       }
-      const data = await cached(`m:${mint}`, 15_000, () =>
+      const data = await cached(`${fresh ? "mf" : "m"}:${mint}`, fresh ? 2_000 : 15_000, () =>
         withRpc(async (connection) => {
           const client = new DynamicBondingCurveClient(connection, "confirmed");
           const p = await client.state.getPoolByBaseMint(new PublicKey(mint));
           if (!p) return null;
           const c = p.account.poolState.config.toBase58() === found.address ? cfg : await client.state.getPoolConfig(p.account.poolState.config);
           const view = { ...poolView(p, c), onSiteConfig: p.account.poolState.config.toBase58() === found.address };
+          if (view.onSiteConfig) noteSiteLaunch([mint]);
           // After graduation the coin trades in its Meteora DAMM v2 pool: read price and SOL there
           if (view.graduated && view.dammPool) {
             try {
@@ -69,10 +74,11 @@ export async function GET(req) {
           return view;
         }, { skip: ["publicnode"] })
       );
-      if (!data) {
+      if (!data && !fresh) {
         if (miss.size > 5000) miss.clear();
         miss.set(mint, Date.now());
       }
+      if (data) miss.delete(mint);
       return NextResponse.json({ config, solUsd, coin: data }, { headers: { "Cache-Control": "no-store" } });
     }
 
@@ -91,6 +97,7 @@ export async function GET(req) {
       );
       // the search finds launches by name from this copy (every visitor's page asks for this list, so it stays fresh)
       if (all && Array.isArray(list) && solUsd > 0) globalThis.__prSearchSite = { at: Date.now(), coins: list, solUsd };
+      if (Array.isArray(list)) noteSiteLaunch(list.map((c) => c.mint));
       // the logo robot gets every launch's picture ready before a visitor's table asks for it
       try {
         noteLogos((list || []).map((c) => ({ baseToken: { address: c.mint }, info: { imageUrl: c.image || "" } })), 200);
