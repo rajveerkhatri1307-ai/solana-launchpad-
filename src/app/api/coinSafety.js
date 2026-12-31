@@ -33,7 +33,7 @@ import { getSolUsd } from "./solUsd";
 // concentration that are normal for them; a suspicious flag, a broken sell route, a non-transferable
 // coin or a big transfer tax hide any coin.
 const FILE = path.join(os.tmpdir(), "createcrypto-coin-safety-v1.json");
-const RULES = 3; // raised when decide() gets a new rule: kept passing verdicts are then checked again at once
+const RULES = 4; // raised when decide() gets a new rule: kept passing verdicts are then checked again at once
 const OK_TTL = 30 * 60e3; // static checks of a passing coin
 const OK_TTL_YOUNG = 5 * 60e3; // a coin under a day old: rugs happen in its first hours (Jupiter flags it, its pool is drained)
 const BAD_TTL = 6 * 3600e3; // a failing coin is re-checked after 6 h
@@ -41,7 +41,9 @@ const BAD_TTL = 6 * 3600e3; // a failing coin is re-checked after 6 h
 // flagged for its first minutes, then not): such a verdict is asked again after 10 min, not 6 h
 const SUS_TTL = 10 * 60e3;
 const SUS_WHY = "flagged as suspicious by Jupiter's token checks";
-const ttlOf = (v, now) => (v.ok ? (v.born && now - v.born < 86400000 ? OK_TTL_YOUNG : OK_TTL) : v.why === SUS_WHY ? SUS_TTL : BAD_TTL);
+// a verdict made without Jupiter's record (it refused, or doesn't know the coin yet) is asked again after a minute
+const NOJUP_TTL = 60e3;
+const ttlOf = (v, now) => (v.wait || v.noJup ? NOJUP_TTL : v.ok ? (v.born && now - v.born < 86400000 ? OK_TTL_YOUNG : OK_TTL) : v.why === SUS_WHY ? SUS_TTL : BAD_TTL);
 const SELL_OK_TTL = 2 * 3600e3;
 const SELL_BAD_TTL = 20 * 60e3; // a pool can come back: re-check unsellable coins sooner
 const CURVE_NO_TTL = 2 * 60e3; // a bonding curve with no SOL to pay sellers: its curve is read again after 2 min
@@ -145,16 +147,28 @@ export function jupVerdictOf(t) {
     born: Date.parse(t?.firstPool?.createdAt || t?.createdAt || "") || 0,
   };
 }
+// out.failed = coins Jupiter didn't answer for (refused, busy, timed out): Hostinger's address is refused about half
+// the time at busy moments, and a coin decided without Jupiter's record skipped its "suspicious" flag and its real
+// liquidity (copies named Pepe, Dogecoin, ApeCoin and SOL with $15-$7K of real money passed as safe). Asked once more
+// after 1.5 s; still no answer = not decided this time.
 async function readJup(addrs) {
   const out = new Map();
+  out.failed = new Set();
   for (let i = 0; i < addrs.length; i += 100) {
     const part = addrs.slice(i, i + 100);
-    try {
-      const r = await fetch(`${JUP}/tokens/v2/search?query=${part.join(",")}`, { cache: "no-store", signal: AbortSignal.timeout(12000) });
-      if (!r.ok) continue;
-      const list = await r.json();
-      for (const t of Array.isArray(list) ? list : []) if (t?.id) out.set(t.id, jupVerdictOf(t));
-    } catch {}
+    let ok = false;
+    for (let t = 0; t < 2 && !ok; t++) {
+      if (t) await new Promise((r) => setTimeout(r, 1500));
+      try {
+        const r = await fetch(`${JUP}/tokens/v2/search?query=${part.join(",")}`, { cache: "no-store", signal: AbortSignal.timeout(12000) });
+        if (!r.ok) continue;
+        const list = await r.json();
+        if (!Array.isArray(list)) continue;
+        for (const x of list) if (x?.id) out.set(x.id, jupVerdictOf(x));
+        ok = true;
+      } catch {}
+    }
+    if (!ok) for (const a of part) out.failed.add(a);
   }
   return out;
 }
@@ -331,8 +345,15 @@ export async function checkCoins(items, opts = {}) {
       if (!m) continue; // not read (the chain couldn't be reached): unknown, asked again
       if (m.gone && opts.fresh) continue;
       const j = opts.jup?.get?.(a) || jv.get(a);
-      const d = decide(a, m, j);
       const prev = S.map.get(a);
+      // Jupiter didn't answer for this coin: keep a verdict that had Jupiter's record, else wait (hidden), asked again in a minute
+      if (!j && jv.failed?.has(a)) {
+        if (prev?.jupSeen) S.map.set(a, { ...prev, at: now - ttlOf(prev, now) + NOJUP_TTL });
+        else S.map.set(a, { ...(prev || {}), ok: false, wait: true, why: "being checked", at: now, decimals: m.decimals, sell: undefined, sellBy: undefined, curveNo: undefined });
+        n++;
+        continue;
+      }
+      const d = decide(a, m, j);
       S.map.set(a, {
         ...d,
         at: now,
@@ -342,6 +363,10 @@ export async function checkCoins(items, opts = {}) {
         sell: d.ok ? (prev?.sell === "yes" && now - (prev.sellAt || 0) < SELL_OK_TTL ? "yes" : "pending") : undefined,
         sellAt: prev?.sellAt,
         sellBy: d.ok ? prev?.sellBy : undefined,
+        // Jupiter's record was read (or not asked: a launch seconds old, judged from the chain)
+        jupSeen: Boolean(j) || undefined,
+        noJup: !j && !opts.noJup ? true : undefined,
+        wait: undefined,
       });
       n++;
     }
@@ -387,6 +412,7 @@ export async function checkCoins(items, opts = {}) {
       toSell.push(a);
     }
     const cur = S.map.get(a);
+    if (cur.wait) { out[a] = { ok: false, wait: true, why: cur.why }; continue; }
     out[a] = cur.ok ? { ok: true, sell: cur.sell || "pending" } : cur.why === SUS_WHY ? { ok: false, why: cur.why, soon: true } : { ok: false, why: cur.why };
   }
   if (toSell.length) queueSell(toSell);

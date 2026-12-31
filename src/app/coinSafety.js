@@ -198,7 +198,8 @@ export function safetyOf(c) {
   if (v?.unchecked) return otherChainOk(c) ? { state: "ok" } : { state: "bad", why: "no contract check on this chain, and under $50K liquidity or 3 days of trading" };
   if (v && !v.wait) return v.ok ? { state: "ok" } : { state: "bad", why: v.why };
   // the scanner hasn't finished this coin yet: one with real depth ($50K+ liquidity, 3+ days) is shown meanwhile
-  if (v?.wait && otherChainOk(c)) return { state: "ok" };
+  // (not Solana: a Solana coin waits for Jupiter's record; copies fake a big pool with an out-of-range price)
+  if (v?.wait && coinChain(c) !== "solana" && otherChainOk(c)) return { state: "ok" };
   return { state: "checking" };
 }
 
