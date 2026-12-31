@@ -64,8 +64,19 @@ export function useSpotStats(mints) {
 
 // Jupiter's change over a window (5m | 1h | 6h | 24h), or null
 export function jupChange(t, win) {
-  const v = t?.[`stats${win}`]?.priceChange;
-  return v != null && Number.isFinite(Number(v)) ? Number(v) : null;
+  const st = t?.[`stats${win}`];
+  const v = st?.priceChange;
+  if (v != null && Number.isFinite(Number(v))) return Number(v);
+  if (!st) return null;
+  // Jupiter gives no price change when nothing moved the price. A window it recorded with no trade in it: the price didn't
+  // move, a real 0%. A window whose only trade is the coin's very first (a launch with just the creator's buy): measured
+  // from its first trade, also 0%.
+  const trades = (Number(st.numBuys) || 0) + (Number(st.numSells) || 0);
+  if (trades === 0) return 0;
+  const born = jupBorn(t);
+  const winMs = { "5m": 3e5, "1h": 36e5, "6h": 216e5, "24h": 864e5 }[win] || 0;
+  if (trades === 1 && born && Date.now() - born < winMs && Number(st.numTraders) === 1) return 0;
+  return null;
 }
 export function jupVolume24(t) {
   const s = t?.stats24h;

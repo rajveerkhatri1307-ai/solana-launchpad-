@@ -675,7 +675,8 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   coins only by search (`useCoinSearch` from `HubChartLab.js`). Live like the Market page: `useEverySecondPrices` and the price checker (`usePriceVerifier`) for the Solana rows on screen
   (`putQuotes`, so cells flash on each real move) and `useLiveExchangeStream` (Binance) for exchange coins (`withCexTick`).
   No blank cells: `figures()` takes the list's figure (with `withLiveQuote`), else Jupiter's own (`spotStats.js`, `tokens/v2/search`, 100
-  coins a call, 60 s); a coin younger than 24h (or 1h) shows its real change over the longest window it has lived (6h/1h/5m, tagged), and a
+  coins a call, 60 s); Jupiter writes no `priceChange` when nothing moved the price: a window it recorded with no trade = a real 0%, and a window
+  whose only trade is a new coin's first (a launch with just the creator's buy) = 0% since launch (`jupChange`; such site launches were hidden even from search); a coin younger than 24h (or 1h) shows its real change over the longest window it has lived (6h/1h/5m, tagged), and a
   row still missing any figure isn't shown. Top gainers/losers use only true 24h changes, Movers only true 1h ones.
   Each category shows only its top 35 (`CAT_MAX`), New its 60 newest (`NEW_MAX`); any other coin is reached by search (up to 60 hits). The Futures market picker
   and board list every market of a group, with each group's count on its button (`groupCounts`).
