@@ -16,8 +16,15 @@ const out = new Map(); // url -> until
 
 const isOut = (u) => (out.get(u) || 0) > Date.now();
 
+// publicnode answers 403 "Indexed requests require a personal token" for wallet token-account reads only: that one
+// request goes to the next server, the server itself stays in use (taking it out for 30 min left mainnet-beta alone,
+// and when that one was busy the visitor saw Helius's "max usage reached")
+const ONE_REQUEST = -1;
 async function trouble(res) {
-  if (res.status === 401 || res.status === 403) return 30 * 60000;
+  if (res.status === 401 || res.status === 403) {
+    const t = await res.clone().text().catch(() => "");
+    return /indexed requests|personal token|method.*not (allowed|supported)|not available on this/i.test(t) ? ONE_REQUEST : 30 * 60000;
+  }
   if (res.status !== 429 && res.status < 500) {
     // some servers answer 200 with a JSON-RPC error about the allowance
     if (!res.ok) return 0;
@@ -37,28 +44,35 @@ export async function rpcFetch(input, init) {
       const res = await fetch(input, init);
       const ms = await trouble(res);
       if (!ms) return res;
-      out.set(url, Date.now() + ms);
+      if (ms > 0) out.set(url, Date.now() + ms);
     } catch (e) {
       if (init?.signal?.aborted) throw e;
       out.set(url, Date.now() + 15000);
     }
   }
   let last = null;
-  for (const p of BACKUPS) {
-    if (p === url || isOut(p)) continue;
-    try {
-      const res = await fetch(p, init);
-      const ms = await trouble(res);
-      if (!ms) return res;
-      out.set(p, Date.now() + ms);
-      last = res;
-    } catch (e) {
-      if (init?.signal?.aborted) throw e;
-      out.set(p, Date.now() + 15000);
+  // two rounds: a public server busy for a second (429) is asked once more before the visitor sees an error
+  for (let round = 0; round < 2; round++) {
+    if (round) await sleep(1200);
+    for (const p of BACKUPS) {
+      if (p === url || (round === 0 && isOut(p))) continue;
+      try {
+        const res = await fetch(p, init);
+        const ms = await trouble(res);
+        if (!ms) return res;
+        if (ms > 0) out.set(p, Date.now() + ms);
+        last = res;
+      } catch (e) {
+        if (init?.signal?.aborted) throw e;
+        out.set(p, Date.now() + 15000);
+      }
     }
   }
-  // every server refused: the site's own answer, so the caller sees the real reason
-  return last || fetch(input, init);
+  // every server refused: a public server's own answer ("busy"), never the site's RPC's "max usage" while it is out of
+  // its allowance (that told visitors the site had run out, when only one server had)
+  if (last) return last;
+  if (isOut(url)) return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, error: { code: -32005, message: "Solana's servers are busy. Please try again in a few seconds." } }), { status: 200, headers: { "Content-Type": "application/json" } });
+  return fetch(input, init);
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

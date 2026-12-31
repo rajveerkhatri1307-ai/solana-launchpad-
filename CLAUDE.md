@@ -853,7 +853,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   api.mainnet-beta rate-limits them, so those still reach Helius when the public servers refuse.
 - The browser's connection (`WalletBridge.js` ConnectionProvider config and the launch form's own) uses `rpcFetch` (`rpcFallback.js`):
   Helius first, and on 429 / 401 / 403 / 5xx or an allowance error the same request goes to publicnode, then mainnet-beta, with
-  Helius skipped 30 min (30 s for a plain rate limit). `patchConfirm` makes `confirmTransaction` ask `getSignatureStatuses`
+  Helius skipped 30 min (30 s for a plain rate limit). publicnode's 403 "Indexed requests require a personal token" (wallet token-account reads) sends only that request on, never takes publicnode out (it once left mainnet-beta alone, and a busy moment there showed visitors Helius's "max usage reached"); public servers get a second round after 1.2 s, and while Helius is out its own refusal is never shown ("Solana's servers are busy"). The server's `rpcTrouble` ignores that 403 too. `patchConfirm` makes `confirmTransaction` ask `getSignatureStatuses`
   every 1.5 s (block height checked for expiry, one last look before "expired") instead of web3.js's websocket, which stays on
   Helius and went silent when it refused. Tested against a stand-in answering Helius's exact "max usage reached": the plain
   connection failed like the live site, the fallback read blockhashes, fees and confirmations; the trade robot's test buy,

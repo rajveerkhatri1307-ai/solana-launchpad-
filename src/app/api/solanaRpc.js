@@ -12,6 +12,7 @@ export function markOut(url, ms) {
 }
 export function rpcTrouble(url, msg) {
   const m = String(msg || "");
+  if (/indexed requests|personal token/i.test(m)) return; // publicnode refuses wallet token reads only: not the whole server
   if (/max usage|credits|exceeded your|\b401\b|\b403\b|unauthori[sz]ed|forbidden|invalid api key/i.test(m)) markOut(url, 30 * 60000);
   else if (/\b429\b|too many requests|rate limit/i.test(m)) markOut(url, 30000);
 }
