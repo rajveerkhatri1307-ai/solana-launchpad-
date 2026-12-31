@@ -167,8 +167,12 @@ const JOBS = {
       const connection = conn();
       const buy = await getQuote({ inputMint: SOL_MINT, outputMint: w.mint, amount: "5000000" });
       const have = await rpc("getTokenAccountsByOwner", [w.wallet, { mint: w.mint }, { encoding: "jsonParsed" }]).catch(() => null);
-      const held = (have?.value || []).reduce((n, a) => n + BigInt(a.account.data.parsed.info.tokenAmount.amount), 0n);
-      const amount = held > 0n && held < BigInt(buy.outAmount) ? held : BigInt(buy.outAmount);
+      // no answer about the stand-in's coins (the public servers refuse this read now and then): not tried this time, rather
+      // than selling coins it may not hold (a false "sell broken": Custom 6024, not enough coins)
+      if (!have?.value) return null;
+      const held = have.value.reduce((n, a) => n + BigInt(a.account.data.parsed.info.tokenAmount.amount), 0n);
+      if (held <= 0n) return null;
+      const amount = held < BigInt(buy.outAmount) ? held : BigInt(buy.outAmount);
       const q = await getQuote({ inputMint: w.mint, outputMint: SOL_MINT, amount: String(amount), taker: w.wallet, connection });
       const run = await tryOut({ tx: q.transaction, owner: w.wallet, connection, expect: { side: "sell", mint: w.mint, inRaw: String(amount), minOut: q.minOut } });
       return run ? "The SOL arrived as quoted in the test run" : "Built; this Solana server can't test-run";
