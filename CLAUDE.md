@@ -967,6 +967,11 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   robot `EXTRA`), Mudrex's market news and Bitcoin World (press reader `FEEDS`, so their quoted X posts come too; `INDIAN` sids are tagged India), and on
   Instagram India's exchanges, business news (CNBC TV18, Zee Business, NDTV Profit, Mint, Business Standard, Financial Express, ET Now…) and #cryptoindia
   #cryptohindi #bitcoinindia (`INDIAN` in igDiscovery.js; a post keeps its caption's topic letters `ti`, never the caption). Saved items are re-tagged on load.
+  `INDIAN_VOICES` (socialWords.js): 100 Indian crypto / trading voices and Indian exchanges the owner listed (Instagram usernames and X handles): the
+  Instagram reader asks Meta for each one's newest posts every 90 min (jobs `p`, kept only when the caption names crypto, a commodity or futures; a
+  non-professional account is skipped for a week), and an X post by one of them is tagged India (`xTopics`). X has no free way to follow accounts, so
+  their X posts come only when a news site quotes them or a visitor adds them. Meta refused coindcx / coinswitch / mudrex / zebpay / wazirxindia /
+  bitbns; the exchanges' own usernames (coindcxofficial, coinswitch_co, zebpayofficial, wazirx, officialmudrex) are in the list.
   Not used: Google News' RSS search (its robots.txt disallows `/rss`); Economic Times, Mint, Moneycontrol, Financial Express, The Hindu BusinessLine, NDTV
   Profit, CNBC TV18 and India Today couldn't be reached from the build sandbox to test (the environment tool refuses those hosts); Business Standard, Zee
   Business, The Crypto Times, ZebPay, Giottus and CoinDCX's blog answer 403 to programs.

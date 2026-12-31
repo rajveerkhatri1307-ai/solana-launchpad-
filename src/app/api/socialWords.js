@@ -32,6 +32,26 @@ const FUTURES = /\b(futures|perps?|perpetuals?|leveraged?|liquidat\w+|open inter
 /** Is a post about crypto, futures, gold or commodities (the X page shows nothing else) */
 export const isMarket = (s) => isCrypto(s) || GOLD.test(String(s || "")) || FUTURES.test(String(s || "")) || hiGold(s) || hiFut(s);
 
+// India's crypto and trading voices the owner picked (Instagram usernames and X handles, lower case): their posts count as India
+// (the India filter and a lift in "For you"); the Instagram reader asks Meta for their newest posts (igDiscovery.js)
+export const INDIAN_VOICES = [
+  "officialcryptoindia", "cryptowithady", "pushpendrakum", "pushpendrasinghofficial", "cryptowalaindia", "earnwithsapna", "budhil_vyas", "bitinning",
+  "simplykashif", "pankajtanwar", "btcexpertindia", "shivamchhuneja", "cryptokingkeyur", "globalrashid", "vishalsahu21", "cryptoshubhrant",
+  "crypto_shubhrant_", "sujal.jethwani", "sujaljethwani9", "karansingharoraofficial", "cryptotribe.in", "ajeetkhurana", "siddharthmenon",
+  "legitfinancials", "crypto_kanishk", "smckapildev", "ashwinsinghtakiar", "umarpnj", "shivamsingh5544", "tradewithpranjal7084", "tradexpanku",
+  "harxhit_mishra", "stockistakash", "financialcorridor", "sandeepnailwal", "nischalshetty", "sumit21gupta", "smtgpt", "neerajkh", "ashish343",
+  "vimalsagar", "edulpatel", "anuragarjun", "jdkanani", "akshaybd", "kashdhanda", "tanviratna", "pareenl", "raghumohan", "prashanagarwal",
+  "iitian_trader_official", "girl.who.trades", "dollarswithprasad", "king_trading_zone", "davaan0007", "paisapaniofficial", "open4profit",
+  "cryptoaman", "jaykapoor24", "alisonlanki", "vaibhavkohli", "sumitkapoor", "dropoutkid_trading", "abhishekxtrades", "sanjay_nuthra",
+  "tradingwithkarol", "cryptowithkarol", "shashwat_amrev", "crypto_kiran", "youngtraderviraj", "mr_perfect_trader01", "jayant_fx",
+  "prateeksahni_bull", "deepakwadhwa.official", "wizard_trader7", "moneygurudigital", "anishnandalike", "sushantbindal", "vipinmaben",
+  "sahibnoorsingh", "tusharmishra", "nishantpatel", "naimishsanghvi", "coincrunchin", "abhyudoydas", "lavishchoudhary", "balajis", "naval",
+  "superteamin", "polygon", "coindcxofficial", "coinswitch_co", "zebpayofficial", "wazirx", "officialmudrex", "suncryptoin", "binancesouthasia",
+  "cryptokanoon", "thecryptobharat", "web3india",
+];
+const VOICE = new Set(INDIAN_VOICES);
+export const indianVoice = (handle) => VOICE.has(String(handle || "").toLowerCase().replace(/^@/, ""));
+
 // What a post is about, one letter each: the topics of the X page's Crypto tab
 const TOPICS = {
   b: /\b(bitcoin|btc|satoshis?|sats|saylor|halving|lightning network|bitcoincoreorg)\b/i,

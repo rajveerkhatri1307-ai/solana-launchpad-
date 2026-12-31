@@ -6,7 +6,7 @@
 // names crypto, a commodity or a futures market. It needs the owner's free Meta key in Hostinger: IG_ACCESS_TOKEN (a long-lived token of their
 // Instagram professional account's app) and IG_USER_ID (that account's id, 1784…). Without them it does nothing.
 // The post robot (socialBot.js) calls igTurn() on its turns and keeps what it hands back like any other Instagram post.
-import { isMarket, topicsOf } from "./socialWords";
+import { isMarket, topicsOf, INDIAN_VOICES } from "./socialWords";
 
 const S = (globalThis.__prIgDisc ||= { i: 0, next: new Map(), bad: new Map(), calls: [], tags: {}, found: 0, last: 0, err: "", errAt: 0, busy: false, off: 0 });
 
@@ -20,7 +20,7 @@ const GRAPH = "https://graph.facebook.com/v25.0";
 const ACCOUNTS = [
   "cointelegraph", "coindesk", "decryptmedia", "bitcoinmagazine", "theblock__", "blockworks_", "watcher.guru", "cryptodaily",
   "binance", "coinbase", "krakenfx", "okx", "bybit_official", "bitget", "kucoinexchange", "cryptocom", "bingxofficial",
-  "coindcx", "coinswitch", "mudrex", "zebpay", "wazirxindia", "giottus", "bitbns", "unocoin",
+  "giottus", "unocoin",
   "solana", "ethereum", "phantom", "dexscreener", "jupiterexchange", "tether_to", "circle",
   "coingecko", "coinmarketcap", "trustwallet", "metamask", "ledger", "chainlink", "ripple", "polygon", "avalanche", "bitcoin.com",
   "cryptopotato", "beincrypto", "u.today", "cryptoslate", "thedefiant", "kitconews",
@@ -30,7 +30,11 @@ const WIDE = ["cnbc", "bloombergbusiness", "reuters", "financialtimes", "wsj", "
   // India's business news: Economic Times, Moneycontrol, CNBC TV18, Zee Business, NDTV Profit, Mint, Business Standard, Financial Express…
   "cnbctv18india", "zeebusiness", "ndtvprofitindia", "livemint", "businessstandard", "financialexpress", "businesstoday", "etnow", "inc42", "yourstory_co"];
 // India's own accounts and hashtags: their posts count as India (the India filter, and a lift in "For you")
-const INDIAN = new Set(["coindcx", "coinswitch", "mudrex", "zebpay", "wazirxindia", "giottus", "bitbns", "unocoin", "economictimes", "moneycontrolcom",
+// India's crypto and trading voices the owner picked: only their posts naming crypto, a commodity or a futures market are kept,
+// each asked about every 90 minutes (a name Meta doesn't know as a professional account is skipped for a week like any other)
+const PEOPLE = INDIAN_VOICES.filter((n) => /^[a-z0-9._]{1,30}$/.test(n));
+const PEOPLE_EVERY = 90 * 60e3;
+const INDIAN = new Set([...PEOPLE, "giottus", "unocoin", "economictimes", "moneycontrolcom",
   "cnbctv18india", "zeebusiness", "ndtvprofitindia", "livemint", "businessstandard", "financialexpress", "businesstoday", "etnow", "inc42", "yourstory_co",
   "cryptoindia", "cryptohindi", "bitcoinindia"]);
 // the newest posts under these hashtags (Meta allows 30 different ones a week; the same few are asked again and again)
@@ -92,7 +96,7 @@ function hand(list, onPost, wide = false, indian = false) {
 }
 // the job due first: an account or a hashtag that wasn't read in the last half hour
 function nextJob(now) {
-  const jobs = [...ACCOUNTS.map((a) => ["a", a]), ...TAGS.map((t) => ["t", t]), ...WIDE.map((a) => ["w", a])];
+  const jobs = [...ACCOUNTS.map((a) => ["a", a]), ...TAGS.map((t) => ["t", t]), ...WIDE.map((a) => ["w", a]), ...PEOPLE.map((a) => ["p", a])];
   for (let k = 0; k < jobs.length; k++) {
     const j = jobs[(S.i + k) % jobs.length];
     const id = j.join(":");
@@ -122,9 +126,9 @@ export async function igTurn(onPost) {
   S.last = now;
   const id = job.join(":");
   try {
-    if (job[0] === "a" || job[0] === "w") {
+    if (job[0] === "a" || job[0] === "w" || job[0] === "p") {
       const j = await graph(me(), { fields: `business_discovery.username(${job[1]}){media.limit(25){${media}}}` });
-      hand(j?.business_discovery?.media?.data, onPost, job[0] === "w", INDIAN.has(job[1]));
+      hand(j?.business_discovery?.media?.data, onPost, job[0] !== "a", INDIAN.has(job[1]));
     } else {
       let tag = S.tags[job[1]];
       if (!tag) {
@@ -136,7 +140,7 @@ export async function igTurn(onPost) {
         hand(j?.data, onPost, false, INDIAN.has(job[1]));
       }
     }
-    S.next.set(id, now + EVERY);
+    S.next.set(id, now + (job[0] === "p" ? PEOPLE_EVERY : EVERY));
     S.err = "";
   } catch (e) {
     S.err = `${id}: ${e.message}`;

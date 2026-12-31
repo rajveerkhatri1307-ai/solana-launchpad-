@@ -22,7 +22,7 @@ import { createHash } from "node:crypto";
 import { registerRobot, beat, easeLevel, onMemoryShort } from "./robots";
 import { socialInbox, heardLinks } from "./socialInbox";
 import { igTurn, igStatus } from "./igDiscovery";
-import { badWords, isAdvert, isCrypto, isMarket, topicsOf } from "./socialWords";
+import { badWords, isAdvert, isCrypto, isMarket, topicsOf, indianVoice } from "./socialWords";
 import { readPress, pressLoad, pressSaved, pressStatus, PRESS } from "./pressPosts";
 import { parsePost, postLink, postTime, BIG_NAMES } from "../socialLinks";
 import { chainRow, chainReadAt } from "./chainCoins";
@@ -130,6 +130,11 @@ function pressPut(link, siteId, at) {
   S.dirty = true;
 }
 /** A fresh post of a crypto account or hashtag on Instagram (igDiscovery.js, with the owner's Meta key) */
+// an X post's topics from its words; India's voices the owner picked count as India whatever they write about
+const xTopics = (p) => {
+  const t = topicsOf(`${p.tx || ""} ${p.by || ""}`);
+  return (indianVoice(p.by) && !t.includes("i") ? `${t}i` : t) || undefined;
+};
 // a post's topics: from its words (X), or from its caption when Instagram's reader met it (letters only)
 const tpOf = (p) => `${p.tp || ""}${p.ti || ""}`;
 function igPut(m) {
@@ -207,7 +212,7 @@ function keepIt(p) {
   p.ad = isAdvert(p.tx, p.c.slice(0, 6).map((k) => S.coins.get(k)?.y)) || undefined;
   p.cr = isCrypto(p.tx) || undefined;
   p.mk = p.k === "x" ? (isMarket(p.tx) ? 1 : 0) : undefined;
-  p.tp = topicsOf(`${p.tx || ""} ${p.by || ""}`) || undefined;
+  p.tp = xTopics(p);
   if (p.bad) S.stats.bad++;
   S.stats.checked++;
   S.dirty = true;
@@ -635,7 +640,7 @@ function load() {
     for (const [k, c] of j.coins || []) S.coins.set(k, { t: 0, ...c, ps: [] });
     for (const p of j.posts || []) {
       if (p.k === "x" && p.st === 1) {
-        p.tp = topicsOf(`${p.tx || ""} ${p.by || ""}`) || undefined;
+        p.tp = xTopics(p);
         p.mk = isMarket(p.tx) ? 1 : 0;
       }
       S.posts.set(p.key, p);
