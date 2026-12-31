@@ -859,7 +859,8 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   is). Started by `instrumentation.js`, every 2 h (and caught up by `/api/curve` calls) it collects into the treasury: curve trading
   fees and launch fees (paid straight to the treasury), and after graduation the graduation fee, the 5% share (`withdrawLeftover`) and
   its locked DAMM v2 position's pool fees (`receiver` = treasury); graduates a coin Meteora's migrator left full for 30+ min; keeps
-  0.02 SOL and forwards the rest. Every transaction is simulated first. Status `/api/fee-bot` (`?run=1` at most every 15 min) on
+  0.02 SOL and forwards the rest, never while the launch settings don't exist yet. Every transaction is simulated first, from its raw bytes
+  (`liveSender`: Anchor is a server external, so the SDK's transactions come from another copy of web3.js and `simulateTransaction(tx)` crashed with "reading 'numRequiredSignatures'" on the first live run). Status `/api/fee-bot` (`?run=1` at most every 15 min) on
   `/admin`. Before graduation a coin's first fee claim waits for 0.01 SOL (it opens the treasury's token account for the coin, a ~0.002 SOL deposit). Tested in LiteSVM against Meteora's real programs, including a lamport-exact ledger of every payment to treasury and creator (fees 50/50, launch fee 0.009, graduation fee 1%, both 5%s). The fee claimer can't be changed after the config exists;
   a leaked robot key would expose future fees, never the 5% or the liquidity. `/admin` won't create the config until the robot is set. `/api/curve` finds that config on-chain
   (fee claimer + leftover receiver = treasury; pin with env `CURVE_CONFIG` if more than one exists) and returns

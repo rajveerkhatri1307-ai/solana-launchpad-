@@ -15,7 +15,7 @@
 // It also sets itself up: registers CreateCrypto on Meteora as a launchpad, and creates the launch settings
 // (fee claimer = robot, 3.69% receiver = treasury) the first time it holds enough SOL and none exist.
 // Every transaction is simulated first; a failing one is skipped, never sent.
-import { Keypair, PublicKey, SystemProgram, Transaction, ComputeBudgetProgram } from "@solana/web3.js";
+import { Keypair, PublicKey, SystemProgram, Transaction, VersionedTransaction, ComputeBudgetProgram } from "@solana/web3.js";
 import { NATIVE_MINT, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import BN from "bn.js";
 import bs58 from "bs58";
@@ -63,12 +63,15 @@ export function liveSender(connection, bot) {
     tx.feePayer = bot.publicKey;
     tx.signatures = [];
     tx.sign(bot, ...signers);
-    const sim = await connection.simulateTransaction(tx);
+    const raw = tx.serialize();
+    // Test-run from the raw bytes: in the server bundle Meteora's SDK can hold its own copy of web3.js, and
+    // simulateTransaction(tx) then fails its "instanceof Transaction" check and crashes reading the
+    // transaction as a message ("reading 'numRequiredSignatures'"). The wire bytes are the same whatever copy built them.
+    const sim = await connection.simulateTransaction(VersionedTransaction.deserialize(raw), { commitment: "confirmed" });
     if (sim.value.err) {
       const why = (sim.value.logs || []).find((l) => /Error Message|Error:|insufficient/i.test(l)) || JSON.stringify(sim.value.err);
       return { ok: false, err: why.replace(/^Program log: /, "").slice(0, 160) };
     }
-    const raw = tx.serialize();
     const sig = await connection.sendRawTransaction(raw, { skipPreflight: true, maxRetries: 0 });
     const until = Date.now() + 75_000;
     while (Date.now() < until) {
@@ -256,11 +259,13 @@ export async function runFeeBot({ connection, bot, treasury, send, configs, done
     }
   }
 
-  // Forward the robot's SOL above the reserve to the treasury
+  // Forward the robot's SOL above the reserve to the treasury: never while the launch settings don't exist yet
+  // (creating them needs the SOL; the first live run forwarded 0.015 SOL before a failed attempt to create them)
   let forwarded = 0;
   const bal = await connection.getBalance(me);
   const extra = bal - BOT_RESERVE_LAMPORTS - 10_000;
-  if (extra >= MIN_SWEEP) {
+  const noSettings = !configCreated && (waitingForConfig || (!configs && !cfgList.length));
+  if (extra >= MIN_SWEEP && !noSettings) {
     const ok = await step(`Sent ${sol(extra).toFixed(4)} SOL to treasury`, null, () =>
       new Transaction().add(SystemProgram.transfer({ fromPubkey: me, toPubkey: treasury, lamports: extra }))
     );
