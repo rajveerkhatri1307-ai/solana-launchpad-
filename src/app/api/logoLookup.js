@@ -1,5 +1,5 @@
 import { PublicKey } from "@solana/web3.js";
-import { withRpc, rpcUrls } from "./solanaRpc";
+import { withRpc, rpcUrls, rpcIsOut } from "./solanaRpc";
 import { publicFetch } from "./publicFetch";
 import { launchImageBytes, launchJson, jupIcons } from "./launchFiles";
 
@@ -105,7 +105,8 @@ async function imageFromUri(uri) {
 
 // Helius RPCs also answer DAS getAssetBatch, which returns the image in one call
 async function fromHelius(mints) {
-  const url = rpcUrls().find((u) => /helius/i.test(u));
+  // a paid extra: skipped while Helius is out of its allowance (rpcUrls puts it last then)
+  const url = rpcUrls().find((u) => /helius/i.test(u) && !rpcIsOut(u));
   if (!url) return {};
   try {
     const r = await fetch(url, {

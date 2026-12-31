@@ -2,6 +2,7 @@
 
 import React, { memo, useEffect, useMemo, useState } from "react";
 import { ConnectionProvider, WalletProvider, useWallet, useConnection } from "@solana/wallet-adapter-react";
+import { rpcFetch, patchConfirm } from "./rpcFallback";
 import { clusterApiUrl } from "@solana/web3.js";
 import "./walletAdapter.css";
 import WalletPickerModal from "./WalletPickerModal";
@@ -30,9 +31,14 @@ const loadAdapters = () =>
   ]));
 const NO_WALLETS = [];
 
+// the site's RPC first, the free public servers when it refuses (out of its allowance, rate limit, refused key)
+const RPC_CONFIG = { commitment: "confirmed", fetch: rpcFetch };
+
 function Report({ onWallet, onConnection }) {
   const wallet = useWallet();
   const connection = useConnection();
+  // confirmations by asking, through the same fallback as every request (rpcFallback.js)
+  patchConfirm(connection?.connection);
   useEffect(() => onWallet(wallet), [wallet, onWallet]);
   useEffect(() => onConnection(connection), [connection, onConnection]);
   return null;
@@ -61,7 +67,7 @@ function WalletBridge({ onWallet, onConnection, pickerOpen, closePicker }) {
     };
   }, [pickerOpen]);
   return (
-    <ConnectionProvider endpoint={endpoint}>
+    <ConnectionProvider endpoint={endpoint} config={RPC_CONFIG}>
       <WalletProvider wallets={wallets} autoConnect={true}>
         <Report onWallet={onWallet} onConnection={onConnection} />
         <WalletPickerModal open={pickerOpen} onClose={closePicker} />

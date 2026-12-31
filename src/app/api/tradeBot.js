@@ -8,7 +8,7 @@ import { readReceipt } from "../tradeGuard";
 import { quotesFor, recentQuote } from "./priceBot";
 import { checkCoins, doubtSell } from "./coinSafety";
 import { getSolUsd } from "./solUsd";
-import { rpcUrls } from "./solanaRpc";
+import { rpcUrls, rpcTrouble } from "./solanaRpc";
 import { registerRobot, beat, easeLevel } from "./robots";
 
 // The trade robot. It never holds money and can't trade: every buy and sell is signed by the visitor's own wallet.
@@ -62,8 +62,16 @@ async function rpc(method, params, { every = false } = {}) {
   for (const url of rpcUrls()) {
     try {
       const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }), cache: "no-store", signal: AbortSignal.timeout(9000) });
+      if (!r.ok) {
+        const t = await r.text().catch(() => "");
+        rpcTrouble(url, `${r.status} ${t}`);
+        throw new Error(`${r.status} ${t.slice(0, 80)}`);
+      }
       const j = await r.json();
-      if (j.error) throw new Error(j.error.message);
+      if (j.error) {
+        rpcTrouble(url, j.error.message);
+        throw new Error(j.error.message);
+      }
       // `every`: one server not knowing a trade isn't enough to say it never happened
       if (every && (j.result == null || (Array.isArray(j.result?.value) && j.result.value.every((v) => v == null)))) {
         empty = j.result;

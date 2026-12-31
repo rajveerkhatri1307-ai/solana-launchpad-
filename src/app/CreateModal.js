@@ -9,6 +9,7 @@ import { getTreasuryPubkey as getSiteTreasury } from "./treasury";
 import { throneMemoIx, kingPrice, kingPriceTxt } from "./KingClaim";
 import { lazyPart } from "./lazyPart";
 import { restDecor } from "./speedWatch";
+import { rpcFetch, patchConfirm } from "./rpcFallback";
 import { ACCOUNT_COSTS_SOL } from "./curveFacts"; // Solana account costs of a launch, measured on mainnet
 import {
   X,
@@ -315,7 +316,8 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
         process.env.NEXT_PUBLIC_SOLANA_RPC_URL || // the site's Helius RPC (set on Hostinger)
         process.env.NEXT_PUBLIC_SOLANA_RPC ||
         "https://" + ["api", "mainnet-beta", "solana", "com"].join(".");
-      const connection = new Connection(rpcEndpoint, "confirmed");
+      // the site's RPC first, the free public servers when it refuses; confirmations by asking (rpcFallback.js)
+      const connection = patchConfirm(new Connection(rpcEndpoint, { commitment: "confirmed", fetch: rpcFetch }));
 
       // the coin's address is made first: with no website of its own, its free CreateCrypto website (/site/<address>, which
       // forwards to its short address, createcrypto.in/<ticker>) is the website in its metadata, so wallets, DexScreener and Jupiter link to it.

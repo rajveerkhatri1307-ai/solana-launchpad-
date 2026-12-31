@@ -844,9 +844,20 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 
 ## Solana RPC and Meteora pools
 
-- Server routes get a connection via `withRpc()` in `src/app/api/solanaRpc.js`: the site's
-  Helius RPC (`NEXT_PUBLIC_SOLANA_RPC_URL`) first, then public servers. publicnode blocks
-  `getTokenLargestAccounts`/`getTokenAccountsByOwner`; api.mainnet-beta rate-limits them.
+- Server routes get a connection via `withRpc()` in `src/app/api/solanaRpc.js`: a server-only `SOLANA_RPC_URL` if set, then the
+  public servers (publicnode, mainnet-beta), and the site's Helius RPC (`NEXT_PUBLIC_SOLANA_RPC_URL`) LAST, as a backup: its
+  monthly allowance is for visitors' own trades, and the robots' reads used it up (31 Dec 2026: Helius answered "429 Too Many
+  Requests: max usage reached" and every buy and sell on the site failed). A server answering "max usage" / 401 / 403 is left
+  out 30 min, a plain 429 for 30 s (`rpcTrouble`, `markOut`, `rpcIsOut`; the trade robot's raw calls and logo lookup's paid
+  `getAssetBatch` follow it); every call has a 10 s timeout. publicnode blocks `getTokenLargestAccounts`/`getTokenAccountsByOwner`;
+  api.mainnet-beta rate-limits them, so those still reach Helius when the public servers refuse.
+- The browser's connection (`WalletBridge.js` ConnectionProvider config and the launch form's own) uses `rpcFetch` (`rpcFallback.js`):
+  Helius first, and on 429 / 401 / 403 / 5xx or an allowance error the same request goes to publicnode, then mainnet-beta, with
+  Helius skipped 30 min (30 s for a plain rate limit). `patchConfirm` makes `confirmTransaction` ask `getSignatureStatuses`
+  every 1.5 s (block height checked for expiry, one last look before "expired") instead of web3.js's websocket, which stays on
+  Helius and went silent when it refused. Tested against a stand-in answering Helius's exact "max usage reached": the plain
+  connection failed like the live site, the fallback read blockhashes, fees and confirmations; the trade robot's test buy,
+  sell, limit and cross-chain trade passed; the launch form reached the wallet in 2.8 s.
 - **Launches use Meteora's Dynamic Bonding Curve** (`@meteora-ag/dynamic-bonding-curve-sdk`, program
   `dbcij3LWUppWqq96dh6gJWwBifmcGfLSB5D4DuSMaqN`). All rules live in `src/app/curveSettings.js`: 1B supply, 6 decimals,
   no mint authority, start ~$1,560 market cap, graduation (auto-migration to a DAMM v2 pool by Meteora's migrator) at
