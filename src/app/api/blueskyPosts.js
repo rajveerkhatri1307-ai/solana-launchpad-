@@ -16,7 +16,7 @@ import os from "node:os";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { registerRobot, beat, easeLevel, onMemoryShort } from "./robots";
-import { badWords, isCrypto, topicsOf } from "./socialWords";
+import { badWords, isCrypto, topicsOf, hiGold, hiFut } from "./socialWords";
 
 const API = "https://public.api.bsky.app/xrpc";
 const FILE = path.join(os.tmpdir(), "createcrypto-bsky-v1.json");
@@ -29,7 +29,7 @@ const LANGS = new Set(["en", "hi"]);
 // commodities count only as markets (prices, ounces, barrels, futures…), futures only as trading words
 const COMMOD = /\b(xau|xag|bullion|commodit(?:y|ies)|opec|troy ounces?|ounces? of (?:gold|silver)|barrels?|comex|lbma)\b|\b(?:gold|silver|oil|crude|brent|wti|copper|platinum|palladium|uranium|natural gas)\s+(?:price|prices|futures|market|markets|rall(?:y|ies|ied)|surge[sd]?|jump(?:s|ed)?|slide[sd]?|drop(?:s|ped)?|fell|falls|rose|rises|hits?|record|demand|reserves|etfs?|miners?|output|holdings)\b|\b(?:price|prices|futures) (?:of|for) (?:gold|silver|oil|crude|copper)\b/i;
 const FUT = /\b(futures|perps?|perpetuals?|liquidat(?:ed|ion|ions)|open interest|funding rates?|options expiry)\b/i;
-const topical = (s) => isCrypto(s) || COMMOD.test(s) || FUT.test(s);
+const topical = (s) => isCrypto(s) || COMMOD.test(s) || FUT.test(s) || hiGold(s) || hiFut(s);
 // public crypto, markets and macro feeds on Bluesky (every post still has to pass the filters above)
 const FEEDS = [
   ["crypto", "did:plc:3awqkacz33aitph7ojbzv24l/app.bsky.feed.generator/aaacg5mlmmibi"],
@@ -157,9 +157,14 @@ function readPost(v, feed) {
   if (!(topical(`${body} ${p.ex?.t || ""}`) || (tags <= 4 && topical(own))) || badWords(all)) return null;
   if (!p.tx && !p.im && !p.vd && !p.ex) return null;
   p.cr = isCrypto(words) || undefined;
-  // its topics; gold & commodities and futures only by the stricter words above
-  p.tp = (topicsOf(words).replace(/[gf]/g, "") + (COMMOD.test(words) ? "g" : "") + (FUT.test(words) ? "f" : "")) || undefined;
+  p.tp = tpFor(p);
   return p;
+}
+// its topics; gold & commodities and futures only by the stricter words above
+function tpFor(p) {
+  const own = String(p.tx || "").replace(/(?:https?:\/\/)?(?:[\w-]+\.)+[a-z]{2,}(?:\/\S*)?/gi, " ");
+  const words = `${own} ${p.ex?.t || ""} ${p.ex?.d || ""}`;
+  return (topicsOf(words).replace(/[gf]/g, "") + (COMMOD.test(words) || hiGold(words) ? "g" : "") + (FUT.test(words) || hiFut(words) ? "f" : "")) || undefined;
 }
 function keep(p) {
   if (S.blocked.has(p.did)) return;
@@ -255,7 +260,8 @@ const twinKey = (p) => {
   const t = `${p.tx} ${p.ex?.t || ""}`.toLowerCase().replace(/https?:\S+/g, "").replace(/[\d.,:%$₹+-]+/g, "#").replace(/\s+/g, " ").trim().slice(0, 120);
   return t.length >= 16 ? `${p.did}|${t}` : "";
 };
-const heat = (p, now) => Math.pow(1 + p.lk + 2 * p.rp + p.rc + p.qc, 0.85) / Math.pow(1 + (now - p.at) / (4 * HOUR), 1.25) + (p.im || p.vd ? 0.15 : 0);
+// India's posts count a little more (most visitors are in India)
+const heat = (p, now) => (Math.pow(1 + p.lk + 2 * p.rp + p.rc + p.qc, 0.85) * (p.tp?.includes("i") ? 1.5 : 1)) / Math.pow(1 + (now - p.at) / (4 * HOUR), 1.25) + (p.im || p.vd ? 0.15 : 0);
 function build() {
   const now = Date.now();
   for (const [k, p] of S.posts) if (now - p.at > FRESH) S.posts.delete(k);
@@ -349,7 +355,11 @@ function load() {
   S.loaded = true;
   try {
     const j = JSON.parse(fs.readFileSync(FILE, "utf8"));
-    for (const p of j.posts || []) if (Date.now() - p.at < FRESH) S.posts.set(p.key, p);
+    for (const p of j.posts || []) {
+      if (Date.now() - p.at >= FRESH) continue;
+      p.tp = tpFor(p); // topics again with today's words (Hindi, the wider India list)
+      S.posts.set(p.key, p);
+    }
     for (const d of j.blocked || []) S.blocked.add(d);
   } catch {}
 }

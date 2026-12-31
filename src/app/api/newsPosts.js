@@ -16,7 +16,7 @@ import os from "node:os";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { registerRobot, beat, easeLevel, onMemoryShort } from "./robots";
-import { badWords, isCrypto, topicsOf } from "./socialWords";
+import { badWords, isCrypto, topicsOf, hiGold, hiFut } from "./socialWords";
 
 const FILE = path.join(os.tmpdir(), "createcrypto-news-v1.json");
 const HOUR = 3600000;
@@ -42,8 +42,8 @@ const EXTRA = [
   ["investinglive", "investingLive", "https://investinglive.com/feed/"], // markets, gold, oil and crypto
   ["ctmeme", "Cointelegraph", "https://cointelegraph.com/rss/tag/memecoin"], // memecoin stories (same site's tag feed)
   ["cnmeme", "crypto.news", "https://crypto.news/tag/meme-coin/feed/"],
+  ["inc42", "Inc42", "https://inc42.com/feed/"], // India's startup and crypto business news (only its crypto stories are kept)
 ];
-// Hacker News searches, one a minute in turn
 const HN_Q = ["bitcoin", "crypto", "cryptocurrency", "ethereum", "stablecoin", "solana", "coinbase", "binance", "tether", "blockchain", "defi", "memecoin", "xrp", "gold price", "oil price", "commodities", "futures", "meme coin", "pump.fun", "dogecoin", "shiba inu", "rug pull", "solana token"];
 // Lemmy communities about crypto and markets (read through lemmy.world, which follows them), one every 45 s in turn
 const LEMMY = ["cryptonews@lemmy.zip", "crypto@lemmy.ml", "cryptocurrency@lemmy.world", "cryptocurrency@lemmy.ml", "bitcoin@lemmy.ml", "bitcoin@lemmy.world", "bitcoin@sh.itjust.works", "ethereum@lemmy.ml", "ethereum@lemmy.world", "solana@lemmy.ml", "monero@monero.town", "trading_and_crypto_memes@lemmy.world", "economics@lemmy.ml", "economics@lemmy.world", "investing@lemmy.world", "stocks@lemmy.world"];
@@ -51,7 +51,9 @@ const LEMMY = ["cryptonews@lemmy.zip", "crypto@lemmy.ml", "cryptocurrency@lemmy.
 // what counts: crypto, or gold and the other commodities as markets, or futures as trading words (as on the Bluesky page)
 const COMMOD = /\b(xau|xag|bullion|commodit(?:y|ies)|opec|troy ounces?|ounces? of (?:gold|silver)|barrels?|comex|lbma)\b|\b(?:gold|silver|oil|crude|brent|wti|copper|platinum|palladium|uranium|natural gas|lng)\s+(?:price|prices|futures|market|markets|rall(?:y|ies|ied)|surge[sd]?|jump(?:s|ed)?|slide[sd]?|drop(?:s|ped)?|fell|falls|rose|rises|hits?|record|demand|supply|reserves|etfs?|miners?|output|production|exports?|imports?|holdings)\b|\b(?:price|prices|futures) (?:of|for) (?:gold|silver|oil|crude|copper)\b/i;
 const FUT = /\b(futures|perps?|perpetuals?|liquidat(?:ed|ion|ions)|open interest|funding rates?|options expiry)\b/i;
-const topical = (s) => isCrypto(s) || COMMOD.test(s) || FUT.test(s);
+const topical = (s) => isCrypto(s) || COMMOD.test(s) || FUT.test(s) || hiGold(s) || hiFut(s);
+// India's own outlets: everything they keep counts as India news (the India filter, and a lift in Top stories)
+const INDIAN = new Set(["inc42", "mudrex"]);
 // energy and metals sites: an article about these markets counts as commodities news even without a price word
 const LOOSE = new Set(["oilprice", "investinglive"]);
 const ENERGY = /\b(oil|crude|brent|wti|natural gas|lng|opec\+?|energy|coal|uranium|copper|gold|silver|metals?|mining|refiner(?:y|ies)|pipelines?|barrels?|commodit(?:y|ies))\b/i;
@@ -130,7 +132,7 @@ const tidy = (s) =>
     .replace(/\s*\[(?:…|&#8230;|\.\.\.)\]\s*$/, "…")
     .trim();
 function topicsFor(words) {
-  return (topicsOf(words).replace(/[gf]/g, "") + (COMMOD.test(words) ? "g" : "") + (FUT.test(words) ? "f" : "")) || undefined;
+  return (topicsOf(words).replace(/[gf]/g, "") + (COMMOD.test(words) || hiGold(words) ? "g" : "") + (FUT.test(words) || hiFut(words) ? "f" : "")) || undefined;
 }
 
 /* ---------- news ---------- */
@@ -174,7 +176,9 @@ export function noteFeed(id, name, xml) {
       S.stats.promo++;
       continue;
     }
-    S.items.set(key, { key, src: "news", sid: id, site: clean(name, 40), host: host(link), tt: title, tx: sum === title ? "" : sum, im: pictureOf(part), at, sig: sigOf(title), cr: isCrypto(words) || undefined, tp: energy && !COMMOD.test(words) ? `${topicsFor(words) || ""}g` : topicsFor(words) });
+    let tp = energy && !COMMOD.test(words) ? `${topicsFor(words) || ""}g` : topicsFor(words);
+    if (INDIAN.has(id) && !tp?.includes("i")) tp = `${tp || ""}i`;
+    S.items.set(key, { key, src: "news", sid: id, site: clean(name, 40), host: host(link), tt: title, tx: sum === title ? "" : sum, im: pictureOf(part), at, sig: sigOf(title), cr: isCrypto(words) || undefined, tp });
     S.stats.kept++;
     n++;
   }
@@ -202,7 +206,7 @@ async function readNews() {
     S.stats.calls++;
     const r = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(12000), headers: { "User-Agent": "Mozilla/5.0 (compatible; RSS reader)", Accept: "application/rss+xml, application/xml, text/xml, */*" } });
     if (!r.ok) throw new Error(`${id} ${r.status}`);
-    noteFeed(id, name, await r.text());
+    f.kept = noteFeed(id, name, await r.text());
     f.miss = 0;
   } catch (e) {
     S.stats.failed++;
@@ -339,7 +343,7 @@ export async function newsThread(key) {
 /* ---------- the lists ---------- */
 const STOP = new Set("this that with from will have says said after over into amid about could would than more what when they their your just been were also here there which while price prices market markets crypto news today week year report reports update says".split(" "));
 function sigOf(t) {
-  return [...new Set(String(t).toLowerCase().replace(/['’]s\b/g, "").split(/[^a-z0-9$]+/).filter((w) => w.length >= 4 && !STOP.has(w)))].slice(0, 14);
+  return [...new Set(String(t).toLowerCase().replace(/['’]s\b/g, "").split(/[^a-z0-9$\u0900-\u097f]+/).filter((w) => w.length >= 4 && !STOP.has(w)))].slice(0, 14);
 }
 // the same story from several sites: one card (the first site that told it), the others named on it
 function stories(list) {
@@ -377,7 +381,8 @@ function stories(list) {
 const heat = (s, now) => {
   const p = s.p;
   const age = (now - p.at) / HOUR;
-  if (p.src === "news") return (1 + 1.6 * s.co.length) / Math.pow(1 + age / 3, 1.35);
+  // India's own news counts a little more (most visitors are in India)
+  if (p.src === "news") return ((1 + 1.6 * s.co.length) * (p.tp?.includes("i") ? 1.5 : 1)) / Math.pow(1 + age / 3, 1.35);
   return Math.pow(1 + (p.sc + 2 * p.cm) / 6, 0.8) / Math.pow(1 + age / 6, 1.2);
 };
 function build() {
@@ -471,7 +476,17 @@ function load() {
   S.loaded = true;
   try {
     const j = JSON.parse(fs.readFileSync(FILE, "utf8"));
-    for (const p of j.items || []) if (Date.now() - p.at < FRESH) S.items.set(p.key, p);
+    for (const p of j.items || []) {
+      if (Date.now() - p.at >= FRESH) continue;
+      // topics again with today's words (Hindi, the wider India list): a saved item keeps up with the rules
+      if (p.src === "news") {
+        const words = `${p.tt} ${p.tx || ""}`;
+        let tp = LOOSE.has(p.sid) && ENERGY.test(p.tt) && !COMMOD.test(words) ? `${topicsFor(words) || ""}g` : topicsFor(words);
+        if (INDIAN.has(p.sid) && !tp?.includes("i")) tp = `${tp || ""}i`;
+        p.tp = tp;
+      }
+      S.items.set(p.key, p);
+    }
   } catch {}
 }
 function prune(max = MAX) {
@@ -526,5 +541,5 @@ export function startNewsBot() {
   start(false);
 }
 export function newsStatus() {
-  return { running: Boolean(S.on), kept: S.items.size, shown: S.lists?.new.length || 0, day: S.lists?.day || 0, sources: S.lists?.sources || 0, forums: S.lists?.forums || 0, feeds: EXTRA.length, lastError: S.lastError, ...S.stats };
+  return { running: Boolean(S.on), kept: S.items.size, shown: S.lists?.new.length || 0, day: S.lists?.day || 0, sources: S.lists?.sources || 0, forums: S.lists?.forums || 0, feeds: EXTRA.length, feedState: Object.fromEntries([...S.feeds].map(([id, f]) => [id, { kept: f.kept ?? null, miss: f.miss || 0 }])), lastError: S.lastError, ...S.stats };
 }

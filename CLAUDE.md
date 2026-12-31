@@ -960,6 +960,16 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 - pump.fun coin finder (`api/pumpFinder.js`, every 5 s; state `globalThis.__prPumpFinder`): one page of pump.fun's coin search every 20 s (`socialTerms.js`, 562 words x 150 coins, ~9 h a round)
   and Jupiter's newest coins every 25 s, each looked at again after 4, 20 and 90 min; living ones ($1K+ liquidity or on the curve, $400+ traded a day, $5K+ market cap by Jupiter, 100 a call)
   go to the all-chains robot (`foundCoin`), which reads their pools; the usual scam check follows. 9 in 10 of pump.fun's "living" coins that the lists miss have no trading.
+- India in Community (most visitors are in India): every page has an "India" filter second in its row (X, Instagram, Bluesky, News; topic letter `i`
+  in `socialWords.js`: India's cities, rupees/lakh/crore/₹, RBI/SEBI/FIU-IND/TDS, Indian exchanges, MCX/NSE/Sensex/Nifty; any Hindi text counts), and India's
+  items count more in "For you" / "Top stories" (news and Bluesky ×1.5, X/Instagram +1,500 fading over 12 h). The filters read Hindi (`HI_CRYPTO`, `hiGold`
+  ("सोना" alone also means "to sleep": only "सोना-चांदी" or with a price word), `hiFut`), so Hindi posts and headlines pass. Indian sources: Inc42 (news
+  robot `EXTRA`), Mudrex's market news and Bitcoin World (press reader `FEEDS`, so their quoted X posts come too; `INDIAN` sids are tagged India), and on
+  Instagram India's exchanges, business news (CNBC TV18, Zee Business, NDTV Profit, Mint, Business Standard, Financial Express, ET Now…) and #cryptoindia
+  #cryptohindi #bitcoinindia (`INDIAN` in igDiscovery.js; a post keeps its caption's topic letters `ti`, never the caption). Saved items are re-tagged on load.
+  Not used: Google News' RSS search (its robots.txt disallows `/rss`); Economic Times, Mint, Moneycontrol, Financial Express, The Hindu BusinessLine, NDTV
+  Profit, CNBC TV18 and India Today couldn't be reached from the build sandbox to test (the environment tool refuses those hosts); Business Standard, Zee
+  Business, The Crypto Times, ZebPay, Giottus and CoinDCX's blog answer 403 to programs.
 - Every Community page shows only the last 48 hours: X (`isFresh`), Instagram (`freshI`: the post's own time from its address, `postTime`; older posts
   stay for coin pages), Bluesky, News and callouts. Instagram's fresh crypto posts come from `api/igDiscovery.js` (Meta's Business Discovery:
   the newest 25 posts of ~30 crypto news, exchange and project accounts (`ACCOUNTS`), plus recent posts under 5 hashtags (`TAGS`); one call every

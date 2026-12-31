@@ -39,6 +39,7 @@ const X_SORTS = [
 // every X post is about crypto, futures, gold or commodities (api/socialWords.js isMarket) and under 48 hours old
 const X_CATS = [
   ["", "Everything"],
+  ["t:i", "India"],
   ["memes", "Meme coins"],
   ["gold", "Gold & commodities"],
   ["futures", "Futures"],
@@ -48,6 +49,7 @@ const X_CATS = [
 // the topics of the Crypto tab (read from each post's text, api/socialWords.js)
 const X_TOPICS = [
   ["", "All crypto"],
+  ["t:i", "India"],
   ["t:b", "Bitcoin"],
   ["t:e", "Ethereum"],
   ["t:s", "Solana"],
@@ -56,7 +58,6 @@ const X_TOPICS = [
   ["t:d", "DeFi & stablecoins"],
   ["t:r", "Law & ETFs"],
   ["t:h", "Hacks & scams"],
-  ["t:i", "India"],
   ["t:g", "Gold & commodities"],
   ["t:f", "Futures"],
 ];
@@ -68,6 +69,7 @@ const I_SORTS = [
 ];
 const I_CATS = [
   ["", "Everything"],
+  ["t:i", "India"],
   ["reels", "Reels"],
   ["pics", "Pictures"],
   ["crypto", "About crypto"],
@@ -82,6 +84,7 @@ const B_SORTS = [
 ];
 const B_CATS = [
   ["", "Everything"],
+  ["t:i", "India"],
   ["memes", "Meme coins"],
   ["gold", "Gold & commodities"],
   ["futures", "Futures"],
@@ -92,7 +95,6 @@ const B_CATS = [
   ["t:d", "DeFi & stablecoins"],
   ["t:r", "Law & ETFs"],
   ["t:h", "Hacks & scams"],
-  ["t:i", "India"],
   ["media", "Pictures & video"],
 ];
 // News: crypto, gold and commodities news headlines and open forum threads (Hacker News, Lemmy) of the last 48 hours (api/newsPosts.js)
@@ -103,6 +105,7 @@ const N_SORTS = [
 ];
 const N_CATS = [
   ["", "Everything"],
+  ["t:i", "India"],
   ["news", "News"],
   ["forums", "Forums"],
   ["memes", "Meme coins"],
@@ -115,7 +118,6 @@ const N_CATS = [
   ["t:d", "DeFi & stablecoins"],
   ["t:r", "Law & ETFs"],
   ["t:h", "Hacks & scams"],
-  ["t:i", "India"],
 ];
 const count = (n) => Number(n || 0).toLocaleString("en-US");
 

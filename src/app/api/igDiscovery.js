@@ -6,6 +6,8 @@
 // names crypto, a commodity or a futures market. It needs the owner's free Meta key in Hostinger: IG_ACCESS_TOKEN (a long-lived token of their
 // Instagram professional account's app) and IG_USER_ID (that account's id, 1784…). Without them it does nothing.
 // The post robot (socialBot.js) calls igTurn() on its turns and keeps what it hands back like any other Instagram post.
+import { isMarket, topicsOf } from "./socialWords";
+
 const S = (globalThis.__prIgDisc ||= { i: 0, next: new Map(), bad: new Map(), calls: [], tags: {}, found: 0, last: 0, err: "", errAt: 0, busy: false, off: 0 });
 
 const FRESH = 48 * 3600e3; // the Instagram page shows posts of the last 48 hours
@@ -18,15 +20,21 @@ const GRAPH = "https://graph.facebook.com/v25.0";
 const ACCOUNTS = [
   "cointelegraph", "coindesk", "decryptmedia", "bitcoinmagazine", "theblock__", "blockworks_", "watcher.guru", "cryptodaily",
   "binance", "coinbase", "krakenfx", "okx", "bybit_official", "bitget", "kucoinexchange", "cryptocom", "bingxofficial",
-  "coindcx", "coinswitch", "mudrex", "zebpay", "wazirxindia",
+  "coindcx", "coinswitch", "mudrex", "zebpay", "wazirxindia", "giottus", "bitbns", "unocoin",
   "solana", "ethereum", "phantom", "dexscreener", "jupiterexchange", "tether_to", "circle",
   "coingecko", "coinmarketcap", "trustwallet", "metamask", "ledger", "chainlink", "ripple", "polygon", "avalanche", "bitcoin.com",
   "cryptopotato", "beincrypto", "u.today", "cryptoslate", "thedefiant", "kitconews",
 ];
 // general business news accounts: only their posts naming crypto, a commodity or a futures market are kept
-const WIDE = ["cnbc", "bloombergbusiness", "reuters", "financialtimes", "wsj", "economictimes", "moneycontrolcom", "businessinsider"];
+const WIDE = ["cnbc", "bloombergbusiness", "reuters", "financialtimes", "wsj", "economictimes", "moneycontrolcom", "businessinsider",
+  // India's business news: Economic Times, Moneycontrol, CNBC TV18, Zee Business, NDTV Profit, Mint, Business Standard, Financial Express…
+  "cnbctv18india", "zeebusiness", "ndtvprofitindia", "livemint", "businessstandard", "financialexpress", "businesstoday", "etnow", "inc42", "yourstory_co"];
+// India's own accounts and hashtags: their posts count as India (the India filter, and a lift in "For you")
+const INDIAN = new Set(["coindcx", "coinswitch", "mudrex", "zebpay", "wazirxindia", "giottus", "bitbns", "unocoin", "economictimes", "moneycontrolcom",
+  "cnbctv18india", "zeebusiness", "ndtvprofitindia", "livemint", "businessstandard", "financialexpress", "businesstoday", "etnow", "inc42", "yourstory_co",
+  "cryptoindia", "cryptohindi", "bitcoinindia"]);
 // the newest posts under these hashtags (Meta allows 30 different ones a week; the same few are asked again and again)
-const TAGS = ["bitcoin", "crypto", "memecoin", "solana", "cryptonews", "ethereum", "gold", "commodities", "futurestrading", "memecoins", "pumpfun", "dogecoin", "shibainu", "cryptotrading"];
+const TAGS = ["bitcoin", "crypto", "memecoin", "solana", "cryptonews", "ethereum", "gold", "commodities", "futurestrading", "memecoins", "pumpfun", "dogecoin", "shibainu", "cryptotrading", "cryptoindia", "cryptohindi", "bitcoinindia"];
 
 // The coins and markets a caption names, as a short line for the card's Buy / Futures finder (mentions.js reads it like a post's
 // words). Only these words are kept, never the caption.
@@ -66,14 +74,17 @@ async function graph(path, params) {
   return j;
 }
 const media = "id,permalink,media_type,media_product_type,timestamp,caption";
-function hand(list, onPost, wide = false) {
+function hand(list, onPost, wide = false, indian = false) {
   const now = Date.now();
   let n = 0;
   for (const m of list || []) {
     const at = Date.parse(String(m?.timestamp || "").replace(/\+0000$/, "Z"));
     if (!m?.permalink || !(at > 0) || now - at > FRESH) continue;
-    if (wide && !MARKET_RE.test(String(m.caption || ""))) continue; // a general news account's post about something else
-    onPost({ url: m.permalink, at, reel: m.media_product_type === "REELS" || /\/reel\//.test(m.permalink), mw: mentionWords(m.caption) || undefined });
+    const cap = String(m.caption || "");
+    if (wide && !MARKET_RE.test(cap) && !isMarket(cap)) continue; // a general news account's post about something else
+    // its topics (letters only, never the caption), India for India's own accounts and hashtags
+    const ti = [...new Set(`${topicsOf(cap)}${indian ? "i" : ""}`)].join("") || undefined;
+    onPost({ url: m.permalink, at, reel: m.media_product_type === "REELS" || /\/reel\//.test(m.permalink), mw: mentionWords(m.caption) || undefined, ti });
     n++;
   }
   S.found += n;
@@ -113,7 +124,7 @@ export async function igTurn(onPost) {
   try {
     if (job[0] === "a" || job[0] === "w") {
       const j = await graph(me(), { fields: `business_discovery.username(${job[1]}){media.limit(25){${media}}}` });
-      hand(j?.business_discovery?.media?.data, onPost, job[0] === "w");
+      hand(j?.business_discovery?.media?.data, onPost, job[0] === "w", INDIAN.has(job[1]));
     } else {
       let tag = S.tags[job[1]];
       if (!tag) {
@@ -122,7 +133,7 @@ export async function igTurn(onPost) {
       }
       if (tag) {
         const j = await graph(`${tag}/recent_media`, { user_id: me(), fields: media, limit: "50" });
-        hand(j?.data, onPost);
+        hand(j?.data, onPost, false, INDIAN.has(job[1]));
       }
     }
     S.next.set(id, now + EVERY);

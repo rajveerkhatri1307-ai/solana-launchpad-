@@ -130,6 +130,8 @@ function pressPut(link, siteId, at) {
   S.dirty = true;
 }
 /** A fresh post of a crypto account or hashtag on Instagram (igDiscovery.js, with the owner's Meta key) */
+// a post's topics: from its words (X), or from its caption when Instagram's reader met it (letters only)
+const tpOf = (p) => `${p.tp || ""}${p.ti || ""}`;
 function igPut(m) {
   const link = parsePost(m.url);
   if (!link || link.k !== "i") return;
@@ -139,6 +141,7 @@ function igPut(m) {
   p.cr = 1;
   if (m.reel) p.reel = true;
   if (m.mw) p.mw = m.mw; // the coins and markets its caption names (never the caption): Buy / Futures on the card
+  if (m.ti) p.ti = m.ti; // its caption's topics (letters only), India for India's own accounts
   S.dirty = true;
 }
 function takeInbox() {
@@ -417,7 +420,7 @@ function build() {
     const old = (now - last) / DAY;
     // trading behind it now, being turned into coins now, then how far its coins ever got (fading with age)
     // a crypto account's post counts as much as a coin trading $2,500 an hour, less as it ages through its 48 hours
-    const heat = vol + (p.k === "i" && (TALKS.has(p.id) || p.cr) ? 2500 / (1 + Math.max(0, now - (p.at || p.f)) / (12 * 3600e3)) : 0) + (old < 0.25 ? Math.min(p.n, 25) * 400 : 0) + (Math.min(400, Math.sqrt(top) / 4) + (name ? 150 : 0) + Math.min(p.n, 20) * 10) / (1 + Math.max(0, old) / 10);
+    const heat = vol + (p.k === "i" && (TALKS.has(p.id) || p.cr) ? 2500 / (1 + Math.max(0, now - (p.at || p.f)) / (12 * 3600e3)) : 0) + (tpOf(p).includes("i") ? 1500 / (1 + Math.max(0, now - (p.at || p.f)) / (12 * 3600e3)) : 0) + (old < 0.25 ? Math.min(p.n, 25) * 400 : 0) + (Math.min(400, Math.sqrt(top) / 4) + (name ? 150 : 0) + Math.min(p.n, 20) * 10) / (1 + Math.max(0, old) / 10);
     const gain = Math.max(-1e9, ...mine.map((k) => gains.get(k) ?? -1e9));
     const e = { p, ok: mine, one, last, heat, top, name, gain, big: mine.length ? ok.get(mine[0]).m : 0, peak: Math.max(0, ...mine.map((k) => ok.get(k).pk || 0)) };
     L[p.k].push(e);
@@ -450,7 +453,7 @@ function build() {
       crypto: by(l.filter(talk), (e) => e.p.at || e.p.f),
       day: l.filter((e) => now - e.last < DAY).length,
       press: l.filter((e) => e.p.w).length,
-      topics: l.filter(talk).reduce((o, e) => ([...(e.p.tp || "")].forEach((t) => (o[t] = (o[t] || 0) + 1)), o), {}),
+      topics: l.filter(talk).reduce((o, e) => ([...new Set(tpOf(e.p))].forEach((t) => (o[t] = (o[t] || 0) + 1)), o), {}),
     };
   }
   // the front page: after every two posts behind coins, one the crypto world talks about right now
@@ -486,12 +489,12 @@ export function socialFeed({ k = "x", sort = "hot", cat = "", q = "", from = 0, 
   let list = S.lists[k === "i" ? "i" : "x"][["hot", "new", "copied", "big", "legends", "names", "crypto", "winners"].includes(sort) ? sort : "hot"] || [];
   if (cat === "crypto") list = list.filter((e) => (e.p.k === "i" ? TALKS.has(e.p.id) || e.p.cr : e.p.cr));
   else if (cat === "memes") list = list.filter((e) => (e.p.k === "x" ? e.p.tp?.includes("m") : !e.p.cr));
-  else if (cat === "gold") list = list.filter((e) => e.p.tp?.includes("g"));
-  else if (cat === "futures") list = list.filter((e) => e.p.tp?.includes("f"));
+  else if (cat === "gold") list = list.filter((e) => tpOf(e.p).includes("g"));
+  else if (cat === "futures") list = list.filter((e) => tpOf(e.p).includes("f"));
   else if (cat === "media") list = list.filter((e) => e.p.med);
   else if (cat === "reels") list = list.filter((e) => seenBy(e.p.id)?.pl ?? e.p.reel);
   else if (cat === "pics") list = list.filter((e) => !(seenBy(e.p.id)?.pl ?? e.p.reel));
-  else if (/^t:[a-z]$/.test(cat)) list = list.filter((e) => e.p.tp?.includes(cat[2]));
+  else if (/^t:[a-z]$/.test(cat)) list = list.filter((e) => tpOf(e.p).includes(cat[2]));
   else if (cat === "coins") list = list.filter((e) => e.ok.length);
   const s = q.trim().toLowerCase().replace(/^[$@]/, "");
   if (s) list = list.filter((e) => (e.p.tx || "").toLowerCase().includes(s) || (e.p.by || "").toLowerCase().includes(s) || (e.p.nm || "").toLowerCase().includes(s) || e.p.c.some((ck) => { const c = S.coins.get(ck); return c && ((c.y || "").toLowerCase() === s || (s.length > 2 && (c.n || "").toLowerCase().includes(s)) || ck.toLowerCase().endsWith(`:${s}`)); }));

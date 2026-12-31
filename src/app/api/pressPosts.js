@@ -35,6 +35,8 @@ const FEEDS = [
   { id: "cryptodaily", name: "Crypto Daily", url: "https://cryptodaily.co.uk/feed", back: 1 },
   { id: "financemagnates", name: "Finance Magnates", url: "https://www.financemagnates.com/feed/", back: 1 }, // forex, gold and crypto
   { id: "cryptoeconomy", name: "Crypto Economy", url: "https://crypto-economy.com/feed/", back: 1 },
+  { id: "mudrex", name: "Mudrex", url: "https://mudrex.com/learn/feed/", back: 1 }, // an Indian exchange's market news
+  { id: "bitcoinworld", name: "Bitcoin World", url: "https://bitcoinworld.co.in/feed/", back: 1 }, // run from India
   { id: "cryptoadventure", name: "Crypto Adventure", url: "https://cryptoadventure.com/feed/", back: 1, every: 30 * 60000 }, // one big page (~550 articles)
 ];
 export const PRESS = Object.fromEntries(FEEDS.map((f) => [f.id, f.name]));

@@ -17,13 +17,20 @@ const CRYPTO = /\b(bitcoin|btc|ethereum|eth|solana|sol|crypto(currency|currencie
 export const harmful = (s) => BAD.test(String(s || ""));
 export const badWords = (s) => BAD.test(String(s || "")) || SCAM.test(String(s || ""));
 export const isAdvert = (s, tickers = []) => ADVERT.test(String(s || "")) || tickers.some((y) => y && y.length > 1 && String(s || "").toLowerCase().includes(`$${y.toLowerCase()}`));
-export const isCrypto = (s) => CRYPTO.test(String(s || ""));
+// Hindi words (Devanagari has no \b word edges in JS regexes, so they match as plain text). "सोना" alone also means "to sleep":
+// gold counts only as "सोना-चांदी", or with a price word near it.
+const HI_CRYPTO = /क्रिप्टो|बिटकॉइन|बिटकोइन|बिटक्वाइन|एथेरियम|इथेरियम|सोलाना|ब्लॉकचेन|ब्लॉकचैन|मीम ?कॉइन|स्टेबलकॉइन|डिजिटल करेंसी|वर्चुअल डिजिटल|डॉजकॉइन|क्रिप्टोकरेंसी/;
+const HI_GOLD = /सोने-चांदी|सोना-चांदी|सोना चांदी|सोने चांदी|सोने और चांदी|चांदी|चाँदी|गोल्ड|कच्चा तेल|कच्चे तेल|क्रूड|एमसीएक्स|कमोडिटी|बुलियन|(?:सोना|सोने)[^।.!?]{0,30}(?:भाव|दाम|कीमत|रेट)/;
+const HI_FUT = /फ्यूचर्स|वायदा|डेरिवेटिव|लिक्विडेशन/;
+export const hiGold = (s) => HI_GOLD.test(String(s || ""));
+export const hiFut = (s) => HI_FUT.test(String(s || ""));
+export const isCrypto = (s) => CRYPTO.test(String(s || "")) || HI_CRYPTO.test(String(s || ""));
 
 // Gold, metals, oil and other commodities, and futures trading: with crypto, the only subjects of the X page
 const GOLD = /\b(gold|silver|xau|xag|bullion|precious metals?|platinum|palladium|copper|commodit(y|ies)|crude|oil|brent|wti|opec|natural gas|uranium)\b/i;
 const FUTURES = /\b(futures|perps?|perpetuals?|leveraged?|liquidat\w+|open interest|funding rates?|cme|comex|options expiry|longs|shorts)\b/i;
 /** Is a post about crypto, futures, gold or commodities (the X page shows nothing else) */
-export const isMarket = (s) => CRYPTO.test(String(s || "")) || GOLD.test(String(s || "")) || FUTURES.test(String(s || ""));
+export const isMarket = (s) => isCrypto(s) || GOLD.test(String(s || "")) || FUTURES.test(String(s || "")) || hiGold(s) || hiFut(s);
 
 // What a post is about, one letter each: the topics of the X page's Crypto tab
 const TOPICS = {
@@ -34,9 +41,25 @@ const TOPICS = {
   m: /\b(meme ?coins?|doge(coin)?|shib(a|token)?|pepe\w*|bonk|wif|dogwifhat|floki|fartcoin|pengu|pudgy ?penguins|trump ?coin|\$?melania|degens?|trenches)\b/i,
   r: /\b(etfs?|sec|cftc|regulat\w+|lawsuit|court|senate|congress|bill|act|law|tax(es)?|ban(ned)?|approv\w+|federal reserve|fed|treasury)\b/i,
   h: /\b(hack(ed|er|ers|ing)?|exploit\w*|drain(ed|er)?|phish\w*|scam\w*|rug ?pull\w*|stolen|vulnerab\w+|attack\w*|laundering|breach)\b/i,
-  i: /\b(india|indian|inr|rupees?|rbi|sebi|coindcx|coinswitch|wazirx|zebpay|mudrex|polygon|sandeep)\b/i,
+  i: /\b(india|indians?|inr|rupees?|rbi|sebi|fiu-?ind|coindcx|coinswitch|wazirx|zebpay|mudrex|giottus|bitbns|unocoin|pi42|delta exchange india|nailwal|sitharaman|gift city|mcx|nse|bse|sensex|nifty|lakhs?|crores?|mumbai|delhi|bengaluru|bangalore|hyderabad|chennai|kolkata|ahmedabad|pune)\b|₹/i,
   d: /\b(stablecoins?|usdt|usdc|tether|circle|defi|yield|staking|lending|aave|perps?|hyperliquid|dex(es)?|liquidat\w+|tokeni[sz]\w+|rwa)\b/i,
   g: GOLD,
   f: FUTURES,
 };
-export const topicsOf = (s) => Object.keys(TOPICS).filter((k) => TOPICS[k].test(String(s || ""))).join("");
+// the same topics in Hindi; any Hindi text counts as India
+const HI_TOPICS = {
+  b: /बिटकॉइन|बिटकोइन|बिटक्वाइन/,
+  e: /एथेरियम|इथेरियम/,
+  s: /सोलाना/,
+  m: /मीम ?कॉइन|डॉजकॉइन/,
+  r: /नियम|कानून|टैक्स|प्रतिबंध|सेबी|आरबीआई|ईडी|प्रवर्तन निदेशालय/,
+  h: /ठगी|हैक|धोखाधड़ी|घोटाला|स्कैम|साइबर फ्रॉड/,
+  i: /[\u0900-\u097F]{3,}/,
+  d: /स्टेबलकॉइन|डीफाई/,
+  g: HI_GOLD,
+  f: HI_FUT,
+};
+export const topicsOf = (s) => {
+  const t = String(s || "");
+  return Object.keys(TOPICS).filter((k) => TOPICS[k].test(t) || HI_TOPICS[k]?.test(t)).join("");
+};
