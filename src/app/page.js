@@ -10,6 +10,7 @@ import { setCheckedBaselines, withCheckedRefs } from "./useEverySecondPrices";
 import Navbar from "./Navbar";
 import { useCurrency } from "./useCurrency";
 import LiveTicker from "./LiveTicker";
+import { pickTradingPool, priceSound } from "./pickPool";
 import MarketBlocks from "./home/MarketBlocks";
 import { withLiveQuote, useLiveQuotesVersion } from "./liveQuotes";
 import { useCoinCheck } from "./priceVerifier";
@@ -212,9 +213,10 @@ export default function HomePage() {
       // token-pairs lists every pool (tokens/v1 returns only one, often a minor pool)
       (takeEarly(mint, "pairs") || fetch(`https://api.dexscreener.com/token-pairs/v1/solana/${mint}`).then((r) => (r.ok ? r.json() : [])))
         .then((pairs) => {
+          // the site's one rule (pickPool.js): where it trades now, never a pool priced through a wrongly priced token
           const list = (Array.isArray(pairs) ? pairs : []).filter((p) => p?.baseToken?.address === mint);
-          list.sort((a, b) => Number(b.liquidity?.usd || 0) - Number(a.liquidity?.usd || 0));
-          setChartCoin(list[0] || { baseToken: { address: mint, symbol: "TOKEN", name: "Token" }, pairAddress: "", priceUsd: 0 });
+          const best = pickTradingPool(list, mint) || [...list].sort((a, b) => Number(b.liquidity?.usd || 0) - Number(a.liquidity?.usd || 0)).find((p) => priceSound(p, list, mint));
+          setChartCoin(best || { baseToken: { address: mint, symbol: "TOKEN", name: "Token" }, pairAddress: "", priceUsd: 0 });
         })
         .catch(() => setChartCoin({ baseToken: { address: mint, symbol: "TOKEN", name: "Token" }, pairAddress: "", priceUsd: 0 }));
     }

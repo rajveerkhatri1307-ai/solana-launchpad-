@@ -8,7 +8,7 @@ import { readReceipt } from "../tradeGuard";
 import { quotesFor, recentQuote } from "./priceBot";
 import { checkCoins, doubtSell } from "./coinSafety";
 import { getSolUsd } from "./solUsd";
-import { rpcUrls, rpcTrouble } from "./solanaRpc";
+import { rpcUrls, rpcTrouble, isPaid, spendPaid } from "./solanaRpc";
 import { registerRobot, beat, easeLevel } from "./robots";
 
 // The trade robot. It never holds money and can't trade: every buy and sell is signed by the visitor's own wallet.
@@ -59,8 +59,9 @@ function note(text) {
 async function rpc(method, params, { every = false } = {}) {
   let last = null;
   let empty = null;
-  for (const url of rpcUrls()) {
+  for (const url of rpcUrls(["trade", 300])) {
     try {
+      if (isPaid(url)) spendPaid(["trade", 300]);
       const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }), cache: "no-store", signal: AbortSignal.timeout(9000) });
       if (!r.ok) {
         const t = await r.text().catch(() => "");

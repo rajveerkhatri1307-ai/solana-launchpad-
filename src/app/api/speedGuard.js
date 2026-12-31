@@ -339,6 +339,8 @@ export function speedGuardStatus() {
       .reduce((o, e) => ((o[e.why] = (o[e.why] || 0) + 1), o), {}),
     lastRestarts: (S.ends || []).slice(-8).map((e) => ({ ...e, at: new Date(e.at).toISOString() })),
     limits: globalThis.__prLimitHits ? { mode: "see visitor.js", wouldRefuse: globalThis.__prLimitHits } : null,
+    // the server's use of the site's paid Solana server this hour, per robot (solanaRpc.js budgets)
+    paidSolanaThisHour: Object.fromEntries([...(globalThis.__prRpcPaid || new Map())].filter(([, v]) => v.hour === Math.floor(Date.now() / 3600000)).map(([k, v]) => [k, v.n])),
     unhandledErrors: S.rejections ? { count: S.rejections, last: { at: new Date(S.lastRejection.t).toISOString(), text: S.lastRejection.text } } : null,
     lastCrash: S.lastCrash ? { at: new Date(S.lastCrash.t).toISOString(), text: S.lastCrash.text } : null,
     ease: { level: globalThis.__prEase.level, reason: globalThis.__prEase.reason, changes: S.easeLog.slice(-10).map((x) => ({ ...x, t: new Date(x.t).toISOString() })) },

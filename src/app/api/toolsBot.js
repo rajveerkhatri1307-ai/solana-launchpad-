@@ -206,7 +206,7 @@ async function findExamples() {
       const last = (await con.getSignaturesForAddress(new PublicKey(out.coin.mint), { limit: 25 })).find((s) => !s.err);
       if (last) out.tx = last.signature;
     },
-    { skip: ["publicnode"] }
+    { skip: ["publicnode"], budget: ["tools", 300] }
   ).catch(() => (missing = true));
   // an old example that no longer qualifies (a coin nobody holds, a dead one) is dropped, not kept for ever
   if (!found && out.young && !youngs.some((c) => c.baseToken.address === out.young.mint)) out.young = null;
@@ -816,7 +816,7 @@ async function tryTool(n) {
       proof = `Worked out right: ${calc[0]}`;
     } else {
       const e = await within(90000, examples());
-      proof = await within(75000, withRpc((c) => job[1](c, e), { skip: ["publicnode"] }));
+      proof = await within(75000, withRpc((c) => job[1](c, e), { skip: ["publicnode"], budget: ["tools", 300] }));
     }
     const ms = Date.now() - t0;
     set({ s: job && ms > 25000 ? "slow" : "ok", proof: String(proof).slice(0, 180), err: undefined, bad: 0, next: Date.now() + (job ? job[0] : 360) * MIN * (0.9 + Math.random() * 0.2) });

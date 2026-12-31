@@ -280,8 +280,14 @@ function TradeBox({ mint, symbol, priceUsd = 0, solanaVersion = false, wrapped =
 
   useEffect(() => {
     loadBalances();
-    const id = setInterval(loadBalances, 20000);
-    return () => clearInterval(id);
+    // only while the tab is in view (each read uses the site's Solana allowance); coming back reads at once
+    const id = setInterval(() => document.visibilityState === "visible" && loadBalances(), 20000);
+    const back = () => document.visibilityState === "visible" && loadBalances();
+    document.addEventListener("visibilitychange", back);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", back);
+    };
   }, [loadBalances]);
 
   const loadOrders = useCallback(async () => {

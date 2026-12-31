@@ -42,11 +42,37 @@ function leftCurve(p, pairs) {
   );
 }
 
+// A pool quoted in some other token (not SOL, USDC or USDT) is priced through DexScreener's price for that token, which can
+// be badly wrong: JUP's $14M Meteora pool against "MM" said $1,866 per JUP while every SOL / USDC pool said $0.188 (31 Dec
+// 2026, the coin page opened on it: +984,600% and a $6T market cap). Such a pool counts only while its price is within 30%
+// of the middle price of the coin's own SOL / USDC / USDT pools ($500+), when there are any.
+const SOUND_QUOTES = new Set([
+  "So11111111111111111111111111111111111111112", // SOL
+  "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", // USDC
+  "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB", // USDT
+]);
+const soundQuote = (p) => SOUND_QUOTES.has(p?.quoteToken?.address) || /^(SOL|WSOL|USDC|USDT)$/i.test(String(p?.quoteToken?.symbol || ""));
+function refPrice(pairs, mint) {
+  const xs = (pairs || [])
+    .filter((p) => (!mint || p?.baseToken?.address === mint) && soundQuote(p) && Number(p.priceUsd) > 0 && Number(p.liquidity?.usd) >= 500)
+    .map((p) => Number(p.priceUsd))
+    .sort((a, b) => a - b);
+  return xs.length ? xs[Math.floor(xs.length / 2)] : 0;
+}
+export function priceSound(p, pairs, mint) {
+  if (soundQuote(p)) return true;
+  const ref = refPrice(pairs, mint);
+  const px = Number(p?.priceUsd);
+  if (!ref || !(px > 0)) return true;
+  return px / ref < 1.3 && ref / px < 1.3;
+}
+
 function eligible(p, mint, chainId, graduated, done, pairs) {
   if (!p?.pairAddress || (chainId && p.chainId !== chainId)) return false;
   if (mint && p.baseToken?.address !== mint) return false;
   if (p.dexId === "pumpfun" && (done || (graduated && h1Trades(p) === 0))) return false;
   if (leftCurve(p, pairs)) return false;
+  if (!priceSound(p, pairs, mint)) return false;
   return usablePool(p);
 }
 

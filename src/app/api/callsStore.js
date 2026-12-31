@@ -153,7 +153,7 @@ export async function readCalls(force = false) {
           }
           return { out, newest: missing ? null : sigs[0]?.signature || null };
         },
-        { skip: ["publicnode"] }
+        { skip: ["publicnode"], budget: ["calls", 300] }
       );
       if (fresh.newest) S.lastSig = fresh.newest;
       const recent = fresh.out.filter((c) => Date.now() - c.at < JUDGE_AFTER_MS);
@@ -196,7 +196,7 @@ async function balanceOf(wallet, mint) {
       const r = await connection.getParsedTokenAccountsByOwner(new PublicKey(wallet), { mint: new PublicKey(mint) });
       return r.value.reduce((t, a) => t + (Number(a.account.data?.parsed?.info?.tokenAmount?.uiAmount) || 0), 0);
     },
-    { skip: ["publicnode"] }
+    { skip: ["publicnode"], budget: ["calls", 300] }
   );
 }
 // Callers' holdings now, for the calls on screen: { "wallet:mint": { bal, balAt } }, cached 60 s each

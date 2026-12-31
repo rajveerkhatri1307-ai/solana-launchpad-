@@ -97,7 +97,7 @@ async function work() {
       });
       for (const a of owners) if (!S.queue.has(a)) S.sns.set(a, { n: named.get(a) || "", at: Date.now() });
       while (S.sns.size > 40000) S.sns.delete(S.sns.keys().next().value);
-    });
+    }, { budget: ["names", 0] }); // never the site's paid server: name reads are a nicety, not a trade
   } catch {
   } finally {
     S.busy = false;

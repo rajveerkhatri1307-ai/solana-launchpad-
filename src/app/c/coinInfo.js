@@ -2,6 +2,7 @@
 // launched here that DexScreener hasn't listed yet) its on-chain bonding curve and Metaplex name/logo.
 // Nothing is estimated: a missing figure is left out of the preview.
 import { PublicKey } from "@solana/web3.js";
+import { priceSound } from "../pickPool";
 import { DynamicBondingCurveClient } from "@meteora-ag/dynamic-bonding-curve-sdk";
 import { withRpc } from "../api/solanaRpc";
 import { getSolUsd } from "../api/solUsd";
@@ -23,7 +24,7 @@ export async function coinInfo(mint, chain = "solana") {
     pairs = pairs.filter((p) => !p.chainId || p.chainId === ch);
     const own = (Array.isArray(pairs) ? pairs : []).filter((p) => p?.baseToken?.address === mint && Number(p.priceUsd) > 0);
     own.sort((a, b) => (b.liquidity?.usd || 0) - (a.liquidity?.usd || 0));
-    const p = own[0];
+    const p = own.find((x) => priceSound(x, own, mint)); // never a pool priced through a wrongly priced token (pickPool.js)
     if (p) {
       return {
         name: p.baseToken.name,

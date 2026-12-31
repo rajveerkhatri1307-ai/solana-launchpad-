@@ -68,7 +68,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   `from_token_address`/`to_token_address` (`gtTradePrice` in `sparkMath.js`), and skip `is_anomalous` trades.
   DexScreener's price/market cap/% change describe the pool's base token.
 - DexScreener `tokens/v1/solana/{mint}` returns ONE pool (often a minor one); use `token-pairs/v1` for every pool.
-  Charts and live prices use the coin's most-traded pool right now (`pickPool.js`: most trades in the last hour, then 24h volume; pools under $500 liquidity are skipped; once a coin has a PumpSwap pool its curve pair counts only with trades in the last hour). When GeckoTerminal has no candles, the chart is built only from pump.fun's real trades; nothing is estimated. Binance charts only for the genuine mints in `BINANCE_SOLANA_MINTS`
+  Charts and live prices use the coin's most-traded pool right now (`pickPool.js`: most trades in the last hour, then 24h volume; pools under $500 liquidity are skipped; once a coin has a PumpSwap pool its curve pair counts only with trades in the last hour); a pool quoted in another token than SOL / USDC / USDT counts only while its price is within 30% of the middle price of the coin's SOL / USDC / USDT pools (`priceSound`: JUP's $14M Meteora pool against "MM" said $1,866 a coin, the coin page opened on it). The coin link (`?coin=`) and link previews (`c/coinInfo.js`) use this rule, never the deepest pool. When GeckoTerminal has no candles, the chart is built only from pump.fun's real trades; nothing is estimated. Binance charts only for the genuine mints in `BINANCE_SOLANA_MINTS`
   (`genuineMints.js`, browser and `api/chartData.js`), with `data-api.binance.vision` / `data-stream.binance.vision` as fallback everywhere (`binance.js`: `binanceJson`, `BINANCE_WS_HOSTS`), then the coin's DEX pools.
 - One live price per coin: the table's per-second quotes are shared through `liveQuotes.js` (`putQuotes`, `withLiveQuote`; `genuineNow` = `isGenuine` on the
   newest figures, so a coin drained after it was listed leaves Spot, the King banner and Signals at once; a `liqExact` 0 counts), so the ticker, King banner and Pro Hub show the same price and % as the table; the Coin Analyzer re-applies the latest live tick to loaded history, so the chart's last close equals the page price.
@@ -865,6 +865,14 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   usage" / 401 / 403, since trades quietly use the public servers meanwhile. Scale limits that need the owner's money, not code:
   Helius's plan (free = 1M credits a month), the Hostinger plan (the server is killed at ~1 GB, 20 times on 31 Dec 2026), and
   Jupiter's paid API once lite-api.jup.ag ends.
+  The server may use the paid server(s) (`NEXT_PUBLIC_SOLANA_RPC_URL(S)`) only within an hourly budget (`paidRoom` / `spendPaid` in
+  solanaRpc.js, `withRpc(fn, { budget: [name, perHour] })`): all of the server `SERVER_PAID_RPC_PER_HOUR` (default 3,000 ≈ 2.2M a
+  month), tools robot 300, trade robot 300, callouts 300, wallet names 0; over it the paid server is left out. Measured 31 Dec
+  2026: with the public servers refusing, the tools robot alone sent ~46 reads a minute to Helius (~2M a month). Spent this hour:
+  `/api/speed-guard` → `paidSolanaThisHour`. Helius (checked 31 Dec 2026): Free 1M credits / 10 rps / 1 sendTransaction a second;
+  Developer $49, 10M / 50 rps / 5 sends a second; Business $499, 100M / 200 / 50; most calls 1 credit, getProgramAccounts and DAS
+  10. One buy or sell from a browser ≈ 15 credits (account reads, lookup tables, blockhash, 2 test runs, ~3 sends, ~3 status
+  reads); the open trade box reads 2 balances every 20 s, only while the tab is in view.
 - **Launches use Meteora's Dynamic Bonding Curve** (`@meteora-ag/dynamic-bonding-curve-sdk`, program
   `dbcij3LWUppWqq96dh6gJWwBifmcGfLSB5D4DuSMaqN`). All rules live in `src/app/curveSettings.js`: 1B supply, 6 decimals,
   no mint authority, start ~$1,560 market cap, graduation (auto-migration to a DAMM v2 pool by Meteora's migrator) at
