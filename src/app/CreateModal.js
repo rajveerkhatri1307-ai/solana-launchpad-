@@ -554,8 +554,8 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
                 />
             {/* Step 1, the logo (left column, under the preview): make one with AI or upload an image. Once there is a logo only
                     the logo and a remove button show; removing it brings the two choices back. */}
-                <div className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-3 space-y-2.5">
-                  <div className="flex items-baseline gap-2 pt-1"><span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-emerald-500 text-black text-[11px] font-black shrink-0 translate-y-[3px]">1</span><span className="text-[13px] font-black text-white">Your logo</span><span className="text-[11px] text-emerald-200/50">required</span></div>
+                <div className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-2.5 space-y-2">
+                  <div className="flex items-baseline gap-2"><span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-emerald-500 text-black text-[11px] font-black shrink-0 translate-y-[3px]">1</span><span className="text-[13px] font-black text-white">Your logo</span><span className="text-[11px] text-emerald-200/50">required</span></div>
 
                   <input
                     ref={fileInputRef}
@@ -600,9 +600,9 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
                         <button
                           type="button"
                           onClick={() => setLogoMaker(true)}
-                          className="flex flex-col items-center justify-center gap-1.5 rounded-xl border border-emerald-500/40 bg-gradient-to-br from-emerald-500/15 to-fuchsia-500/15 px-2 py-3 text-center hover:border-emerald-400 transition"
+                          className="flex flex-col items-center justify-center gap-1 rounded-xl border border-emerald-500/40 bg-gradient-to-br from-emerald-500/15 to-fuchsia-500/15 px-2 py-2 text-center hover:border-emerald-400 transition"
                         >
-                          <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-gradient-to-br from-emerald-500 to-fuchsia-500">
+                          <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-emerald-500 to-fuchsia-500">
                             <Wand2 className="w-4 h-4 text-black" />
                           </span>
                           <span className="text-[12px] font-black text-white">
@@ -613,9 +613,9 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
                         <button
                           type="button"
                           onClick={pickPhoto}
-                          className="flex flex-col items-center justify-center gap-1.5 rounded-xl border border-emerald-900/70 bg-[#08130e] px-2 py-3 text-center hover:border-emerald-400 transition"
+                          className="flex flex-col items-center justify-center gap-1 rounded-xl border border-emerald-900/70 bg-[#08130e] px-2 py-2 text-center hover:border-emerald-400 transition"
                         >
-                          <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-emerald-500/40 bg-emerald-500/15">
+                          <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-emerald-500/40 bg-emerald-500/15">
                             <Upload className="w-4 h-4 text-emerald-300" />
                           </span>
                           <span className="text-[12px] font-black text-white">Upload image</span>
@@ -859,8 +859,8 @@ function CreatorEarnings() {
     { Icon: Wallet, big: "1 tap", t: "to claim it all", d: "Live in My Coins" },
   ];
   return (
-    <div className="cc-earn relative flex flex-1 flex-col overflow-hidden rounded-xl p-3">
-      <div className="relative mb-2.5 flex items-center gap-2">
+    <div className="cc-earn relative flex flex-1 flex-col overflow-hidden rounded-xl p-2.5">
+      <div className="relative mb-2 flex items-center gap-2">
         <span className="cc-earn-icon inline-flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-amber-300 to-emerald-400">
           <Coins className="h-4 w-4 text-black" />
         </span>
@@ -871,12 +871,12 @@ function CreatorEarnings() {
       </div>
       <div className="relative grid flex-1 auto-rows-fr grid-cols-2 gap-2">
         {rows.map(({ Icon, big, t, d }) => (
-          <div key={t} className="cc-earn-tile flex flex-col justify-center rounded-lg p-2">
+          <div key={t} className="cc-earn-tile flex flex-col justify-center rounded-lg px-2 py-1.5">
             <div className="flex items-center justify-between gap-1">
-              <span className="cc-earn-big text-[18px] font-black leading-none">{big}</span>
+              <span className="cc-earn-big text-[16px] font-black leading-none">{big}</span>
               <Icon className="h-3.5 w-3.5 shrink-0 text-emerald-300/80" />
             </div>
-            <div className="mt-1 text-[11px] font-bold text-white">{t}</div>
+            <div className="mt-0.5 text-[11px] font-bold text-white">{t}</div>
             <div className="mt-0.5 text-[10px] leading-snug text-emerald-100/60">{d}</div>
           </div>
         ))}

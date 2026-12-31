@@ -18,14 +18,14 @@ const SPARKS = [
 export default function LiveCoinPreview({ logo, name, symbol, accent = "#10b981", ring = "#6ee7b7", startMcap, gradMcap, firstBuyTokens, onPick, compact = false }) {
   const ticker = (symbol || "TICKER").toUpperCase().slice(0, 10);
   return (
-    <div className="relative overflow-hidden rounded-2xl border border-emerald-500/30 bg-gradient-to-b from-[#0b1f17] to-[#040a07] p-4">
+    <div className={`relative overflow-hidden rounded-2xl border border-emerald-500/30 bg-gradient-to-b from-[#0b1f17] to-[#040a07] ${compact ? "p-3" : "p-4"}`}>
       {/* glow behind the coin */}
       <div
         aria-hidden="true"
         className="lc-glow pointer-events-none absolute left-1/2 top-6 -ml-24 h-48 w-48 rounded-full"
         style={{ background: `radial-gradient(circle, ${accent}66 0%, ${accent}22 45%, transparent 70%)` }}
       />
-      <div className={`relative mx-auto ${compact ? "h-36 w-36" : "h-44 w-44"}`}>
+      <div className={`relative mx-auto ${compact ? "h-[7.5rem] w-[7.5rem]" : "h-44 w-44"}`}>
         {/* orbiting rings */}
         <div aria-hidden="true" className="lc-ring absolute inset-0 rounded-full border-2 border-dashed" style={{ borderColor: `${ring}66` }} />
         <div aria-hidden="true" className="lc-ring-rev absolute inset-3 rounded-full border" style={{ borderColor: `${ring}40` }} />
@@ -37,7 +37,7 @@ export default function LiveCoinPreview({ logo, name, symbol, accent = "#10b981"
           <span className="absolute bottom-0 left-1/2 -ml-1 h-2 w-2 rounded-full bg-white/80" />
         </div>
         {/* the coin */}
-        <div className="lc-float absolute inset-8">
+        <div className={`lc-float absolute ${compact ? "inset-6" : "inset-8"}`}>
           <div className="lc-tilt relative h-full w-full overflow-hidden rounded-[28%] border border-white/15 shadow-2xl shadow-black/60">
             {logo ? (
               // eslint-disable-next-line @next/next/no-img-element
@@ -49,8 +49,8 @@ export default function LiveCoinPreview({ logo, name, symbol, accent = "#10b981"
                 disabled={!onPick}
                 className="flex h-full w-full flex-col items-center justify-center gap-1.5 rounded-[28%] border-2 border-dashed border-emerald-400/40 bg-[#06100b] text-emerald-200/80 hover:text-white disabled:cursor-default"
               >
-                <ImagePlus className="h-7 w-7" />
-                <span className="text-[11px] font-black">Upload image</span>
+                <ImagePlus className={compact ? "h-5 w-5" : "h-7 w-7"} />
+                <span className={`${compact ? "text-[10px]" : "text-[11px]"} font-black`}>Upload image</span>
               </button>
             )}
             {logo ? <span aria-hidden="true" className="lc-shine pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-white/45 to-transparent" /> : null}
@@ -66,13 +66,13 @@ export default function LiveCoinPreview({ logo, name, symbol, accent = "#10b981"
         ))}
       </div>
 
-      <div className="relative mt-2 text-center">
-        <div className="truncate text-lg font-black text-white">{name || "Your Coin"}</div>
+      <div className={`relative ${compact ? "mt-1" : "mt-2"} text-center`}>
+        <div className={`truncate ${compact ? "text-base" : "text-lg"} font-black text-white`}>{name || "Your Coin"}</div>
         <div className="text-xs font-black tracking-wider" style={{ color: ring }}>${ticker}</div>
       </div>
 
       {/* the launch path every coin follows (fixed settings, not market data) */}
-      <div className="relative mt-3 rounded-xl border border-emerald-900/70 bg-black/30 p-2.5">
+      <div className={`relative ${compact ? "mt-2 p-2" : "mt-3 p-2.5"} rounded-xl border border-emerald-900/70 bg-black/30`}>
         <div className="flex items-center justify-between text-[10px] font-bold uppercase text-emerald-200/60">
           <span>Launch</span>
           <span>Graduation</span>
@@ -87,7 +87,7 @@ export default function LiveCoinPreview({ logo, name, symbol, accent = "#10b981"
         </div>
       </div>
       {firstBuyTokens > 0 && (
-        <div className="relative mt-2 text-center text-[11px] text-emerald-200/75">
+        <div className={`relative ${compact ? "mt-1.5" : "mt-2"} text-center text-[11px] text-emerald-200/75`}>
           Your first buy: <b className="text-white">~{firstBuyTokens.toLocaleString("en-US")}</b> {ticker}
         </div>
       )}
