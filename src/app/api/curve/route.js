@@ -8,6 +8,7 @@ import { getSolUsd } from "../solUsd";
 import { TREASURY_ADDRESS } from "../../treasury";
 import { isAddr, num, addMeta, cached, findConfig, poolView } from "../curveData";
 import { botKeypair, feeBotStatus, kickFeeBot } from "../feeBot";
+import { noteLogos } from "../logoBot";
 
 export const dynamic = "force-dynamic";
 
@@ -88,6 +89,10 @@ export async function GET(req) {
           return addMeta(connection, pools.map((p) => poolView(p, cfg)));
         }, { skip: ["publicnode"] })
       );
+      // the logo robot gets every launch's picture ready before a visitor's table asks for it
+      try {
+        noteLogos((list || []).map((c) => ({ baseToken: { address: c.mint }, info: { imageUrl: c.image || "" } })), 200);
+      } catch {}
       return NextResponse.json({ config, solUsd, coins: list }, { headers: { "Cache-Control": "no-store" } });
     }
 

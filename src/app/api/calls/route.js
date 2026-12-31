@@ -2,7 +2,7 @@
 // ?wallet= for when that wallet may call again, ?check=<mint> to confirm a coin has a real price,
 // ?refresh=1 right after a call was sent (reads the chain at once, at most every 5 s).
 import { NextResponse } from "next/server";
-import { callsView, checkCoin, nextCallAt, readCalls, positionsOf } from "../callsStore";
+import { callsView, checkCoinWhy, nextCallAt, readCalls, positionsOf } from "../callsStore";
 import { tooMany } from "../visitor";
 
 export const dynamic = "force-dynamic";
@@ -17,7 +17,7 @@ export async function GET(req) {
     const pos = q.get("pos");
     if (pos) return NextResponse.json({ pos: await positionsOf(pos.split(",")) }, noStore);
     const check = q.get("check");
-    if (check) return NextResponse.json({ coin: await checkCoin(check.trim()) }, noStore);
+    if (check) return NextResponse.json(await checkCoinWhy(check.trim()), noStore);
     if (q.get("refresh") === "1" && Date.now() - R.at > 5000) {
       R.at = Date.now();
       await readCalls(true);

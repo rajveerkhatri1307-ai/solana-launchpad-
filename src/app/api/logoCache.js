@@ -4,6 +4,7 @@
 // addresses (publicFetch.js) and always redrawn: the original file is never passed on (an SVG could carry
 // a script that would run as this site).
 import { publicFetch, bytesOf } from "./publicFetch";
+import { launchImageBytes } from "./launchFiles";
 
 const SIZE = 96;
 const CACHE_MAX = 3000;
@@ -143,6 +144,17 @@ export async function getLogo(rawUrl, mint, timeoutMs = 12000, size = SIZE) {
   if (hit && hit.miss && Date.now() - hit.miss < ((hit.n || 1) > 1 ? MISS_TTL : MISS_FIRST)) return null;
   if (INFLIGHT.has(key)) return INFLIGHT.get(key);
   const job = (async () => {
+    // a coin launched here: its picture is on this server already (launchFiles.js)
+    const own = launchImageBytes(rawUrl);
+    if (own) {
+      const img = await shrink(own, big ? BIG : SIZE);
+      if (img) {
+        if (store.size >= max) store.delete(store.keys().next().value);
+        store.set(key, img);
+        noteHost("launch://createcrypto", true);
+        return img;
+      }
+    }
     const urls = candidatesFor(rawUrl, mint);
     if (!urls.length) return null;
     const ctrl = new AbortController();

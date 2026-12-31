@@ -4,6 +4,7 @@ import { NATIVE_MINT } from "@solana/spl-token";
 import { withRpc } from "./solanaRpc";
 import { TREASURY_ADDRESS } from "../treasury";
 import { botKeypair } from "./feeBot";
+import { launchJson, jupIcons } from "./launchFiles";
 
 // Shared by /api/curve and the launch alerts: the site's launch config, one coin's view and
 // coin names/logos, all read on-chain.
@@ -31,6 +32,8 @@ const IPFS = (u) => String(u || "").replace(/^ipfs:\/\//, "https://gateway.pinat
 // ipfs.io answers "429, switching to a service worker gateway only" (Dec 2026): last
 const GATEWAYS = ["https://gateway.pinata.cloud/ipfs/", "https://dweb.link/ipfs/", "https://w3s.link/ipfs/", "https://ipfs.io/ipfs/"];
 async function metaJson(uri) {
+  const own = launchJson(uri);
+  if (own) return own;
   const u = IPFS(uri);
   const path = u.includes("/ipfs/") ? u.split("/ipfs/")[1] : "";
   const urls = [...new Set([u, ...(path ? GATEWAYS.map((g) => g + path) : [])])].filter((x) => /^https:\/\//.test(x));
@@ -52,7 +55,9 @@ async function metaJson(uri) {
   }
 }
 export async function addMeta(connection, list) {
-  const need = list.map((c) => c.mint).filter((m) => !META.has(m));
+  const now = Date.now();
+  // a metadata file that couldn't be read is asked for again after 2 minutes (it used to stay without a logo for the server's life)
+  const need = list.map((c) => c.mint).filter((m) => !META.has(m) || (META.get(m).retryAt && now > META.get(m).retryAt));
   for (let i = 0; i < need.length; i += 100) {
     const part = need.slice(i, i + 100);
     const pdas = part.map((m) => PublicKey.findProgramAddressSync([Buffer.from("metadata"), META_PROGRAM.toBuffer(), new PublicKey(m).toBuffer()], META_PROGRAM)[0]);
@@ -66,6 +71,7 @@ export async function addMeta(connection, list) {
           const symbol = str(d, name.next, 10);
           const uri = str(d, symbol.next, 200).v;
           let image = "";
+          let read = false;
           try {
             const j = await metaJson(uri);
             image = IPFS(j?.image || "");
@@ -76,13 +82,23 @@ export async function addMeta(connection, list) {
               twitter: link(j?.twitter || x.twitter),
               telegram: link(j?.telegram || x.telegram),
             });
+            read = true;
           } catch {}
-          META.set(m, { name: name.v, symbol: symbol.v, uri, image });
+          META.set(m, { name: name.v, symbol: symbol.v, uri, image, ...(read && image ? {} : { retryAt: Date.now() + 120000 }) });
         } catch {}
       })
     );
   }
-  return list.map((c) => ({ ...c, ...(META.get(c.mint) || {}) }));
+  // no picture from the coin's own file: Jupiter's copy of its logo
+  const noImg = list.map((c) => c.mint).filter((m) => META.has(m) && !META.get(m).image);
+  if (noImg.length) {
+    const icons = await jupIcons(noImg).catch(() => ({}));
+    for (const m of noImg) if (icons[m]) META.set(m, { ...META.get(m), image: icons[m] });
+  }
+  return list.map((c) => {
+    const { retryAt, ...meta } = META.get(c.mint) || {};
+    return { ...c, ...meta };
+  });
 }
 
 export async function cached(key, ttl, fn) {

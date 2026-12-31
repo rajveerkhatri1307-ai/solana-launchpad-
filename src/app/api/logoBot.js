@@ -19,6 +19,7 @@ import { getLogo, logoHostStats } from "./logoCache";
 import { chainLogos, gtLogos } from "./logoLookup";
 import { gtNetworkOf } from "../chains";
 import { registerRobot, beat, easeLevel, onMemoryShort } from "./robots";
+import { jupIcons } from "./launchFiles";
 
 const FILE = path.join(os.tmpdir(), "createcrypto-logos-v1.json");
 const MAX_URLS = 30000;
@@ -155,6 +156,18 @@ function fail(key, url = "") {
   if (S.fails.size > 8000) S.fails.delete(S.fails.keys().next().value);
 }
 
+// a Solana coin whose picture couldn't be downloaded (its address sits on a gateway that refuses this server):
+// Jupiter's own copy of the logo, once per address
+async function tryJupiter(key) {
+  const f = S.fails.get(key);
+  const u = (await jupIcons([key]).catch(() => ({})))[key];
+  if (!u || f?.tried?.includes(u) || S.urls.get(key) === u) return;
+  S.urls.set(key, u);
+  if (f) f.until = 0;
+  S.stats.fromJup = (S.stats.fromJup || 0) + 1;
+  enqueue(key, 2);
+}
+
 function pump() {
   while (S.busy < (easeLevel() ? 2 : PARALLEL) && S.queue.size) {
     let key = null;
@@ -175,6 +188,7 @@ function pump() {
         if (!img) {
           S.stats.failed++;
           fail(key, url);
+          if (SOL.test(key)) tryJupiter(key);
           return;
         }
         S.fails.delete(key);
@@ -303,6 +317,7 @@ export function logoBotStatus() {
     failed: S.stats.failed,
     fromOnChainMetadata: S.stats.fromChain,
     otherChainsFromGeckoTerminal: S.stats.fromGt || 0,
+    fromJupiter: S.stats.fromJup || 0,
     otherChainsWaiting: [...S.unknownX.values()].reduce((n, x) => n + x.size, 0),
     sources: logoHostStats(),
   };

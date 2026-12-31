@@ -224,7 +224,11 @@ function Callouts({ allCoins = [], onChart }) {
     setBusy("Checking the coin…");
     try {
       const chk = await fetch(`/api/calls?check=${mint}`, { cache: "no-store" }).then((r) => r.json());
-      if (!chk?.coin) return setMsg("That coin can't be called: it has no live price yet, or it failed the safety check (honeypot, can't be sold or flagged as a scam).");
+      if (!chk?.coin) {
+        if (chk?.why === "checking") return setMsg("This coin is still being checked. Try again in a minute.");
+        if (chk?.why === "unsafe") return setMsg(`That coin can't be called: it failed the safety check${chk.reason ? ` (${chk.reason})` : ""}.`);
+        return setMsg("That coin has no live price yet. Try again in a minute.");
+      }
       const text = `${data?.prefix || "createcrypto-call:v1:"}${mint}|${note.replace(/[|<>\n]/g, " ").trim().slice(0, 60)}`;
       const memo = new TransactionInstruction({ programId: MEMO, keys: [{ pubkey: publicKey, isSigner: true, isWritable: false }], data: new TextEncoder().encode(text) });
       // 0 SOL to yourself, carrying the callouts reference key so the call can be found on-chain

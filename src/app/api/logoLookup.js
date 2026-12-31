@@ -1,6 +1,7 @@
 import { PublicKey } from "@solana/web3.js";
 import { withRpc, rpcUrls } from "./solanaRpc";
 import { publicFetch } from "./publicFetch";
+import { launchImageBytes, launchJson, jupIcons } from "./launchFiles";
 
 // Real coin logos straight from each coin's own on-chain metadata, for coins that
 // DexScreener / GeckoTerminal / CoinGecko list without an image (about a third of new
@@ -77,6 +78,13 @@ function gatewayUrls(uri) {
 }
 
 async function imageFromUri(uri) {
+  // a coin launched here: its metadata file and picture are kept on this server (launchFiles.js)
+  if (launchImageBytes(uri)) return uri;
+  const own = launchJson(uri);
+  if (own) {
+    const img = String(own.image || "").trim();
+    return /^(https?|ipfs):\/\//.test(img) ? img : "";
+  }
   const t0 = Date.now();
   for (const url of gatewayUrls(uri).slice(0, 3)) {
     if (Date.now() - t0 > 9000) break;
@@ -166,6 +174,9 @@ export async function chainLogos(list) {
         found = { ...found, ...(await fromChain(rest)) };
       } catch {}
     }
+    // nothing readable (the coin's metadata sits on a gateway that refuses this server): Jupiter's own copy
+    const left = todo.filter((m) => !found[m]);
+    if (left.length) found = { ...found, ...(await jupIcons(left).catch(() => ({}))) };
     for (const m of todo) {
       remember(m, found[m] || "");
       if (found[m]) result[m] = found[m];
@@ -220,6 +231,8 @@ export async function metaUris(mints) {
   return uris;
 }
 export async function metaJson(uri) {
+  const own = launchJson(uri);
+  if (own) return own;
   const t0 = Date.now();
   for (const url of gatewayUrls(uri).slice(0, 3)) {
     if (Date.now() - t0 > 9000) break;

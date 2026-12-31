@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { publicFetch, bytesOf } from "../publicFetch";
 import { bodyJson } from "../reqBody";
 import { tooMany, overDailyCap, LIMIT_MODE } from "../visitor";
+import { keepLaunchImage, keepLaunchJson } from "../launchFiles";
 
 export const dynamic = "force-dynamic";
 
@@ -60,6 +61,8 @@ async function pinImage(image, name) {
   const res = await fetch(PIN_FILE, { method: "POST", headers: { Authorization: `Bearer ${jwt()}` }, body: fd });
   const j = await res.json().catch(() => ({}));
   if (!res.ok || !j.IpfsHash) throw new Error(j?.error?.details || j?.error || "Logo upload failed");
+  // kept here too: from Hostinger's address the public IPFS gateways refuse, so the site reads its own launches' logos from this copy
+  keepLaunchImage(GATEWAY + j.IpfsHash, bytes);
   return { url: GATEWAY + j.IpfsHash, type };
 }
 
@@ -115,6 +118,7 @@ export async function POST(request) {
     });
     const j = await res.json().catch(() => ({}));
     if (!res.ok || !j.IpfsHash) throw new Error(j?.error?.details || j?.error || "Metadata upload failed");
+    keepLaunchJson(GATEWAY + j.IpfsHash, metadata);
     return NextResponse.json({ uri: GATEWAY + j.IpfsHash, image });
   } catch (e) {
     return NextResponse.json({ uri: null, error: e?.message || "Metadata upload failed" }, { status: 500 });

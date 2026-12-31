@@ -11,6 +11,9 @@ import path from "path";
 import { PublicKey } from "@solana/web3.js";
 import { checkCoins, checkCoinNow } from "./coinSafety";
 import { withRpc } from "./solanaRpc";
+import { addMeta } from "./curveData";
+import { recentQuote } from "./priceBot";
+import { askSelf } from "./speedGuard";
 
 export const CALLS_REF = "EB28w3TyQADQAEKrCDj86ZpLGTrqg9rS8bvWMy9EGAFB";
 export const CALL_PREFIX = "createcrypto-call:v1:";
@@ -59,8 +62,20 @@ async function pricesNow(mints) {
     try {
       const r = await fetch(`https://lite-api.jup.ag/price/v3?ids=${want.slice(i, i + 50).join(",")}`, { signal: AbortSignal.timeout(6000), cache: "no-store" });
       const d = r.ok ? await r.json() : {};
-      for (const m of want.slice(i, i + 50)) map[m] = Number(d?.[m]?.usdPrice) > 0 ? Number(d[m].usdPrice) : null;
+      for (const m of want.slice(i, i + 50)) if (Number(d?.[m]?.usdPrice) > 0) map[m] = Number(d[m].usdPrice);
+      else if (r.ok) map[m] = null;
     } catch {}
+  }
+  // Jupiter refused or doesn't price the coin yet: the price robot's own recent quote, else (a few at a time) the
+  // coin's curve or pool when it was launched here
+  const left = want.filter((m) => !(map[m] > 0));
+  for (const m of left) {
+    const q = recentQuote(m, 60000);
+    if (q?.price > 0 && q.status !== "conflict") map[m] = q.price;
+  }
+  for (const m of left.filter((x) => !(map[x] > 0)).slice(0, 5)) {
+    const p = await sitePrice(m);
+    if (p > 0) map[m] = p;
   }
   S.prices = { at: Date.now(), map };
   return map;
@@ -317,13 +332,50 @@ export async function nextCallAt(wallet) {
   return last ? last.at + CALL_GAP_MS : 0;
 }
 
-// A coin can be called only if it has a real price right now
-export async function checkCoin(mint) {
-  if (!isMint(mint)) return null;
+// A coin launched on CreateCrypto's own launch settings, read on its curve (or its pool once it graduated): price in
+// dollars, name, ticker and logo. Jupiter's price API refuses this server about half the time at busy moments, and a
+// coin minutes old may not be priced there yet: calling the site's own launches never waits for it.
+async function sitePrice(mint) {
+  try {
+    const r = await askSelf(`/api/curve?mint=${mint}`, { timeoutMs: 12000 });
+    const c = r?.json?.coin;
+    const solUsd = Number(r?.json?.solUsd) || 0;
+    return c && c.priceSol > 0 && solUsd > 0 ? c.priceSol * solUsd : 0;
+  } catch {
+    return 0;
+  }
+}
+async function siteCoin(mint) {
+  try {
+    const price = await sitePrice(mint);
+    if (!(price > 0)) return null;
+    const [meta] = await withRpc((conn) => addMeta(conn, [{ mint }]), { skip: ["publicnode"] }).catch(() => [null]);
+    return { price, name: meta?.name || "", symbol: meta?.symbol || "", icon: meta?.image || "" };
+  } catch {
+    return null;
+  }
+}
+
+// A coin can be called only if it passed the scam check and has a real price right now.
+// -> { coin } or { coin: null, why: "unsafe" | "checking" | "noprice", reason }
+export async function checkCoinWhy(mint) {
+  if (!isMint(mint)) return { coin: null, why: "noprice" };
   const sv = await checkCoinNow(mint).catch(() => null);
-  if (sv && !sv.ok) return null; // honeypot, can't be sold or flagged: can't be called
+  // still being checked (Jupiter's record didn't come in yet): not a refusal, asked again in a minute
+  if (sv && !sv.ok && sv.wait) return { coin: null, why: "checking" };
+  if (sv && !sv.ok) return { coin: null, why: "unsafe", reason: sv.why || "" }; // honeypot, can't be sold or flagged
   const prices = await pricesNow([mint]);
-  if (!(prices[mint] > 0)) return null;
-  const meta = await metaOf(mint);
-  return { mint, price: prices[mint], name: meta?.name || "", symbol: meta?.symbol || "", icon: meta?.icon || "" };
+  const price = prices[mint] > 0 ? prices[mint] : 0;
+  let site = null;
+  if (!(price > 0)) return { coin: null, why: "noprice" };
+  let meta = await metaOf(mint);
+  if (!meta?.symbol) {
+    site ||= await siteCoin(mint);
+    if (site?.symbol) meta = site;
+  }
+  return { coin: { mint, price, name: meta?.name || "", symbol: meta?.symbol || "", icon: meta?.icon || "" } };
+}
+
+export async function checkCoin(mint) {
+  return (await checkCoinWhy(mint)).coin;
 }

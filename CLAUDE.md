@@ -866,6 +866,14 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   (fee claimer + leftover receiver = treasury; pin with env `CURVE_CONFIG` if more than one exists) and returns
   coin status (`?mint=`, `?creator=`, `?all=1`; `all` adds each coin's Metaplex name/ticker/logo). Coins launched here that are still on the curve join the
   market lists through `siteCoinRows` in `fetchSolanaCoins.js` like any other coin (no ranking boost; another source's row for the coin wins). Until the config exists the launch form says launches are being set up.
+- Site launches' own files (`api/launchFiles.js`): Pinata's public gateway refuses Hostinger (429), so the site couldn't read its own
+  launches' logos and links. The upload route keeps the logo and the metadata file by IPFS address (temp folder
+  `createcrypto-launch-files-v1/<cid>.img|.json`), and `curveData` (`metaJson`), `logoLookup` and `logoCache.getLogo` read that copy before any
+  gateway. A coin whose file the server never saw gets Jupiter's copy of its logo (`jupIcons`: `addMeta`, `chainLogos`, and the logo robot after
+  a failed download, `tryJupiter`); a metadata file that couldn't be read is asked again after 2 min (`retryAt`). `/api/curve?all=1` hands every
+  launch to the logo robot. Calling a coin (`checkCoinWhy` in `callsStore.js`, `/api/calls?check=` → `{coin, why: unsafe|checking|noprice}`) no longer
+  refuses when Jupiter's price API refuses the server: `pricesNow` falls back to the price robot's quote, then the coin's own curve (`sitePrice`);
+  the composer says the real reason (the OM launch was refused as "honeypot" while it only lacked Jupiter's price).
 - Every coin's logo is on IPFS (`/api/token-metadata`, needs `PINATA_JWT`): uploads as sent (an uploaded SVG is turned into a 512px PNG in the
   browser: an SVG data link was being dropped), images ≤3MB. The logo box comes last in the form and offers only two choices, "Make with AI"
   (the logo maker) or "Upload image"; there are no built-in styles and no link box, the preview coin stays blank ("Upload image", a tap opens the
