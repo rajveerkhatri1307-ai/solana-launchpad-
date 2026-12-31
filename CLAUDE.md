@@ -874,6 +874,9 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   launch to the logo robot. Calling a coin (`checkCoinWhy` in `callsStore.js`, `/api/calls?check=` → `{coin, why: unsafe|checking|noprice}`) no longer
   refuses when Jupiter's price API refuses the server: `pricesNow` falls back to the price robot's quote, then the coin's own curve (`sitePrice`);
   the composer says the real reason (the OM launch was refused as "honeypot" while it only lacked Jupiter's price).
+  Search (`/api/search`, `siteLaunches`) finds the site's own launches by name, ticker or address from `/api/curve?all=1`'s list (the route leaves it on
+  `globalThis.__prSearchSite` each time a visitor's page asks; else read in the background): DexScreener / GeckoTerminal answer "OM" with big coins and
+  never reached the OM launch.
 - Every coin's logo is on IPFS (`/api/token-metadata`, needs `PINATA_JWT`): uploads as sent (an uploaded SVG is turned into a 512px PNG in the
   browser: an SVG data link was being dropped), images ≤3MB. The logo box comes last in the form and offers only two choices, "Make with AI"
   (the logo maker) or "Upload image"; there are no built-in styles and no link box, the preview coin stays blank ("Upload image", a tap opens the

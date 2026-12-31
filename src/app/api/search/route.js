@@ -11,6 +11,7 @@ import { cexSearch } from "../cexCoins";
 import { ageOf } from "../coinAges";
 import { withCheckedChanges } from "../priceBot";
 import { tooMany } from "../visitor";
+import { askSelf } from "../speedGuard";
 
 export const dynamic = "force-dynamic";
 
@@ -65,6 +66,55 @@ function ownCoins(q, isAddr) {
   }
   return out.sort((a, b) => (Number(b.volume?.h24) || 0) - (Number(a.volume?.h24) || 0)).slice(0, 60);
 }
+// Coins launched on CreateCrypto's own launch settings, still on their curve: found by name, ticker or address the moment
+// they launch (the outside searches answer "OM" with big coins and never reach a coin minutes old). Read through
+// /api/curve?all=1 (its own 20 s cache), kept here 20 s.
+// the list is read again in the background when over 20 s old (searches use the copy held); only the very first search
+// after a start waits for it, at most 6 s
+function readLaunches() {
+  const G = globalThis;
+  if (G.__prSearchSiteJob) return G.__prSearchSiteJob;
+  G.__prSearchSiteJob = askSelf("/api/curve?all=1", { timeoutMs: 20000 })
+    .then((r) => {
+      const coins = Array.isArray(r?.json?.coins) ? r.json.coins : null;
+      const solUsd = Number(r?.json?.solUsd) || 0;
+      if (coins && solUsd > 0) G.__prSearchSite = { at: Date.now(), coins, solUsd };
+    })
+    .catch(() => {})
+    .finally(() => {
+      G.__prSearchSiteJob = null;
+    });
+  return G.__prSearchSiteJob;
+}
+async function siteLaunches(q, isAddr) {
+  const G = globalThis;
+  if (!G.__prSearchSite) await Promise.race([readLaunches(), new Promise((r) => setTimeout(r, 6000))]);
+  else if (Date.now() - G.__prSearchSite.at > 20000) readLaunches();
+  const list = G.__prSearchSite;
+  if (!list) return null; // not read yet: the answer is kept only a few seconds
+  const { coins, solUsd } = list;
+  return coins
+    .filter((c) => !c.graduated && c.priceSol > 0 && c.symbol)
+    .filter((c) => (isAddr ? String(c.mint).toLowerCase() === q : String(c.symbol).toLowerCase().includes(q) || String(c.name || "").toLowerCase().includes(q)))
+    .slice(0, 30)
+    .map((c) => ({
+      chainId: "solana",
+      dexId: "meteora-dbc",
+      pairAddress: c.pool,
+      onCurve: true,
+      createdAt: c.launchedAt ? c.launchedAt * 1000 : null,
+      baseToken: { address: c.mint, name: String(c.name || c.symbol).slice(0, 28), symbol: String(c.symbol).slice(0, 12) },
+      info: { imageUrl: c.image || "" },
+      priceUsd: c.priceSol * solUsd,
+      priceChange: { m5: null, h1: null, h6: null, h24: null },
+      volume: { h24: null },
+      liquidity: { usd: (c.liquiditySol || 0) * solUsd },
+      marketCap: c.mcapSol * solUsd,
+      fdv: c.mcapSol * solUsd,
+      curveProgress: c.progress,
+    }));
+}
+
 const CACHE = new Map(); // q -> { at, coins }
 const TTL = 30000;
 
@@ -176,10 +226,12 @@ export async function GET(request) {
   // the exchange coins this server follows (live prices, no waiting); CoinGecko's own search only when none matches
   const known = isAddr ? [] : cexSearch(q, 40);
   const own = ownCoins(key, isAddr);
+  const siteRows = await siteLaunches(key, isAddr);
+  const site = siteRows || [];
   // with coins to show already, the outside searches get 2.5 s; with none, all the time they need
   let cut = false;
   const wait = (p) => {
-    if (!own.length && !known.length) return p;
+    if (!own.length && !known.length && !site.length) return p;
     return Promise.race([p, new Promise((r) => setTimeout(() => ((cut = true), r(null)), 2500))]);
   };
   const asked = [
@@ -227,6 +279,12 @@ export async function GET(request) {
     for (const pool of gt.data) put(fromGtPool(pool, meta));
   }
   for (const c of own) if (!map.has(keyOf(c))) map.set(keyOf(c), c);
+  // a launch of this site: its name, ticker and logo from its own launch record, the price from its curve on-chain (another
+  // source's row keeps its volume and % changes)
+  for (const c of site) {
+    const prev = map.get(keyOf(c));
+    map.set(keyOf(c), prev ? { ...prev, baseToken: c.baseToken, info: { imageUrl: c.info.imageUrl || prev.info?.imageUrl || "" }, dexId: c.dexId, pairAddress: c.pairAddress, priceUsd: c.priceUsd, marketCap: c.marketCap, fdv: c.fdv, liquidity: c.liquidity, createdAt: prev.createdAt || c.createdAt, onCurve: true, isPumpMarket: undefined } : c);
+  }
   for (const c of [...known, ...(cex || [])]) if (!map.has(`cex:${c.cgId}`)) map.set(`cex:${c.cgId}`, c);
   if (isMint && !map.has(`solana:${q.toLowerCase()}`)) {
     const c = await curveCoin(q);
@@ -243,6 +301,7 @@ export async function GET(request) {
   // Exact ticker / name matches first (the exchange-listed coin first), risky ones last, then by real 24h volume
   coins = rankSearch(coins, key).slice(0, 150);
 
+  if (!siteRows) cut = true; // the site's own launches weren't read yet
   CACHE.set(key, { at: Date.now() - (cut ? TTL - 6000 : 0), coins }); // an answer some source missed is asked again soon
   if (CACHE.size > 500) CACHE.delete(CACHE.keys().next().value);
   noteLogos(coins, 30);

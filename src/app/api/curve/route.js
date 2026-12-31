@@ -89,6 +89,8 @@ export async function GET(req) {
           return addMeta(connection, pools.map((p) => poolView(p, cfg)));
         }, { skip: ["publicnode"] })
       );
+      // the search finds launches by name from this copy (every visitor's page asks for this list, so it stays fresh)
+      if (all && Array.isArray(list) && solUsd > 0) globalThis.__prSearchSite = { at: Date.now(), coins: list, solUsd };
       // the logo robot gets every launch's picture ready before a visitor's table asks for it
       try {
         noteLogos((list || []).map((c) => ({ baseToken: { address: c.mint }, info: { imageUrl: c.image || "" } })), 200);
