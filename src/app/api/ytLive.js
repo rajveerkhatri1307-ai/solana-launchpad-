@@ -371,7 +371,9 @@ export function ytLiveStatus() {
     unitsLast24h: spent(),
     budget: BUDGET,
     err: S.err || null,
-    ...S.stats,
+    calls: S.stats.calls,
+    failed: S.stats.failed,
+    streamsSeen: S.stats.found, // live streams found so far (it used to overwrite "found", the channels found)
   };
 }
 
