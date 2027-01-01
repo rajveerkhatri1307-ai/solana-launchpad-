@@ -15,6 +15,7 @@ import { savedTrades } from "./jupiterSwap";
 import { savedXTrades } from "./lifi";
 import { refLink, REF_SHARE_BPS } from "./referral";
 import { ltAccountIndex, ltAccount } from "./lighter";
+import { fmtPct } from "./pctFormat";
 
 // My portfolio (CoinDCX-style): every coin the connected Solana wallet holds right now (read from Solana, both token
 // programs), valued like an exchange portfolio: Jupiter's live price, else the coin's own on-chain
@@ -188,7 +189,7 @@ const SEG = ["#10b981", "#22d3ee", "#f59e0b", "#a78bfa", "#f472b6", "#64748b"];
 
 export default function WalletHoldings({ onChart }) {
   const { connection } = useConnection();
-  const { publicKey } = useWallet();
+  const { publicKey, signAllTransactions, sendTransaction } = useWallet();
   const { setVisible } = useWalletModal();
   const [rows, setRows] = useState(null);
   const [sol, setSol] = useState(null);
@@ -402,6 +403,84 @@ export default function WalletHoldings({ onChart }) {
   const tapRow = (r) => (e) => {
     if (e.target.closest("button, a, input")) return;
     open(r);
+  };
+
+  // ---- coins this wallet launched here: trading fees waiting for it (read on-chain), claimed from the coin's card ----
+  // mint -> { view (/api/curve coin), earn ({ curveSol, poolSol, lockTokens }) }
+  const [mine, setMine] = useState({});
+  const [claiming, setClaiming] = useState("");
+  const [claimMsg, setClaimMsg] = useState({});
+  const readMine = useCallback(async () => {
+    if (!publicKey) return setMine({});
+    try {
+      const d = await (await fetch(`/api/curve?creator=${publicKey.toBase58()}`, { cache: "no-store" })).json();
+      const list = Array.isArray(d?.coins) ? d.coins.filter((c) => c?.mint && c?.pool) : [];
+      if (!list.length) return setMine({});
+      const { readCreatorEarnings } = await import("./creatorClaims");
+      const out = {};
+      await Promise.all(
+        list.slice(0, 30).map(async (c) => {
+          const earn = await readCreatorEarnings(connection, { pool: c.pool, dammPool: c.dammPool, mint: c.mint, owner: publicKey, graduated: c.graduated }).catch(() => null);
+          out[c.mint] = { view: c, earn, solUsd: Number(d?.solUsd) || 0 };
+        })
+      );
+      setMine(out);
+    } catch {}
+  }, [publicKey, connection]);
+  useEffect(() => {
+    readMine();
+    const id = setInterval(() => document.visibilityState === "visible" && readMine(), 60_000);
+    return () => clearInterval(id);
+  }, [readMine]);
+  const feesOf = (mint) => {
+    const m = mine[mint];
+    if (!m?.earn) return null;
+    const sol = (m.earn.curveSol || 0) + (m.earn.poolSol || 0);
+    return { sol, usd: sol * (m.solUsd || 0), lock: m.earn.lockTokens || 0 };
+  };
+  // The same claims as "Claim everything" on My Coins: each test-run on Solana, signed with one approval, sent one by one
+  const claimFees = async (mint) => {
+    const m = mine[mint];
+    if (!publicKey || !m?.view?.pool) return;
+    setClaiming(mint);
+    setClaimMsg((x) => ({ ...x, [mint]: "" }));
+    try {
+      const { readCreatorEarnings, buildCreatorClaims } = await import("./creatorClaims");
+      const args = { pool: m.view.pool, dammPool: m.view.dammPool, mint, owner: publicKey, graduated: m.view.graduated };
+      const e = await readCreatorEarnings(connection, args);
+      const claims = await buildCreatorClaims(connection, args, e);
+      if (!claims.length) throw new Error("Nothing to claim right now.");
+      const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash("confirmed");
+      const ok = [];
+      for (const cl of claims) {
+        cl.tx.feePayer = publicKey;
+        cl.tx.recentBlockhash = blockhash;
+        const sim = await connection.simulateTransaction(cl.tx).catch(() => null);
+        if (!sim?.value?.err) ok.push(cl);
+      }
+      if (!ok.length) throw new Error("Solana rejected the claim in a test run, so nothing was sent.");
+      const done = [];
+      if (signAllTransactions) {
+        const signed = await signAllTransactions(ok.map((cl) => cl.tx));
+        for (let i = 0; i < signed.length; i++) {
+          const sig = await connection.sendRawTransaction(signed[i].serialize(), { skipPreflight: true, maxRetries: 3 });
+          const res = await connection.confirmTransaction({ signature: sig, blockhash, lastValidBlockHeight }, "confirmed");
+          if (!res.value.err) done.push(ok[i].label);
+        }
+      } else {
+        for (const cl of ok) {
+          const sig = await sendTransaction(cl.tx, connection);
+          await connection.confirmTransaction(sig, "confirmed");
+          done.push(cl.label);
+        }
+      }
+      setClaimMsg((x) => ({ ...x, [mint]: done.length ? `Claimed to your wallet: ${done.join(" + ")}` : "Nothing was claimed." }));
+      readMine();
+    } catch (err) {
+      setClaimMsg((x) => ({ ...x, [mint]: err?.message || "Claim failed" }));
+    } finally {
+      setClaiming("");
+    }
   };
 
   // ---- figures (all from the wallet's real balances, live prices and the visitor's own saved trades) ----
@@ -654,121 +733,87 @@ export default function WalletHoldings({ onChart }) {
             </div>
           </div>
 
-          {/* wide screens: exchange-style table */}
-          <div className="hidden md:block overflow-x-auto">
-            <table className="w-full text-[12px]">
-              <thead>
-                <tr className="text-[10.5px] text-emerald-200/50 text-left">
-                  <th className="py-1.5 px-2 font-bold">Asset</th>
-                  <th className="py-1.5 px-2 font-bold text-right">Holdings</th>
-                  <th className="py-1.5 px-2 font-bold text-right">Price · 24h</th>
-                  <th className="py-1.5 px-2 font-bold text-right">Avg buy</th>
-                  <th className="py-1.5 px-2 font-bold text-right">Invested</th>
-                  <th className="py-1.5 px-2 font-bold text-right">Current value</th>
-                  <th className="py-1.5 px-2 font-bold text-right">P&amp;L</th>
-                  <th className="py-1.5 px-2 font-bold text-right">Trade</th>
-                </tr>
-              </thead>
-              <tbody>
-                {shown.map((r) => (
-                  <tr key={rowKey(r)} onClick={tapRow(r)} className="border-t border-emerald-900/40 hover:bg-emerald-950/30 cursor-pointer">
-                    <td className="py-2 px-2">
-                      <button type="button" onClick={() => open(r)} className="flex items-center gap-2 text-left min-w-0">
-                        <TokenLogo src={r.icon} mint={r.mint} symbol={r.symbol} sizeClass="w-8 h-8 rounded-full text-xs" />
-                        <span className="min-w-0">
-                          <span className="block font-black text-white truncate max-w-[160px]">
-                            {r.symbol}
-                            {r.onSite && <span className="ml-1.5 text-[9px] font-black text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded px-1 py-px align-middle">Launched here</span>}
-                          </span>
-                          <span className="block text-[10.5px] text-emerald-200/50 truncate max-w-[160px]">{r.name}</span>
+          {/* CoinDCX-style summary of the coins bought here: current value, invested, returns since buying */}
+          {invested > 0 && (
+            <div className="rounded-2xl bg-black/35 border border-emerald-800/60 p-3 grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-2.5">
+              <div><p className="text-[10px] font-bold tracking-wider text-emerald-200/50">CURRENT</p><p className="font-black text-white text-[15px]">{money(invested + upnl)}</p></div>
+              <div><p className="text-[10px] font-bold tracking-wider text-emerald-200/50">INVESTED</p><p className="font-black text-white text-[15px]">{money(invested)}</p></div>
+              <div><p className="text-[10px] font-bold tracking-wider text-emerald-200/50">TOTAL RETURNS</p><p className={`font-black text-[15px] ${tone(upnl)}`}>{signed(upnl)}</p></div>
+              <div><p className="text-[10px] font-bold tracking-wider text-emerald-200/50">TOTAL RETURNS %</p><p className={`font-black text-[15px] ${tone(upnl)}`}>{hide ? "••••" : fmtPct((upnl / invested) * 100)}</p></div>
+            </div>
+          )}
+
+          {/* one card per coin (every screen size): returns since you bought it, current value, invested */}
+          <p className="text-[10px] font-bold tracking-wider text-emerald-200/50 pt-1">YOUR COINS</p>
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2">
+            {shown.map((r) => {
+              const fee = !r.isSol ? feesOf(r.mint) : null;
+              const mineCoin = !r.isSol && mine[r.mint];
+              return (
+                <div key={rowKey(r)} onClick={tapRow(r)} role="link" className="rounded-xl bg-black/30 border border-emerald-900/60 hover:border-emerald-600/60 cursor-pointer active:bg-emerald-950/40 transition-colors overflow-hidden">
+                  <div className="flex items-center gap-2.5 px-3 pt-2.5 pb-2">
+                    <button type="button" onClick={() => open(r)} className="flex items-center gap-2.5 min-w-0 flex-1 text-left">
+                      <TokenLogo src={r.icon} mint={r.mint} symbol={r.symbol} sizeClass="w-9 h-9 rounded-full text-xs" />
+                      <span className="min-w-0">
+                        <span className="block font-black text-white text-[14px] truncate">
+                          {r.name || r.symbol}
+                          {(r.onSite || mineCoin) && <span className="ml-1.5 text-[9px] font-black text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded px-1 py-px align-middle">{mineCoin ? "Your coin" : "Launched here"}</span>}
                         </span>
-                      </button>
-                    </td>
-                    <td className="py-2 px-2 text-right">
-                      <p className="font-black text-white">{hide ? "••••" : amt(r.amount)}</p>
-                      <p className="text-[10.5px] text-emerald-200/50">{r.symbol}</p>
-                    </td>
-                    <td className="py-2 px-2 text-right">
-                      <p className="font-mono text-white">{each(r.price)}</p>
-                      <p className={`text-[10.5px] font-bold ${tone(r.change)}`}>{pct(r.change)}</p>
-                    </td>
-                    <td className="py-2 px-2 text-right font-mono text-emerald-100/80">{r.avg != null ? each(r.avg) : "—"}</td>
-                    <td className="py-2 px-2 text-right text-emerald-100/80">{r.invested != null ? money(r.invested) : "—"}</td>
-                    <td className="py-2 px-2 text-right">
-                      <p className="font-black text-white">{r.price > 0 ? money(r.value) : "No price yet"}</p>
-                      {!isUsd() && r.price > 0 && <p className="text-[10.5px] text-emerald-200/50">{dollars(r.value)}</p>}
-                    </td>
-                    <td className="py-2 px-2 text-right">
+                        <span className="block text-[10.5px] text-emerald-200/50 truncate">{r.price > 0 ? `${each(r.price)} each` : "No price yet"}</span>
+                      </span>
+                    </button>
+                    <span className="shrink-0 text-right text-[11px] text-emerald-100/70 font-mono">{hide ? "••••" : amt(r.amount)} {r.symbol} ›</span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 px-3 py-2 border-t border-emerald-900/40 text-[11px]">
+                    <div className="min-w-0">
+                      <p className="text-[9.5px] font-bold tracking-wider text-emerald-200/45">RETURNS</p>
                       {r.upnl != null ? (
                         <>
-                          <p className={`font-black ${tone(r.upnl)}`}>{signed(r.upnl)}</p>
-                          <p className={`text-[10.5px] font-bold ${tone(r.upnlPct)}`}>
-                            {r.upnl > 0 && (
-                              <button type="button" onClick={() => flex(r)} title="Share a profit card" aria-label={`Share a profit card of ${r.symbol}`} className="mr-1 align-middle text-emerald-300 hover:text-white">
-                                <Share2 className="inline w-3 h-3" />
-                              </button>
-                            )}
-                            {pct(r.upnlPct)}
-                          </p>
+                          <p className={`font-black text-[13px] ${tone(r.upnl)}`}>{signed(r.upnl)}</p>
+                          <p className={`font-bold text-[10.5px] ${tone(r.upnlPct)}`} title="Since you bought it">{hide ? "" : fmtPct(r.upnlPct)}</p>
                         </>
                       ) : (
-                        <span className="text-emerald-200/40">—</span>
+                        <p className="text-emerald-200/40 text-[10.5px] leading-tight pt-0.5">Bought elsewhere</p>
                       )}
-                    </td>
-                    <td className="py-2 px-2 text-right whitespace-nowrap">
-                      {(
-                        <>
-                          <button type="button" onClick={() => open(r, "buy")} className="px-2.5 py-1 rounded-md text-[11px] font-black text-white mr-1" style={{ background: "#16c784" }}>Buy</button>
-                          <button type="button" onClick={() => open(r, "sell")} className="px-2.5 py-1 rounded-md text-[11px] font-black text-white" style={{ background: "#ea3943" }}>Sell</button>
-                        </>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          {/* phones: one card per coin */}
-          <div className="md:hidden space-y-1.5">
-            {shown.map((r) => (
-              <div key={rowKey(r)} onClick={tapRow(r)} role="link" className="rounded-xl bg-black/25 border border-emerald-900/50 p-2.5 cursor-pointer active:bg-emerald-950/40">
-                <div className="flex items-center gap-2.5">
-                  <button type="button" onClick={() => open(r)} className="flex items-center gap-2 min-w-0 flex-1 text-left">
-                    <TokenLogo src={r.icon} mint={r.mint} symbol={r.symbol} sizeClass="w-9 h-9 rounded-full text-xs" />
-                    <span className="min-w-0">
-                      <span className="block font-black text-white text-[13px] truncate">
-                        {r.symbol}
-                        {r.onSite && <span className="ml-1 text-[9px] font-black text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded px-1 py-px align-middle">Launched here</span>}
-                      </span>
-                      <span className="block text-[10.5px] text-emerald-200/55 truncate">{hide ? "••••" : amt(r.amount)} {r.symbol} · {each(r.price)}</span>
-                    </span>
-                  </button>
-                  <div className="text-right shrink-0">
-                    <p className="font-black text-white text-[13px]">{r.price > 0 ? money(r.value) : "No price yet"}</p>
-                    <p className={`text-[10.5px] font-bold ${tone(r.change)}`}>24h {pct(r.change)}</p>
+                    </div>
+                    <div className="min-w-0 text-center">
+                      <p className="text-[9.5px] font-bold tracking-wider text-emerald-200/45">CURRENT</p>
+                      <p className="font-black text-white text-[13px] truncate">{r.price > 0 ? money(r.value) : "—"}</p>
+                    </div>
+                    <div className="min-w-0 text-right">
+                      <p className="text-[9.5px] font-bold tracking-wider text-emerald-200/45">INVESTED</p>
+                      <p className="font-black text-white text-[13px] truncate">{r.invested != null ? money(r.invested) : "—"}</p>
+                    </div>
                   </div>
-                </div>
-                {r.invested != null && (
-                  <div className="mt-2 grid grid-cols-3 gap-1.5 text-[10.5px]">
-                    <div><p className="text-emerald-200/45">Avg buy</p><p className="font-mono text-white">{r.avg != null ? each(r.avg) : "—"}</p></div>
-                    <div><p className="text-emerald-200/45">Invested</p><p className="text-white">{r.invested != null ? money(r.invested) : "—"}</p></div>
-                    <div className="text-right"><p className="text-emerald-200/45">P&amp;L</p><p className={`font-black ${r.upnl != null ? tone(r.upnl) : "text-emerald-200/40"}`}>{r.upnl != null ? `${signed(r.upnl)} (${pct(r.upnlPct)})` : "—"}</p></div>
-                  </div>
-                )}
-                {r.upnl > 0 && (
-                  <button type="button" onClick={() => flex(r)} className="mt-2 w-full inline-flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-[11.5px] font-black text-emerald-200 border border-emerald-500/50 bg-emerald-500/10">
-                    <Share2 className="w-3.5 h-3.5" /> Share profit card
-                  </button>
-                )}
-                {(
-                  <div className="mt-2 grid grid-cols-2 gap-1.5">
+                  {mineCoin && (
+                    <div className="flex items-center justify-between gap-2 px-3 py-2 border-t border-amber-500/20 bg-amber-500/[0.06]">
+                      <div className="min-w-0">
+                        <p className="text-[9.5px] font-bold tracking-wider text-amber-200/70">TRADING FEES FOR YOU</p>
+                        <p className="font-black text-amber-200 text-[13px]">{!fee ? "Reading…" : fee.sol < 0.00001 ? "Nothing yet" : fee.usd > 0 ? money(fee.usd) : `${fee.sol.toFixed(5)} SOL`}{fee?.lock > 0 ? <span className="ml-1 text-[10px] font-bold text-amber-200/70">+ 4% unlocked</span> : null}</p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={claiming === r.mint || !fee || (fee.sol < 0.00001 && !(fee.lock > 0))}
+                        onClick={() => claimFees(r.mint)}
+                        className="shrink-0 px-3.5 py-1.5 rounded-lg text-[12px] font-black text-black bg-amber-400 hover:bg-amber-300 disabled:opacity-40 disabled:cursor-not-allowed"
+                      >
+                        {claiming === r.mint ? "Claiming…" : "Claim"}
+                      </button>
+                    </div>
+                  )}
+                  {claimMsg[r.mint] && <p className="px-3 pb-1.5 text-[10.5px] text-amber-100/80">{claimMsg[r.mint]}</p>}
+                  <div className="grid grid-cols-2 gap-1.5 px-3 pb-2.5 pt-1">
                     <button type="button" onClick={() => open(r, "buy")} className="py-1.5 rounded-lg text-[12px] font-black text-white" style={{ background: "#16c784" }}>Buy</button>
                     <button type="button" onClick={() => open(r, "sell")} className="py-1.5 rounded-lg text-[12px] font-black text-white" style={{ background: "#ea3943" }}>Sell</button>
                   </div>
-                )}
-              </div>
-            ))}
+                  {r.upnl > 0 && (
+                    <button type="button" onClick={() => flex(r)} className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 text-[11px] font-black text-emerald-200 border-t border-emerald-900/40 hover:bg-emerald-500/10">
+                      <Share2 className="w-3.5 h-3.5" /> Share profit card
+                    </button>
+                  )}
+                </div>
+              );
+            })}
           </div>
 
           {rows && shown.length === 0 && <p className="py-3 text-[11px] text-emerald-200/60">{needle ? "No coin in your wallet matches that." : "No coins in this wallet yet. Coins you buy on any coin page appear here."}</p>}
