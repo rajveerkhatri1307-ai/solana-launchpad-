@@ -1033,7 +1033,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   candidates checked every 60 s (`videos.list`, 50 a call): live, embeddable, `isMarket` title/description, no `badWords`; biggest
   audience first, 12 at most. 6,000 units a day at most (YouTube's free day: 10,000). Checked by the site doctor (`ytlive`).
 - YouTube page (Community's sixth category, `?ccat=yt`, `social/YouTubePage.js`, a `lazyPart`; its tab shows only while `/api/yt-live?videos=1` says `on` with videos):
-  the YouTube robot (`api/ytLive.js`) also keeps market videos of the last 48 hours: uploads of `INDIAN_VOICES` + `YT_WORLD` (big crypto, gold and markets channels
+  the YouTube robot (`api/ytLive.js`) also keeps market videos of the last 48 hours: uploads of `YT_INDIA` (the owner's Indian YouTube handles: tagged India, and the only channels the LIVE button shows, with `INDIAN_VOICES` and `YT_LIVE_HANDLES`) + `INDIAN_VOICES` + `YT_WORLD` / `YT_WORLD_MORE` (big crypto, gold and markets channels
   worldwide; a handle with no channel is skipped) + `YT_LIVE_HANDLES`, big channels one every 20 s, smaller ones one every 2 min, and one YouTube search every 3 h
   (`SEARCHES`, 100 units, newest 48 h by views, every third an Indian one). Checked like the live button's videos: public, embeddable, not made for kids, no `badWords`,
   no giveaway / "double your coins" scams (`SCAM_VID`); a search's find needs a market title (`isMarket`) and 1,000+ views, a followed channel's upload may say it in

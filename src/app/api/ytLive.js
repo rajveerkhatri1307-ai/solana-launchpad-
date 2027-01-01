@@ -35,6 +35,23 @@ const YT_WORLD = [
   "unchainedcrypto", "whatbitcoindid", "cryptozombie", "elliotrades", "bitboycrypto", "kitco", "wallstreetmillennial",
   "cnbctelevision", "bloombergtelevision", "yahoofinance", "coinmarketcap", "krakenfx", "cryptocrewuniversity", "tokenmetrics",
 ];
+// Indian crypto, trading and market YouTubers the owner listed (YouTube handles): tagged India, and the only ones the LIVE button shows
+const YT_INDIA = [
+  "umarpunjabi-v8m", "umarpunjabilive", "umarpunjabiunfiltered", "cryptoindia", "earnwithsapna", "cryptokingkeyur", "cryptobaba1", "asygyan",
+  "pushkarrajthakurofficial", "carachanaranade", "sharekhan", "neerajjoshi", "sanjaykathuria", "edurekain", "telusko", "techkinglalit",
+  "yuktisbeautifulworld", "tusharloot69", "cryptowithsunny", "cryptocrown", "cryptopoint", "cryptohindi", "bitcoinexpertindia", "cryptonagari",
+  "open4profit", "anuragkashyapcrypto",
+];
+// worldwide crypto and markets YouTubers the owner listed
+const YT_WORLD_MORE = [
+  "coinbureau", "altcoindaily", "brianjung", "benjaminjcowen", "datadash", "bitboycrypto", "themooncarl", "ivanontech", "boxmining", "cryptocasey",
+  "larkdavis", "investanswers", "cryptobantergroup", "sheldonsniper", "ranneuner", "elliotrades", "alexbeckerschannel", "jrnycrypto",
+  "coinmarketcapofficial", "bankless", "unchainedpodcast", "cryptomasun", "cryptowendyo", "virtualbacon", "davincij15", "krowncryptocave",
+  "cryptojebb", "mmcrypto", "cryptorover", "austinhilton", "claybro", "zachhumphries", "cilinixcrypto", "jacobcryptobury", "alessandrodecrypto",
+  "matthewperry", "99bitcoins", "sheldonevans", "technicalroundup", "tradermayne", "anthonypompliano", "realvision", "kitconews",
+  "stansberryresearch", "bloombergtelevision", "cnbctelevision", "tastylive", "smbcapital", "thetradingchannel", "raynerteo", "natbrunell",
+  "professorcrypto", "cryptoolga", "fabrinftpro", "itsmebnzz", "mohammadkhalidcrypto",
+];
 const SEARCHES = [
   ["crypto news today"], ["bitcoin price analysis"], ["crypto news hindi", "IN"], ["memecoin"], ["solana news"],
   ["crypto market update", "IN"], ["gold price today"], ["ethereum news"], ["bitcoin hindi", "IN"], ["altcoins"],
@@ -60,10 +77,11 @@ const S = (globalThis.__prYtLive ||= {
 });
 
 const key = () => String(process.env.YOUTUBE_API_KEY || "").trim();
-const handles = () => {
-  const extra = String(process.env.YT_LIVE_HANDLES || "").split(/[\s,]+/).map((h) => h.trim().toLowerCase().replace(/^@/, ""));
-  return [...new Set([...INDIAN_VOICES, ...YT_WORLD, ...extra])].filter((h) => /^[a-z0-9._-]{3,30}$/.test(h));
-};
+const extraHandles = () => String(process.env.YT_LIVE_HANDLES || "").split(/[\s,]+/).map((h) => h.trim().toLowerCase().replace(/^@/, "")).filter(Boolean);
+const handles = () => [...new Set([...YT_INDIA, ...INDIAN_VOICES, ...extraHandles(), ...YT_WORLD, ...YT_WORLD_MORE])].filter((h) => /^[a-z0-9._-]{3,30}$/.test(h));
+const INDIA_SET = new Set(YT_INDIA);
+// an Indian channel: the owner's YouTube list, an Indian voice, or a YT_LIVE_HANDLES name
+const indianCh = (h) => Boolean(h) && (INDIA_SET.has(h) || indianVoice(h) || extraHandles().includes(h));
 const spent = () => {
   const now = Date.now();
   S.units = S.units.filter(([t]) => now - t < DAY);
@@ -176,7 +194,7 @@ function keepVideo(v, cand, now) {
     cm: Number(v.statistics?.commentCount) || 0,
     live,
     w: Number(v.liveStreamingDetails?.concurrentViewers) || 0,
-    in: (cand?.ch && indianVoice(cand.ch)) || tp.includes("i") ? 1 : 0,
+    in: indianCh(cand?.ch) || tp.includes("i") ? 1 : 0,
     tp,
     seen: now,
   });
@@ -234,7 +252,7 @@ async function checkLive(now) {
     if (state !== "live") continue; // upcoming: asked again next minute
     const title = clean(v.snippet?.title, 140);
     const words = `${title} ${clean(v.snippet?.description, 400)}`;
-    if (!v.status?.embeddable || !isMarket(words) || badWords(words) || SCAM_VID.test(words) || !cand.ch) continue; // the button: followed channels only
+    if (!v.status?.embeddable || !isMarket(words) || badWords(words) || SCAM_VID.test(words) || !indianCh(cand.ch)) continue; // the button: Indian channels only
     const c = S.ch.get(cand.ch) || {};
     live.push({
       id,
