@@ -250,15 +250,26 @@ export function InstaEmbed({ post, active, warm, onOpen }) {
   const [no, setNo] = useState(false);
   const [again, setAgain] = useState(0);
   const film = post.pl === 1 || (post.pl == null && Boolean(post.reel));
+  // Phones never get the script-less picture frame: it can't say whether Instagram put the post in it, and from busy
+  // shared mobile addresses Instagram often answers with an empty page or its login wall (a white box with links).
+  // There the card shows our own picture until Instagram's full frame says it has drawn the post.
+  const [phone] = useState(() => typeof window !== "undefined" && window.matchMedia?.("(max-width: 767px), (pointer: coarse)").matches);
+  const quiet = typeof navigator !== "undefined" && Boolean(navigator.connection?.saveData);
   const go = near && !shut;
-  const seen = useSeen(box, go && pane && (film || active));
-  const eager = active || (seen && browserEase() < 1 && !navigator.connection?.saveData);
-  const wants = go && seen && (eager || asked);
+  const seen = useSeen(box, go && pane && (film || active || phone));
+  const [held, setHeld] = useState(false); // a phone keeps a loaded post while it is near the screen
+  useEffect(() => {
+    if (!go) setHeld(false);
+    else if (phone && seen) setHeld(true);
+  }, [phone, seen, go]);
+  const eager = active || (seen && browserEase() < 1 && !quiet);
+  const wants = phone ? go && pane && ((held && !quiet) || active || asked) : go && seen && (eager || asked);
 
   // the picture
   useEffect(() => {
     if (!go) return undefined;
     askInsta();
+    if (phone) return undefined;
     let dead = false;
     const stop = laneI(box.current, () => {
       if (!dead) setPic(true);
@@ -270,7 +281,7 @@ export function InstaEmbed({ post, active, warm, onOpen }) {
       setPic(false);
       setThere(false);
     };
-  }, [go, again]);
+  }, [go, again, phone]);
 
   // the frame that plays
   useEffect(() => {
@@ -329,7 +340,7 @@ export function InstaEmbed({ post, active, warm, onOpen }) {
   return (
     <div ref={box} className="relative overflow-hidden min-w-0">
       <div aria-hidden="true" style={{ paddingTop: `calc(${(shape * 100).toFixed(2)}% + ${HEAD}px)` }} />
-      {(!there || shut) && <Poster post={post} />}
+      {(!(there || live === 2) || shut) && <Poster post={post} />}
       {pic && live < 2 && <iframe src={instaUrl(post)} sandbox={PICTURE_ONLY} title={title} tabIndex={-1} scrolling="no" onLoad={() => setThere(true)} className="absolute left-0 top-0 w-full border-0 pointer-events-none" style={size} />}
       {live > 0 && (
         <iframe
@@ -341,7 +352,7 @@ export function InstaEmbed({ post, active, warm, onOpen }) {
           allowFullScreen
           allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
           className="absolute left-0 top-0 w-full border-0"
-          style={{ ...size, background: "transparent", opacity: live === 2 ? 1 : 0, pointerEvents: live === 2 ? "auto" : "none" }}
+          style={{ ...size, background: live === 2 ? "#fff" : "transparent", opacity: live === 2 ? 1 : 0, pointerEvents: live === 2 ? "auto" : "none" }}
         />
       )}
       {(pic || live === 2) && !shut && (
@@ -350,7 +361,7 @@ export function InstaEmbed({ post, active, warm, onOpen }) {
         </span>
       )}
       {live < 2 && !(active && !film) && (
-        <button type="button" onClick={() => (film && !shut ? (setAsked(true), no && setAgain((n) => n + 1)) : onOpen?.())} aria-label={film ? "Play this reel" : "See this post bigger"} className="absolute inset-0 grid place-items-center" style={{ cursor: film || onOpen ? "pointer" : "default" }}>
+        <button type="button" onClick={() => (film && !shut ? (setAsked(true), no && setAgain((n) => n + 1)) : phone && no ? setAgain((n) => n + 1) : onOpen?.())} aria-label={film ? "Play this reel" : "See this post bigger"} className="absolute inset-0 grid place-items-center" style={{ cursor: film || onOpen ? "pointer" : "default" }}>
           {film && !shut && (
             <span className="soc-play grid place-items-center w-16 h-16 rounded-full" style={{ marginTop: HEAD }}>
               {asked ? <Loader2 className="w-7 h-7 animate-spin" /> : <Play className="w-7 h-7 ml-1" style={{ fill: "currentColor" }} />}
@@ -358,9 +369,9 @@ export function InstaEmbed({ post, active, warm, onOpen }) {
           )}
         </button>
       )}
-      {no && (active || asked) && (
-        <p className="absolute inset-x-0 bottom-0 p-3 text-center text-[12.5px]" style={{ background: "rgba(7,4,13,0.86)", color: "#fff" }}>
-          Instagram isn&apos;t sending this reel right now. Tap to try again.
+      {no && (active || asked || phone) && (
+        <p className="absolute inset-x-0 bottom-0 p-3 text-center text-[12.5px] pointer-events-none" style={{ background: "rgba(7,4,13,0.86)", color: "#fff" }}>
+          Instagram isn&apos;t sending this {film ? "reel" : "post"} right now. Tap to try again.
         </p>
       )}
     </div>
