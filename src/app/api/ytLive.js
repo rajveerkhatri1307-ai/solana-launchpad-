@@ -104,16 +104,20 @@ const clean = (s, n) => String(s || "").replace(/[\u0000-\u001f]+/g, " ").replac
 const httpsImg = (u) => (/^https:\/\/[a-z0-9.-]+\.(?:ggpht|googleusercontent|ytimg)\.com\//i.test(String(u || "")) ? String(u) : null);
 
 // one name not looked up (or stale): its channel, subscribers and uploads list
+const LOOK_V = 2; // a miss recorded by an older lookup is asked again
+const looks = []; // the last lookups as YouTube answered them (status: lastLookups)
 async function resolveOne(now) {
   const h = handles().find((x) => {
     const c = S.ch.get(x);
-    return !c || now - c.at > (c.none ? 7 * DAY : 3 * DAY);
+    return !c || (c.none && c.v !== LOOK_V) || now - c.at > (c.none ? 7 * DAY : 3 * DAY);
   });
   if (!h) return;
   const j = await yt("channels", { part: "snippet,statistics,contentDetails", forHandle: `@${h}`, maxResults: "1" });
   const it = j?.items?.[0];
+  looks.unshift({ h, n: Array.isArray(j?.items) ? j.items.length : null, total: j?.pageInfo?.totalResults ?? null, kind: j?.kind || null, subs: Number(it?.statistics?.subscriberCount) || 0 });
+  looks.length = Math.min(looks.length, 8);
   if (!it) {
-    S.ch.set(h, { at: now, none: 1 });
+    S.ch.set(h, { at: now, none: 1, v: LOOK_V });
   } else {
     S.ch.set(h, {
       at: now,
@@ -358,6 +362,7 @@ export function ytLiveStatus() {
     names: handles().length,
     lookedUp: ch.length,
     found: ch.filter(([, c]) => c.id).length,
+    lastLookups: looks,
     big: bigOnes().map(([h, c]) => ({ h, t: c.t, subs: c.subs })),
     minSubs: MIN_SUBS,
     candidates: S.cand.size,
