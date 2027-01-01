@@ -27,7 +27,8 @@ const PAID = [process.env.NEXT_PUBLIC_SOLANA_RPC_URL, process.env.NEXT_PUBLIC_SO
   .filter((u) => /^https?:\/\//.test(u));
 export const isPaid = (url) => PAID.includes(url);
 const SPENT = (globalThis.__prRpcPaid ||= new Map()); // name -> { hour, n }
-const TOTAL = Number(process.env.SERVER_PAID_RPC_PER_HOUR) || 3000;
+// "0" = the server never uses the paid server (a plain `|| 3000` turned 0 into 3,000)
+const TOTAL = /^\d+$/.test(String(process.env.SERVER_PAID_RPC_PER_HOUR || "").trim()) ? Number(process.env.SERVER_PAID_RPC_PER_HOUR) : 3000;
 function used(name) {
   const h = Math.floor(Date.now() / 3600000);
   let s = SPENT.get(name);
