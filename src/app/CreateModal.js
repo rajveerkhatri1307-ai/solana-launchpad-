@@ -537,155 +537,12 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
     }
   };
 
-  return (
-    <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-3 overflow-y-auto">
-      {logoMaker && (
-        <LogoMaker
-          name={name}
-          symbol={symbol}
-          description={description}
-          onName={setName}
-          onSymbol={setSymbol}
-          onClose={() => setLogoMaker(false)}
-          onUse={(png, title) => {
-            setUploadedLogo(png);
-            setUploadedName(title);
-            setErrorMsg("");
-            setLogoMaker(false);
-          }}
-        />
-      )}
-      <div className="bg-[#08130e] border border-emerald-500/40 rounded-2xl max-w-4xl w-full p-5 shadow-2xl shadow-emerald-900/30 relative my-auto max-h-[94vh] overflow-y-auto">
-        <button
-          type="button"
-          onClick={onClose}
-          className="absolute top-4 right-4 p-1.5 rounded-lg bg-[#040a07] text-emerald-200/70 hover:text-white"
-        >
-          <X className="w-4 h-4" />
-        </button>
-
-        {createdMint ? (
-          <div className="trade-success-card text-center space-y-4 py-4 max-w-lg mx-auto">
-            <div className="relative mx-auto w-16 h-16">
-              <span className="trade-success-ring absolute inset-0 rounded-full bg-emerald-400/30" />
-              <span className="trade-success-check absolute inset-0 rounded-full bg-emerald-500 flex items-center justify-center shadow-lg shadow-emerald-500/30">
-                <Check className="w-9 h-9 text-black" strokeWidth={3} />
-              </span>
-            </div>
-            <div>
-              <h3 className="text-xl font-black text-white">Coin launched successfully!</h3>
-              <p className="text-xs text-emerald-200/75 mt-1">
-                ${symbol.trim().toUpperCase()} is live on Solana and trading on its bonding curve right now, in Phantom, Trust and on CreateCrypto.
-              </p>
-            </div>
-            <div className="bg-black/30 rounded-xl p-3 text-left text-[12px] space-y-1.5">
-              <div className="flex justify-between gap-3"><span className="text-emerald-200/60">Coin</span><span className="font-bold text-white text-right">{name.trim()} (${symbol.trim().toUpperCase()})</span></div>
-              {launchInfo && (
-                <div className="flex justify-between gap-3"><span className="text-emerald-200/60">Your first buy</span><span className="font-bold text-white text-right">{launchInfo.buySol.toFixed(4)} SOL (≈{money(launchInfo.buyUsd)}), in your wallet</span></div>
-              )}
-              <div className="flex justify-between gap-3"><span className="text-emerald-200/60">Launch fee</span><span className="font-bold text-white">{LAUNCH_FEE_SOL} SOL</span></div>
-              {launchInfo?.extras?.length > 0 && (
-                <div className="flex justify-between gap-3"><span className="text-emerald-200/60">Boosts</span><span className="font-bold text-white text-right">{launchInfo.extras.join(", ")}</span></div>
-              )}
-            </div>
-            <div className="max-w-[300px] mx-auto">
-              <LiveCoinPreview
-                logo={effectiveLogo}
-                name={name.trim()}
-                symbol={symbol.trim()}
-                startMcap={START_MCAP_USD}
-                gradMcap={GRADUATION_MCAP_USD}
-              />
-            </div>
-            <div className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-3 text-left text-xs font-mono space-y-1.5">
-              <div className="text-emerald-200/60 text-[10px]">CONTRACT ADDRESS (CA)</div>
-              <div className="text-emerald-300 break-all font-bold">{createdMint}</div>
-            </div>
-            {siteCheck === "no" ? (
-              <div className="rounded-xl border border-amber-500/50 bg-amber-500/10 p-3 text-left text-[11.5px] text-amber-100 leading-relaxed">
-                <span className="block text-[10px] font-black uppercase tracking-wide text-amber-300">No free website for this coin</span>
-                Your coin is live and trades like any other, but its name, description or picture didn&apos;t pass the check for adult, sexual, hateful or violent content, so CreateCrypto won&apos;t make a website for it.
-              </div>
-            ) : (
-            <a
-              href={siteSlug ? `/${siteSlug}` : `/site/${createdMint}`}
-              target="_blank"
-              rel="noopener"
-              className="block rounded-xl border border-emerald-500/50 bg-gradient-to-r from-emerald-500/15 to-cyan-500/10 p-3 text-left hover:border-emerald-400"
-            >
-              <span className="block text-[10px] font-black uppercase tracking-wide text-emerald-300">Your free coin website is ready</span>
-              <span className="block text-sm font-black text-white mt-0.5 break-all">createcrypto.in/{siteSlug || `site/${createdMint.slice(0, 6)}…`}</span>
-              <span className="block text-[11px] text-emerald-200/70 mt-0.5">Its own page with your logo come alive as a video, live price and a Buy button. Open it →</span>
-            </a>
-            )}
-            <div className="bg-emerald-500/10 border border-emerald-500/40 rounded-xl p-3 text-left text-[11px] text-emerald-100 leading-relaxed space-y-1">
-              <div>• It graduates to a Meteora pool automatically at a ~{mcapTxt(GRADUATION_MCAP_USD)} market cap.</div>
-              <div>• You earn {CREATOR_FEE_SPLIT_PCT}% of every trading fee from now on, and {CREATOR_SHARE_PCT}% of the supply unlocks for you at graduation.</div>
-              <div>• Track progress and claim your fees in My Coins.</div>
-            </div>
-            {onOpenMyCoins && (
-              <button
-                type="button"
-                onClick={() => onOpenMyCoins(createdMint)}
-                className="w-full px-5 py-2.5 rounded-xl bg-emerald-500 text-black text-sm font-black"
-              >
-                Open My Coins →
-              </button>
-            )}
-            <div className="flex items-center justify-center gap-2 pt-2">
-              <CopyText
-                value={txSig}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#040a07] border border-emerald-700 text-emerald-300 text-xs font-bold"
-              >
-                Copy transaction ID
-              </CopyText>
-              <button
-                type="button"
-                onClick={onClose}
-                className="px-5 py-2 rounded-xl bg-emerald-500 text-black text-xs font-black"
-              >
-                Done
-              </button>
-            </div>
-          </div>
-        ) : (
-          <form onSubmit={handleLaunch} className="space-y-3">
-            <div className="flex items-center gap-2">
-              <div className="w-9 h-9 rounded-xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400">
-                <Rocket className="w-5 h-5" />
-              </div>
-              <div>
-                <h2 className="text-base font-black text-white">Launch a Coin on Solana</h2>
-                <p className="text-[11px] text-emerald-200/65">Bonding curve • tradeable instantly • graduates to Meteora at ~{mcapTxt(GRADUATION_MCAP_USD)}</p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 lg:grid-cols-[300px_1fr] gap-4 items-stretch">
-              {/* Left: live animated preview + logo + earnings. Both columns end on the same line: the earnings box grows to
-                  fill, and the right column spreads its sections over the same height. */}
-              <div className="flex flex-col gap-3">
-                <LiveCoinPreview
-                  logo={effectiveLogo}
-                  name={name.trim()}
-                  symbol={symbol.trim()}
-                  onPick={pickPhoto}
-                  startMcap={START_MCAP_USD}
-                  gradMcap={GRADUATION_MCAP_USD}
-                  firstBuyTokens={estTokens}
-                  compact
-                />
-            {/* Step 1, the logo (left column, under the preview): make one with AI or upload an image. Once there is a logo only
-                    the logo and a remove button show; removing it brings the two choices back. */}
+  // Step "Your logo" (make one with AI or upload an image; once there is a logo only the logo and a remove button show).
+  // Desktop: step 1, under the preview. Phones: step 4, just before Launch (the owner's order: details first, picture last).
+  const logoStep = (n) => (
                 <div className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-2.5 space-y-2">
-                  <div className="flex items-baseline gap-2"><span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-emerald-500 text-black text-[11px] font-black shrink-0 translate-y-[3px]">1</span><span className="text-[13px] font-black text-white">Your logo</span><span className="text-[11px] text-emerald-200/50">required</span></div>
+                  <div className="flex items-baseline gap-2"><span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-emerald-500 text-black text-[11px] font-black shrink-0 translate-y-[3px]">{n}</span><span className="text-[13px] font-black text-white">Your logo</span><span className="text-[11px] text-emerald-200/50">required</span></div>
 
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept="image/*"
-                    onChange={handlePhotoUpload}
-                    className="hidden"
-                  />
                   {uploadedLogo ? (
                     <div className="flex items-center gap-3">
                       <div className="relative shrink-0">
@@ -747,14 +604,158 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
                     </>
                   )}
                 </div>
+  );
 
-                <CreatorEarnings />
+  return (
+    <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-3 overflow-y-auto">
+      {logoMaker && (
+        <LogoMaker
+          name={name}
+          symbol={symbol}
+          description={description}
+          onName={setName}
+          onSymbol={setSymbol}
+          onClose={() => setLogoMaker(false)}
+          onUse={(png, title) => {
+            setUploadedLogo(png);
+            setUploadedName(title);
+            setErrorMsg("");
+            setLogoMaker(false);
+          }}
+        />
+      )}
+      <div className="bg-[#08130e] border border-emerald-500/40 rounded-2xl max-w-4xl w-full p-5 shadow-2xl shadow-emerald-900/30 relative my-auto max-h-[94vh] overflow-y-auto">
+        <button
+          type="button"
+          onClick={onClose}
+          className="absolute top-4 right-4 p-1.5 rounded-lg bg-[#040a07] text-emerald-200/70 hover:text-white"
+        >
+          <X className="w-4 h-4" />
+        </button>
+
+        {createdMint ? (
+          <div className="trade-success-card text-center space-y-4 py-4 max-w-lg mx-auto">
+            <div className="relative mx-auto w-16 h-16">
+              <span className="trade-success-ring absolute inset-0 rounded-full bg-emerald-400/30" />
+              <span className="trade-success-check absolute inset-0 rounded-full bg-emerald-500 flex items-center justify-center shadow-lg shadow-emerald-500/30">
+                <Check className="w-9 h-9 text-black" strokeWidth={3} />
+              </span>
+            </div>
+            <div>
+              <h3 className="text-xl font-black text-white">Coin launched successfully!</h3>
+              <p className="text-xs text-emerald-200/75 mt-1">
+                ${symbol.trim().toUpperCase()} is live on Solana and trading on its bonding curve right now, in Phantom, Trust and on CreateCrypto.
+              </p>
+            </div>
+            <div className="bg-black/30 rounded-xl p-3 text-left text-[12px] space-y-1.5">
+              <div className="flex justify-between gap-3"><span className="text-emerald-200/60">Coin</span><span className="font-bold text-white text-right">{name.trim()} (${symbol.trim().toUpperCase()})</span></div>
+              {launchInfo && (
+                <div className="flex justify-between gap-3"><span className="text-emerald-200/60">Your first buy</span><span className="font-bold text-white text-right">{launchInfo.buySol.toFixed(4)} SOL (≈{money(launchInfo.buyUsd)}), in your wallet</span></div>
+              )}
+              <div className="flex justify-between gap-3"><span className="text-emerald-200/60">Launch fee</span><span className="font-bold text-white">{LAUNCH_FEE_SOL} SOL</span></div>
+              {launchInfo?.extras?.length > 0 && (
+                <div className="flex justify-between gap-3"><span className="text-emerald-200/60">Boosts</span><span className="font-bold text-white text-right">{launchInfo.extras.join(", ")}</span></div>
+              )}
+            </div>
+            <div className="max-w-[300px] mx-auto">
+              <LiveCoinPreview
+                logo={effectiveLogo}
+                name={name.trim()}
+                symbol={symbol.trim()}
+                startMcap={START_MCAP_USD}
+                gradMcap={GRADUATION_MCAP_USD}
+              />
+            </div>
+            {/* Phones show what the creator earns here, after the launch, instead of in the form. */}
+            <div className="lg:hidden flex flex-col text-left"><CreatorEarnings /></div>
+            <div className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-3 text-left text-xs font-mono space-y-1.5">
+              <div className="text-emerald-200/60 text-[10px]">CONTRACT ADDRESS (CA)</div>
+              <div className="text-emerald-300 break-all font-bold">{createdMint}</div>
+            </div>
+            {siteCheck === "no" ? (
+              <div className="rounded-xl border border-amber-500/50 bg-amber-500/10 p-3 text-left text-[11.5px] text-amber-100 leading-relaxed">
+                <span className="block text-[10px] font-black uppercase tracking-wide text-amber-300">No free website for this coin</span>
+                Your coin is live and trades like any other, but its name, description or picture didn&apos;t pass the check for adult, sexual, hateful or violent content, so CreateCrypto won&apos;t make a website for it.
+              </div>
+            ) : (
+            <a
+              href={siteSlug ? `/${siteSlug}` : `/site/${createdMint}`}
+              target="_blank"
+              rel="noopener"
+              className="block rounded-xl border border-emerald-500/50 bg-gradient-to-r from-emerald-500/15 to-cyan-500/10 p-3 text-left hover:border-emerald-400"
+            >
+              <span className="block text-[10px] font-black uppercase tracking-wide text-emerald-300">Your free coin website is ready</span>
+              <span className="block text-sm font-black text-white mt-0.5 break-all">createcrypto.in/{siteSlug || `site/${createdMint.slice(0, 6)}…`}</span>
+              <span className="block text-[11px] text-emerald-200/70 mt-0.5">Its own page with your logo come alive as a video, live price and a Buy button. Open it →</span>
+            </a>
+            )}
+            <div className="bg-emerald-500/10 border border-emerald-500/40 rounded-xl p-3 text-left text-[11px] text-emerald-100 leading-relaxed space-y-1">
+              <div>• It graduates to a Meteora pool automatically at a ~{mcapTxt(GRADUATION_MCAP_USD)} market cap.</div>
+              <div>• You earn {CREATOR_FEE_SPLIT_PCT}% of every trading fee from now on, and {CREATOR_SHARE_PCT}% of the supply unlocks for you at graduation.</div>
+              <div>• Track progress and claim your fees in My Coins.</div>
+            </div>
+            {onOpenMyCoins && (
+              <button
+                type="button"
+                onClick={() => onOpenMyCoins(createdMint)}
+                className="w-full px-5 py-2.5 rounded-xl bg-emerald-500 text-black text-sm font-black"
+              >
+                Open My Coins →
+              </button>
+            )}
+            <div className="flex items-center justify-center gap-2 pt-2">
+              <CopyText
+                value={txSig}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#040a07] border border-emerald-700 text-emerald-300 text-xs font-bold"
+              >
+                Copy transaction ID
+              </CopyText>
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-5 py-2 rounded-xl bg-emerald-500 text-black text-xs font-black"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        ) : (
+          <form onSubmit={handleLaunch} className="space-y-3">
+            {/* one file picker for both copies of the logo step */}
+            <input ref={fileInputRef} type="file" accept="image/*" onChange={handlePhotoUpload} className="hidden absolute" />
+            <div className="flex items-center gap-2">
+              <div className="w-9 h-9 rounded-xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400">
+                <Rocket className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="text-base font-black text-white">Launch a Coin on Solana</h2>
+                <p className="text-[11px] text-emerald-200/65">Bonding curve • tradeable instantly • graduates to Meteora at ~{mcapTxt(GRADUATION_MCAP_USD)}</p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-[300px_1fr] gap-4 items-stretch">
+              {/* Left: live animated preview + logo + earnings. Both columns end on the same line: the earnings box grows to
+                  fill, and the right column spreads its sections over the same height. */}
+              <div className="flex flex-col gap-3">
+                <LiveCoinPreview
+                  logo={effectiveLogo}
+                  name={name.trim()}
+                  symbol={symbol.trim()}
+                  onPick={pickPhoto}
+                  startMcap={START_MCAP_USD}
+                  gradMcap={GRADUATION_MCAP_USD}
+                  firstBuyTokens={estTokens}
+                  compact
+                />
+            <div className="hidden lg:block">{logoStep(1)}</div>
+
+                <div className="hidden lg:flex flex-1 flex-col"><CreatorEarnings /></div>
               </div>
 
               {/* Right: details, first buy, boosts, launch */}
               <div className="flex flex-col gap-3 min-w-0 lg:justify-between">
             <div className="space-y-3">
-            <div className="flex items-baseline gap-2 pt-1"><span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-emerald-500 text-black text-[11px] font-black shrink-0 translate-y-[3px]">2</span><span className="text-[13px] font-black text-white">Name your coin</span></div>
+            <div className="flex items-baseline gap-2 pt-1"><span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-emerald-500 text-black text-[11px] font-black shrink-0 translate-y-[3px]"><span className="lg:hidden">1</span><span className="hidden lg:inline">2</span></span><span className="text-[13px] font-black text-white">Name your coin</span></div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div>
                 <label className="text-[10px] font-bold uppercase text-emerald-200/70">Token Name *</label>
@@ -800,7 +801,7 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
 
             </div>
             <div className="space-y-3">
-            <div className="flex items-baseline gap-2 pt-1"><span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-emerald-500 text-black text-[11px] font-black shrink-0 translate-y-[3px]">3</span><span className="text-[13px] font-black text-white">Get noticed</span><span className="text-[11px] text-emerald-200/50">optional: links and your free website</span></div>
+            <div className="flex items-baseline gap-2 pt-1"><span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-emerald-500 text-black text-[11px] font-black shrink-0 translate-y-[3px]"><span className="lg:hidden">2</span><span className="hidden lg:inline">3</span></span><span className="text-[13px] font-black text-white">Get noticed</span><span className="text-[11px] text-emerald-200/50">optional: links and your free website</span></div>
             {/* Social Links with (Optional) labels */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <div>
@@ -871,7 +872,7 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
 
             </div>
             <div className="space-y-3">
-            <div className="flex items-baseline gap-2 pt-1"><span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-emerald-500 text-black text-[11px] font-black shrink-0 translate-y-[3px]">4</span><span className="text-[13px] font-black text-white">Your first buy</span><span className="text-[11px] text-emerald-200/50">you buy first, at the launch price</span></div>
+            <div className="flex items-baseline gap-2 pt-1"><span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-emerald-500 text-black text-[11px] font-black shrink-0 translate-y-[3px]"><span className="lg:hidden">3</span><span className="hidden lg:inline">4</span></span><span className="text-[13px] font-black text-white">Your first buy</span><span className="text-[11px] text-emerald-200/50">you buy first, at the launch price</span></div>
             {/* Creator's first buy (minimum $1), typed in the visitor's currency */}
             <div className="bg-[#040a07] border border-emerald-900/70 rounded-xl p-3 space-y-2">
               <div className="flex items-center justify-between gap-2">
@@ -916,6 +917,7 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
             </div>
 
             </div>
+            <div className="lg:hidden">{logoStep(4)}</div>
             <div className="space-y-3">
             <div className="flex items-baseline gap-2 pt-1"><span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-emerald-500 text-black text-[11px] font-black shrink-0 translate-y-[3px]">5</span><span className="text-[13px] font-black text-white">Launch</span><span className="text-[11px] text-emerald-200/50">one wallet approval</span></div>
             {/* Optional boost: King of the Hill (+1 SOL) */}

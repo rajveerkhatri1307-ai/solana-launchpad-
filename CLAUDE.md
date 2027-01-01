@@ -911,7 +911,8 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 - The launch form is five numbered steps for beginners: left column = the live preview, **1 Your logo** (Make with AI / Upload image) and "You earn" (`CreatorEarnings` in CreateModal.js: four positive, true tiles from `curveFacts.js`: 0.4% of every trade = 1% fee x 80% after Meteora x 50%, the first buy and 4% grow with the price, half the graduated pool's fees, My Coins' one-tap claim; the owner wants only the upsides there); right =
   **2 Name your coin**, **3 Get noticed** (optional website / X / Telegram links and the free website card: a big highlighted card, `.cc-site` in
   globals.css: title, FREE badge, one line and "See an example"; no address, no feature chips, no small print, the owner's choice), **4 Your first buy**, **5 Launch**
-  (King of the Hill extra, total, button). The "Same fair rules for every coin" box was removed at the owner's request (Dec 2026).
+  (King of the Hill extra, total, button). The "Same fair rules for every coin" box was removed at the owner's request (Dec 2026). On phones (<1024 px, the owner's order; desktop unchanged) the logo step comes just before Launch (`logoStep(n)`: 1 Name, 2 Get noticed,
+  3 First buy, 4 Logo, 5 Launch; one shared file picker) and "You earn" moves to the success screen after the launch.
 - `CreateModal.js` launches with `createPoolWithFirstBuy` (minimum $1 first buy by the creator, `MIN_FIRST_BUY_USD`),
   simulates, then re-sends the signed transaction until confirmed. Fast path (measured 1.1 s from the Launch tap to the wallet's request): the coin's address and its logo +
   details are uploaded while the form is filled in (`uploadMeta`, 2.5 s after the fields stop changing, 6 uploads at most, reused
