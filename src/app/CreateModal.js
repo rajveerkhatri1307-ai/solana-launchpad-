@@ -82,6 +82,10 @@ async function svgToPngDataUrl(svgUrl) {
   return canvas.toDataURL("image/png");
 }
 
+// Tickers: letters and numbers only (A-Z, 0-9, up to 10), like exchanges and pump.fun coins. An emoji ticker (🕉)
+// shows blank or broken in some wallets and apps, can't be typed into a search, and takes 4 of the 10 bytes allowed.
+const cleanTicker = (v) => String(v || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 10);
+
 // Wallets (Phantom…) and trading apps download a coin's logo from its IPFS address and give up on slow ones:
 // an uploaded photo or the AI maker's 1024px picture was 1-3 MB (OM's: 1.27 MB, 7 s from Pinata). The logo a
 // coin keeps for ever is redrawn at 512px at most; a picture with see-through parts stays PNG, a photo that is
@@ -255,6 +259,9 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
       const j = await res.json().catch(() => ({}));
       // Without real metadata the coin would have no name/logo in wallets and explorers: stop here
       if (!res.ok || !j?.uri) throw new Error(j?.error || "Could not upload the coin's metadata. Please try again.");
+      // warm the IPFS gateway from the creator's own connection: its first answer for a new file is the slow one,
+      // so the first wallet or trading app that asks for the logo gets it at once
+      for (const u of [j.uri, j.image]) if (/^https:\/\//.test(u || "")) fetch(u, { mode: "no-cors", cache: "no-store" }).catch(() => {});
       return j;
     })();
     upRef.current = { key, job, n: upRef.current.n + 1 };
@@ -315,6 +322,10 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
     const cleanSym = symbol.trim().toUpperCase();
     if (!cleanName || !cleanSym) {
       setErrorMsg("Enter both a token name and ticker symbol.");
+      return;
+    }
+    if (!/^[A-Z0-9]{1,10}$/.test(cleanSym)) {
+      setErrorMsg("The ticker can only use letters and numbers (A-Z, 0-9), up to 10.");
       return;
     }
     if (!effectiveLogo) {
@@ -758,10 +769,14 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
                 <label className="text-[10px] font-bold uppercase text-emerald-200/70">Ticker Symbol *</label>
                 <input
                   value={symbol}
-                  onChange={(e) => setSymbol(e.target.value)}
+                  onChange={(e) => setSymbol(cleanTicker(e.target.value))}
+                  maxLength={10}
+                  inputMode="text"
+                  autoCapitalize="characters"
                   placeholder="e.g. RPEPE"
                   className="w-full mt-1 bg-[#040a07] border border-emerald-900/70 focus:border-emerald-400 rounded-lg px-3 py-2 text-xs text-white uppercase outline-none"
                 />
+                <div className="mt-1 text-[10px] text-emerald-200/45">Letters and numbers only, up to 10</div>
               </div>
             </div>
 
