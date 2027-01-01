@@ -167,14 +167,21 @@ async function searchOne(now) {
     S.cand.set(id, { ch: null, at: now, found: 1 });
   }
 }
+// a video is about markets by its title; a followed channel's upload may say it in its description only when the channel itself is a
+// crypto / trading / markets channel by its name, or its title speaks of trading or the share market (a coding channel's "AI roadmap" isn't)
+const MKT_TITLE = /\b(trading|trader|traders|stock ?market|share ?market|nifty|sensex|bank ?nifty|option ?chain|price action)\b|ट्रेडिंग|शेयर ?बाजार|शेयर ?मार्केट/i;
+const MKT_CH = /crypto|bitcoin|\bbtc\b|coin|trad(?:e|er|es|ing)|market|financ|invest|money|wealth|stock|kitco|bank|क्रिप्टो/i;
+const CRYPTO_CH = /crypto|bitcoin|\bbtc\b|coin|क्रिप्टो/i; // a channel that is about crypto by its very name
+const onTopic = (title, chTitle, desc) =>
+  isMarket(title) || MKT_TITLE.test(title) || CRYPTO_CH.test(chTitle || "") || (MKT_CH.test(chTitle || "") && isMarket(`${title} ${desc || ""}`));
 // what the page keeps of one video
 function keepVideo(v, cand, now) {
   const at = Date.parse(v.snippet?.publishedAt || "") || now;
   if (now - at > KEEP) return;
   const title = clean(v.snippet?.title, 140);
   const words = `${title} ${clean(v.snippet?.description, 500)}`;
-  // a search's find must say it in its title; a followed market channel's upload may say it in its description
-  const about = isMarket(title) || (cand?.ch && isMarket(words));
+  // a search's find must say it in its title; a followed market channel's upload may say it in its description (onTopic)
+  const about = isMarket(title) || (cand?.ch && onTopic(title, S.ch.get(cand.ch)?.t || v.snippet?.channelTitle, words));
   if (!v.status?.embeddable || v.status?.madeForKids || v.status?.privacyStatus !== "public" || !about || badWords(words) || SCAM_VID.test(words)) return;
   const views = Number(v.statistics?.viewCount) || 0;
   if (cand?.found && views < 1000) return; // a search's find needs some audience; a followed channel's upload doesn't
@@ -385,7 +392,7 @@ const hot = (v, now) => {
 export function ytVideos({ sort = "hot", cat = "", q = "", from = 0, n = 24 } = {}) {
   load();
   const now = Date.now();
-  let all = [...S.vids.values()].filter((v) => now - v.at < KEEP);
+  let all = [...S.vids.values()].filter((v) => now - v.at < KEEP && onTopic(v.t, v.ch, v.tx));
   const sums = { videos: all.length, day: all.filter((v) => now - v.at < DAY).length, channels: new Set(all.map((v) => v.ch)).size, india: all.filter((v) => v.in).length };
   if (cat === "india") all = all.filter((v) => v.in);
   else if (cat === "live") all = all.filter((v) => v.live);

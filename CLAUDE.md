@@ -1037,7 +1037,8 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   worldwide; a handle with no channel is skipped) + `YT_LIVE_HANDLES`, big channels one every 20 s, smaller ones one every 2 min, and one YouTube search every 3 h
   (`SEARCHES`, 100 units, newest 48 h by views, every third an Indian one). Checked like the live button's videos: public, embeddable, not made for kids, no `badWords`,
   no giveaway / "double your coins" scams (`SCAM_VID`); a search's find needs a market title (`isMarket`) and 1,000+ views, a followed channel's upload may say it in
-  its description; rejected ids aren't asked again for 48 h (`skip`); views re-read every 30 min (a video made private or no longer embeddable is dropped). Kept:
+  its description only when the channel is a markets channel by its name or its title speaks of trading / the share market (`onTopic`, also applied when
+  serving: a coding channel's "AI roadmap" isn't shown); rejected ids aren't asked again for 48 h (`skip`); views re-read every 30 min (a video made private or no longer embeddable is dropped). Kept:
   id, title, 200 characters of description (for Buy buttons only), channel name and picture, thumbnail, time, length, views, likes, comments, live, India (`in`:
   an Indian voice or topic `i`), topics. `/api/yt-live?videos=1` (`sort` hot/new/top/talk, `cat` india/live/shorts/long/t:<letter>, `q`, `from`, `n`; hot = views
   per hour with India x1.5 and live x2, a channel at most twice in ten). Videos play in our own sandboxed youtube-nocookie player on the card, never a link out;
