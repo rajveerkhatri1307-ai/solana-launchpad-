@@ -82,6 +82,33 @@ async function svgToPngDataUrl(svgUrl) {
   return canvas.toDataURL("image/png");
 }
 
+// Wallets (Phantom…) and trading apps download a coin's logo from its IPFS address and give up on slow ones:
+// an uploaded photo or the AI maker's 1024px picture was 1-3 MB (OM's: 1.27 MB, 7 s from Pinata). The logo a
+// coin keeps for ever is redrawn at 512px at most; a picture with see-through parts stays PNG, a photo that is
+// still big as PNG becomes JPEG. An animated GIF is kept as it is (redrawing would stop it).
+const bytesOf = (dataUrl) => Math.round(((dataUrl.length - dataUrl.indexOf(",") - 1) * 3) / 4);
+async function walletLogo(dataUrl) {
+  if (!/^data:image\/(png|jpe?g|webp|bmp)/i.test(dataUrl || "")) return dataUrl;
+  const img = new Image();
+  img.src = dataUrl;
+  await img.decode();
+  const w = img.naturalWidth, h = img.naturalHeight;
+  if (!(w > 0 && h > 0)) return dataUrl;
+  if (Math.max(w, h) <= 512 && bytesOf(dataUrl) <= 300 * 1024) return dataUrl;
+  const k = Math.min(1, 512 / Math.max(w, h));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(w * k));
+  canvas.height = Math.max(1, Math.round(h * k));
+  const ctx = canvas.getContext("2d");
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  const png = canvas.toDataURL("image/png");
+  if (bytesOf(png) <= 300 * 1024) return png;
+  const px = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+  for (let i = 3; i < px.length; i += 4) if (px[i] < 250) return png; // see-through parts: JPEG would fill them black
+  return canvas.toDataURL("image/jpeg", 0.9);
+}
+
 // Metaplex limits are in bytes (name 32, symbol 10, uri 200); emoji or non-Latin letters take
 // several bytes each, so cut by bytes without splitting a character, or the program rejects it.
 function cutBytes(str, max) {
@@ -223,6 +250,7 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
         body.image = await svgToPngDataUrl(body.image).catch(() => "");
         if (!body.image) throw new Error("Couldn't read this logo. Please upload a PNG or JPG instead.");
       }
+      body.image = await walletLogo(body.image).catch(() => body.image);
       const res = await fetch("/api/token-metadata", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const j = await res.json().catch(() => ({}));
       // Without real metadata the coin would have no name/logo in wallets and explorers: stop here

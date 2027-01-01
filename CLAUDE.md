@@ -904,7 +904,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   Search (`/api/search`, `siteLaunches`) finds the site's own launches by name, ticker or address from `/api/curve?all=1`'s list (the route leaves it on
   `globalThis.__prSearchSite` each time a visitor's page asks; else read in the background): DexScreener / GeckoTerminal answer "OM" with big coins and
   never reached the OM launch.
-- Every coin's logo is on IPFS (`/api/token-metadata`, needs `PINATA_JWT`): uploads as sent (an uploaded SVG is turned into a 512px PNG in the
+- Every coin's logo is on IPFS (`/api/token-metadata`, needs `PINATA_JWT`): redrawn at 512px at most before upload (`walletLogo` in CreateModal.js: PNG, or JPEG for a big photo with no see-through parts; an animated GIF as sent), since wallets give up on slow pictures (OM's 1.27 MB logo took 7 s from Pinata's public gateway; pump.fun points its coins at its own `dbd.mypinata.cloud`, so set `PINATA_GATEWAY` to a dedicated gateway); otherwise uploads as sent (an uploaded SVG is turned into a 512px PNG in the
   browser: an SVG data link was being dropped), images ≤3MB. The logo box comes last in the form and offers only two choices, "Make with AI"
   (the logo maker) or "Upload image"; there are no built-in styles and no link box, the preview coin stays blank ("Upload image", a tap opens the
   picker) and a launch needs a logo. Once there is one it shows with a remove button. No paid "Verified" badge (it only ever showed in the creator's browser).
