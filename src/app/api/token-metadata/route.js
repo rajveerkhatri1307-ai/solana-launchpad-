@@ -68,7 +68,7 @@ async function pinImage(image, name) {
 
 export async function GET() {
   // Lets you check the setup without uploading anything
-  return NextResponse.json({ configured: Boolean(jwt()) });
+  return NextResponse.json({ configured: Boolean(jwt()), gateway: GATEWAY }); // the address written into new coins (public: it is in every coin)
 }
 
 export async function POST(request) {
