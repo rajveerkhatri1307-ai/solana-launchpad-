@@ -1032,6 +1032,17 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   after a week); channels with `YT_MIN_SUBS` (100,000) subscribers are big: one channel's newest uploads every 20 s (`playlistItems`),
   candidates checked every 60 s (`videos.list`, 50 a call): live, embeddable, `isMarket` title/description, no `badWords`; biggest
   audience first, 12 at most. 6,000 units a day at most (YouTube's free day: 10,000). Checked by the site doctor (`ytlive`).
+- YouTube page (Community's sixth category, `?ccat=yt`, `social/YouTubePage.js`, a `lazyPart`; its tab shows only while `/api/yt-live?videos=1` says `on` with videos):
+  the YouTube robot (`api/ytLive.js`) also keeps market videos of the last 48 hours: uploads of `INDIAN_VOICES` + `YT_WORLD` (big crypto, gold and markets channels
+  worldwide; a handle with no channel is skipped) + `YT_LIVE_HANDLES`, big channels one every 20 s, smaller ones one every 2 min, and one YouTube search every 3 h
+  (`SEARCHES`, 100 units, newest 48 h by views, every third an Indian one). Checked like the live button's videos: public, embeddable, not made for kids, no `badWords`,
+  no giveaway / "double your coins" scams (`SCAM_VID`); a search's find needs a market title (`isMarket`) and 1,000+ views, a followed channel's upload may say it in
+  its description; rejected ids aren't asked again for 48 h (`skip`); views re-read every 30 min (a video made private or no longer embeddable is dropped). Kept:
+  id, title, 200 characters of description (for Buy buttons only), channel name and picture, thumbnail, time, length, views, likes, comments, live, India (`in`:
+  an Indian voice or topic `i`), topics. `/api/yt-live?videos=1` (`sort` hot/new/top/talk, `cat` india/live/shorts/long/t:<letter>, `q`, `from`, `n`; hot = views
+  per hour with India x1.5 and live x2, a channel at most twice in ten). Videos play in our own sandboxed youtube-nocookie player on the card, never a link out;
+  coins and futures markets a video names get Buy / Long / Short (`MentionStrip`). Budget 9,000 units a day (YouTube's free day: 10,000). `YOUTUBE_API_BASE`
+  points the robot at a stand-in server for tests. Nothing shows until the owner sets `YOUTUBE_API_KEY` in Hostinger.
 - More Indian X posts: X has no free way to follow accounts; the Indian news sites tried (CoinGape, Coinpedia, Dec 2026) quote no X posts
   in their feeds, so Indian X posts still come from Mudrex / Bitcoin World quotes, `INDIAN_VOICES` tagging and visitors' adds.
 - Every Community page shows only the last 48 hours: X (`isFresh`), Instagram (`freshI`: the post's own time from its address, `postTime`; older posts

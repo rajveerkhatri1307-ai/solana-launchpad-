@@ -22,8 +22,8 @@ import { InstaMark } from "./social/InstaMark";
 import { BskyMark } from "./social/BskyMark";
 import { moneyShort } from "./currency";
 
-// Community, in four categories: Callouts, X, Instagram and Bluesky (social/SocialPage.js: real posts and reels coins were made
-// from). Callouts: the world feed: coins called all over the world (trending lists of every chain, new exchange listings,
+// Community, in categories: Callouts, X, Instagram, Bluesky and News (social/SocialPage.js: real posts and reels coins were made
+// from), and YouTube (social/YouTubePage.js, shown once the YouTube robot has videos). Callouts: the world feed: coins called all over the world (trending lists of every chain, new exchange listings,
 // community takeovers, streams, big winners, the site's signals and people's own calls), each one checked and followed by
 // the server's callout robot (WorldFeed.js, WorldBoards.js, /api/world-calls). And people's calls: anyone calls a coin
 // with their own wallet (a tiny on-chain message, no payment, one call every 2 hours); the real price at each call and
@@ -606,7 +606,16 @@ const SocialPage = lazyPart(
   () => import("./social/SocialPage"),
   () => <div className="soc-first" aria-hidden="true" />
 );
+const YouTubePage = lazyPart(
+  () => import("./social/YouTubePage"),
+  () => <div className="soc-first" aria-hidden="true" />
+);
 const early = () => (SocialPage.preload(), loadBoot());
+const YtIcon = ({ className }) => (
+  <svg viewBox="0 0 28 20" className={className} aria-hidden="true">
+    <path d="M11.2 5.6v8.8L18.8 10z" fill="#fff" />
+  </svg>
+);
 const CAT_KEY = "pr_comm_cat_v1";
 const InstaIcon = ({ className }) => <InstaMark plain className={className} />;
 const CATS = [
@@ -615,6 +624,7 @@ const CATS = [
   ["insta", "Instagram", "Reels and memes", InstaIcon, ""],
   ["bsky", "Bluesky", "Open crypto talk", BskyMark, "linear-gradient(135deg, #1185fe, #0a4fc2)"],
   ["news", "News", "News and open forums", Newspaper, "linear-gradient(135deg, #ff8a3d, #c2410c)"],
+  ["yt", "YouTube", "Crypto videos", YtIcon, "linear-gradient(135deg, #ff0033, #b3001b)"],
 ];
 const KIND = { x: "x", insta: "i", bsky: "b", news: "n" };
 
@@ -622,6 +632,19 @@ export default function CommunityPage({ allCoins = [], onChart }) {
   const [cat, setCatState] = useState("");
   const [sums, setSums] = useState(lastSums);
   const [ready, setReady] = useState({}); // the pages kept behind this one, so they open at once
+  // YouTube's tab shows once the server has videos (the robot needs the owner's YouTube key)
+  const [ytOn, setYtOn] = useState(false);
+  useEffect(() => {
+    let live = true;
+    fetch("/api/yt-live?videos=1&n=1", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => live && setYtOn(Boolean(j?.on && j?.sums?.videos)))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, []);
+  const shownCats = ytOn ? CATS : CATS.filter((c) => c[0] !== "yt");
   useEffect(() => {
     let id = "callouts";
     try {
@@ -683,8 +706,8 @@ export default function CommunityPage({ allCoins = [], onChart }) {
   }, [cat]);
   return (
     <div className="space-y-3">
-      <div role="tablist" aria-label="Community categories" className="comm-tabs grid grid-cols-5 gap-1 sm:gap-2 p-1.5 rounded-2xl border border-fuchsia-500/30 bg-[#07040d]">
-        {CATS.map(([id, label, about, Icon, tone]) => {
+      <div role="tablist" aria-label="Community categories" className={`comm-tabs grid ${shownCats.length > 5 ? "grid-cols-3 sm:grid-cols-6" : "grid-cols-5"} gap-1 sm:gap-2 p-1.5 rounded-2xl border border-fuchsia-500/30 bg-[#07040d]`}>
+        {shownCats.map(([id, label, about, Icon, tone]) => {
           const on = cat === id;
           return (
             <button
@@ -711,6 +734,7 @@ export default function CommunityPage({ allCoins = [], onChart }) {
         })}
       </div>
       {cat === "callouts" && <Callouts allCoins={allCoins} onChart={onChart} />}
+      {cat === "yt" && <YouTubePage on coins={allCoins} onOpen={onChart} />}
       <div className="relative">
         {["x", "insta", "bsky", "news"].map(
           (id) =>

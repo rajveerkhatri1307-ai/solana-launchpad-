@@ -10,24 +10,48 @@
 //   - every 60 s the new and still-live videos are checked together (videos.list, 50 per call, 1 unit): live now, embeddable, and about
 //     crypto, gold, commodities or futures by its title (socialWords.js isMarket, Hindi too); no badWords.
 // Kept: the video id, title, channel name and picture, viewers and start time. Shown in our own player (YouTube's embed), never a link out.
+// It also fills Community's YouTube page (ytVideos): market videos of the last 48 hours from the same names plus YT_WORLD (big
+// crypto, gold and markets channels worldwide), channels under YT_MIN_SUBS read one every 2 minutes, and one YouTube search every
+// 3 hours (100 units, the newest 48 hours by views, an Indian search every other time). Every video goes through the same check
+// (embeddable, not made for kids, isMarket, no badWords or giveaway scams); views are refreshed every 30 minutes. Budget 9,000 a day.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { registerRobot, beat, easeLevel } from "./robots";
-import { INDIAN_VOICES, isMarket, badWords } from "./socialWords";
+import { INDIAN_VOICES, indianVoice, isMarket, badWords, topicsOf } from "./socialWords";
 
 const FILE = path.join(os.tmpdir(), "createcrypto-yt-live-v1.json");
-const API = "https://www.googleapis.com/youtube/v3";
+const API = process.env.YOUTUBE_API_BASE || "https://www.googleapis.com/youtube/v3"; // YOUTUBE_API_BASE: a stand-in server for tests
 const DAY = 86400e3;
 const MIN_SUBS = Math.max(1000, Number(process.env.YT_MIN_SUBS) || 100000);
-const BUDGET = 6000; // units in any 24 hours (YouTube's free day is 10,000)
+const BUDGET = 9000; // units in any 24 hours (YouTube's free day is 10,000)
+const KEEP = 2 * DAY; // Community shows only the last 48 hours
+const MAX_VIDS = 1500;
+// big crypto, gold and markets channels outside India (a handle with no channel is simply skipped)
+const YT_WORLD = [
+  "coinbureau", "altcoindaily", "intothecryptoverse", "cryptobanter", "bankless", "coindesk", "cointelegraph", "kitconews",
+  "anthonypompliano", "investanswers", "larkdavis", "cryptocasey", "mmcrypto", "themooncarl", "datadash", "cryptojebb",
+  "binance", "coinbase", "coingecko", "solana", "ethereumfoundation", "realvisionfinance", "thedefiant", "blockworks_",
+  "unchainedcrypto", "whatbitcoindid", "cryptozombie", "elliotrades", "bitboycrypto", "kitco", "wallstreetmillennial",
+  "cnbctelevision", "bloombergtelevision", "yahoofinance", "coinmarketcap", "krakenfx", "cryptocrewuniversity", "tokenmetrics",
+];
+const SEARCHES = [
+  ["crypto news today"], ["bitcoin price analysis"], ["crypto news hindi", "IN"], ["memecoin"], ["solana news"],
+  ["crypto market update", "IN"], ["gold price today"], ["ethereum news"], ["bitcoin hindi", "IN"], ["altcoins"],
+];
+// giveaway and "double your coins" streams copy real channels; never shown
+const SCAM_VID = /\b(give ?away|giving away|double your|send \d|free (btc|eth|sol|crypto|bitcoin)|airdrop claim|claim (your|free)|elon musk.{0,30}(live|bitcoin|crypto)|get rich quick)\b/i;
 const S = (globalThis.__prYtLive ||= {
   ch: new Map(), // handle -> { id, t (title), img, subs, up (uploads playlist), at, none }
+  vids: new Map(), // video id -> the page's record (see keepVideo)
+  skip: new Map(), // video id -> when it failed the check (not asked again for 48 hours)
+  j: 0, // turn of the smaller channels
+  q: 0, // turn of the searches
   cand: new Map(), // video id -> { ch: handle, at (first seen), seen }
   live: [],
   units: [], // [time, n]
   i: 0,
-  last: { resolve: 0, list: 0, check: 0 },
+  last: { resolve: 0, list: 0, check: 0, small: 0, search: 0, views: 0 },
   loaded: false,
   busy: false,
   on: false,
@@ -38,16 +62,16 @@ const S = (globalThis.__prYtLive ||= {
 const key = () => String(process.env.YOUTUBE_API_KEY || "").trim();
 const handles = () => {
   const extra = String(process.env.YT_LIVE_HANDLES || "").split(/[\s,]+/).map((h) => h.trim().toLowerCase().replace(/^@/, ""));
-  return [...new Set([...INDIAN_VOICES, ...extra])].filter((h) => /^[a-z0-9._-]{3,30}$/.test(h));
+  return [...new Set([...INDIAN_VOICES, ...YT_WORLD, ...extra])].filter((h) => /^[a-z0-9._-]{3,30}$/.test(h));
 };
 const spent = () => {
   const now = Date.now();
   S.units = S.units.filter(([t]) => now - t < DAY);
   return S.units.reduce((a, [, n]) => a + n, 0);
 };
-async function yt(pathName, params) {
-  if (spent() >= BUDGET) throw new Error("day's budget used");
-  S.units.push([Date.now(), 1]);
+async function yt(pathName, params, cost = 1) {
+  if (spent() + cost > BUDGET) throw new Error("day's budget used");
+  S.units.push([Date.now(), cost]);
   S.stats.calls++;
   const r = await fetch(`${API}/${pathName}?${new URLSearchParams(params)}`, { cache: "no-store", signal: AbortSignal.timeout(10000), headers: { "X-Goog-Api-Key": key(), Accept: "application/json" } });
   const j = await r.json().catch(() => null);
@@ -86,42 +110,131 @@ async function resolveOne(now) {
 }
 const bigOnes = () => [...S.ch.entries()].filter(([, c]) => c.up && c.subs >= MIN_SUBS).sort((a, b) => b[1].subs - a[1].subs);
 
-// the newest uploads of the next big channel: any of the last day becomes a candidate
+const smallOnes = () => [...S.ch.entries()].filter(([, c]) => c.up && c.subs < MIN_SUBS);
+// the newest uploads of one channel: any of the last 48 hours not seen yet becomes a candidate
+async function readChannel(h, c, now) {
+  const j = await yt("playlistItems", { part: "contentDetails", playlistId: c.up, maxResults: "6" });
+  for (const it of j?.items || []) {
+    const id = it.contentDetails?.videoId;
+    const at = Date.parse(it.contentDetails?.videoPublishedAt || "") || now;
+    if (!id || now - at > KEEP || S.cand.has(id) || S.vids.has(id) || S.skip.has(id)) continue;
+    S.cand.set(id, { ch: h, at: now });
+  }
+}
 async function listOne(now) {
   const big = bigOnes();
   if (!big.length) return;
   const [h, c] = big[S.i++ % big.length];
-  const j = await yt("playlistItems", { part: "contentDetails", playlistId: c.up, maxResults: "5" });
+  await readChannel(h, c, now);
+}
+async function listSmall(now) {
+  const small = smallOnes();
+  if (!small.length) return;
+  const [h, c] = small[S.j++ % small.length];
+  await readChannel(h, c, now);
+}
+// one search: the most watched market videos of the last 48 hours (100 units)
+async function searchOne(now) {
+  const [q, region] = SEARCHES[S.q++ % SEARCHES.length];
+  const params = { part: "snippet", type: "video", order: "viewCount", q, maxResults: "25", publishedAfter: new Date(now - KEEP).toISOString(), safeSearch: "strict", videoEmbeddable: "true" };
+  if (region) Object.assign(params, { regionCode: region, relevanceLanguage: "hi" });
+  const j = await yt("search", params, 100);
   for (const it of j?.items || []) {
-    const id = it.contentDetails?.videoId;
-    const at = Date.parse(it.contentDetails?.videoPublishedAt || "") || now;
-    if (!id || now - at > DAY || S.cand.has(id)) continue;
-    S.cand.set(id, { ch: h, at: now });
+    const id = it.id?.videoId;
+    if (!id || S.cand.has(id) || S.vids.has(id) || S.skip.has(id)) continue;
+    S.cand.set(id, { ch: null, at: now, found: 1 });
   }
+}
+// what the page keeps of one video
+function keepVideo(v, cand, now) {
+  const at = Date.parse(v.snippet?.publishedAt || "") || now;
+  if (now - at > KEEP) return;
+  const title = clean(v.snippet?.title, 140);
+  const words = `${title} ${clean(v.snippet?.description, 500)}`;
+  // a search's find must say it in its title; a followed market channel's upload may say it in its description
+  const about = isMarket(title) || (cand?.ch && isMarket(words));
+  if (!v.status?.embeddable || v.status?.madeForKids || v.status?.privacyStatus !== "public" || !about || badWords(words) || SCAM_VID.test(words)) return;
+  const views = Number(v.statistics?.viewCount) || 0;
+  if (cand?.found && views < 1000) return; // a search's find needs some audience; a followed channel's upload doesn't
+  const c = (cand?.ch && S.ch.get(cand.ch)) || {};
+  const dur = /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(v.contentDetails?.duration || "");
+  const d = dur ? (Number(dur[1]) || 0) * 3600 + (Number(dur[2]) || 0) * 60 + (Number(dur[3]) || 0) : 0;
+  const live = v.snippet?.liveBroadcastContent === "live" ? 1 : 0;
+  const tp = topicsOf(words);
+  S.vids.set(v.id, {
+    id: v.id,
+    t: title,
+    tx: clean(v.snippet?.description, 200),
+    ch: c.t || clean(v.snippet?.channelTitle, 60),
+    img: c.img || null,
+    subs: c.subs || 0,
+    th: httpsImg(v.snippet?.thumbnails?.medium?.url || v.snippet?.thumbnails?.high?.url || v.snippet?.thumbnails?.default?.url),
+    at,
+    d,
+    v: views,
+    lk: Number(v.statistics?.likeCount) || 0,
+    cm: Number(v.statistics?.commentCount) || 0,
+    live,
+    w: Number(v.liveStreamingDetails?.concurrentViewers) || 0,
+    in: (cand?.ch && indianVoice(cand.ch)) || tp.includes("i") ? 1 : 0,
+    tp,
+    seen: now,
+  });
+  if (S.vids.size > MAX_VIDS) {
+    const old = [...S.vids.values()].sort((a, b) => a.at - b.at).slice(0, S.vids.size - MAX_VIDS);
+    for (const o of old) S.vids.delete(o.id);
+  }
+  S.dirty = true;
+}
+// views of the kept videos, 50 a call, the ones read longest ago first
+async function refreshViews(now) {
+  for (const [id, v] of S.vids) if (now - v.at > KEEP) S.vids.delete(id);
+  const ids = [...S.vids.values()].filter((v) => now - v.seen > 30 * 60000).sort((a, b) => a.seen - b.seen).slice(0, 50).map((v) => v.id);
+  if (!ids.length) return;
+  const j = await yt("videos", { part: "snippet,statistics,status,contentDetails,liveStreamingDetails", id: ids.join(","), maxResults: "50" });
+  const got = new Map((j?.items || []).map((v) => [v.id, v]));
+  for (const id of ids) {
+    const v = got.get(id);
+    const was = S.vids.get(id);
+    if (!v || !v.status?.embeddable || v.status?.privacyStatus !== "public") {
+      S.vids.delete(id); // removed, made private or no longer embeddable
+      continue;
+    }
+    was.v = Number(v.statistics?.viewCount) || was.v;
+    was.lk = Number(v.statistics?.likeCount) || was.lk;
+    was.cm = Number(v.statistics?.commentCount) || was.cm;
+    was.live = v.snippet?.liveBroadcastContent === "live" ? 1 : 0;
+    was.w = Number(v.liveStreamingDetails?.concurrentViewers) || 0;
+    was.seen = now;
+  }
+  S.dirty = true;
 }
 // candidates checked together: live now, embeddable, about the markets
 async function checkLive(now) {
-  for (const [id, v] of S.cand) if (now - v.at > DAY) S.cand.delete(id);
+  for (const [id, v] of S.cand) if (now - v.at > KEEP) S.cand.delete(id);
+  for (const [id, t] of S.skip) if (now - t > KEEP) S.skip.delete(id);
   const ids = [...S.cand.keys()].slice(0, 50);
   if (!ids.length) {
     S.live = [];
     return;
   }
-  const j = await yt("videos", { part: "snippet,liveStreamingDetails,status", id: ids.join(","), maxResults: "50" });
+  const j = await yt("videos", { part: "snippet,liveStreamingDetails,status,statistics,contentDetails", id: ids.join(","), maxResults: "50" });
   const got = new Map((j?.items || []).map((v) => [v.id, v]));
   const live = [];
   for (const id of ids) {
     const v = got.get(id);
     const cand = S.cand.get(id);
     const state = v?.snippet?.liveBroadcastContent;
+    if (v && state !== "upcoming") keepVideo(v, cand, now); // the YouTube page: uploads, finished and running streams
     if (!v || state === "none" || v.liveStreamingDetails?.actualEndTime) {
       S.cand.delete(id); // an ordinary upload or a finished stream: never asked again
+      if (!S.vids.has(id)) S.skip.set(id, now);
       continue;
     }
     if (state !== "live") continue; // upcoming: asked again next minute
     const title = clean(v.snippet?.title, 140);
     const words = `${title} ${clean(v.snippet?.description, 400)}`;
-    if (!v.status?.embeddable || !isMarket(words) || badWords(words)) continue;
+    if (!v.status?.embeddable || !isMarket(words) || badWords(words) || SCAM_VID.test(words) || !cand.ch) continue; // the button: followed channels only
     const c = S.ch.get(cand.ch) || {};
     live.push({
       id,
@@ -155,6 +268,18 @@ async function turn() {
         S.last.list = now;
         await listOne(now);
       }
+      if (now - S.last.small > 120000) {
+        S.last.small = now;
+        await listSmall(now);
+      }
+      if (now - S.last.search > 3 * 3600e3 && spent() < BUDGET - 1500) {
+        S.last.search = now;
+        await searchOne(now);
+      }
+      if (now - S.last.views > 60000) {
+        S.last.views = now;
+        await refreshViews(now);
+      }
     }
     if (now - S.last.check > 60000) {
       S.last.check = now;
@@ -166,7 +291,7 @@ async function turn() {
   } catch (e) {
     S.stats.failed++;
     S.err = String(e?.message || e).slice(0, 120);
-    if (e?.status === 403 || e?.status === 400) S.last.resolve = S.last.list = S.last.check = now + 10 * 60000; // a refused key or used quota: rest
+    if (e?.status === 403 || e?.status === 400) S.last.resolve = S.last.list = S.last.check = S.last.small = S.last.views = now + 10 * 60000; // a refused key or used quota: rest
     beat("ytlive", e);
   } finally {
     S.busy = false;
@@ -180,13 +305,15 @@ function load() {
     const j = JSON.parse(fs.readFileSync(FILE, "utf8"));
     for (const [h, c] of j.ch || []) S.ch.set(h, c);
     for (const u of j.units || []) S.units.push(u);
+    for (const v of j.vids || []) if (v?.id && Date.now() - v.at < KEEP) S.vids.set(v.id, v);
+    if (j.search) S.last.search = j.search;
   } catch {}
 }
 function save() {
   if (!S.dirty && Date.now() - (S.savedAt || 0) < 5 * 60000) return;
   S.dirty = false;
   S.savedAt = Date.now();
-  fs.promises.writeFile(FILE, JSON.stringify({ ch: [...S.ch], units: S.units })).catch(() => {});
+  fs.promises.writeFile(FILE, JSON.stringify({ ch: [...S.ch], units: S.units, vids: [...S.vids.values()], search: S.last.search })).catch(() => {});
 }
 function start(again) {
   if (S.on && !again) return;
@@ -197,7 +324,7 @@ function start(again) {
   S.timer.unref?.();
 }
 export function startYtLive() {
-  registerRobot({ id: "ytlive", name: "YouTube live robot", job: "Finds big Indian crypto YouTubers streaming now, for the small LIVE button", everyMs: 60000, off: key() ? undefined : "needs YOUTUBE_API_KEY in Hostinger", restart: () => start(true) });
+  registerRobot({ id: "ytlive", name: "YouTube robot", job: "Finds big Indian crypto YouTubers streaming now (LIVE button) and keeps Community's YouTube page of market videos", everyMs: 60000, off: key() ? undefined : "needs YOUTUBE_API_KEY in Hostinger", restart: () => start(true) });
   start(false);
 }
 /** Streams on now (biggest audience first) */
@@ -216,10 +343,52 @@ export function ytLiveStatus() {
     big: bigOnes().map(([h, c]) => ({ h, t: c.t, subs: c.subs })),
     minSubs: MIN_SUBS,
     candidates: S.cand.size,
+    videos: S.vids.size,
     live: S.live.length,
     unitsLast24h: spent(),
     budget: BUDGET,
     err: S.err || null,
     ...S.stats,
   };
+}
+
+const hot = (v, now) => {
+  const hours = Math.max(1, (now - v.at) / 3600e3);
+  return ((v.v + v.lk * 20 + v.cm * 40) / Math.pow(hours + 2, 1.3)) * (v.in ? 1.5 : 1) * (v.live ? 2 : 1);
+};
+/** Community's YouTube page: sort hot | new | top | talk; cat all | india | live | shorts | long | t:<topic letter>; q words */
+export function ytVideos({ sort = "hot", cat = "", q = "", from = 0, n = 24 } = {}) {
+  load();
+  const now = Date.now();
+  let all = [...S.vids.values()].filter((v) => now - v.at < KEEP);
+  const sums = { videos: all.length, day: all.filter((v) => now - v.at < DAY).length, channels: new Set(all.map((v) => v.ch)).size, india: all.filter((v) => v.in).length };
+  if (cat === "india") all = all.filter((v) => v.in);
+  else if (cat === "live") all = all.filter((v) => v.live);
+  else if (cat === "shorts") all = all.filter((v) => v.d > 0 && v.d <= 60);
+  else if (cat === "long") all = all.filter((v) => v.d > 60 || v.live);
+  else if (/^t:[a-z]$/.test(cat)) all = all.filter((v) => v.tp.includes(cat[2]));
+  const words = String(q || "").toLowerCase().trim().slice(0, 60);
+  if (words) all = all.filter((v) => `${v.t} ${v.ch} ${v.tx}`.toLowerCase().includes(words));
+  const by = sort === "new" ? (a, b) => b.at - a.at : sort === "top" ? (a, b) => b.v - a.v : sort === "talk" ? (a, b) => b.cm - a.cm || b.v - a.v : (a, b) => hot(b, now) - hot(a, now);
+  all.sort(by);
+  // one channel at most twice in every ten, so a busy channel doesn't fill the page
+  if (sort === "hot" && !words) {
+    const out = [];
+    const rest = [];
+    const count = new Map();
+    for (const v of all) {
+      const k = v.ch;
+      const c = count.get(k) || 0;
+      if (c >= 2) rest.push(v);
+      else {
+        out.push(v);
+        count.set(k, c + 1);
+        if (out.length % 10 === 0) count.clear();
+      }
+    }
+    all = out.concat(rest);
+  }
+  const start = Math.max(0, Number(from) || 0);
+  const size = Math.min(60, Math.max(1, Number(n) || 24));
+  return { on: Boolean(key()), all: all.length, more: start + size < all.length, rows: all.slice(start, start + size), sums };
 }
