@@ -7,7 +7,7 @@ import { RotateCcw, PencilRuler, ChevronDown, Camera, Maximize2, Minimize2, Chev
 import { DrawToolbar, DrawingLayer, useDrawings } from "./ChartDrawings";
 import { formatExactPrice, exact } from "./chartHelpers";
 import { cv, cs, curCode, curRate, shortNum } from "./currency";
-import { cleanCandles, ema, sma, bollinger, vwap, rsi, macd, keyLevels, stochastic, heikinAshi } from "./analyzerMath";
+import { cleanCandles, ema, sma, bollinger, vwap, rsi, macd, keyLevels, stochastic, heikinAshi, supertrend, donchian, keltner, psar, ichimoku, adx, obv, cci, mfi, williamsR, pivots, atr } from "./analyzerMath";
 import { useTheme, chartTheme } from "./theme";
 import { strayBounds } from "./strayScale";
 
@@ -131,6 +131,12 @@ const OVERLAYS = [
   { id: "sma200", label: "SMA 200", color: "#fb7185" },
   { id: "bb", label: "Bollinger", color: "#94a3b8" },
   { id: "vwap", label: "VWAP", color: "#f472b6" },
+  { id: "st", label: "Supertrend 10, 3", color: "#16c784" },
+  { id: "ich", label: "Ichimoku cloud", color: "#60a5fa" },
+  { id: "dc", label: "Donchian 20", color: "#fb923c" },
+  { id: "kc", label: "Keltner 20, 2", color: "#2dd4bf" },
+  { id: "psar", label: "Parabolic SAR", color: "#e879f9" },
+  { id: "pivots", label: "Pivot points", color: "#eab308" },
   { id: "levels", label: "S/R levels", color: "#facc15" },
   { id: "vol", label: "Volume", color: "#34d399" },
   { id: "volma", label: "Volume MA 20", color: "#fbbf24" },
@@ -154,7 +160,17 @@ const SCALES = [
   { id: 1, label: "Log" },
   { id: 2, label: "%" },
 ];
-const PANE_H = { rsi: 110, macd: 120, stoch: 110 };
+// more oscillators, one at a time in one more panel
+const OSC = [
+  { id: "adx", label: "ADX / DMI 14", color: "#f472b6", note: "ADX 14 · +DI green · −DI red · 25 = a trend" },
+  { id: "obv", label: "OBV", color: "#60a5fa", note: "On-balance volume" },
+  { id: "cci", label: "CCI 20", color: "#facc15", note: "CCI 20 · +100 / −100" },
+  { id: "mfi", label: "MFI 14", color: "#34d399", note: "Money Flow Index 14 · 80 / 20" },
+  { id: "willr", label: "Williams %R 14", color: "#a78bfa", note: "Williams %R 14 · −20 / −80" },
+  { id: "atr", label: "ATR 14", color: "#fb923c", note: "Average true range 14 (how far a candle moves)" },
+];
+const OSC_IDS = OSC.map((o) => o.id);
+const PANE_H = { rsi: 110, macd: 120, stoch: 110, osc: 110 };
 
 // Time left until the current candle closes (own component so the page doesn't re-render each second)
 function Countdown({ lastTime, intervalSec }) {
@@ -201,7 +217,7 @@ export default function AnalyzerChart({ usdOnly = false, candles: rawCandles, lo
   const [typeOpen, setTypeOpen] = useState(false);
   const [scaleMode, setScaleMode] = useState(0);
   const [mcapMode, setMcapMode] = useState(false);
-  const [on, setOn] = useState({ ema9: false, ema21: false, ema50: false, sma20: false, sma50: false, sma200: false, bb: false, vwap: false, levels: false, vol: true, volma: false });
+  const [on, setOn] = useState({ ema9: false, ema21: false, ema50: false, sma20: false, sma50: false, sma200: false, bb: false, vwap: false, st: false, ich: false, dc: false, kc: false, psar: false, pivots: false, levels: false, vol: true, volma: false });
   const [indOpen, setIndOpen] = useState(false);
   const [ready, setReady] = useState(false);
   const [tool, setTool] = useState("cursor");
@@ -221,7 +237,15 @@ export default function AnalyzerChart({ usdOnly = false, candles: rawCandles, lo
   }, []);
   const drawState = useDrawings(storageKey);
   const styleRef = useRef("candles");
-  const [panes, setPanes] = useState({ rsi: showPanes, macd: showPanes, stoch: false });
+  const [panes, setPanes] = useState({ rsi: showPanes, macd: showPanes, stoch: false, adx: false, obv: false, cci: false, mfi: false, willr: false, atr: false });
+  const oscId = OSC_IDS.find((k) => panes[k]) || "";
+  // one extra oscillator at a time: turning one on turns the others off
+  const pickPanes = useCallback((next) => {
+    setPanes((v) => {
+      const on1 = OSC_IDS.find((k) => next[k] && !v[k]);
+      return { ...v, ...next, ...(on1 ? Object.fromEntries(OSC_IDS.filter((k) => k !== on1).map((k) => [k, false])) : {}) };
+    });
+  }, []);
   const [readout, setReadout] = useState(null);
 
   styleRef.current = style;
@@ -276,7 +300,8 @@ export default function AnalyzerChart({ usdOnly = false, candles: rawCandles, lo
   const lowRef = useRef(0);
   lowRef.current = candles.length ? Math.min(...candles.slice(-1000).map((c) => c.low)) * 0.01 : 0;
 
-  const mainEl = useRef(null), rsiEl = useRef(null), macdEl = useRef(null), stochEl = useRef(null);
+  const mainEl = useRef(null), rsiEl = useRef(null), macdEl = useRef(null), stochEl = useRef(null), oscEl = useRef(null);
+  const oscLines = useRef([]);
   const boxRef = useRef(null);
   const charts = useRef({});
   const theme = useTheme();
@@ -299,7 +324,7 @@ export default function AnalyzerChart({ usdOnly = false, candles: rawCandles, lo
       document.body.style.overflow = "";
     };
   }, [full]);
-  const paneTotal = PANES.reduce((sum, p) => sum + (panes[p.id] ? PANE_H[p.id] + 18 : 0), 0);
+  const paneTotal = PANES.reduce((sum, p) => sum + (panes[p.id] ? PANE_H[p.id] + 18 : 0), 0) + (oscId ? PANE_H.osc + 18 : 0);
   const mainH = full ? Math.max(260, vh - 150 - paneTotal) : height;
   const mainHRef = useRef(mainH);
   mainHRef.current = mainH;
@@ -322,10 +347,11 @@ export default function AnalyzerChart({ usdOnly = false, candles: rawCandles, lo
     const r = createChart(rsiEl.current, baseOptions(rsiEl.current, PANE_H.rsi));
     const m = createChart(macdEl.current, baseOptions(macdEl.current, PANE_H.macd));
     const st = createChart(stochEl.current, baseOptions(stochEl.current, PANE_H.stoch));
-    charts.current = { main, rsi: r, macd: m, stoch: st };
+    const ox = createChart(oscEl.current, baseOptions(oscEl.current, PANE_H.osc));
+    charts.current = { main, rsi: r, macd: m, stoch: st, osc: ox };
     {
       const t = chartTheme(document.documentElement.classList.contains("light"));
-      [main, r, m, st].forEach((c) => c.applyOptions({ ...t, rightPriceScale: { ...t.rightPriceScale }, timeScale: { ...t.timeScale } }));
+      [main, r, m, st, ox].forEach((c) => c.applyOptions({ ...t, rightPriceScale: { ...t.rightPriceScale }, timeScale: { ...t.timeScale } }));
     }
 
     const hidden = { visible: false, priceLineStyle: LineStyle.Dotted, autoscaleInfoProvider: strayFit };
@@ -343,6 +369,24 @@ export default function AnalyzerChart({ usdOnly = false, candles: rawCandles, lo
     s.current.bbM = line("rgba(148,163,184,0.45)", { lineWidth: 1, lineStyle: LineStyle.Dashed });
     s.current.bbL = line("rgba(148,163,184,0.7)", { lineWidth: 1 });
     s.current.vwap = line("#f472b6", { lineWidth: 2, lineStyle: LineStyle.Dotted });
+    // one line, coloured per point (this chart library joins a line across empty points instead of breaking it)
+    s.current.st = line(UP, { lineWidth: 2, visible: false });
+    s.current.ichT = line("#60a5fa", { lineWidth: 1, visible: false });
+    s.current.ichK = line("#f87171", { lineWidth: 1, visible: false });
+    s.current.ichA = line("rgba(52,211,153,0.8)", { lineWidth: 1, visible: false });
+    s.current.ichB = line("rgba(248,113,113,0.8)", { lineWidth: 1, visible: false });
+    s.current.dcU = line("#fb923c", { lineWidth: 1, visible: false });
+    s.current.dcM = line("rgba(251,146,60,0.55)", { lineWidth: 1, lineStyle: LineStyle.Dashed, visible: false });
+    s.current.dcL = line("#fb923c", { lineWidth: 1, visible: false });
+    s.current.kcU = line("#2dd4bf", { lineWidth: 1, visible: false });
+    s.current.kcM = line("rgba(45,212,191,0.55)", { lineWidth: 1, lineStyle: LineStyle.Dashed, visible: false });
+    s.current.kcL = line("#2dd4bf", { lineWidth: 1, visible: false });
+    s.current.psar = main.addLineSeries({ color: "#e879f9", lineVisible: false, pointMarkersVisible: true, pointMarkersRadius: 1.6, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, visible: false });
+
+    s.current.oxA = ox.addLineSeries({ color: "#f472b6", lineWidth: 1.5, priceLineVisible: false, lastValueVisible: true });
+    s.current.oxB = ox.addLineSeries({ color: UP, lineWidth: 1, priceLineVisible: false, lastValueVisible: false });
+    s.current.oxC = ox.addLineSeries({ color: DOWN, lineWidth: 1, priceLineVisible: false, lastValueVisible: false });
+    ox.priceScale("right").applyOptions({ scaleMargins: { top: 0.1, bottom: 0.1 } });
 
     s.current.rsi = r.addLineSeries({ color: "#a78bfa", lineWidth: 1.5, priceLineVisible: false, lastValueVisible: true, priceFormat: { type: "price", precision: 1, minMove: 0.1 } });
     s.current.rsi.createPriceLine({ price: 70, color: "rgba(246,70,93,0.5)", lineStyle: LineStyle.Dashed, lineWidth: 1, axisLabelVisible: false });
@@ -361,7 +405,7 @@ export default function AnalyzerChart({ usdOnly = false, candles: rawCandles, lo
     st.priceScale("right").applyOptions({ scaleMargins: { top: 0.1, bottom: 0.1 } });
 
     // Keep the panes scrolled and zoomed together
-    const all = [main, r, m, st];
+    const all = [main, r, m, st, ox];
     let syncing = false;
     all.forEach((c) =>
       c.timeScale().subscribeVisibleLogicalRangeChange((range) => {
@@ -427,8 +471,8 @@ export default function AnalyzerChart({ usdOnly = false, candles: rawCandles, lo
     if (!main) return;
     const daily = intervalSec >= 86400;
     const tv = { timeVisible: !daily, secondsVisible: intervalSec < 60, tickMarkFormatter: daily ? dayTick : clockTick, tickMarkMaxCharacterLength: daily ? 8 : 12 };
-    const bottom = [...PANES].reverse().find((p) => panes[p.id])?.id || "main";
-    ["main", ...PANES.map((p) => p.id)].forEach((id) => charts.current[id]?.applyOptions({ timeScale: { ...tv, visible: id === bottom }, localization: { timeFormatter: daily ? dayTime : localTime } }));
+    const bottom = oscId ? "osc" : [...PANES].reverse().find((p) => panes[p.id])?.id || "main";
+    ["main", ...PANES.map((p) => p.id), "osc"].forEach((id) => charts.current[id]?.applyOptions({ timeScale: { ...tv, visible: id === bottom }, localization: { timeFormatter: daily ? dayTime : localTime } }));
   }, [panes, intervalSec]);
 
   useEffect(() => {
@@ -445,6 +489,11 @@ export default function AnalyzerChart({ usdOnly = false, candles: rawCandles, lo
     OVERLAYS.filter((o) => /^(ema|sma)/.test(o.id)).forEach((o) => x[o.id].applyOptions({ visible: on[o.id] }));
     [x.bbU, x.bbM, x.bbL].forEach((l) => l.applyOptions({ visible: on.bb }));
     x.vwap.applyOptions({ visible: on.vwap });
+    x.st.applyOptions({ visible: on.st });
+    [x.ichT, x.ichK, x.ichA, x.ichB].forEach((l) => l.applyOptions({ visible: on.ich }));
+    [x.dcU, x.dcM, x.dcL].forEach((l) => l.applyOptions({ visible: on.dc }));
+    [x.kcU, x.kcM, x.kcL].forEach((l) => l.applyOptions({ visible: on.kc }));
+    x.psar.applyOptions({ visible: on.psar });
   }, [style, on]);
 
   // Data
@@ -463,7 +512,7 @@ export default function AnalyzerChart({ usdOnly = false, candles: rawCandles, lo
     const times = candles.map((c) => c.time);
     const closes = candles.map((c) => c.close);
     const fmt = priceFormatFor(closes.at(-1), isMcap);
-    [x.candle, x.bars, x.line, x.area, x.baseline, x.bbU, x.bbM, x.bbL, x.vwap, ...OVERLAYS.filter((o) => /^(ema|sma)/.test(o.id)).map((o) => x[o.id])].forEach((ser) => ser.applyOptions({ priceFormat: fmt }));
+    [x.candle, x.bars, x.line, x.area, x.baseline, x.bbU, x.bbM, x.bbL, x.vwap, x.st, x.ichT, x.ichK, x.ichA, x.ichB, x.dcU, x.dcM, x.dcL, x.kcU, x.kcM, x.kcL, x.psar, ...OVERLAYS.filter((o) => /^(ema|sma)/.test(o.id)).map((o) => x[o.id])].forEach((ser) => ser.applyOptions({ priceFormat: fmt }));
 
     // Another candle size (4h -> 1d) is a new series: the view is fitted again. Without this, a series that starts
     // earlier looked like "older candles added in front", and the chart was left scrolled past its last candle.
@@ -514,6 +563,35 @@ export default function AnalyzerChart({ usdOnly = false, candles: rawCandles, lo
     x.stK.setData(toLine(times, sto.k));
     x.stD.setData(toLine(times, sto.d));
 
+    // more overlays, all from the candles shown (Ichimoku's cloud has its own effect: it reaches ahead of the last candle)
+    // a point's colour paints the segment that starts at it: the segment into a flip (the line jumps to the other side
+    // of the price) is left invisible, so each side reads as its own line like on other charting sites
+    const stv = supertrend(candles);
+    x.st.setData(
+      times.map((t, i) => {
+        const v = stv.line[i];
+        if (v == null) return { time: t };
+        const flipNext = stv.line[i + 1] != null && stv.up[i + 1] !== stv.up[i];
+        return { time: t, value: v, color: flipNext ? "rgba(0,0,0,0)" : stv.up[i] ? UP : DOWN };
+      })
+    );
+    const dcv = donchian(candles);
+    x.dcU.setData(toLine(times, dcv.upper));
+    x.dcM.setData(toLine(times, dcv.mid));
+    x.dcL.setData(toLine(times, dcv.lower));
+    const kcv = keltner(candles);
+    x.kcU.setData(toLine(times, kcv.upper));
+    x.kcM.setData(toLine(times, kcv.mid));
+    x.kcL.setData(toLine(times, kcv.lower));
+    x.psar.setData(toLine(times, psar(candles)));
+    if (on.pivots) {
+      const pv = pivots(candles);
+      if (pv)
+        [["P", pv.P, "rgba(234,179,8,0.85)"], ["R1", pv.R1, "rgba(246,70,93,0.6)"], ["R2", pv.R2, "rgba(246,70,93,0.45)"], ["S1", pv.S1, "rgba(14,203,129,0.6)"], ["S2", pv.S2, "rgba(14,203,129,0.45)"]].forEach(([t, price, color]) =>
+          levelLines.current.push(x.candle.createPriceLine({ price, color, lineWidth: 1, lineStyle: LineStyle.Dotted, axisLabelVisible: true, title: `${t} (last ${pv.span})` }))
+        );
+    }
+
     if (on.levels) {
       const lv = keyLevels(candles);
       lv.resistance.forEach((l) => levelLines.current.push(x.candle.createPriceLine({ price: l.price, color: "rgba(246,70,93,0.55)", lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: l.touches > 1 ? `R ×${l.touches}` : "R" })));
@@ -558,7 +636,65 @@ export default function AnalyzerChart({ usdOnly = false, candles: rawCandles, lo
       fitted.current = n;
     }
     markHighLow();
-  }, [candles, mult, on.levels, style]);
+  }, [candles, mult, on.levels, on.pivots, style]);
+
+  // Ichimoku: its two cloud lines sit 26 candles ahead of the candle they come from, so the chart gets room to the right
+  // only while it is on
+  useEffect(() => {
+    const x = s.current;
+    if (!x.ichA) return;
+    if (!on.ich || candles.length < 60) {
+      [x.ichT, x.ichK, x.ichA, x.ichB].forEach((l) => l.setData([]));
+      return;
+    }
+    const times = candles.map((c) => c.time);
+    const step = intervalSec > 0 ? intervalSec : times.at(-1) - times.at(-2);
+    const ic = ichimoku(candles);
+    const ahead = [...times, ...Array.from({ length: ic.shift }, (_, k) => times.at(-1) + (k + 1) * step)];
+    x.ichT.setData(toLine(times, ic.tenkan));
+    x.ichK.setData(toLine(times, ic.kijun));
+    x.ichA.setData(toLine(ahead, ic.spanA));
+    x.ichB.setData(toLine(ahead, ic.spanB));
+  }, [candles, on.ich, intervalSec]);
+
+  // The extra oscillator panel (one at a time)
+  useEffect(() => {
+    const x = s.current;
+    if (!x.oxA) return;
+    oscLines.current.forEach((l) => x.oxA.removePriceLine(l));
+    oscLines.current = [];
+    if (!oscId || !candles.length) {
+      [x.oxA, x.oxB, x.oxC].forEach((l) => l.setData([]));
+      return;
+    }
+    const times = candles.map((c) => c.time);
+    const o = OSC.find((k) => k.id === oscId);
+    const pct = { type: "price", precision: 1, minMove: 0.1 };
+    x.oxA.applyOptions({ color: o.color, priceFormat: oscId === "obv" ? { type: "volume" } : oscId === "atr" ? priceFormatFor(candles.at(-1).close, isMcap) : pct });
+    x.oxB.setData([]);
+    x.oxC.setData([]);
+    const level = (price, color) => oscLines.current.push(x.oxA.createPriceLine({ price, color, lineStyle: LineStyle.Dashed, lineWidth: 1, axisLabelVisible: false }));
+    if (oscId === "adx") {
+      const a = adx(candles);
+      x.oxA.setData(toLine(times, a.adx));
+      x.oxB.setData(toLine(times, a.plus));
+      x.oxC.setData(toLine(times, a.minus));
+      level(25, "rgba(148,163,184,0.5)");
+    } else if (oscId === "obv") x.oxA.setData(candles.some((c) => c.volume > 0) ? toLine(times, obv(candles)) : []);
+    else if (oscId === "cci") {
+      x.oxA.setData(toLine(times, cci(candles)));
+      level(100, "rgba(246,70,93,0.5)");
+      level(-100, "rgba(14,203,129,0.5)");
+    } else if (oscId === "mfi") {
+      x.oxA.setData(candles.some((c) => c.volume > 0) ? toLine(times, mfi(candles)) : []);
+      level(80, "rgba(246,70,93,0.5)");
+      level(20, "rgba(14,203,129,0.5)");
+    } else if (oscId === "willr") {
+      x.oxA.setData(toLine(times, williamsR(candles)));
+      level(-20, "rgba(246,70,93,0.5)");
+      level(-80, "rgba(14,203,129,0.5)");
+    } else if (oscId === "atr") x.oxA.setData(toLine(times, atr(candles)));
+  }, [candles, oscId, isMcap]);
 
   // Faint coin and timeframe label behind the candles
   useEffect(() => {
@@ -773,7 +909,7 @@ export default function AnalyzerChart({ usdOnly = false, candles: rawCandles, lo
         if (l.style) setStyle(l.style);
         if (l.scale != null) setScaleMode(l.scale);
         if (l.on) setOn((v) => ({ ...v, ...l.on }));
-        if (l.panes) setPanes((v) => ({ ...v, ...l.panes }));
+        if (l.panes) pickPanes(l.panes);
       },
       // the times on screen (within the candles)
       view: () => {
@@ -811,7 +947,7 @@ export default function AnalyzerChart({ usdOnly = false, candles: rawCandles, lo
     };
 
   const btn = (active) => `px-2 py-1 rounded-lg text-[10px] font-bold border transition ${active ? "bg-emerald-500/15 border-emerald-400/60 text-emerald-200" : "bg-[#08130e] border-emerald-900/60 text-gray-400 hover:text-white"}`;
-  const indCount = OVERLAYS.filter((o) => o.id !== "vol" && on[o.id]).length + PANES.filter((p) => panes[p.id]).length;
+  const indCount = OVERLAYS.filter((o) => o.id !== "vol" && on[o.id]).length + PANES.filter((p) => panes[p.id]).length + (oscId ? 1 : 0);
   const menuItem = (active) => `w-full flex items-center justify-between px-3 py-1.5 text-[11px] font-bold ${active ? "text-white" : "text-gray-400 hover:text-white"}`;
 
   return (
@@ -854,9 +990,11 @@ export default function AnalyzerChart({ usdOnly = false, candles: rawCandles, lo
               <div className="fixed inset-0 z-20" onClick={() => setIndOpen(false)} />
               <div className="absolute left-0 mt-1 w-48 z-30 bg-[#06100b] border border-emerald-500/40 rounded-xl shadow-2xl py-1 max-h-[60vh] overflow-y-auto">
                 {[...OVERLAYS.map((o) => ({ ...o, active: on[o.id], toggle: () => setOn((v) => ({ ...v, [o.id]: !v[o.id] })) })),
-                  ...PANES.map((p) => ({ ...p, active: panes[p.id], toggle: () => setPanes((v) => ({ ...v, [p.id]: !v[p.id] })) }))].map((o, i) => (
+                  ...PANES.map((p) => ({ ...p, active: panes[p.id], toggle: () => setPanes((v) => ({ ...v, [p.id]: !v[p.id] })) })),
+                  ...OSC.map((p) => ({ ...p, active: panes[p.id], toggle: () => pickPanes({ [p.id]: !panes[p.id] }) }))].map((o, i) => (
                   <React.Fragment key={o.id}>
                     {i === OVERLAYS.length && <div className="px-3 pt-1.5 pb-0.5 text-[9px] uppercase tracking-wider text-emerald-200/40 font-bold border-t border-emerald-900/60 mt-1">Panels below the chart</div>}
+                    {i === OVERLAYS.length + PANES.length && <div className="px-3 pt-1.5 pb-0.5 text-[9px] uppercase tracking-wider text-emerald-200/40 font-bold border-t border-emerald-900/60 mt-1">One more panel (pick one)</div>}
                     <button type="button" onClick={o.toggle} className={menuItem(o.active)}>
                       <span className="flex items-center gap-2"><span className="w-2 h-2 rounded-full" style={{ background: o.color, opacity: o.active ? 1 : 0.35 }} />{o.label}</span>
                       <span className={`w-3.5 h-3.5 rounded border ${o.active ? "bg-emerald-500 border-emerald-400" : "border-emerald-900"}`} />
@@ -1039,6 +1177,12 @@ export default function AnalyzerChart({ usdOnly = false, candles: rawCandles, lo
             <div ref={p.id === "rsi" ? rsiEl : p.id === "macd" ? macdEl : stochEl} className="w-full" style={{ height: PANE_H[p.id] }} />
           </div>
         ))}
+        <div className={oscId ? "border-t border-emerald-950/80" : "hidden"}>
+          <div className="px-2 pt-1 text-[9px] font-mono" style={{ color: OSC.find((o) => o.id === oscId)?.color }}>
+            {OSC.find((o) => o.id === oscId)?.note || ""}
+          </div>
+          <div ref={oscEl} className="w-full" style={{ height: PANE_H.osc }} />
+        </div>
       </div>
       </div>
     </div>

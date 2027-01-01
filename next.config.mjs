@@ -73,7 +73,11 @@ const nextConfig = {
   },
   async rewrites() {
     return {
-      afterFiles: [{ source: "/:name([a-z0-9][a-z0-9-]{0,40})", destination: "/site/:name" }],
+      afterFiles: [
+        { source: "/:name([a-z0-9][a-z0-9-]{0,40})", destination: "/site/:name" },
+        // a coin website's other pages (site/[slug]/[page]): only these page names, so no other address is taken
+        { source: "/:name([a-z0-9][a-z0-9-]{0,40})/:page(chart|supply|holders|buy|video)", destination: "/site/:name/:page" },
+      ],
     };
   },
   experimental: {

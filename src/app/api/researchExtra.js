@@ -9,7 +9,16 @@
 //    fees paid on the chain and its DEX volume
 //  - stables: total stablecoin supply now and 30 days ago (DefiLlama): money waiting on the sidelines
 //  - polymarket: open Polymarket markets about the coin that are still undecided (5-95% Yes), with real money on them
+//  - okx: OKX's trader statistics for the coin (all its futures): open interest now / 24h / 7 / 30 days ago, the share of
+//    accounts holding longs (now, a day and a week ago), and takers' buying vs selling volume of the last 24 hours. A second
+//    source for the futures picture when Binance's statistics aren't reachable (they refuse some regions)
+//  - liq: OKX's latest forced closes (liquidations) of the coin's USDT swap: how much of longs and of shorts, over what time
+//  - basis (BTC, ETH): Deribit's dated futures against the index, as a yearly rate (the futures curve)
+//  - btcNet (BTC): mempool.space's hashrate trend and the next difficulty change (miners' spending on the network)
+//  - fees: DefiLlama's fees, revenue and what holders get (buybacks, payouts) for a coin whose protocol it tracks
+//    (api/llamaFees.json: CoinGecko id -> DefiLlama protocol, from DefiLlama's own list; the answer must name the same id)
 // A source that doesn't answer (or doesn't list the coin) is null. Nothing is estimated or filled in.
+import LLAMA from "./llamaFees.json";
 
 const g = globalThis.__prResearchExtra || (globalThis.__prResearchExtra = { c: new Map() });
 const n = (v) => (v == null || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
@@ -235,15 +244,175 @@ export async function polymarket(sym, name) {
   });
 }
 
-export async function extraResearch(sym, name, price = 0) {
-  const [v, o, cb, ch, st, pm] = await Promise.all([
+// ---------- OKX trader statistics (all of the coin's futures on OKX) ----------
+// rows are newest first: [ts, value…]; hourly series reach back 30 days
+const rowAt = (rows, k) => (Array.isArray(rows) && rows.length > k ? rows[k] : null);
+export async function okxFlow(sym) {
+  return memo(`okxflow:${sym}`, 120000, async () => {
+    const q = `ccy=${encodeURIComponent(sym)}&period=1H`;
+    const [oi, ls, tk] = await Promise.all([
+      json(`https://www.okx.com/api/v5/rubik/stat/contracts/open-interest-volume?${q}`),
+      json(`https://www.okx.com/api/v5/rubik/stat/contracts/long-short-account-ratio?${q}`),
+      json(`https://www.okx.com/api/v5/rubik/stat/taker-volume?${q}&instType=CONTRACTS`),
+    ]);
+    const o = oi?.code === "0" ? oi.data || [] : [], l = ls?.code === "0" ? ls.data || [] : [], t = tk?.code === "0" ? tk.data || [] : [];
+    if (!o.length && !l.length) return null;
+    const oiNow = n(rowAt(o, 0)?.[1]);
+    const chg = (k) => (oiNow > 0 && n(rowAt(o, k)?.[1]) > 0 ? (oiNow / n(rowAt(o, k)[1]) - 1) * 100 : null);
+    // long/short ACCOUNT ratio r = longs / shorts → share of accounts that are long = r / (1 + r)
+    const longPct = (k) => (n(rowAt(l, k)?.[1]) > 0 ? (n(l[k][1]) / (1 + n(l[k][1]))) * 100 : null);
+    const sum = (rows, i, a, b) => rows.slice(a, b).reduce((s, r) => s + (n(r[i]) || 0), 0);
+    const buy24 = sum(t, 1, 0, 24), sell24 = sum(t, 2, 0, 24), buyPrev = sum(t, 1, 24, 48), sellPrev = sum(t, 2, 24, 48);
+    const vol24 = sum(o, 2, 0, 24);
+    const lsAvg = l.length ? l.slice(0, 720).reduce((s, r) => s + (n(r[1]) / (1 + n(r[1]))) * 100, 0) / Math.min(720, l.length) : null;
+    return {
+      oiUsd: oiNow,
+      oi24h: chg(24),
+      oi7d: chg(168),
+      oi30d: o.length > 700 ? chg(o.length - 1) : null,
+      volume24hUsd: vol24 || null,
+      longPctNow: longPct(0),
+      longPct24h: longPct(24),
+      longPct7d: longPct(168),
+      longPct30dAvg: lsAvg,
+      takerBuy24hPct: buy24 + sell24 > 0 ? (buy24 / (buy24 + sell24)) * 100 : null,
+      takerBuyPrevPct: buyPrev + sellPrev > 0 ? (buyPrev / (buyPrev + sellPrev)) * 100 : null,
+      points: o.length + l.length + t.length,
+    };
+  });
+}
+
+// ---------- OKX forced closes (liquidations) of the coin's USDT swap ----------
+async function okxCtVal(sym) {
+  return memo(`okxct:${sym}`, 12 * 3600000, async () => {
+    const j = await json(`https://www.okx.com/api/v5/public/instruments?instType=SWAP&instId=${encodeURIComponent(sym)}-USDT-SWAP`);
+    const v = n(j?.data?.[0]?.ctVal);
+    return v > 0 ? v : null;
+  });
+}
+export async function okxLiquidations(sym) {
+  return memo(`okxliq:${sym}`, 60000, async () => {
+    const [j, ct] = await Promise.all([json(`https://www.okx.com/api/v5/public/liquidation-orders?instType=SWAP&uly=${encodeURIComponent(sym)}-USDT&state=filled`), okxCtVal(sym)]);
+    const d = (j?.code === "0" && j.data?.[0]?.details) || [];
+    if (!d.length || !ct) return null;
+    let longs = 0, shorts = 0, nl = 0, ns = 0, big = null;
+    for (const x of d) {
+      const usdAmt = (n(x.sz) || 0) * ct * (n(x.bkPx) || 0);
+      if (!(usdAmt > 0)) continue;
+      // posSide "long" (or a sell in one-way mode) = a long position forced shut
+      const isLong = x.posSide === "long" || (x.posSide === "net" && x.side === "sell");
+      if (isLong) (longs += usdAmt), nl++;
+      else (shorts += usdAmt), ns++;
+      if (!big || usdAmt > big.usd) big = { usd: usdAmt, side: isLong ? "long" : "short", price: n(x.bkPx), at: n(x.ts) };
+    }
+    const ts = d.map((x) => n(x.ts)).filter((t) => t > 0);
+    if (!ts.length || longs + shorts <= 0) return null;
+    return { longsUsd: longs, shortsUsd: shorts, longs: nl, shorts: ns, from: Math.min(...ts), to: Math.max(...ts), biggest: big, venue: "OKX" };
+  });
+}
+
+// ---------- Deribit futures curve (BTC, ETH) ----------
+const MON = { JAN: 0, FEB: 1, MAR: 2, APR: 3, MAY: 4, JUN: 5, JUL: 6, AUG: 7, SEP: 8, OCT: 9, NOV: 10, DEC: 11 };
+export async function futuresBasis(sym) {
+  if (sym !== "BTC" && sym !== "ETH") return null;
+  return memo(`basis:${sym}`, 120000, async () => {
+    const j = await json(`https://www.deribit.com/api/v2/public/get_book_summary_by_currency?currency=${sym}&kind=future`);
+    const now = Date.now();
+    const rows = [];
+    for (const x of j?.result || []) {
+      const m = /^[A-Z]+-(\d{1,2})([A-Z]{3})(\d{2})$/.exec(x.instrument_name || "");
+      if (!m || MON[m[2]] == null) continue;
+      const exp = Date.UTC(2000 + Number(m[3]), MON[m[2]], Number(m[1]), 8); // Deribit settles at 08:00 UTC
+      const days = (exp - now) / 86400000;
+      const mark = n(x.mark_price), idx = n(x.estimated_delivery_price);
+      if (!(days > 6) || !(mark > 0) || !(idx > 0)) continue; // a future days from expiry says nothing about a year
+      rows.push({ name: x.instrument_name, expiry: exp, days: Math.round(days), mark, index: idx, basisPct: (mark / idx - 1) * 100, yearPct: (mark / idx - 1) * (365 / days) * 100, oiUsd: n(x.open_interest) });
+    }
+    if (!rows.length) return null;
+    rows.sort((a, b) => a.expiry - b.expiry);
+    // the benchmark: the first future at least 60 days out (a quarter), else the longest
+    const main = rows.find((r) => r.days >= 60) || rows.at(-1);
+    return { main, curve: rows.slice(0, 8), index: rows[0].index };
+  });
+}
+
+// ---------- Bitcoin miners (mempool.space) ----------
+export async function btcNetwork(sym) {
+  if (sym !== "BTC") return null;
+  return memo("btcnet", 30 * 60000, async () => {
+    const [h, a] = await Promise.all([json("https://mempool.space/api/v1/mining/hashrate/3m"), json("https://mempool.space/api/v1/difficulty-adjustment")]);
+    const hs = (h?.hashrates || []).map((x) => ({ t: n(x.timestamp), v: n(x.avgHashrate) })).filter((x) => x.t && x.v > 0);
+    if (!hs.length && !a) return null;
+    const avg = (xs) => (xs.length ? xs.reduce((s, x) => s + x.v, 0) / xs.length : null);
+    const last7 = avg(hs.slice(-7)), monthAgo = avg(hs.slice(-37, -30)), start = avg(hs.slice(0, 7));
+    return {
+      hashrateEh: n(h?.currentHashrate) ? n(h.currentHashrate) / 1e18 : last7 ? last7 / 1e18 : null,
+      hash30d: last7 && monthAgo ? (last7 / monthAgo - 1) * 100 : null,
+      hash90d: last7 && start && hs.length > 60 ? (last7 / start - 1) * 100 : null,
+      nextDiffPct: n(a?.difficultyChange),
+      diffProgress: n(a?.progressPercent),
+      retargetAt: n(a?.estimatedRetargetDate),
+      lastDiffPct: n(a?.previousRetarget),
+      blockMinutes: n(a?.timeAvg) ? n(a.timeAvg) / 60000 : null,
+    };
+  });
+}
+
+// ---------- the coin's business: DefiLlama fees, revenue, holders' share ----------
+// daily charts: [[ts, usd], …]; an unfinished day at the end reads 0 and is left out
+const lastDays = (ch, a, b) => {
+  const c = Array.isArray(ch) ? ch.slice() : [];
+  while (c.length && !(n(c.at(-1)?.[1]) > 0) && Date.now() / 1000 - n(c.at(-1)?.[0]) < 2 * 86400) c.pop();
+  const part = c.slice(Math.max(0, c.length - b), c.length - a);
+  return part.length === b - a ? part.reduce((s, x) => s + (n(x[1]) || 0), 0) : null;
+};
+export async function protocolFees(cgId) {
+  const slug = cgId && LLAMA[cgId];
+  if (!slug) return null;
+  return memo(`fees:${slug}`, 3600000, async () => {
+    const one = (t) => json(`https://api.llama.fi/summary/fees/${encodeURIComponent(slug)}?dataType=${t}&excludeTotalDataChartBreakdown=true`, {}, 10000);
+    const [f, r, h] = await Promise.all([one("dailyFees"), one("dailyRevenue"), one("dailyHoldersRevenue")]);
+    if (!f || (f.gecko_id && f.gecko_id !== cgId)) return null;
+    const pack = (x) => {
+      if (!x || (x.gecko_id && x.gecko_id !== cgId)) return null;
+      const d30 = lastDays(x.totalDataChart, 0, 30), p30 = lastDays(x.totalDataChart, 30, 60), d7 = lastDays(x.totalDataChart, 0, 7), y1 = lastDays(x.totalDataChart, 0, 365);
+      if (!(d30 > 0)) return null;
+      return { d30, p30, d7, y1, growth30d: p30 > 0 ? (d30 / p30 - 1) * 100 : null };
+    };
+    const fees = pack(f);
+    if (!fees) return null;
+    return { name: f.displayName || f.name || slug, slug, category: f.category || null, fees, revenue: pack(r), holders: pack(h) };
+  });
+}
+
+export async function extraResearch(sym, name, price = 0, cgId = "") {
+  const [v, o, cb, ch, st, pm, okf, liq, bas, net, fee] = await Promise.all([
     venues(sym).catch(() => null),
     options(sym).catch(() => null),
     coinbase(sym).catch(() => null),
     chain(sym).catch(() => null),
     stables().catch(() => null),
     polymarket(sym, name).catch(() => null),
+    okxFlow(sym).catch(() => null),
+    okxLiquidations(sym).catch(() => null),
+    futuresBasis(sym).catch(() => null),
+    btcNetwork(sym).catch(() => null),
+    protocolFees(cgId).catch(() => null),
   ]);
   const own = (v || []).filter((x) => sameCoin(x.mark, price));
-  return { venues: own.length ? own : null, options: o, coinbase: cb && sameCoin(cb.coinbaseUsd, price) ? cb : null, chain: ch, stables: st, polymarket: pm?.length ? pm : null };
+  // OKX's statistics and forced closes count only when OKX's contract under this ticker is this coin
+  const okxOwn = own.some((x) => x.venue === "OKX");
+  return {
+    venues: own.length ? own : null,
+    options: o,
+    coinbase: cb && sameCoin(cb.coinbaseUsd, price) ? cb : null,
+    chain: ch,
+    stables: st,
+    polymarket: pm?.length ? pm : null,
+    okx: okxOwn ? okf : null,
+    liq: okxOwn ? liq : null,
+    basis: bas && sameCoin(bas.index, price) ? bas : null,
+    btcNet: net,
+    fees: fee,
+  };
 }

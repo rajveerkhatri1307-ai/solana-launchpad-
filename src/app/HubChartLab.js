@@ -78,7 +78,7 @@ const HELP = {
 // what an open tool draws by itself
 const TOOL_LAYERS = { structure: ["structure"], shapes: ["shape"], diverge: ["diverge"], alike: ["alike"], levels: ["levels"], zones: ["zones", "gaps"], days: ["days"], sessions: ["sessions"], vwap: ["vwap"], ahead: ["ahead"], volume: ["volume"] };
 const DRAWS = new Set([...Object.keys(TOOL_LAYERS), "volat", "candles", "signals", "test", "replay", "risk"]);
-const PANES = ["rsi", "macd", "stoch"];
+const PANES = ["rsi", "macd", "stoch", "adx", "obv", "cci", "mfi", "willr", "atr"];
 const G = "rgba(14,203,129,0.9)";
 const R = "rgba(246,70,93,0.9)";
 const Y = "rgba(250,204,21,0.9)";

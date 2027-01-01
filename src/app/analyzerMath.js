@@ -245,3 +245,226 @@ export function heikinAshi(c) {
   });
   return out;
 }
+
+// ---------- more indicators (standard definitions, computed only from the real candles shown) ----------
+
+const hiLo = (c, i, period) => {
+  let hi = -Infinity, lo = Infinity;
+  for (let j = Math.max(0, i - period + 1); j <= i; j++) {
+    hi = Math.max(hi, c[j].high);
+    lo = Math.min(lo, c[j].low);
+  }
+  return [hi, lo];
+};
+
+// Supertrend (ATR `period`, multiplier `mult`): one line under the price in an uptrend, over it in a downtrend
+export function supertrend(c, period = 10, mult = 3) {
+  const a = atr(c, period);
+  const line = new Array(c.length).fill(null);
+  const up = new Array(c.length).fill(null);
+  let fu = null, fl = null, dirUp = true;
+  for (let i = 0; i < c.length; i++) {
+    if (a[i] == null) continue;
+    const mid = (c[i].high + c[i].low) / 2;
+    const bu = mid + mult * a[i], bl = mid - mult * a[i];
+    const prevClose = i > 0 ? c[i - 1].close : c[i].close;
+    fu = fu == null || bu < fu || prevClose > fu ? bu : fu;
+    fl = fl == null || bl > fl || prevClose < fl ? bl : fl;
+    if (line[i - 1] == null) dirUp = c[i].close >= mid;
+    else if (dirUp && c[i].close < fl) dirUp = false;
+    else if (!dirUp && c[i].close > fu) dirUp = true;
+    line[i] = dirUp ? fl : fu;
+    up[i] = dirUp;
+  }
+  return { line, up };
+}
+
+// Donchian channel: highest high and lowest low of `period` candles, and their middle
+export function donchian(c, period = 20) {
+  const upper = [], lower = [], mid = [];
+  c.forEach((_, i) => {
+    if (i < period - 1) return upper.push(null), lower.push(null), mid.push(null);
+    const [hi, lo] = hiLo(c, i, period);
+    upper.push(hi), lower.push(lo), mid.push((hi + lo) / 2);
+  });
+  return { upper, lower, mid };
+}
+
+// Keltner channel: EMA `period` of the close ± `mult` × ATR `atrPeriod`
+export function keltner(c, period = 20, atrPeriod = 10, mult = 2) {
+  const m = ema(c.map((b) => b.close), period);
+  const a = atr(c, atrPeriod);
+  return {
+    mid: m,
+    upper: m.map((v, i) => (v == null || a[i] == null ? null : v + mult * a[i])),
+    lower: m.map((v, i) => (v == null || a[i] == null ? null : v - mult * a[i])),
+  };
+}
+
+// Parabolic SAR (Wilder: step 0.02, maximum 0.2): dots under the price while it rises, over it while it falls
+export function psar(c, step = 0.02, max = 0.2) {
+  const out = new Array(c.length).fill(null);
+  if (c.length < 3) return out;
+  let up = c[1].close >= c[0].close;
+  let sar = up ? c[0].low : c[0].high;
+  let ep = up ? c[1].high : c[1].low;
+  let af = step;
+  for (let i = 1; i < c.length; i++) {
+    sar = sar + af * (ep - sar);
+    if (up) {
+      sar = Math.min(sar, c[i - 1].low, i > 1 ? c[i - 2].low : c[i - 1].low);
+      if (c[i].low < sar) {
+        up = false;
+        sar = ep;
+        ep = c[i].low;
+        af = step;
+      } else if (c[i].high > ep) {
+        ep = c[i].high;
+        af = Math.min(max, af + step);
+      }
+    } else {
+      sar = Math.max(sar, c[i - 1].high, i > 1 ? c[i - 2].high : c[i - 1].high);
+      if (c[i].high > sar) {
+        up = true;
+        sar = ep;
+        ep = c[i].high;
+        af = step;
+      } else if (c[i].low < ep) {
+        ep = c[i].low;
+        af = Math.min(max, af + step);
+      }
+    }
+    out[i] = sar;
+  }
+  return out;
+}
+
+// Ichimoku (9, 26, 52): conversion and base lines; the two cloud lines are drawn `shift` candles ahead
+export function ichimoku(c, conv = 9, base = 26, spanB = 52, shift = 26) {
+  const mid = (i, p) => {
+    if (i < p - 1) return null;
+    const [hi, lo] = hiLo(c, i, p);
+    return (hi + lo) / 2;
+  };
+  const tenkan = c.map((_, i) => mid(i, conv));
+  const kijun = c.map((_, i) => mid(i, base));
+  const a = c.map((_, i) => (tenkan[i] == null || kijun[i] == null ? null : (tenkan[i] + kijun[i]) / 2));
+  const b = c.map((_, i) => mid(i, spanB));
+  // senkou spans at index i + shift (the array is `shift` longer than the candles)
+  const spanA = new Array(c.length + shift).fill(null);
+  const spanBv = new Array(c.length + shift).fill(null);
+  a.forEach((v, i) => (spanA[i + shift] = v));
+  b.forEach((v, i) => (spanBv[i + shift] = v));
+  return { tenkan, kijun, spanA, spanB: spanBv, shift };
+}
+
+// ADX with +DI / −DI (Wilder, `period`)
+export function adx(c, period = 14) {
+  const n = c.length;
+  const out = { adx: new Array(n).fill(null), plus: new Array(n).fill(null), minus: new Array(n).fill(null) };
+  if (n <= period * 2) return out;
+  let trS = 0, pS = 0, mS = 0;
+  const dx = new Array(n).fill(null);
+  for (let i = 1; i < n; i++) {
+    const upMove = c[i].high - c[i - 1].high, downMove = c[i - 1].low - c[i].low;
+    const pDM = upMove > downMove && upMove > 0 ? upMove : 0;
+    const mDM = downMove > upMove && downMove > 0 ? downMove : 0;
+    const tr = Math.max(c[i].high - c[i].low, Math.abs(c[i].high - c[i - 1].close), Math.abs(c[i].low - c[i - 1].close));
+    if (i <= period) {
+      trS += tr;
+      pS += pDM;
+      mS += mDM;
+      if (i < period) continue;
+    } else {
+      trS = trS - trS / period + tr;
+      pS = pS - pS / period + pDM;
+      mS = mS - mS / period + mDM;
+    }
+    const pdi = trS > 0 ? (100 * pS) / trS : 0, mdi = trS > 0 ? (100 * mS) / trS : 0;
+    out.plus[i] = pdi;
+    out.minus[i] = mdi;
+    dx[i] = pdi + mdi > 0 ? (100 * Math.abs(pdi - mdi)) / (pdi + mdi) : 0;
+  }
+  let first = null;
+  for (let i = period; i < n; i++) {
+    if (dx[i] == null) continue;
+    if (first == null) first = i;
+    if (i - first + 1 === period) {
+      let s = 0;
+      for (let j = first; j <= i; j++) s += dx[j];
+      out.adx[i] = s / period;
+    } else if (i - first + 1 > period) out.adx[i] = (out.adx[i - 1] * (period - 1) + dx[i]) / period;
+  }
+  return out;
+}
+
+// On-balance volume: volume added on up closes, taken away on down closes
+export function obv(c) {
+  let v = 0;
+  return c.map((b, i) => {
+    if (i > 0) v += b.close > c[i - 1].close ? b.volume || 0 : b.close < c[i - 1].close ? -(b.volume || 0) : 0;
+    return v;
+  });
+}
+
+// Commodity Channel Index (`period`, constant 0.015)
+export function cci(c, period = 20) {
+  const tp = c.map((b) => (b.high + b.low + b.close) / 3);
+  return tp.map((_, i) => {
+    if (i < period - 1) return null;
+    let s = 0;
+    for (let j = i - period + 1; j <= i; j++) s += tp[j];
+    const m = s / period;
+    let d = 0;
+    for (let j = i - period + 1; j <= i; j++) d += Math.abs(tp[j] - m);
+    d /= period;
+    return d > 0 ? (tp[i] - m) / (0.015 * d) : 0;
+  });
+}
+
+// Money Flow Index (`period`): RSI of typical price weighted by volume
+export function mfi(c, period = 14) {
+  const tp = c.map((b) => (b.high + b.low + b.close) / 3);
+  return tp.map((_, i) => {
+    if (i < period) return null;
+    let pos = 0, neg = 0;
+    for (let j = i - period + 1; j <= i; j++) {
+      const f = tp[j] * (c[j].volume || 0);
+      if (tp[j] > tp[j - 1]) pos += f;
+      else if (tp[j] < tp[j - 1]) neg += f;
+    }
+    if (pos + neg === 0) return null;
+    return neg === 0 ? 100 : 100 - 100 / (1 + pos / neg);
+  });
+}
+
+// Williams %R (`period`): where the close sits in the range, 0 (top) to −100 (bottom)
+export function williamsR(c, period = 14) {
+  return c.map((b, i) => {
+    if (i < period - 1) return null;
+    const [hi, lo] = hiLo(c, i, period);
+    return hi > lo ? ((hi - b.close) / (hi - lo)) * -100 : -50;
+  });
+}
+
+// Classic pivot points from the last finished day (week for daily candles): P, R1, R2, S1, S2
+export function pivots(c) {
+  if (c.length < 3) return null;
+  const spacing = c[c.length - 1].time - c[c.length - 2].time;
+  const span = spacing >= 86400 ? 7 * 86400 : 86400;
+  const key = (t) => (span === 86400 ? Math.floor(t / 86400) : Math.floor((t / 86400 + 3) / 7)); // weeks start on Monday
+  const cur = key(c[c.length - 1].time);
+  let hi = -Infinity, lo = Infinity, close = null, seen = false;
+  for (let i = c.length - 1; i >= 0; i--) {
+    const k = key(c[i].time);
+    if (k === cur) continue;
+    if (k < cur - 1) break;
+    seen = true;
+    if (close == null) close = c[i].close;
+    hi = Math.max(hi, c[i].high);
+    lo = Math.min(lo, c[i].low);
+  }
+  if (!seen || !(hi > lo)) return null;
+  const P = (hi + lo + close) / 3;
+  return { P, R1: 2 * P - lo, S1: 2 * P - hi, R2: P + (hi - lo), S2: P - (hi - lo), span: span === 86400 ? "day" : "week" };
+}

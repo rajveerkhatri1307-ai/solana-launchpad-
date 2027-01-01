@@ -92,11 +92,13 @@ export async function GET(req) {
             : (await client.state.getPoolsByCreator(new PublicKey(creator))).filter(
                 (p) => (p.account.poolState || p.account).config.toBase58() === found.address
               );
-          return addMeta(connection, pools.map((p) => poolView(p, cfg)));
+          const out = await addMeta(connection, pools.map((p) => poolView(p, cfg)));
+          out.readAt = Date.now(); // when the curves were read (the list is kept 20 s)
+          return out;
         }, { skip: ["publicnode"] })
       );
-      // the search finds launches by name from this copy (every visitor's page asks for this list, so it stays fresh)
-      if (all && Array.isArray(list) && solUsd > 0) globalThis.__prSearchSite = { at: Date.now(), coins: list, solUsd };
+      // the search finds launches by name from this copy, and the price robot prices them from it (at = when it was read on-chain)
+      if (all && Array.isArray(list) && solUsd > 0) globalThis.__prSearchSite = { at: list.readAt || Date.now(), coins: list, solUsd };
       if (Array.isArray(list)) noteSiteLaunch(list.map((c) => c.mint));
       // the logo robot gets every launch's picture ready before a visitor's table asks for it
       try {

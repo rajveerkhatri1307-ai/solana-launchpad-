@@ -1,4 +1,5 @@
 "use client";
+import WalletOpen from "./WalletOpen";
 
 import CopyText from "./CopyText";
 import React, { useCallback, useEffect, useState } from "react";
@@ -96,6 +97,26 @@ export default function CoinLaunchDetails({ mint, name, symbol, logoUrl, onOpenA
     const id = setInterval(load, 60000);
     return () => clearInterval(id);
   }, [load]);
+
+  // The launch robot's checks of this coin (api/launchBot.js): ticker, details file, logo speed, Jupiter, RugCheck, scam check, website
+  const [robot, setRobot] = useState(null);
+  useEffect(() => {
+    if (!mint) return undefined;
+    let on = true;
+    let first = true;
+    const ask = () =>
+      fetch(`/api/launch-bot?mint=${mint}${first ? "&now=1" : ""}`, { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => on && d?.coin && setRobot(d.coin))
+        .catch(() => {})
+        .finally(() => (first = false));
+    ask();
+    const id = setInterval(ask, 60_000);
+    return () => {
+      on = false;
+      clearInterval(id);
+    };
+  }, [mint]);
 
   // What wallets will show: read the metadata JSON the coin points to on-chain
   const uri = intel?.safety?.metadata?.uri || "";
@@ -209,6 +230,30 @@ export default function CoinLaunchDetails({ mint, name, symbol, logoUrl, onOpenA
             }
           />
           <Check state={pool ? pool.indexedOnDex : null} label="Listed on DexScreener" detail={pool && !pool.indexedOnDex ? "Appears after the first trades" : null} />
+          {robot?.checks && (
+            <>
+              <p className="mt-2 mb-0.5 text-[10px] font-bold tracking-wider text-emerald-200/50">
+                LAUNCH ROBOT · checked {Math.max(1, Math.round((Date.now() - robot.at) / 60000))} min ago
+              </p>
+              {[
+                ["ticker", "Ticker readable in every wallet"],
+                ["details", "Details file loads fast"],
+                ["logo", "Logo loads fast and small"],
+                ["jupiter", "Listed on Jupiter (wallets and apps read it)"],
+                ["scanners", "Scam scanners (RugCheck)"],
+                ["safety", "Passes CreateCrypto's scam check"],
+                ["website", "Free website ready"],
+              ]
+                .filter(([k]) => robot.checks[k])
+                .map(([k, label]) => (
+                  <Check key={k} state={robot.checks[k].ok} label={label} detail={robot.checks[k].detail} />
+                ))}
+            </>
+          )}
+          <div className="mt-2">
+            <p className="text-[10px] text-emerald-200/55 mb-1">Open the coin inside a wallet app (it connects by itself there):</p>
+            <WalletOpen mint={mint} compact />
+          </div>
         </div>
 
         {/* Real chart */}

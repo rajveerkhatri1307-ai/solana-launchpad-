@@ -2,6 +2,7 @@
 
 import { UpiButton } from "./BuyWithUpi";
 import CopyText from "./CopyText";
+import WalletOpen from "./WalletOpen";
 import { wordsFlag } from "./site/siteWords";
 import React, { useEffect, useRef, useState } from "react";
 import LiveCoinPreview from "./LiveCoinPreview";
@@ -693,7 +694,7 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
                 </CopyText>
               </div>
               <div className="mt-1.5 flex items-center justify-between gap-2">
-                <span className="text-[11px] text-emerald-200/70">Your logo come alive as a video, live price and a Buy button.</span>
+                <span className="text-[11px] text-emerald-200/70">Your logo comes alive as a video, with the live price and a Buy button.</span>
                 <a
                   href={siteSlug ? `/${siteSlug}` : `/site/${createdMint}`}
                   target="_blank"
@@ -705,6 +706,11 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
               </div>
             </div>
             )}
+            <div className="rounded-xl border border-emerald-800/60 bg-black/30 p-3 text-left">
+              <p className="text-[11px] font-black text-white">Your coin in your wallet</p>
+              <p className="mt-0.5 mb-2 text-[10.5px] text-emerald-200/65">It is already in the wallet that launched it. Open it inside a wallet app to see and share it there:</p>
+              <WalletOpen mint={createdMint} compact />
+            </div>
             <div className="bg-emerald-500/10 border border-emerald-500/40 rounded-xl p-3 text-left text-[11px] text-emerald-100 leading-relaxed space-y-1">
               <div>• It graduates to a Meteora pool automatically at a ~{mcapTxt(GRADUATION_MCAP_USD)} market cap.</div>
               <div>• You earn {CREATOR_FEE_SPLIT_PCT}% of every trading fee from now on, and {CREATOR_SHARE_PCT}% of the supply unlocks for you at graduation.</div>

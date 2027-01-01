@@ -10,10 +10,25 @@ import path from "path";
 import { wordsFlag } from "./siteWords";
 import { getLogo, BIG } from "../api/logoCache";
 import { GEMINI_BASE, jsonIn } from "../api/jsonAi";
+import { cidOf } from "../api/launchFiles";
+import crypto from "crypto";
 
 const FILE = path.join(os.tmpdir(), "createcrypto-site-checks-v1.json");
 const PER_MIN = 12; // AI reviews a minute at most (the free quota is shared with the Copilot and the logo maker)
 const C = (globalThis.__prSiteCheck ||= { map: new Map(), loaded: false, jobs: new Map(), first: new Map(), calls: [], saveTimer: null, lastErr: null, ai: 0, words: 0 });
+// Checks made before the launch, while the creator fills in the form (the upload of the coin's details starts one): kept by
+// the exact content (name, ticker, description, logo file), so a coin launched with that content has its website at once,
+// and any change of words or logo is checked again.
+C.pre ||= new Map();
+C.preJobs ||= new Map();
+const PRE_MAX = 4000;
+const norm = (v, max) => String(v || "").replace(/\s+/g, " ").trim().slice(0, max);
+export const contentKey = (c) =>
+  crypto
+    .createHash("sha256")
+    .update([norm(c.name, 32), norm(c.symbol, 10), norm(c.description, 1000), cidOf(c.image) || norm(c.image, 300)].join("\n"))
+    .digest("hex")
+    .slice(0, 32);
 
 const list = (v) => new Set(String(v || "").split(/[\s,]+/).filter(Boolean));
 const ALLOW = list(process.env.COIN_SITE_ALLOW);
@@ -24,7 +39,9 @@ function load() {
   if (C.loaded) return;
   C.loaded = true;
   try {
-    for (const [m, v] of JSON.parse(fs.readFileSync(FILE, "utf8")).list || []) if (v && (v.v === "ok" || v.v === "no")) C.map.set(m, v);
+    const j = JSON.parse(fs.readFileSync(FILE, "utf8"));
+    for (const [m, v] of j.list || []) if (v && (v.v === "ok" || v.v === "no")) C.map.set(m, v);
+    for (const [k, v] of j.pre || []) if (v && (v.v === "ok" || v.v === "no")) C.pre.set(k, v);
   } catch {}
 }
 function save() {
@@ -33,7 +50,7 @@ function save() {
     C.saveTimer = null;
     try {
       const tmp = `${FILE}.${process.pid}.tmp`;
-      fs.writeFileSync(tmp, JSON.stringify({ v: 1, list: [...C.map] }));
+      fs.writeFileSync(tmp, JSON.stringify({ v: 1, list: [...C.map], pre: [...C.pre].slice(-PRE_MAX) }));
       fs.renameSync(tmp, FILE);
     } catch {}
   }, 15_000);
@@ -117,6 +134,15 @@ export async function checkSite(c, waitMs = 9000) {
     save();
     return v;
   }
+  // checked before the launch with exactly this content: the website is ready the moment the coin exists
+  const ck = contentKey(c);
+  const early = C.pre.get(ck) || (C.preJobs.has(ck) ? await Promise.race([C.preJobs.get(ck), new Promise((r) => setTimeout(() => r(null), Math.min(waitMs, 8000)))]) : null);
+  if (early && (early.v === "ok" || early.v === "no")) {
+    const v = { ...early, by: `${early.by || "ai"} (checked before launch)`, at: Date.now() };
+    C.map.set(m, v);
+    save();
+    return v;
+  }
   // no AI on this server, or the AI couldn't review the coin for 6 hours (down, out of quota, logo unreadable): the word
   // check alone decides, so websites never stay away for ever
   if (!C.first.has(m)) C.first.set(m, Date.now());
@@ -144,6 +170,36 @@ export async function checkSite(c, waitMs = 9000) {
     C.jobs.set(m, job);
   }
   return Promise.race([job, new Promise((r) => setTimeout(() => r({ v: "wait", why: "checking" }), waitMs))]);
+}
+
+/**
+ * The check of a coin's website content before it launches (the launch form's upload): c = { name, symbol, description, image }.
+ * Runs in the background; uses at most two thirds of the AI's minute so checks of launched coins always have room.
+ */
+export function precheckSite(c) {
+  load();
+  const ck = contentKey(c);
+  if (C.pre.has(ck) || C.preJobs.has(ck)) return;
+  if (wordsFlag(`${c.name} ${c.symbol} ${c.description || ""}`)) {
+    C.pre.set(ck, { v: "no", why: "words", by: "words", at: Date.now() });
+    save();
+    return;
+  }
+  if (!process.env.GEMINI_API_KEY) return; // the word check alone decides at the launch, at once
+  const now = Date.now();
+  if (C.calls.filter((t) => now - t < 60_000).length >= Math.floor((PER_MIN * 2) / 3)) return;
+  const job = aiReview({ ...c, mint: "" })
+    .then((r) => {
+      const v = { v: r.ok ? "ok" : "no", why: r.ok ? "" : r.why || "ai", note: r.note, by: "ai", at: Date.now() };
+      C.pre.set(ck, v);
+      while (C.pre.size > PRE_MAX) C.pre.delete(C.pre.keys().next().value);
+      C.ai++;
+      save();
+      return v;
+    })
+    .catch(() => null)
+    .finally(() => setTimeout(() => C.preJobs.delete(ck), 30_000));
+  C.preJobs.set(ck, job);
 }
 
 const T = (globalThis.__prSiteTest ||= { calls: [] });

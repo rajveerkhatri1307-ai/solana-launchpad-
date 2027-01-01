@@ -14,21 +14,37 @@ import { SOURCES, why, times, ageText, PEOPLE, caller } from "./worldSources";
 import { SrcIcon, usd, ago, moveText, moveTone, chainText, livePrice, CallLine } from "./WorldFeed";
 import { useLiveQuotesVersion } from "./liveQuotes";
 
+// one poll for every part of the page that shows these figures (the callouts, Community's side rail…)
+const W = { sums: null, subs: new Set(), timer: null, busy: false };
+function pullSums() {
+  if (W.busy) return;
+  W.busy = true;
+  fetch("/api/world-calls?sums=1", { cache: "no-store" })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((j) => {
+      if (!j?.day) return;
+      W.sums = j;
+      W.subs.forEach((f) => f(j));
+    })
+    .catch(() => {})
+    .finally(() => (W.busy = false));
+}
 export function useWorldSums(on = true) {
-  const [sums, setSums] = useState(null);
+  const [sums, setSums] = useState(W.sums);
   useEffect(() => {
     if (!on) return undefined;
-    let dead = false;
-    const get = () =>
-      fetch("/api/world-calls?sums=1", { cache: "no-store" })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((j) => !dead && j?.day && setSums(j))
-        .catch(() => {});
-    get();
-    const id = setInterval(() => document.visibilityState === "visible" && get(), 20000);
+    W.subs.add(setSums);
+    if (W.sums) setSums(W.sums);
+    if (!W.timer) {
+      pullSums();
+      W.timer = setInterval(() => document.visibilityState === "visible" && pullSums(), 20000);
+    }
     return () => {
-      dead = true;
-      clearInterval(id);
+      W.subs.delete(setSums);
+      if (!W.subs.size && W.timer) {
+        clearInterval(W.timer);
+        W.timer = null;
+      }
     };
   }, [on]);
   return sums;

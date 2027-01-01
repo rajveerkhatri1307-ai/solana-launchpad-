@@ -380,7 +380,9 @@ function volRegime(daily) {
 // Binance futures positioning, summarised (all figures as Binance publishes them)
 // Futures on every exchange we can read (Binance from the research route, plus OKX, Bybit, Hyperliquid) and the
 // other free sources (options, Coinbase premium, DefiLlama, Polymarket), passed through as read
-function crossMarket(deriv, x) {
+// market cap ÷ a yearly run-rate (the last 30 days × 365/30): how many years of that money the price pays for
+const runRateTimes = (mcap, d30) => (mcap > 0 && d30 > 0 ? mcap / ((d30 * 365) / 30) : null);
+function crossMarket(deriv, x, mcap = 0) {
   const venues = [];
   if (deriv?.fundingNow != null || deriv?.oiUsd) venues.push({ venue: "Binance", funding8h: deriv.fundingNow, oiUsd: deriv.oiUsd || null });
   for (const v of x?.venues || []) venues.push({ venue: v.venue, funding8h: v.funding8h, oiUsd: v.oiUsd || null, rawFunding: v.funding, intervalH: v.intervalH });
@@ -396,6 +398,19 @@ function crossMarket(deriv, x) {
     chain: x?.chain || null,
     stables: x?.stables || null,
     polymarket: x?.polymarket || null,
+    okx: x?.okx || null,
+    liq: x?.liq || null,
+    basis: x?.basis || null,
+    btcNet: x?.btcNet || null,
+    // a chain's coin isn't valued on the fees paid to its network: no "market cap = N years of fees" for chains
+    fees: x?.fees
+      ? {
+          ...x.fees,
+          mcapFees: x.fees.category === "Chain" ? null : runRateTimes(mcap, x.fees.fees?.d30),
+          mcapRevenue: x.fees.category === "Chain" ? null : runRateTimes(mcap, x.fees.revenue?.d30),
+          mcapHolders: x.fees.category === "Chain" ? null : runRateTimes(mcap, x.fees.holders?.d30),
+        }
+      : null,
   };
 }
 
@@ -609,7 +624,7 @@ export function analyse(data) {
   const fng = data.research?.fearGreed || null;
   const mkt = data.research?.global || null;
   const coin = data.research?.coin || null;
-  const xr = crossMarket(deriv, data.research?.extra);
+  const xr = crossMarket(deriv, data.research?.extra, coin?.mcapUsd || 0);
 
   // ---- research scorecard: six pillars, each -1 (bearish) … +1 (bullish), with the inputs shown
   const pillars = [];
@@ -647,6 +662,36 @@ export function analyse(data) {
       note: `Top traders ${deriv.topLongNow?.toFixed(1) ?? "—"}% long (7 days ago ${deriv.topLong7d?.toFixed(1) ?? "—"}%) · funding ${deriv.funding7d != null ? deriv.funding7d.toFixed(4) + "%/8h" : "—"} · open interest ${deriv.oi7d != null ? (deriv.oi7d >= 0 ? "+" : "") + deriv.oi7d.toFixed(1) + "% in 7 days" : "—"}`,
     });
   }
+  // Binance's trader statistics refuse some regions: then OKX's (all of the coin's futures there) stand in, with the same
+  // rules where they exist (funding from every exchange, open interest with the move) and takers' buying in place of top traders
+  if (!deriv && xr?.okx) {
+    const k = xr.okx;
+    const p7 = pct(price, daily[daily.length - 8]?.close);
+    let sc = 0;
+    const why = [];
+    if (k.takerBuy24hPct != null) (sc += (k.takerBuy24hPct - 50) / 10), why.push(`takers buying ${k.takerBuy24hPct.toFixed(1)}% of 24h futures volume`);
+    if (xr.avgFunding8h != null) {
+      if (xr.avgFunding8h > 0.03) sc -= 0.4;
+      if (xr.avgFunding8h < 0) sc += 0.3;
+      why.push(`funding ${xr.avgFunding8h.toFixed(4)}%/8h`);
+    }
+    if (k.oi7d != null && p7 != null && Math.abs(k.oi7d) > 3) sc += Math.sign(k.oi7d) * Math.sign(p7) * 0.3;
+    if (k.oi7d != null) why.push(`open interest ${k.oi7d >= 0 ? "+" : ""}${k.oi7d.toFixed(1)}% in 7 days`);
+    if (k.longPctNow != null) why.push(`${k.longPctNow.toFixed(0)}% of accounts long`);
+    pillars.push({ id: "derivs", label: "Futures traders (OKX)", w: 0.2, score: clip(sc), note: why.join(" · ") });
+  }
+  // the business behind the coin: is real money paid to use it growing? (DefiLlama fees, else revenue, 30 days vs the 30 before)
+  {
+    const b = xr?.fees?.revenue?.growth30d != null ? xr.fees.revenue : xr?.fees?.fees;
+    if (b?.growth30d != null && b.p30 > 0)
+      pillars.push({
+        id: "business",
+        label: xr.fees.category === "Chain" ? "Network use (fees paid)" : "Business (fees paid to use it)",
+        w: 0.1,
+        score: clip(b.growth30d / 40),
+        note: `${b === xr.fees.revenue ? "revenue" : "fees"} ${b.growth30d >= 0 ? "+" : ""}${b.growth30d.toFixed(1)}% over the last 30 days vs the 30 before (DefiLlama, ${xr.fees.name})`,
+      });
+  }
   if (fng?.now)
     pillars.push({
       id: "sentiment",
@@ -670,10 +715,13 @@ export function analyse(data) {
     if (o?.putCallOi != null) parts.push([clip((0.8 - o.putCallOi) / 0.4), `put/call open interest ${o.putCallOi.toFixed(2)}`]);
     if (o?.skew) parts.push([clip(-o.skew.diff / 8), `puts ${o.skew.diff >= 0 ? "dearer" : "cheaper"} than calls by ${Math.abs(o.skew.diff).toFixed(1)} vol pts`]);
     if (cb?.premiumPct != null) parts.push([clip(cb.premiumPct / 0.1), `Coinbase premium ${cb.premiumPct >= 0 ? "+" : ""}${cb.premiumPct.toFixed(3)}%`]);
+    // the futures curve: below zero = fear (dated futures cheaper than the coin), very high = crowded borrowing to be long
+    const bm = xr?.basis?.main;
+    if (bm?.yearPct != null) parts.push([bm.yearPct < 0 ? 0.6 : bm.yearPct > 15 ? -0.6 : bm.yearPct > 10 ? -0.3 : 0, `${bm.name} future ${bm.yearPct >= 0 ? "+" : ""}${bm.yearPct.toFixed(1)}% a year over the coin`]);
     if (parts.length)
       pillars.push({
         id: "options",
-        label: o ? "Options & US demand" : "US demand (Coinbase)",
+        label: o ? "Options, futures curve & US demand" : cb ? "US demand (Coinbase)" : "Futures curve",
         w: 0.1,
         score: parts.reduce((t, x) => t + x[0], 0) / parts.length,
         note: parts.map((x) => x[1]).join(" · "),
@@ -686,7 +734,7 @@ export function analyse(data) {
   const confidence = Math.round(Math.min(90, 30 + Math.abs(score) * 50 + (agree / Math.max(1, pillars.length)) * 25));
 
   const research = {
-    futures: deriv?.points || 0,
+    futures: (deriv?.points || 0) + (xr?.okx?.points || 0),
     fng: fng?.history?.length || 0,
     btc: data.btcDaily?.length || 0,
     coin: coin ? 1 : 0,
@@ -798,6 +846,28 @@ function xrLines(x, f, fmt) {
   if (x.chain) out.push(`On-chain (DefiLlama, ${x.chain.name} network): ${usd(x.chain.tvlUsd)} locked in DeFi (${ud(x.chain.tvlChange7d)} in 7 days, ${ud(x.chain.tvlChange30d)} in 30 days); fees paid ${usd(x.chain.fees24hUsd)} in 24h, ${usd(x.chain.fees30dUsd)} in 30 days; DEX volume ${usd(x.chain.dexVol24hUsd)} in 24h (30 days vs the 30 before: ${f(x.chain.dexVolChange30d)}%).`);
   if (x.stables) out.push(`Stablecoins (whole market, DefiLlama): ${usd(x.stables.totalUsd)} in circulation, ${ud(x.stables.change7d, 2)} in 7 days, ${ud(x.stables.change30d, 2)} in 30 days (growing supply = more money ready to buy crypto).`);
   if (x.polymarket?.length) out.push(`Polymarket bettors (real-money odds, not a forecast): ${x.polymarket.map((m) => `"${m.question}" ${f(m.yesPct, 0)}% yes (${usd(m.volumeUsd)} traded, ends ${day(m.end)})`).join("; ")}.`);
+  const um = (v) => (v == null ? "n/a" : usd(v));
+  const k = x.okx;
+  if (k)
+    out.push(
+      `OKX futures traders (all the coin's futures on OKX): open interest ${um(k.oiUsd)} (${ud(k.oi24h)} in 24h, ${ud(k.oi7d)} in 7 days${k.oi30d != null ? `, ${ud(k.oi30d)} in 30 days` : ""}); ` +
+        `${k.longPctNow != null ? `${f(k.longPctNow, 1)}% of accounts hold longs (24h ago ${f(k.longPct24h, 1)}%, 7 days ago ${f(k.longPct7d, 1)}%, 30-day average ${f(k.longPct30dAvg, 1)}%; most accounts long is usually small traders, a crowded side)` : "no account split"}; ` +
+        `takers bought ${f(k.takerBuy24hPct, 1)}% of futures volume in the last 24 hours (the 24 hours before: ${f(k.takerBuyPrevPct, 1)}%).`
+    );
+  const lq = x.liq;
+  if (lq) {
+    const mins = Math.max(1, Math.round((lq.to - lq.from) / 60000));
+    out.push(`Forced closes on OKX (its last ${lq.longs + lq.shorts} liquidations of the USDT swap, over ${mins < 90 ? `${mins} minutes` : `${f(mins / 60, 1)} hours`}): longs ${um(lq.longsUsd)}, shorts ${um(lq.shortsUsd)}${lq.biggest ? `; the biggest a ${lq.biggest.side} of ${um(lq.biggest.usd)} at ${fmt(lq.biggest.price)}` : ""}. Longs forced out = sellers in a fall; shorts forced out = buyers in a rise.`);
+  }
+  const bs = x.basis;
+  if (bs?.main) out.push(`Futures curve (Deribit dated futures vs the index): ${bs.curve.filter((r) => r.days >= 20).slice(0, 5).map((r) => `${r.name} ${f(r.days, 0)} days ${r.yearPct >= 0 ? "+" : ""}${f(r.yearPct, 1)}%/yr`).join("; ")}. Below zero = fear; 5-10% a year is normal in rising markets; over 15% = heavily borrowed longs.`);
+  const bn = x.btcNet;
+  if (bn) out.push(`Bitcoin miners (mempool.space): hashrate ${f(bn.hashrateEh, 0)} EH/s (${ud(bn.hash30d)} vs a month ago, ${ud(bn.hash90d)} over 3 months); next difficulty change about ${bn.nextDiffPct >= 0 ? "+" : ""}${f(bn.nextDiffPct, 1)}% on ${day(bn.retargetAt)} (${f(bn.diffProgress, 0)}% of the period done; the last one ${bn.lastDiffPct >= 0 ? "+" : ""}${f(bn.lastDiffPct, 1)}%); blocks every ${f(bn.blockMinutes, 1)} minutes lately.`);
+  const fe = x.fees;
+  if (fe?.fees) {
+    const part = (lbl, b, times) => (b ? `${lbl} ${um(b.d30)} in 30 days (${b.growth30d != null ? `${b.growth30d >= 0 ? "+" : ""}${f(b.growth30d, 1)}% vs the 30 before` : "no earlier month"}; ${um(b.y1)} over a year)${times != null ? `, market cap = ${f(times, 1)} years of it at this pace` : ""}` : null);
+    out.push(`${fe.category === "Chain" ? "Network fees" : "The business"} (DefiLlama, ${fe.name}): ${[part("users paid fees of", fe.fees, fe.mcapFees), part("the protocol kept revenue of", fe.revenue, fe.mcapRevenue), part("holders got (buybacks, payouts)", fe.holders, fe.mcapHolders)].filter(Boolean).join("; ")}.`);
+  }
   return out.join("\n");
 }
 

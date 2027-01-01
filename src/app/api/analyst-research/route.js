@@ -201,7 +201,7 @@ export async function GET(req) {
     fearGreed().catch(() => null),
     cgGlobal().catch(() => null),
     coinP,
-    coinP.then((c) => extraResearch(sym, c?.name, price)).catch(() => null), // Polymarket needs the coin's name
+    coinP.then((c) => extraResearch(sym, c?.name, price, id || c?.id || "")).catch(() => null), // Polymarket needs the coin's name, DefiLlama its id
   ]);
   const data = { sym, futures: fut, fearGreed: fng, global: glob, coin, extra, ts: Date.now() };
   g.coins.set(key, { ts: Date.now(), data });

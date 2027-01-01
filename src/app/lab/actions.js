@@ -11,7 +11,12 @@ import { OPS, PARTS, periodLevels, series, zigzag } from "./engine";
 export const TFS = ["15s", "30s", "1m", "5m", "15m", "1h", "4h", "1d"];
 export const TYPES = { candles: "candles", hollow: "hollow candles", heikin: "Heikin Ashi candles", bars: "bars", line: "a line", area: "an area", baseline: "a baseline chart" };
 export const SCALES = { auto: 0, log: 1, percent: 2 };
-export const INDICATORS = { ema9: "EMA 9", ema21: "EMA 21", ema50: "EMA 50", sma20: "SMA 20", sma50: "SMA 50", sma200: "SMA 200", bb: "Bollinger Bands", vwap: "VWAP", vol: "volume", volma: "average volume", rsi: "RSI", macd: "MACD", stoch: "Stochastic" };
+export const INDICATORS = {
+  ema9: "EMA 9", ema21: "EMA 21", ema50: "EMA 50", sma20: "SMA 20", sma50: "SMA 50", sma200: "SMA 200", bb: "Bollinger Bands", vwap: "VWAP", vol: "volume", volma: "average volume",
+  rsi: "RSI", macd: "MACD", stoch: "Stochastic",
+  st: "Supertrend", ich: "Ichimoku cloud", dc: "Donchian channel", kc: "Keltner channel", psar: "Parabolic SAR", pivots: "pivot points",
+  adx: "ADX / DMI", obv: "on-balance volume", cci: "CCI", mfi: "Money Flow Index", willr: "Williams %R", atr: "ATR",
+};
 export const LAYERS = {
   levels: "support and resistance",
   trend: "trend lines",
@@ -393,6 +398,13 @@ const IND_WORDS = [
   ["ema9", "ema 9|9 ema|ema9"], ["ema21", "ema 21|21 ema|ema21"], ["ema50", "ema 50|50 ema|ema50"], ["sma20", "sma 20|20 sma|sma20|20 day average|20 days average|20 dma|20 ma|ma 20|ma20"], ["sma50", "sma 50|50 sma|50 days average|50 days moving average|50 day average|50 day moving average|50 dma|50 ma|ma 50|ma50|50 day ma"],
   ["sma200", "sma 200|200 sma|200 days average|200 days moving average|200 day average|200 day moving average|200 dma|200 ma|ma 200|ma200|200 day ma|200 average|sma200"], ["bb", "bollinger bands|bollinger band|bollinger|bb"], ["vwap", "vwap"], ["volma", "average volume|volume average|volume ma"], ["vol", "volume bars|volume"], ["rsi", "rsi"], ["macd", "macd"], ["stoch", "stochastic|stoch"],
 ];
+// indicators whose names hold words that mean an automatic drawing ("channel", "trend") or another indicator ("volume"):
+// read before those
+const IND_FIRST = [
+  ["st", "supertrend|super trend"], ["dc", "donchian channels|donchian channel|donchian"], ["kc", "keltner channels|keltner channel|keltner"], ["ich", "ichimoku cloud|ichimoku|kumo"],
+  ["cci", "commodity channel index|cci"], ["obv", "on balance volume|on-balance volume|obv"], ["mfi", "money flow index|mfi"], ["psar", "parabolic sar|psar|sar"],
+  ["pivots", "pivot points|pivot levels|pivots|pivot"], ["adx", "directional movement|adx|dmi"], ["willr", "williams %r|williams r|williams"], ["atr", "average true range|atr"],
+];
 const LAYER_WORDS = [
   ["levels", "levels|support|resistance"], ["trend", "trend line|trend"], ["channel", "channel|channels"], ["shape", "patterns"], ["structure", "structure"], ["zones", "zones|zone"], ["gaps", "fair value gaps|fair value gap|price gaps|fvg|gaps|gap|imbalances"],
   ["diverge", "divergences|divergence"], ["days", "days"], ["sessions", "trading sessions|sessions|session"], ["volume", "volume profile|busiest prices|busiest price|poc|value area"], ["fib", "fibonacci levels|fibonacci|fib levels|fib"], ["ahead", "range ahead|expected range|possible range|cone|where can it go|price range ahead"], ["alike", "look-alikes|lookalikes|look alikes|similar stretches|similar moves|similar past|has this happened before|happened before"],
@@ -657,6 +669,10 @@ export function readOrder(text, { coins = new Map() } = {}) {
     const lay = [];
     if (has(rest, "moving averages|averages|ema lines|emas")) (ind.push("ema9", "ema21", "ema50"), (rest = cut(rest, has(rest, "moving averages|averages|ema lines|emas"))));
     if (has(rest, "all indicators|indicators") && off) (ind.push(...Object.keys(INDICATORS).filter((x) => x !== "vol")), (rest = cut(rest, has(rest, "all indicators|indicators"))));
+    for (const [id, w] of IND_FIRST) {
+      const f = has(rest, w);
+      if (f) (ind.push(id), (rest = cut(rest, f)));
+    }
     for (const [id, w] of [["volume", "volume profile|busiest prices|busiest price|poc|value area"], ...LAYER_WORDS]) {
       const f = has(rest, w);
       if (f) (lay.push(id), (rest = cut(rest, f)));
@@ -693,7 +709,7 @@ export function coinWords(list) {
     for (const w of [sym, name]) {
       const k = String(w || "").toLowerCase().trim();
       if (k.length < 2 || out.has(k) || plain(k) !== k || !left(k).length || Object.hasOwn(COLORS, k) || TFS.includes(k)) continue;
-      if ([...IND_WORDS, ...LAYER_WORDS].some(([, v]) => has(k, v)) || /^(line|chart|show|draw|remove|open|zoom|candles?|trend|high|low|last|now|all|why|test|buy|sell|short|long|area|bars?|log|text|box|note|alert|compare|replay|undo|picture)$/.test(k)) continue;
+      if ([...IND_FIRST, ...IND_WORDS, ...LAYER_WORDS].some(([, v]) => has(k, v)) || /^(line|chart|show|draw|remove|open|zoom|candles?|trend|high|low|last|now|all|why|test|buy|sell|short|long|area|bars?|log|text|box|note|alert|compare|replay|undo|picture)$/.test(k)) continue;
       out.set(k, String(sym).toUpperCase());
     }
   return out;

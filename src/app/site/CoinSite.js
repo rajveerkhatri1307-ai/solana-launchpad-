@@ -11,6 +11,7 @@ import CoinVideo, { paletteFor } from "./CoinVideo";
 import PromoVideo from "./PromoVideo";
 import { DESIGN_COUNT, PALETTES, designFor } from "./designs";
 import { BuyBox, Facts, GiantBuy, LiveChart, Stage, Tiles, useLine, useReveal } from "./SiteExtras";
+import { BuyPage, ChartPage, HoldersPage, PageHead, PageTabs, SupplyPage, VideoPage } from "./SitePages";
 import s from "./site.module.css";
 
 const short = (a) => (a ? `${a.slice(0, 5)}…${a.slice(-5)}` : "");
@@ -26,7 +27,16 @@ function Social({ href, label, children }) {
   );
 }
 
-export default function CoinSite({ coin, main = "", siteUrl, want }) {
+// the pages other than Home: their title and one line
+const PAGE_TOP = {
+  chart: ["Chart & trades", "Its real candles and every trade as it happens."],
+  supply: ["Supply", "Who holds the coins, and the rules fixed on-chain when it launched."],
+  holders: ["Holders", "The biggest wallets holding it, read on Solana."],
+  buy: ["How to buy", "Three steps, from your own wallet. Nobody else holds your money."],
+  video: ["Video", "Its promo video and its logo, alive: made here, free to post."],
+};
+
+export default function CoinSite({ coin, main = "", siteUrl, want, page = "" }) {
   useCurrency();
   // the coin's look, drawn by lucky draw from its address (the example can try any other)
   const [design, setDesign] = useState(() => designFor(coin.mint, coin.example ? want : undefined));
@@ -101,6 +111,14 @@ export default function CoinSite({ coin, main = "", siteUrl, want }) {
   };
 
   const ex = Boolean(coin.example);
+  const base = (() => {
+    try {
+      return new URL(siteUrl).pathname.replace(/\/+$/, "");
+    } catch {
+      return "";
+    }
+  })();
+  const sub = PAGE_TOP[page] ? page : "";
   const shareText = ex ? "Every coin launched on CreateCrypto gets a free website like this" : `${coin.name} ($${coin.symbol}) is live on Solana`;
   const enc = encodeURIComponent;
   const young = live.born && Date.now() - live.born < 86400000;
@@ -130,10 +148,11 @@ export default function CoinSite({ coin, main = "", siteUrl, want }) {
           <span>${coin.symbol}</span>
         </a>
         <nav className={s.nav}>
-          <a href="#about">About</a>
-          <a href="#chart">Chart</a>
-          <a href="#buy">How to buy</a>
-          <a href="#video">Video</a>
+          <a href={`${base}/chart`} className={sub === "chart" ? s.navOn : ""}>Chart</a>
+          <a href={`${base}/supply`} className={sub === "supply" ? s.navOn : ""}>Supply</a>
+          <a href={`${base}/holders`} className={sub === "holders" ? s.navOn : ""}>Holders</a>
+          <a href={`${base}/buy`} className={sub === "buy" ? s.navOn : ""}>How to buy</a>
+          <a href={`${base}/video`} className={sub === "video" ? s.navOn : ""}>Video</a>
         </nav>
         {!coin.hiddenWhy && (
           <a className={s.barBuy} href={buy}>
@@ -141,6 +160,7 @@ export default function CoinSite({ coin, main = "", siteUrl, want }) {
           </a>
         )}
       </header>
+      <PageTabs base={base} page={sub} />
 
       {ex && (
         <div className={s.example}>
@@ -158,6 +178,28 @@ export default function CoinSite({ coin, main = "", siteUrl, want }) {
         </div>
       )}
 
+      {sub ? (
+        <main className={s.pageBody} key={sub}>
+          <PageHead coin={coin} logo={logo} live={live} mounted={mounted} buy={buy} title={PAGE_TOP[sub][0]} line={PAGE_TOP[sub][1]} />
+          {sub === "chart" && <ChartPage coin={coin} mounted={mounted} />}
+          {sub === "supply" && <SupplyPage coin={coin} live={live} mounted={mounted} />}
+          {sub === "holders" && <HoldersPage coin={coin} />}
+          {sub === "buy" && <BuyPage coin={coin} live={live} buy={buy} mounted={mounted} siteUrl={siteUrl} />}
+          {sub === "video" && <VideoPage coin={coin} live={live} mounted={mounted} siteUrl={siteUrl} shareText={shareText} onCols={setCols} cols={pal[1] ? [pal[1], pal[2]] : null} />}
+          <nav className={s.nextPages} aria-label="More pages">
+            {Object.entries(PAGE_TOP)
+              .filter(([k]) => k !== sub)
+              .map(([k, [t, l]]) => (
+                <a key={k} href={`${base}/${k}`} className={s.nextPage}>
+                  <b>{t}</b>
+                  <span>{l}</span>
+                  <i aria-hidden="true">→</i>
+                </a>
+              ))}
+          </nav>
+        </main>
+      ) : (
+      <>
       <section id="top" className={s.hero}>
         <div className={s.water} aria-hidden="true">
           ${coin.symbol}
@@ -177,7 +219,7 @@ export default function CoinSite({ coin, main = "", siteUrl, want }) {
                 Buy ${coin.symbol}
               </a>
             )}
-            <a className={s.ghost} href={buy}>
+            <a className={s.ghost} href={`${base}/chart`}>
               Live chart
             </a>
             <Social href={coin.twitter} label="X">
@@ -341,6 +383,9 @@ export default function CoinSite({ coin, main = "", siteUrl, want }) {
           </button>
         </div>
       </section>
+
+      </>
+      )}
 
       <GiantBuy coin={coin} buy={buy} />
 

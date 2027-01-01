@@ -9,7 +9,7 @@ import { LangSeg, Listen } from "../analyst/ReportTools";
 // examples in four groups; every one is understood at once by the chart's own reader (lab/actions.js readOrder), no AI needed
 const TRY = [
   ["draw", "Draw", ["Mark up this chart", "Show support and resistance", "Show Fibonacci", "Show yesterday's high and low", "Show gaps", "Show trading sessions"]],
-  ["ind", "Indicators", ["4h chart with trend lines and RSI", "Show Bollinger bands", "Show MACD", "Show the volume profile", "Show divergence", "Daily chart, last 3 months"]],
+  ["ind", "Indicators", ["4h chart with trend lines and RSI", "Show Supertrend and ADX", "Ichimoku cloud on the daily chart", "Show Bollinger bands", "Show MACD", "Show pivot points", "Show the volume profile", "Daily chart, last 3 months"]],
   ["find", "Find & test", ["Golden cross", "Mark every candle where volume is 3x average", "Test buying when RSI is under 30", "Show the range ahead", "Long trade here, stop 3%, target 9%"]],
   ["ask", "Ask", ["Why was the biggest fall?", "Explain this chart", "पिछले 3 दिन दिखाओ", "Support aur resistance dikhao"]],
 ];

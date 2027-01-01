@@ -3,6 +3,7 @@ import { publicFetch, bytesOf } from "../publicFetch";
 import { bodyJson } from "../reqBody";
 import { tooMany, overDailyCap, LIMIT_MODE } from "../visitor";
 import { keepLaunchImage, keepLaunchJson } from "../launchFiles";
+import { precheckSite } from "../../site/siteCheck";
 
 export const dynamic = "force-dynamic";
 
@@ -87,6 +88,8 @@ export async function POST(request) {
     const name = text(body?.name, 32);
     const symbol = text(body?.symbol, 10);
     if (!name || !symbol) return NextResponse.json({ uri: null, error: "Name and symbol are required." }, { status: 400 });
+    // letters and numbers only: an emoji or symbol ticker shows blank in some wallets and can't be searched
+    if (!/^[A-Za-z0-9]{1,10}$/.test(symbol)) return NextResponse.json({ uri: null, error: "The ticker can only use letters A-Z and numbers 0-9 (up to 10)." }, { status: 400 });
 
     const { url: image, type: imageType } = await pinImage(body?.image, symbol);
     const website = httpUrl(body?.website);
@@ -119,6 +122,10 @@ export async function POST(request) {
     const j = await res.json().catch(() => ({}));
     if (!res.ok || !j.IpfsHash) throw new Error(j?.error?.details || j?.error || "Metadata upload failed");
     keepLaunchJson(GATEWAY + j.IpfsHash, metadata);
+    // the coin's free website is checked now, while the creator finishes the form, so it is ready the moment the coin launches
+    try {
+      precheckSite({ name, symbol, description: metadata.description, image });
+    } catch {}
     return NextResponse.json({ uri: GATEWAY + j.IpfsHash, image });
   } catch (e) {
     return NextResponse.json({ uri: null, error: e?.message || "Metadata upload failed" }, { status: 500 });

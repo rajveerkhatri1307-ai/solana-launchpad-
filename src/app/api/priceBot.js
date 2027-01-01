@@ -342,7 +342,32 @@ async function readDexDue(due) {
 
 async function refreshCurves(mints) {
   const pump = mints.filter((m) => !noCurve(m) && !peekCurve(m)?.complete);
-  if (pump.length) await readCurves(pump, { ttl: CURVE_TTL, prio: "live" });
+  const site = mints.some((m) => globalThis.__prSiteMints?.has?.(m));
+  await Promise.all([pump.length ? readCurves(pump, { ttl: CURVE_TTL, prio: "live" }) : null, site ? refreshSiteCurves() : null]);
+}
+
+// Coins launched on CreateCrypto trade on Meteora's bonding curve, not pump.fun's: their curve is read on-chain by the curve
+// route (/api/curve?all=1, every launch in one read, kept 20 s), which leaves the list on globalThis.__prSearchSite with the
+// time of that read. On-screen site launches ask for it again when it is over 12 s old (one ask at a time).
+const SITE_EVERY = 12_000;
+let siteAsk = null;
+let siteAskAt = 0;
+function refreshSiteCurves() {
+  const s = globalThis.__prSearchSite;
+  if ((s && Date.now() - s.at < SITE_EVERY) || siteAsk || Date.now() - siteAskAt < SITE_EVERY / 2 || typeof globalThis.__prAskSelf !== "function") return siteAsk;
+  siteAskAt = Date.now();
+  siteAsk = globalThis
+    .__prAskSelf("/api/curve?all=1", { timeoutMs: 20000 })
+    .catch(() => null)
+    .finally(() => (siteAsk = null));
+  return siteAsk;
+}
+function siteCurve(mint, now) {
+  const s = globalThis.__prSearchSite;
+  if (!s || now - s.at > 90_000) return null;
+  const c = (s.coins || []).find((x) => x?.mint === mint);
+  if (!c || c.graduated || !(c.priceSol > 0)) return null;
+  return { priceSol: c.priceSol, realSol: Number(c.liquiditySol ?? c.solRaised) || 0, supply: c.supply || 1e9, pool: c.pool || null, at: s.at };
 }
 
 // The price real trades are setting now in the coin's own pool (shared trade store; no new read):
@@ -450,6 +475,25 @@ function computeQuote(mint) {
     });
     q.sources.curve = price;
     noteFine(mint, cv.at, price);
+  } else if (siteCurve(mint, now) && sol > 0) {
+    // A coin launched on CreateCrypto, still on its Meteora bonding curve: the curve read on-chain is its market
+    const sc = siteCurve(mint, now);
+    const price = sc.priceSol * sol;
+    Object.assign(q, {
+      price,
+      src: "curve",
+      status: now - sc.at < 15000 ? "exact" : "single",
+      onCurve: true,
+      mcap: price * sc.supply,
+      liq: sc.realSol > 0 ? sc.realSol * sol * 2 : 0,
+      realSol: sc.realSol,
+      curveAt: sc.at,
+      priceAt: sc.at,
+      pool: sc.pool || q.pool,
+      siteCurve: true,
+    });
+    q.sources.curve = price;
+    noteFine(mint, sc.at, price);
   } else {
     const tr = tradePrice(mint, dex?.pool);
     const trOk = tr && tr.n >= 2 && tr.ageMs < 120000 ? tr : null;

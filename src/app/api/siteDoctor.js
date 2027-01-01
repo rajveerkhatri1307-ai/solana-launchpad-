@@ -66,6 +66,7 @@ const OWN = [
   ["first", "Coin table: first screen", { url: "/api/first-screen" }, coinList(10), 800],
   ["exact", "Coin table: pump.fun coins", { url: "/api/pumpfun-exact" }, (j) => coinList(20)(j) || (keepSample(j), null), 3000],
   ["live", "Coin table: gainers and new coins", { url: "/api/pumpfun-live" }, coinList(20), 4000],
+  ["launchbot", "Launch robot: coins launched here", { url: "/api/launch-bot" }, (j) => (!j?.running ? "not running" : (j.coins || []).some((c) => !c.ok && Date.now() - c.at < 30 * 60000 && (c.problems || []).some((p) => /^(details|logo|safety|price):/.test(p)) && (c.young ?? false)) ? "a new launch is failing a check" : null), 3000],
   ["newcoins", "Coin table: coins launched seconds ago", { url: "/api/new-coins?status=1" }, (j) => (j?.newestListedSecondsAgo != null && j.newestListedSecondsAgo <= 180 ? null : "no new coin listed in 3 minutes"), 1500],
   ["jup", "Coin table: every tradable Solana coin", { url: "/api/jup-coins" }, coinList(300), 4000],
   ["chains", "Coin table: other blockchains", { url: "/api/all-chains" }, (j) => (coinsOf(j).length ? coinList(1)(j) : "no coins yet"), 3000],

@@ -78,7 +78,8 @@ function readLaunches() {
     .then((r) => {
       const coins = Array.isArray(r?.json?.coins) ? r.json.coins : null;
       const solUsd = Number(r?.json?.solUsd) || 0;
-      if (coins && solUsd > 0) G.__prSearchSite = { at: Date.now(), coins, solUsd };
+      // the curve route answering this ask has already left the list here with the time it was read on-chain
+      if (coins && solUsd > 0 && !G.__prSearchSite) G.__prSearchSite = { at: Date.now(), coins, solUsd };
     })
     .catch(() => {})
     .finally(() => {

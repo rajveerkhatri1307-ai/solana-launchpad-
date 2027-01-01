@@ -163,6 +163,7 @@ export function poolView(p, cfg) {
   const supply = num(cfg.postMigrationTokenSupply || cfg.preMigrationTokenSupply, 6) || 1e9;
   return {
     pool: p.publicKey?.toBase58?.() || null,
+    baseVault: s.baseVault?.toBase58?.() || null, // the curve's own coin account (its unsold coins)
     mint: s.baseMint.toBase58(),
     creator: s.creator.toBase58(),
     config: s.config.toBase58(),

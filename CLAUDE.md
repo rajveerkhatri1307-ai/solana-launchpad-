@@ -571,6 +571,8 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   - The "say it" box (`LabAI.js`): examples in four groups (Draw, Indicators, Find & test, Ask), all understood by `readOrder` at once; the visitor's own orders of the visit
     (`pr_lab_recent_v1`, 6) as chips, and arrow up / down in the box walks through them.
   - The reader also knows: lists of averages ("EMA 21 and 50", "ema 9 21 50" → one indicator each), "N day average / N dma / ma N" (SMA 20/50/200),
+    the newer indicators by name (`IND_FIRST`, read before drawings and other indicators: "keltner channel" is not the channel drawing, "on balance volume"
+    not volume: supertrend, ichimoku, donchian, keltner, parabolic sar, pivot points, adx/dmi, obv, cci, mfi, williams %r, atr),
     finder words around an order ("find", "spot", "where is", "what is": `ASKS`), and tools by what they do (`TOOL_WORDS`: biggest moves, best hours to trade → `season`,
     average price paid → `vwap`, risk calculator, practice trading → replay, how wild, story, quick read, signals, guess, notes, layouts, other timeframes). `plain()` turns
     "where" into "when", so "when is/are …" that isn't a rule is read as an order. The AI part asks Groq first (`first: "Groq"` in `askJson`, then Gemini), and the browser asks
@@ -634,9 +636,19 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   skew = 10% OTM put IV − call IV on the expiry nearest 30 days, DVOL with 1-year percentile), the Coinbase premium (Coinbase USD vs Binance USDT × Coinbase
   USDT/USD; only when both prices have 5+ significant digits), DefiLlama (the coin's own chain if it holds $50M+ in DeFi: value locked 7/30d, fees, DEX volume;
   not for BTC; total stablecoin supply 7/30d) and open Polymarket markets about the coin (5-95% Yes, $10K+ traded, 2+ days left). `crossMarket` → `a.xr`,
-  `AnalystSources.js` draws the cards, `xrLines` adds them to the brief;
+  `AnalystSources.js` draws the cards, `xrLines` adds them to the brief. Also in `researchExtra.js` (Jan 2027): `okxFlow` (OKX's trader statistics,
+  `rubik/stat/…` for all the coin's futures there: open interest now / 24h / 7 / 30 days, share of accounts long now / 24h / 7 days / 30-day average,
+  takers' buy share 24h vs the day before; only when OKX's contract under the ticker is this coin, `okxOwn`), `okxLiquidations` (OKX's last 100 forced
+  closes of the USDT swap: longs vs shorts in $, over what time, the biggest), `futuresBasis` (BTC, ETH: Deribit's dated futures vs the index as a
+  yearly rate; benchmark = first future 60+ days out), `btcNetwork` (BTC: mempool.space hashrate now, vs a month and 3 months ago, next difficulty
+  change) and `protocolFees` (DefiLlama fees, revenue and holders' revenue for the coin's protocol, 30 days vs the 30 before, a year; the map
+  CoinGecko id → DefiLlama protocol is `api/llamaFees.json`, taken once from DefiLlama's `lite/protocols2` (7 MB: not read at runtime); an answer
+  naming another gecko id is refused; market cap ÷ the 30-day pace × 365/30 = "cap = N yrs"). Binance's futures statistics answer 451 to some
+  regions (this build sandbox), so OKX's stand in for the futures pillar when Binance's are missing;
   the browser also reads BTC's daily history (coin vs BTC, correlation, beta). A research scorecard weighs seven pillars (trend 30%, similar setups 15%,
-  spot flow 10%, futures 20%, Fear & Greed 10%, vs Bitcoin 15%, options & US demand 10%: put/call OI, skew, Coinbase premium; a missing pillar is left out). Zones show how they held in past tests
+  spot flow 10%, futures 20% (Binance's top traders, else "Futures traders (OKX)": takers' buy share, funding, open interest with the move), Fear & Greed 10%,
+  vs Bitcoin 15%, options, futures curve & US demand 10%: put/call OI, skew, Coinbase premium, the Deribit basis (below 0 +0.6, over 10%/yr -0.3, over 15% -0.6);
+  plus "Business (fees paid to use it)" 10% for coins DefiLlama tracks: revenue (else fees) growth 30d vs the 30 before / 40; a missing pillar is left out). Zones show how they held in past tests
   (`zoneTests`); signal track records (golden/death crosses, weekly RSI extremes, below the 200-week average), typical 7/30-day ranges,
   volatility percentile and crash recovery times are computed from the real candles. A figure or box that didn't load is not shown.
 - The analyst's AI (`/api/ai-chat` with `analysis` = the brief, `analysisCoin`, `analysisKind` market / compare / basket, `analysisLang` en / hi / hg): Google News headlines (`newsHeadlines`, sent as `{t:"n"}`),
@@ -831,8 +843,11 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   above/below, copy price. `onPriceMenu {buy, sell, go}` from CoinAnalyzer (Solana trade box only, not a wrapped coin behind the real one; a coin that failed
   its check gets sell only); `go` sends `sideReq.limitUsd`, and TradePanel switches to Limit with that price in SOL (`limitWant`). Cashback like Padre's
   isn't possible: the site takes 0% on trades, so there is no fee to give back.
-  Chart: `AnalyzerChart.js` (lightweight-charts v4: candles or line and volume by default; EMA 9/21/50, Bollinger, VWAP,
-  swing-point S/R levels and synced RSI/MACD panes sit in one Indicators menu, off by default). The page is kept simple: key stats, chart, live trades, buy/sell pressure, safety, holders, alerts and links (no technical-read, levels, volume-profile, pools or market-health cards). Indicators are in
+  Chart: `AnalyzerChart.js` (lightweight-charts v4: candles or line and volume by default; EMA 9/21/50, Bollinger, VWAP, Supertrend 10/3 (green/red by side),
+  Ichimoku (tenkan, kijun and the two cloud lines 26 candles ahead: whitespace times past the last candle only while it is on), Donchian 20, Keltner 20/2,
+  Parabolic SAR (dots), pivot points (previous UTC day, or week on daily candles, as price lines),
+  swing-point S/R levels and synced RSI/MACD/Stochastic panes plus ONE more panel picked from ADX/DMI, OBV, CCI, MFI, Williams %R, ATR (`OSC`, `pickPanes`
+  turns the others off) sit in one Indicators menu, off by default). The page is kept simple: key stats, chart, live trades, buy/sell pressure, safety, holders, alerts and links (no technical-read, levels, volume-profile, pools or market-health cards). Indicators are in
   `analyzerMath.js`, computed only from the real candles shown. Chart types (candles, hollow, Heikin Ashi, bars, line, area, baseline), Auto/Log/% scale, SMA 20/50/200, volume MA, a
   Stochastic pane, fullscreen (toolbar button and a corner box button), PNG snapshot, go-to-latest and a next-candle countdown. The time axis and crosshair show the visitor's local time (lightweight-charts defaults to UTC); tiny prices use 4 significant digits with a subscript zero count ($0.0₅3926); the visible range's highest high and lowest low are marked with their exact prices (arrows as series markers, the H/L texts as HTML labels kept inside the pane and clear of the corner button: the library's marker text was cut off at the edges); daily and longer candles show only their UTC date on the axis, crosshair and readout (`dayTick`/`dayTime`), never a clock time; on intraday
   candles a day mark (the library puts them at 00:00 UTC) also says its local clock time, "17 Dec 05:30" (`clockTick`); a flask button at the chart's top right
@@ -925,6 +940,18 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   on-chain, so the safety check never leaves them waiting for Jupiter's record and Jupiter's early `isSus` flag doesn't hide
   them (every other rule applies). Phantom and Jupiter decide their own listing and warnings. There is no separate liquidity-pool step any more
   (the old Meteora DAMM v1 pool page and `/api/meteora-pool` were removed).
+- Launch robot (`api/launchBot.js`, robot "launchcheck", every 30 s, state `globalThis.__prLaunchBot`, `/api/launch-bot`, `?mint=` one coin, `&now=1` checks it
+  at once; site doctor line `launchbot`): checks every coin launched on the site's config (list from `/api/curve?all=1`; under 1 h old every minute, under a day
+  every 10 min, else every 6 h; a failing coin again after 2 min): ticker letters/digits (wallets show an emoji ticker blank), the details file and logo answer
+  fast and small enough for wallets (the server's own copy as fallback), Jupiter's record (logo, sus, authorities, holders, organic score), RugCheck's summary
+  (`api.rugcheck.xyz/v1/tokens/<mint>/report/summary`, 3 h), the site's safety verdict, the coin website, the logo robot (repairs with `noteLogos`), a price
+  and search. The server refuses a non-alphanumeric ticker at upload (`/api/token-metadata`), and the website content check runs on the words and logo right
+  at upload (`precheckSite`, keyed by `contentKey` = name/ticker/description/logo), so a coin's website is ready the moment it launches. The creator's coin page
+  shows the robot's checks ("What wallets see") and the launch success screen and coin page have "Open in Phantom / Solflare" buttons (`WalletOpen.js`:
+  the wallets' own browse links, so the coin opens inside the wallet app where its balance shows).
+- Site launches have a price at once: the price robot reads the site's own curves from `/api/curve?all=1` (`refreshSiteCurves`, every 12 s while one is on
+  screen; `siteCurve`: price = priceSol x SOL/USD, liquidity = the curve's real SOL x 2, status `exact` under 15 s old), since Meteora DBC curves are in no
+  other price source for minutes.
 - My Coins (`CreatedCoinsPage.js`, section "portfolio"; "pool" renders it too) lists each coin with its curve progress;
   "Open coin page" shows `MyCoinPage.js` (link `?mycoin=<mint>`; a new launch opens it): on-chain price, market cap and
   SOL in the curve/pool from `/api/curve?mint=` (`priceSol`, `mcapSol`, `liquiditySol`), the creator's fee and pool-fee
@@ -973,7 +1000,9 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 - `SupplyBox.js`: who owns a site coin's supply, from its config on-chain (`split` in `/api/curve?mint=`: `swapBaseAmount`,
   `migrationBaseThreshold`, locked vesting, the rest = treasury leftover). With $10,000 graduation: about 66% curve, 26% pool, 4% creator + 3.69% CreateCrypto (Meteora SDK, any SOL price); about $2,620 of buying graduates a coin and the price rises about 540% from the start.
 - Community has five categories (switch at the top of `CommunityPage.js`; `?ccat=callouts|x|insta|bsky|news`, kept in `pr_comm_cat_v1`): Callouts (everything below), X, Instagram, Bluesky
-  and News (`social/SocialPage.js`, a `lazyPart`).
+  and News (`social/SocialPage.js`, a `lazyPart`). Layout (Jan 2027, `CommRail.js`): on wide screens (xl) a pinned left rail with every category and its count
+  of today, callouts today / doubled, the best call of the day and the coins most called now (live prices); below xl one slim sticky row of category chips
+  (`CatChips`). `useWorldSums` (WorldBoards.js) is one shared poll every 20 s for every part that reads it.
 - Post robot (`api/socialBot.js`, started in `instrumentation.js`, every 5 s; state `globalThis.__prSocial`, file `createcrypto-social-v1.json`): the real X posts and Instagram reels coins
   were made from. The coin robots leave post links of coins' profiles in `api/socialInbox.js` (`heardLinks(chain, addr, {y,n,i,m,b,k}, links)`), and visitors add posts (8 an hour).
   Each post is asked for at X's oEmbed (`publish.x.com/oembed`, free, no key:
@@ -1146,6 +1175,11 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
 - `shareCard.js`: a 1200x630 PNG (logo via `/api/logo-proxy`, real market cap and progress) for My Coins' share kit (WhatsApp, Telegram, X).
 - Coin links: `refLink(wallet, { coin })` gives `/c/<mint>?ref=` (`src/app/c/[mint]`): server tags (title, real price/market cap/24h, `opengraph-image.js`
   preview card from `c/coinInfo.js`: DexScreener's most-liquid own pool, else the coin's curve on-chain) for WhatsApp/Telegram/X previews; visitors are sent on to `/?coin=`.
+- Coin websites have pages (Jan 2027): `/<name>/chart` (real candles, `SiteCandles.js`: 1H/24H/7D/30D/All, from `/api/chart-candles`, else built from the
+  coin's real trades when the feed has none (DBC pools); trade tape and buy/sell pressure from `/api/live-trades`), `/supply` (the on-chain split, fees,
+  checks, explorer links), `/holders` (top holders, the curve's vault and the creator labelled), `/buy` (three steps, Phantom / Solflare links, copy
+  address) and `/video` (promo video and animated logo); `site/[slug]/[page]/page.js` + `SitePages.js`, `afterFiles` rewrite
+  `/:name/:page(chart|supply|holders|buy|video)`, tabs under the header.
 - Free coin websites (`src/app/site/`): every coin launched on CreateCrypto's own launch settings gets a one-page website at its short address
   `createcrypto.in/<ticker>` (also `/site/<ticker>`; `next.config.mjs` `afterFiles` rewrite: a one-word address that is no page or file goes to
   `/site/<word>`, real pages and files come first). `siteData.js`: ticker in small letters; when two coins share a ticker the first launched keeps it,

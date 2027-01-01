@@ -21,6 +21,7 @@ import { XMark } from "./social/xmark";
 import { InstaMark } from "./social/InstaMark";
 import { BskyMark } from "./social/BskyMark";
 import { moneyShort } from "./currency";
+import CommRail, { CatChips } from "./CommRail";
 
 // Community, in categories: Callouts, X, Instagram, Bluesky and News (social/SocialPage.js: real posts and reels coins were made
 // from), and YouTube (social/YouTubePage.js, shown once the YouTube robot has videos). Callouts: the world feed: coins called all over the world (trending lists of every chain, new exchange listings,
@@ -638,16 +639,27 @@ export default function CommunityPage({ allCoins = [], onChart }) {
   const [ready, setReady] = useState({}); // the pages kept behind this one, so they open at once
   // YouTube's tab shows once the server has videos (the robot needs the owner's YouTube key)
   const [ytOn, setYtOn] = useState(false);
+  const [yt, setYt] = useState(null); // { videos, live } counts
   useEffect(() => {
-    let live = true;
-    fetch("/api/yt-live?videos=1&n=1", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((j) => live && setYtOn(Boolean(j?.on && j?.sums?.videos)))
-      .catch(() => {});
+    let alive = true;
+    const read = () =>
+      fetch("/api/yt-live?videos=1&n=1", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((j) => {
+          if (!alive || !j) return;
+          setYtOn(Boolean(j.on && j.sums?.videos));
+          setYt({ videos: Number(j.sums?.videos) || 0, live: Number(j.sums?.live) || 0 });
+        })
+        .catch(() => {});
+    read();
+    const id = setInterval(() => document.visibilityState === "visible" && read(), 120_000);
     return () => {
-      live = false;
+      alive = false;
+      clearInterval(id);
     };
   }, []);
+  // the callouts' own figures for the side rail (today's count, the best call, the most called coins)
+  const world = useWorldSums(Boolean(cat));
   const shownCats = ytOn ? CATS : CATS.filter((c) => c[0] !== "yt");
   useEffect(() => {
     let id = "callouts";
@@ -696,6 +708,16 @@ export default function CommunityPage({ allCoins = [], onChart }) {
     } catch {}
   };
   const keep = (id) => (early(), id !== "callouts" && setReady((r) => (r[id] ? r : { ...r, [id]: true })));
+  // how much each category holds today (its robot's own count)
+  const counts = {
+    callouts: world?.day?.calls || 0,
+    x: sums?.x?.day || 0,
+    insta: sums?.i?.day || 0,
+    bsky: sums?.b?.day || 0,
+    news: sums?.n?.day || 0,
+    yt: yt?.videos || 0,
+  };
+  const openCoin = (c) => onChart?.(coinRow(c));
   useEffect(() => {
     if (!cat) return undefined;
     // the page being looked at first; the other ones are made ready once it is calm (not on phones, slow devices or saved data)
@@ -709,34 +731,10 @@ export default function CommunityPage({ allCoins = [], onChart }) {
     return () => (clearTimeout(a), clearTimeout(b), clearTimeout(c), clearTimeout(d));
   }, [cat]);
   return (
-    <div className="space-y-3">
-      <div role="tablist" aria-label="Community categories" className={`comm-tabs grid ${shownCats.length > 5 ? "grid-cols-3 sm:grid-cols-6" : "grid-cols-5"} gap-1 sm:gap-2 p-1.5 rounded-2xl border border-fuchsia-500/30 bg-[#07040d]`}>
-        {shownCats.map(([id, label, about, Icon, tone]) => {
-          const on = cat === id;
-          return (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              aria-selected={on}
-              onMouseEnter={() => keep(id)}
-              onTouchStart={() => keep(id)}
-              onClick={() => setCat(id)}
-              className={`soc-cat relative overflow-hidden rounded-xl px-1 sm:px-4 py-2 sm:py-3 flex flex-col sm:flex-row items-center justify-center sm:justify-start gap-1 sm:gap-3 text-center sm:text-left ${on ? "soc-cat-on" : "hover:bg-fuchsia-500/10"}`}
-            >
-              <span className={`shrink-0 grid place-items-center w-7 h-7 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl soc-ico ${tone ? "" : "insta-mark"}`} style={tone && tone !== "bare" ? { background: tone } : undefined}>
-                <Icon className={tone && tone !== "bare" ? "w-4 h-4 sm:w-5 sm:h-5" : "w-7 h-7 sm:w-10 sm:h-10"} />
-              </span>
-              <span className="min-w-0">
-                <span className={`flex items-center justify-center sm:justify-start gap-1.5 font-black text-[11.5px] sm:text-base leading-tight ${on ? "text-white" : "text-purple-100/75"}`}>
-                  {label}
-                </span>
-                <span className="hidden lg:block text-[11.5px] text-purple-100/50 truncate">{about}</span>
-              </span>
-            </button>
-          );
-        })}
-      </div>
+    <div className="xl:grid xl:grid-cols-[236px_minmax(0,1fr)] xl:gap-4 xl:items-start">
+      <CommRail cats={shownCats} cat={cat} onPick={setCat} onHover={keep} counts={counts} live={yt?.live || 0} world={world} onOpen={openCoin} />
+      <div className="min-w-0 space-y-3">
+      <CatChips cats={shownCats} cat={cat} onPick={setCat} onHover={keep} counts={counts} live={yt?.live || 0} />
       {cat === "callouts" && <Callouts allCoins={allCoins} onChart={onChart} />}
       {cat === "yt" && <YouTubePage on coins={allCoins} onOpen={onChart} />}
       <div className="relative">
@@ -748,6 +746,7 @@ export default function CommunityPage({ allCoins = [], onChart }) {
               </div>
             )
         )}
+      </div>
       </div>
     </div>
   );
