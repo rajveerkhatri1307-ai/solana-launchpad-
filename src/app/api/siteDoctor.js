@@ -93,7 +93,7 @@ const OWN = [
   ["newsposts", "News & forums", { url: "/api/social?status=1" }, (j) => (!j?.news?.running ? "the robot isn't running" : j.news.shown > 0 || j.news.turns < 60 ? null : "no news"), 1500],
   ["deriv", "Pro Hub: futures data", { url: "/api/derivatives" }, (j) => (j && !j.error && Object.keys(j).length > 1 ? null : j?.error || "no answer"), 6000],
   ["hub", "Pro Hub: market desk", { url: "/api/hub-data?k=world,themes,chains,stables,odds" }, (j) => (!(j?.world?.mcap > 0) ? "no market totals" : ["themes", "chains", "stables", "odds"].filter((k) => !j?.[k]?.rows?.length && !j?.[k]?.total).length > 1 ? "two or more of its sources are missing" : null), 7000],
-  ["fx", "Currency picker: exchange rates", { url: "/api/fx" }, (j) => (Number(j?.rates?.INR) > 0 && Number(j?.rates?.EUR) > 0 ? true : j?.err || "no rates")],
+  ["fx", "Currency picker: exchange rates", { url: "/api/fx" }, (j) => (Number(j?.rates?.INR) > 0 && Number(j?.rates?.EUR) > 0 ? null : j?.err || "no rates")],
   ["radar", "Pro Hub: Radar (big coins on Binance, network fees)", { url: "/api/radar?k=day,fees" }, (j) => (!j?.day?.d?.coins?.length ? j?.day?.error || "no Binance candles" : !j?.fees?.d?.rows?.length ? j?.fees?.error || "no network fees" : null), 9000],
   ["radar2", "Pro Hub: Radar (funding on four exchanges, other chains, callouts)", { url: "/api/radar?k=funding,chains,calls" }, (j) => (!j?.funding?.d?.rows?.length ? j?.funding?.error || "no funding rates" : !j?.chains?.d?.chains ? j?.chains?.error || "no other-chain coins" : !j?.calls?.d ? j?.calls?.error || "no callouts" : null), 9000],
   ["ethnet", "Pro Hub: Ethereum network", { url: "/api/hub-data?k=eth" }, (j) => (j?.eth?.hourly?.length >= 12 ? null : j?.eth?.error || "no Ethereum blocks"), 20000],
