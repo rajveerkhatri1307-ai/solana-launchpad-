@@ -246,7 +246,7 @@ export default function CoinLaunchDetails({ mint, name, symbol, logoUrl, onOpenA
               ]
                 .filter(([k]) => robot.checks[k])
                 .map(([k, label]) => (
-                  <Check key={k} state={robot.checks[k].ok} label={label} detail={robot.checks[k].detail} />
+                  <Check key={k} state={robot.checks[k].skip ? null : robot.checks[k].ok} label={label} detail={robot.checks[k].detail} />
                 ))}
             </>
           )}

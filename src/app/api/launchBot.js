@@ -20,7 +20,7 @@ import { askSelf } from "./speedGuard";
 import { logoNow, noteLogos } from "./logoBot";
 import { checkCoins } from "./coinSafety";
 import { quotesFor } from "./priceBot";
-import { launchJson, launchImageBytes } from "./launchFiles";
+import { launchJson, launchImageBytes, ownGateway, cidOf } from "./launchFiles";
 import { slugOf } from "../site/siteData";
 import { siteVerdict, checkSite } from "../site/siteCheck";
 
@@ -129,29 +129,49 @@ async function checkOne(c, now) {
   let meta = /^https?:\/\//.test(uri) ? await timed(uri, { json: true, max: 200_000 }) : { ok: false, error: "no address" };
   const kept = meta.ok ? null : launchJson(uri);
   if (!meta.ok && kept) meta = { ok: true, ms: null, json: kept, fromCopy: true };
+  // Pinata's public gateway refuses Hostinger's address (429): the site's own gateway serves the same file to this server
+  const refused = (x) => x && (x.status === 429 || x.status === 403);
+  const firstMeta = meta;
+  if (!meta.ok && ownGateway() && cidOf(uri)) {
+    const alt = await timed(ownGateway() + cidOf(uri), { json: true, max: 200_000 });
+    if (alt.ok) meta = { ...alt, viaOwn: true };
+  }
   const img = meta.json?.image || c.image || "";
   issue(
     "details",
     Boolean(meta.ok && meta.json?.name && img),
     meta.ok
-      ? `${meta.fromCopy ? "read from the site's own copy (its gateway refused this server)" : `loads in ${(meta.ms / 1000).toFixed(1)} s`}${publicGateway(uri) ? " · on Pinata's slow public gateway (coins launched now use the site's own gateway)" : ""}`
+      ? `${meta.fromCopy ? "read from the site's own copy (its gateway refused this server)" : meta.viaOwn ? `read through the site's own gateway in ${(meta.ms / 1000).toFixed(1)} s (the public one refuses this server; wallets read it themselves)` : `loads in ${(meta.ms / 1000).toFixed(1)} s`}${publicGateway(uri) ? " · on Pinata's slow public gateway (coins launched now use the site's own gateway)" : ""}`
       : `didn't load${meta.status ? ` (HTTP ${meta.status})` : meta.error ? ` (${meta.error})` : ""}`,
     !meta.ok
   );
+  // refused everywhere (not missing): the server can't tell, so it isn't counted as the coin's problem
+  if (!meta.ok && refused(firstMeta)) C.details = { ok: false, skip: true, detail: `this server couldn't check it: the gateways refused its address (HTTP ${firstMeta.status}); wallets read it from their own` };
   if (img) {
     let pic = await timed(img, { max: 6e6 });
+    const firstPic = pic;
     if (!pic.ok && launchImageBytes(img)) pic = { ok: true, fromCopy: true, bytes: launchImageBytes(img).length, ms: null };
-    const slow = pic.ok && pic.ms != null && pic.ms > 4000;
-    const big = pic.ok && pic.bytes > 600_000;
-    issue(
-      "logo",
-      Boolean(pic.ok && !slow && !big),
-      pic.ok
-        ? `${pic.fromCopy ? "the site's own copy" : `${(pic.ms / 1000).toFixed(1)} s`} · ${Math.round(pic.bytes / 1024)} KB${slow ? " · slow: wallets may give up" : ""}${big ? " · big for wallets" : ""}`
-        : `didn't load${pic.status ? ` (HTTP ${pic.status})` : ""}`,
-      !pic.ok
-    );
-  } else issue("logo", false, "the details file names no logo");
+    // the site's own gateway serves the site's logos to this server (the public one refuses Hostinger's address)
+    if (!pic.ok && ownGateway() && cidOf(img)) {
+      const alt = await timed(ownGateway() + cidOf(img), { max: 6e6 });
+      if (alt.ok) pic = { ...alt, viaOwn: true };
+    }
+    if (!pic.ok && refused(firstPic)) C.logo = { ok: false, skip: true, detail: `this server couldn't check it: the gateway refused its address (HTTP ${firstPic.status}); wallets load it themselves` };
+    else {
+      // speed counts as wallets see it: through the address in the details file (a read through the site's own gateway says nothing about that)
+      const slow = pic.ok && !pic.viaOwn && pic.ms != null && pic.ms > 4000;
+      const big = pic.ok && pic.bytes > 600_000;
+      issue(
+        "logo",
+        Boolean(pic.ok && !slow && !big),
+        pic.ok
+          ? `${pic.fromCopy ? "the site's own copy" : pic.viaOwn ? "read through the site's own gateway" : `${(pic.ms / 1000).toFixed(1)} s`} · ${Math.round(pic.bytes / 1024)} KB${slow ? " · slow: wallets may give up" : ""}${big ? " · big for wallets" : ""}`
+          : `didn't load${pic.status ? ` (HTTP ${pic.status})` : ""}`,
+        !pic.ok
+      );
+    }
+  } else if (C.details?.skip) C.logo = { ok: false, skip: true, detail: "this server couldn't read the details file that names the logo" };
+  else issue("logo", false, "the details file names no logo");
 
   // Jupiter (trading apps and wallets read it)
   const j = await jupRecord(mint);
@@ -204,7 +224,7 @@ async function checkOne(c, now) {
   const idx = globalThis.__prSearchSite?.coins || [];
   issue("search", idx.some((x) => x?.mint === mint), idx.length ? "found by the site's search" : "search index not loaded yet");
 
-  const bad = Object.entries(C).filter(([, x]) => !x.ok);
+  const bad = Object.entries(C).filter(([, x]) => !x.ok && !x.skip);
   out.ok = bad.length === 0;
   out.problems = bad.map(([k, x]) => `${k}: ${x.detail}`);
   return out;

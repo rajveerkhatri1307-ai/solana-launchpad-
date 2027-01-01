@@ -14,6 +14,15 @@ const CID = /^(Qm[1-9A-HJ-NP-Za-km-z]{44}|b[a-z2-7]{50,100})$/;
 const HOT = (globalThis.__prLaunchFiles ||= new Map()); // cid -> Buffer | object | null (null = not here)
 const HOT_MAX = 300;
 
+/** The site's own Pinata gateway ("https://<name>.mypinata.cloud/ipfs/", PINATA_GATEWAY), "" when not set. It serves the files the
+ *  site pinned (its launches' details and logos) to the server too, while Pinata's public gateway refuses Hostinger's address (429). */
+export function ownGateway() {
+  const g = (process.env.PINATA_GATEWAY || "").trim().replace(/\/+$/, "");
+  if (/^https:\/\/[a-z0-9.-]+$/i.test(g)) return `${g}/ipfs/`;
+  if (/^https:\/\/[a-z0-9.-]+\/ipfs$/i.test(g)) return `${g}/`;
+  return "";
+}
+
 /** The IPFS address in ipfs://<cid>, https://<gateway>/ipfs/<cid>[/...] or a bare CID; "" when there is none. */
 export function cidOf(u) {
   const s = String(u || "").trim();

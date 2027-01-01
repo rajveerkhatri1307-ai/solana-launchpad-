@@ -4,7 +4,7 @@ import { NATIVE_MINT } from "@solana/spl-token";
 import { withRpc } from "./solanaRpc";
 import { TREASURY_ADDRESS } from "../treasury";
 import { botKeypair } from "./feeBot";
-import { launchJson, jupIcons } from "./launchFiles";
+import { launchJson, jupIcons, ownGateway } from "./launchFiles";
 
 // Shared by /api/curve and the launch alerts: the site's launch config, one coin's view and
 // coin names/logos, all read on-chain.
@@ -36,7 +36,9 @@ async function metaJson(uri) {
   if (own) return own;
   const u = IPFS(uri);
   const path = u.includes("/ipfs/") ? u.split("/ipfs/")[1] : "";
-  const urls = [...new Set([u, ...(path ? GATEWAYS.map((g) => g + path) : [])])].filter((x) => /^https:\/\//.test(x));
+  // the site's own gateway first: it serves the site's launches to this server (the public one refuses Hostinger)
+  const gw = ownGateway();
+  const urls = [...new Set([...(path && gw ? [gw + path] : []), u, ...(path ? GATEWAYS.map((g) => g + path) : [])])].filter((x) => /^https:\/\//.test(x));
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 6000);
   try {

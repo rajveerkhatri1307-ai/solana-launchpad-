@@ -945,7 +945,9 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   every 10 min, else every 6 h; a failing coin again after 2 min): ticker letters/digits (wallets show an emoji ticker blank), the details file and logo answer
   fast and small enough for wallets (the server's own copy as fallback), Jupiter's record (logo, sus, authorities, holders, organic score), RugCheck's summary
   (`api.rugcheck.xyz/v1/tokens/<mint>/report/summary`, 3 h), the site's safety verdict, the coin website, the logo robot (repairs with `noteLogos`), a price
-  and search. The server refuses a non-alphanumeric ticker at upload (`/api/token-metadata`), and the website content check runs on the words and logo right
+  and search. Pinata's public gateway refuses Hostinger's address (429), so the robot and the server's IPFS reader (`metaJson` in curveData.js) read the
+  site's own launches through the site's own gateway (`ownGateway()` in launchFiles.js = `PINATA_GATEWAY`); a read every gateway refused is marked `skip`
+  ("this server couldn't check it"), shown neutral and never counted as the coin's problem. The server refuses a non-alphanumeric ticker at upload (`/api/token-metadata`), and the website content check runs on the words and logo right
   at upload (`precheckSite`, keyed by `contentKey` = name/ticker/description/logo), so a coin's website is ready the moment it launches. The creator's coin page
   shows the robot's checks ("What wallets see") and the launch success screen and coin page have "Open in Phantom / Solflare" buttons (`WalletOpen.js`:
   the wallets' own browse links, so the coin opens inside the wallet app where its balance shows).
