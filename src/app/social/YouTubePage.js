@@ -18,7 +18,6 @@ const SORTS = [
 const CATS = [
   ["", "Everything"],
   ["india", "India"],
-  ["live", "Live now"],
   ["long", "Videos"],
   ["shorts", "Shorts"],
   ["t:b", "Bitcoin"],
@@ -34,8 +33,8 @@ const CATS = [
 export function YtMark({ className = "w-6 h-6" }) {
   return (
     <svg viewBox="0 0 28 20" className={className} aria-hidden="true">
-      <rect width="28" height="20" rx="5.5" fill="#ff0033" />
-      <path d="M11.2 5.6v8.8L18.8 10z" fill="#fff" />
+      <path d="M27.4 3.1A3.5 3.5 0 0 0 24.9.6C22.8 0 14 0 14 0S5.2 0 3.1.6A3.5 3.5 0 0 0 .6 3.1C0 5.3 0 10 0 10s0 4.7.6 6.9a3.5 3.5 0 0 0 2.5 2.5C5.2 20 14 20 14 20s8.8 0 10.9-.6a3.5 3.5 0 0 0 2.5-2.5c.6-2.2.6-6.9.6-6.9s0-4.7-.6-6.9z" fill="#ff0033" />
+      <path d="M11.2 14.3V5.7l7.3 4.3z" fill="#fff" />
     </svg>
   );
 }
@@ -181,6 +180,19 @@ export default function YouTubePage({ on = true, coins = NONE, onOpen }) {
       </section>
 
       <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
+        {/* LIVE: only streams running now; a second tap goes back to every video */}
+        <button
+          type="button"
+          onClick={() => setCat(cat === "live" ? "" : "live")}
+          aria-pressed={cat === "live"}
+          className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-black whitespace-nowrap border ${cat === "live" ? "bg-[#ff0033] border-[#ff5470] text-white" : "bg-[#ff0033]/10 border-[#ff0033]/50 text-[#ff8095] hover:bg-[#ff0033]/20 hover:text-white"}`}
+        >
+          <span className="relative flex w-2 h-2">
+            {s?.live ? <span className="absolute inset-0 rounded-full bg-current opacity-75 animate-ping" /> : null}
+            <span className="relative w-2 h-2 rounded-full bg-current" />
+          </span>
+          LIVE{s ? <span className="opacity-80 tabular-nums">{s.live || 0}</span> : null}
+        </button>
         {SORTS.map(([id, label, Icon]) => (
           <button key={id} type="button" onClick={() => setSort(id)} className={pill(sort === id)}>
             <Icon className="w-3.5 h-3.5" /> {label}
@@ -211,6 +223,8 @@ export default function YouTubePage({ on = true, coins = NONE, onOpen }) {
             <span className="inline-flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" /> One moment…</span>
           ) : vids.on === false ? (
             "YouTube videos are being switched on. They appear here as soon as they are."
+          ) : cat === "live" && !q ? (
+            "No one is live right now. Streams show here the moment they start."
           ) : q ? (
             `Nothing found for "${q}".`
           ) : (

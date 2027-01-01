@@ -393,7 +393,7 @@ export function ytVideos({ sort = "hot", cat = "", q = "", from = 0, n = 24 } = 
   load();
   const now = Date.now();
   let all = [...S.vids.values()].filter((v) => now - v.at < KEEP && onTopic(v.t, v.ch, v.tx));
-  const sums = { videos: all.length, day: all.filter((v) => now - v.at < DAY).length, channels: new Set(all.map((v) => v.ch)).size, india: all.filter((v) => v.in).length };
+  const sums = { videos: all.length, day: all.filter((v) => now - v.at < DAY).length, channels: new Set(all.map((v) => v.ch)).size, india: all.filter((v) => v.in).length, live: all.filter((v) => v.live).length };
   if (cat === "india") all = all.filter((v) => v.in);
   else if (cat === "live") all = all.filter((v) => v.live);
   else if (cat === "shorts") all = all.filter((v) => v.d > 0 && v.d <= 60);

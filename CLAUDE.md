@@ -1040,7 +1040,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   its description only when the channel is a markets channel by its name or its title speaks of trading / the share market (`onTopic`, also applied when
   serving: a coding channel's "AI roadmap" isn't shown); rejected ids aren't asked again for 48 h (`skip`); views re-read every 30 min (a video made private or no longer embeddable is dropped). Kept:
   id, title, 200 characters of description (for Buy buttons only), channel name and picture, thumbnail, time, length, views, likes, comments, live, India (`in`:
-  an Indian voice or topic `i`), topics. `/api/yt-live?videos=1` (`sort` hot/new/top/talk, `cat` india/live/shorts/long/t:<letter>, `q`, `from`, `n`; hot = views
+  an Indian voice or topic `i`), topics. `/api/yt-live?videos=1` (`sums.live` = streams on now; the page's red LIVE button leads the top row and filters to them, a second tap clears it; the Community tab shows YouTube's own red play button on a white tile, tone `bare`) (`sort` hot/new/top/talk, `cat` india/live/shorts/long/t:<letter>, `q`, `from`, `n`; hot = views
   per hour with India x1.5 and live x2, a channel at most twice in ten). Videos play in our own sandboxed youtube-nocookie player on the card, never a link out;
   coins and futures markets a video names get Buy / Long / Short (`MentionStrip`). Budget 9,000 units a day (YouTube's free day: 10,000). `YOUTUBE_API_BASE`
   points the robot at a stand-in server for tests. Nothing shows until the owner sets `YOUTUBE_API_KEY` in Hostinger.

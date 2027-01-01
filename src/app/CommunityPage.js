@@ -611,10 +611,14 @@ const YouTubePage = lazyPart(
   () => <div className="soc-first" aria-hidden="true" />
 );
 const early = () => (SocialPage.preload(), loadBoot());
+// YouTube's app icon: its red play button on a white tile
 const YtIcon = ({ className }) => (
-  <svg viewBox="0 0 28 20" className={className} aria-hidden="true">
-    <path d="M11.2 5.6v8.8L18.8 10z" fill="#fff" />
-  </svg>
+  <span className={`${className} grid place-items-center rounded-[27%] bg-white`}>
+    <svg viewBox="0 0 28 20" className="w-[72%] h-auto" aria-hidden="true">
+      <path d="M27.4 3.1A3.5 3.5 0 0 0 24.9.6C22.8 0 14 0 14 0S5.2 0 3.1.6A3.5 3.5 0 0 0 .6 3.1C0 5.3 0 10 0 10s0 4.7.6 6.9a3.5 3.5 0 0 0 2.5 2.5C5.2 20 14 20 14 20s8.8 0 10.9-.6a3.5 3.5 0 0 0 2.5-2.5c.6-2.2.6-6.9.6-6.9s0-4.7-.6-6.9z" fill="#ff0033" />
+      <path d="M11.2 14.3V5.7l7.3 4.3z" fill="#fff" />
+    </svg>
+  </span>
 );
 const CAT_KEY = "pr_comm_cat_v1";
 const InstaIcon = ({ className }) => <InstaMark plain className={className} />;
@@ -624,7 +628,7 @@ const CATS = [
   ["insta", "Instagram", "Reels and memes", InstaIcon, ""],
   ["bsky", "Bluesky", "Open crypto talk", BskyMark, "linear-gradient(135deg, #1185fe, #0a4fc2)"],
   ["news", "News", "News and open forums", Newspaper, "linear-gradient(135deg, #ff8a3d, #c2410c)"],
-  ["yt", "YouTube", "Crypto videos", YtIcon, "linear-gradient(135deg, #ff0033, #b3001b)"],
+  ["yt", "YouTube", "Crypto videos and live streams", YtIcon, "bare"],
 ];
 const KIND = { x: "x", insta: "i", bsky: "b", news: "n" };
 
@@ -720,8 +724,8 @@ export default function CommunityPage({ allCoins = [], onChart }) {
               onClick={() => setCat(id)}
               className={`soc-cat relative overflow-hidden rounded-xl px-1 sm:px-4 py-2 sm:py-3 flex flex-col sm:flex-row items-center justify-center sm:justify-start gap-1 sm:gap-3 text-center sm:text-left ${on ? "soc-cat-on" : "hover:bg-fuchsia-500/10"}`}
             >
-              <span className={`shrink-0 grid place-items-center w-7 h-7 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl soc-ico ${tone ? "" : "insta-mark"}`} style={tone ? { background: tone } : undefined}>
-                <Icon className={tone ? "w-4 h-4 sm:w-5 sm:h-5" : "w-7 h-7 sm:w-10 sm:h-10"} />
+              <span className={`shrink-0 grid place-items-center w-7 h-7 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl soc-ico ${tone ? "" : "insta-mark"}`} style={tone && tone !== "bare" ? { background: tone } : undefined}>
+                <Icon className={tone && tone !== "bare" ? "w-4 h-4 sm:w-5 sm:h-5" : "w-7 h-7 sm:w-10 sm:h-10"} />
               </span>
               <span className="min-w-0">
                 <span className={`flex items-center justify-center sm:justify-start gap-1.5 font-black text-[11.5px] sm:text-base leading-tight ${on ? "text-white" : "text-purple-100/75"}`}>
