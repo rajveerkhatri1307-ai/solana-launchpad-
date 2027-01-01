@@ -16,12 +16,46 @@ import { savedXTrades } from "./lifi";
 import { refLink, REF_SHARE_BPS } from "./referral";
 import { ltAccountIndex, ltAccount } from "./lighter";
 import { fmtPct } from "./pctFormat";
+import { readHistory, savedHistory, historyLedger } from "./walletHistory";
 
 // My portfolio (CoinDCX-style): every coin the connected Solana wallet holds right now (read from Solana, both token
 // programs), valued like an exchange portfolio: Jupiter's live price, else the coin's own on-chain
 // price if it was launched here (/api/curve), else DexScreener's most-liquid pool. Values in ₹ (live
 // USD/INR from open.er-api.com) and $, 24h change from the same sources, and profit/loss for coins
-// bought on this site (cost from the visitor's own saved trades). A figure no source gives shows "—".
+// bought (cost from the wallet's own trades on Solana, walletHistory.js, else the visitor's saved trades here). A figure no
+// source gives shows "—". The last portfolio of each wallet is kept in this browser (pr_port_v1:<wallet>, a data cache)
+// and shown at once while the fresh one is read.
+const SNAP = (w) => `pr_port_v1:${w}`;
+function readSnap(w) {
+  try {
+    const d = JSON.parse(localStorage.getItem(SNAP(w)) || "null");
+    if (d?.rows && Date.now() - d.at < 7 * 86400000) return d;
+  } catch {}
+  return null;
+}
+function writeSnap(w, sol, rows) {
+  try {
+    localStorage.setItem(SNAP(w), JSON.stringify({ at: Date.now(), sol, rows: rows.filter((r) => r.value >= 0.001 || r.onSite).slice(0, 300) }));
+  } catch {}
+}
+// The wallet's balances from Jupiter's holdings list (one answer, ~0.3 s, readable from the browser): SOL and every
+// token account with coins in it, both token programs. null when Jupiter can't answer.
+async function jupHoldings(w) {
+  try {
+    const r = await fetch(`https://lite-api.jup.ag/ultra/v1/holdings/${w}`, { cache: "no-store", signal: AbortSignal.timeout(6000) });
+    const d = r.ok ? await r.json() : null;
+    if (!d || typeof d.tokens !== "object") return null;
+    const byMint = {};
+    for (const [mint, accs] of Object.entries(d.tokens || {}))
+      for (const a of Array.isArray(accs) ? accs : []) {
+        const ui = Number(a?.uiAmountString ?? a?.uiAmount ?? 0);
+        if (ui > 0) byMint[mint] = (byMint[mint] || 0) + ui;
+      }
+    return { sol: Number(d.uiAmountString ?? d.uiAmount ?? 0) || 0, byMint };
+  } catch {
+    return null;
+  }
+}
 
 const SOL_MINT = "So11111111111111111111111111111111111111112";
 
@@ -181,9 +215,15 @@ const short = (a) => `${String(a).slice(0, 6)}…${String(a).slice(-4)}`;
 const HIDE_KEY = "pr_hide_bal_v1";
 const SORTS = [
   { id: "value", label: "Value" },
-  { id: "pnl", label: "P&L %" },
+  { id: "pnl", label: "Returns %" },
   { id: "change", label: "24h %" },
   { id: "name", label: "Name" },
+];
+const SHOWS = [
+  { id: "all", label: "All" },
+  { id: "up", label: "In profit" },
+  { id: "down", label: "In loss" },
+  { id: "mine", label: "My launches" },
 ];
 const SEG = ["#10b981", "#22d3ee", "#f59e0b", "#a78bfa", "#f472b6", "#64748b"];
 
@@ -203,6 +243,8 @@ export default function WalletHoldings({ onChart }) {
   const [tab, setTab] = useState("holdings");
   const [q, setQ] = useState("");
   const [sort, setSort] = useState("value");
+  const [show, setShow] = useState("all");
+  const [hist, setHist] = useState({ events: [], n: 0, end: false, busy: false });
   const [hide, setHide] = useState(false);
   const [fut, setFut] = useState(null); // { addr, acct } | { none: true }
   const [opt, setOpt] = useState(null); // { none: true } | { addr, ids } | { addr, ids, subs } (subs need this browser's options key)
@@ -233,17 +275,25 @@ export default function WalletHoldings({ onChart }) {
       // The site's server reads the wallet through its own RPC (Helius); the browser's
       // connection is the backup.
       let solAmt = 0;
-      const byMint = {};
+      let byMint = {};
       let viaServer = false;
-      try {
-        const r = await fetch(`/api/wallet-tokens?owner=${publicKey.toBase58()}`, { cache: "no-store" });
-        const d = r.ok ? await r.json() : null;
-        if (d && Array.isArray(d.tokens)) {
-          solAmt = Number(d.sol) || 0;
-          for (const t of d.tokens) byMint[t.mint] = Number(t.amount) || 0;
-          viaServer = true;
-        }
-      } catch {}
+      const w = publicKey.toBase58();
+      const jh = await jupHoldings(w);
+      if (jh) {
+        solAmt = jh.sol;
+        byMint = jh.byMint;
+        viaServer = true;
+      }
+      if (!viaServer)
+        try {
+          const r = await fetch(`/api/wallet-tokens?owner=${w}`, { cache: "no-store" });
+          const d = r.ok ? await r.json() : null;
+          if (d && Array.isArray(d.tokens)) {
+            solAmt = Number(d.sol) || 0;
+            for (const t of d.tokens) byMint[t.mint] = Number(t.amount) || 0;
+            viaServer = true;
+          }
+        } catch {}
       if (!viaServer) {
         const [lamports, a, b] = await Promise.all([
           connection.getBalance(publicKey),
@@ -267,9 +317,8 @@ export default function WalletHoldings({ onChart }) {
       };
       const extra = await fallbackPrices(mints.filter((m) => !(Number(info[m]?.usdPrice) > 0)));
       const solPx = Number(info[SOL_MINT]?.usdPrice) || 0;
-      setSol({ mint: SOL_MINT, isSol: true, symbol: "SOL", name: "Solana", icon: info[SOL_MINT]?.icon || "", amount: solAmt, price: solPx, value: solAmt * solPx, change: ch(info[SOL_MINT]) });
-      setRows(
-        mints.map((m) => {
+      const solRow = { mint: SOL_MINT, isSol: true, symbol: "SOL", name: "Solana", icon: info[SOL_MINT]?.icon || "", amount: solAmt, price: solPx, value: solAmt * solPx, change: ch(info[SOL_MINT]) };
+      const list = mints.map((m) => {
           const t = info[m] || {};
           const x = extra[m] || {};
           const jp = Number(t.usdPrice) || 0;
@@ -286,8 +335,10 @@ export default function WalletHoldings({ onChart }) {
             change: jp > 0 ? ch(t) : x.change ?? null,
             onSite: !!x.onSite,
           };
-        })
-      );
+        });
+      setSol(solRow);
+      setRows(list);
+      writeSnap(w, solRow, list);
     } catch {
       setErr("Couldn't read your wallet right now. Try Refresh in a moment.");
     } finally {
@@ -296,6 +347,21 @@ export default function WalletHoldings({ onChart }) {
     setTrades(savedTrades(publicKey.toBase58()));
     setXtrades(savedXTrades());
   }, [publicKey, connection]);
+
+  // What the wallet paid for its coins: its own trades on Solana (kept in this browser, only new ones read again)
+  useEffect(() => {
+    if (!publicKey) return setHist({ events: [], n: 0, end: false, busy: false });
+    const w = publicKey.toBase58();
+    setHist({ ...savedHistory(w), busy: true });
+    const stop = new AbortController();
+    const run = () => readHistory(w, (h) => !stop.signal.aborted && setHist(h), stop.signal);
+    run();
+    const id = setInterval(() => document.visibilityState === "visible" && run(), 120_000);
+    return () => {
+      stop.abort();
+      clearInterval(id);
+    };
+  }, [publicKey]);
 
   // Futures (Lighter) account of the EVM wallet this browser used on Trade → Futures: read-only, public data
   const loadFut = useCallback(async () => {
@@ -313,8 +379,9 @@ export default function WalletHoldings({ onChart }) {
   }, []);
 
   useEffect(() => {
-    setRows(null);
-    setSol(null);
+    const snap = publicKey ? readSnap(publicKey.toBase58()) : null;
+    setRows(snap ? snap.rows : null);
+    setSol(snap ? snap.sol : null);
     if (!publicKey) return;
     load();
     const id = setInterval(() => document.visibilityState === "visible" && load(), 30000);
@@ -485,20 +552,35 @@ export default function WalletHoldings({ onChart }) {
 
   // ---- figures (all from the wallet's real balances, live prices and the visitor's own saved trades) ----
   const book = useMemo(() => ledger(trades), [trades]);
+  const chain = useMemo(() => historyLedger(hist.events), [hist.events]);
   const all = useMemo(() => {
     return [...(sol ? [sol] : []), ...(rows || [])].map((row) => {
-      const r = { ...row, avg: null, invested: null, upnl: null, upnlPct: null };
+      const r = { ...row, avg: null, invested: null, upnl: null, upnlPct: null, part: null, from: null };
+      if (r.isSol || !(r.price > 0)) return r;
+      const c = chain[r.mint];
       const b = book[r.mint];
-      if (b && b.qty > 0 && r.price > 0 && !r.isSol) {
+      if (c && c.qty > 0 && c.cost > 0) {
+        // from the wallet's own trades on Solana: the coins with a known cost, scaled to what the wallet holds now
+        const held = c.qty + c.unk;
+        const share = Math.min(1, r.amount / held);
+        const qty = c.qty * share;
+        r.avg = c.cost / c.qty;
+        r.invested = c.cost * share;
+        r.upnl = qty * r.price - r.invested;
+        r.part = qty < r.amount * 0.98 ? qty / r.amount : null;
+        r.from = "chain";
+      } else if (b && b.qty > 0) {
         const qty = Math.min(r.amount, b.qty);
         r.avg = b.cost / b.qty;
         r.invested = qty * r.avg;
         r.upnl = qty * r.price - r.invested;
-        r.upnlPct = r.invested > 0 ? (r.upnl / r.invested) * 100 : null;
+        r.part = qty < r.amount * 0.98 ? qty / r.amount : null;
+        r.from = "site";
       }
+      if (r.invested > 0) r.upnlPct = (r.upnl / r.invested) * 100;
       return r;
     });
-  }, [rows, sol, book]);
+  }, [rows, sol, book, chain]);
 
   if (!publicKey && !fut?.acct && !opt?.ids?.length) {
     return (
@@ -540,7 +622,9 @@ export default function WalletHoldings({ onChart }) {
   const dayPct = then24 > 0 ? (day / then24) * 100 : null;
   const invested = all.reduce((s, r) => s + (r.invested || 0), 0);
   const upnl = all.reduce((s, r) => s + (r.upnl || 0), 0);
-  const realized = Object.values(book).reduce((s, b) => s + b.realized, 0);
+  const realized =
+    Object.values(chain).reduce((s, b) => s + b.realized, 0) +
+    Object.entries(book).reduce((s, [m, b]) => s + (chain[m]?.buys || chain[m]?.sells ? 0 : b.realized), 0);
   const hasPnl = invested > 0 || realized !== 0;
 
   // the visitor's currency first; the dollars behind it as the second figure when they use another currency
@@ -578,17 +662,26 @@ export default function WalletHoldings({ onChart }) {
   const needle = q.trim().toLowerCase();
   const tiny = (r) => !r.isSol && !(r.value >= 0.01);
   const smallCount = all.filter(tiny).length;
+  const label = (r) => (r.name || r.symbol || "").trim();
+  const keep = (r) =>
+    show === "up" ? r.upnl > 0 : show === "down" ? r.upnl < 0 : show === "mine" ? Boolean(mine[r.mint]) || chain[r.mint]?.launched : true;
+  // a coin a sort has no figure for goes last, biggest value first
+  const last = (a, b, va, vb) => (va == null && vb == null ? b.value - a.value : va == null ? 1 : vb == null ? -1 : vb - va || b.value - a.value);
   const shown = all
-    .filter((r) => (showSmall || !tiny(r) || needle) && (!needle || r.symbol.toLowerCase().includes(needle) || r.name.toLowerCase().includes(needle) || r.mint.toLowerCase() === needle))
+    .filter((r) => (showSmall || !tiny(r) || needle || show !== "all") && keep(r))
+    .filter((r) => !needle || label(r).toLowerCase().includes(needle) || r.symbol.toLowerCase().includes(needle) || r.mint.toLowerCase() === needle)
     .sort((a, b) =>
-      sort === "name" ? a.symbol.localeCompare(b.symbol)
-      : sort === "pnl" ? (b.upnlPct ?? -1e9) - (a.upnlPct ?? -1e9)
-      : sort === "change" ? (b.change ?? -1e9) - (a.change ?? -1e9)
+      sort === "name" ? label(a).localeCompare(label(b), undefined, { sensitivity: "base" })
+      : sort === "pnl" ? last(a, b, a.upnlPct, b.upnlPct)
+      : sort === "change" ? last(a, b, Number.isFinite(a.change) ? a.change : null, Number.isFinite(b.change) ? b.change : null)
       : b.value - a.value || b.amount - a.amount
     );
+  const siteSigs = new Set(trades.map((t) => t.signature).filter(Boolean));
+  const nameOf = Object.fromEntries(all.map((r) => [r.mint, r.symbol]));
   const history = [
     ...trades.map((t) => ({ ...t, src: "spot", at: t.t || 0 })),
     ...xtrades.map((t) => ({ ...t, src: "x", at: t.t || t.at || 0 })),
+    ...hist.events.filter((e) => !siteSigs.has(e.s)).map((e) => ({ ...e, src: "chain", at: e.t * 1000, symbol: nameOf[e.m] || `${e.m.slice(0, 4)}…` })),
   ].sort((a, b) => b.at - a.at);
 
   const Stat = ({ label, value, sub, cls = "text-white" }) => (
@@ -679,9 +772,9 @@ export default function WalletHoldings({ onChart }) {
         )}
         {spotOn && rows && (
           <div className="mt-2 grid grid-cols-2 lg:grid-cols-4 gap-2">
-            <Stat label="Invested (bought here)" value={invested > 0 ? money(invested) : "—"} sub={invested > 0 ? `Now ${money(invested + upnl)}` : "Buy on any coin page"} />
+            <Stat label="Invested" value={invested > 0 ? money(invested) : hist.busy ? "Reading…" : "—"} sub={invested > 0 ? `Now ${money(invested + upnl)}` : hist.busy ? "Your trades on Solana" : "No buys found yet"} />
             <Stat label="Unrealised P&L" value={invested > 0 ? signed(upnl) : "—"} sub={invested > 0 ? pct((upnl / invested) * 100) : "On coins you still hold"} cls={invested > 0 ? tone(upnl) : "text-white"} />
-            <Stat label="Realised P&L" value={realized !== 0 ? signed(realized) : "—"} sub="From coins you sold here" cls={realized !== 0 ? tone(realized) : "text-white"} />
+            <Stat label="Realised P&L" value={realized !== 0 ? signed(realized) : "—"} sub="From coins you sold" cls={realized !== 0 ? tone(realized) : "text-white"} />
             <Stat label="Futures + options P&L" value={acct || optSubs ? signed(futUpnl + optUpnl) : "—"} sub={acct || optSubs ? "On positions still open" : "Trade → Futures or Options"} cls={acct || optSubs ? tone(futUpnl + optUpnl) : "text-white"} />
           </div>
         )}
@@ -699,7 +792,17 @@ export default function WalletHoldings({ onChart }) {
             </div>
           </div>
         )}
-        {rows && !hasPnl && <p className="mt-2 text-[10px] text-emerald-200/50">P&L is worked out from trades you make in CreateCrypto's Buy/Sell box (average buy price). Coins you got elsewhere show their value only.</p>}
+        {spotOn && rows && (
+          <p className="mt-2 text-[10px] text-emerald-200/50">
+            {hist.busy ? (
+              <span className="inline-flex items-center gap-1"><RefreshCw className="w-3 h-3 animate-spin" /> Reading your wallet's trades on Solana{hist.n ? ` · ${hist.n} transactions so far` : ""}…</span>
+            ) : hist.n ? (
+              `Invested and returns come from your wallet's own trades on Solana (${hist.n} transactions${hist.end ? ", its whole history" : ""}): what you paid in SOL at that minute's price. Coins you received with nothing paid show their value only.`
+            ) : (
+              "Invested and returns come from your wallet's own trades on Solana. Coins you received with nothing paid show their value only."
+            )}
+          </p>
+        )}
       </div>
 
       {err && <p className="text-[11px] text-amber-200">{err}</p>}
@@ -728,9 +831,19 @@ export default function WalletHoldings({ onChart }) {
             <div className="flex items-center gap-1 text-[11px]">
               <span className="text-emerald-200/50 font-bold">Sort</span>
               {SORTS.map((s) => (
-                <button key={s.id} type="button" onClick={() => setSort(s.id)} className={`px-2 py-1 rounded-md font-black ${sort === s.id ? "bg-white text-black" : "text-emerald-200/60 hover:text-white"}`}>{s.label}</button>
+                <button key={s.id} type="button" aria-pressed={sort === s.id} onClick={() => setSort(s.id)} className={`px-2 py-1 rounded-md font-black ${sort === s.id ? "bg-white text-black" : "text-emerald-200/60 hover:text-white"}`}>{s.label}</button>
               ))}
             </div>
+          </div>
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar text-[11px]">
+            {SHOWS.map((f) => {
+              const n = f.id === "all" ? null : all.filter((r) => (f.id === "up" ? r.upnl > 0 : f.id === "down" ? r.upnl < 0 : Boolean(mine[r.mint]) || chain[r.mint]?.launched)).length;
+              return (
+                <button key={f.id} type="button" aria-pressed={show === f.id} onClick={() => setShow(f.id)} className={`shrink-0 px-2.5 py-1 rounded-full border font-black ${show === f.id ? "bg-emerald-500 border-emerald-400 text-black" : "border-emerald-800/70 text-emerald-200/70 hover:text-white"}`}>
+                  {f.label}{n != null ? ` (${n})` : ""}
+                </button>
+              );
+            })}
           </div>
 
           {/* CoinDCX-style summary of the coins bought here: current value, invested, returns since buying */}
@@ -773,7 +886,7 @@ export default function WalletHoldings({ onChart }) {
                           <p className={`font-bold text-[10.5px] ${tone(r.upnlPct)}`} title="Since you bought it">{hide ? "" : fmtPct(r.upnlPct)}</p>
                         </>
                       ) : (
-                        <p className="text-emerald-200/40 text-[10.5px] leading-tight pt-0.5">Bought elsewhere</p>
+                        <p className="text-emerald-200/40 text-[10.5px] leading-tight pt-0.5">{r.isSol ? "—" : hist.busy && !chain[r.mint] ? "Reading…" : chain[r.mint]?.unk > 0 ? "Received, no cost" : "No buy found"}</p>
                       )}
                     </div>
                     <div className="min-w-0 text-center">
@@ -783,6 +896,7 @@ export default function WalletHoldings({ onChart }) {
                     <div className="min-w-0 text-right">
                       <p className="text-[9.5px] font-bold tracking-wider text-emerald-200/45">INVESTED</p>
                       <p className="font-black text-white text-[13px] truncate">{r.invested != null ? money(r.invested) : "—"}</p>
+                      {r.part != null && <p className="text-[9.5px] text-emerald-200/45 truncate" title="The rest of these coins arrived with nothing paid, or before the history read">for {Math.round(r.part * 100)}% of them</p>}
                     </div>
                   </div>
                   {mineCoin && (
@@ -1049,8 +1163,32 @@ export default function WalletHoldings({ onChart }) {
 
       {tab === "history" && (
         <div className="space-y-1">
-          {history.length === 0 && <p className="py-3 text-[11px] text-emerald-200/60">No trades made on CreateCrypto from this browser yet.</p>}
-          {history.slice(0, 100).map((t) => {
+          {history.length === 0 && <p className="py-3 text-[11px] text-emerald-200/60">{hist.busy ? "Reading your wallet's trades on Solana…" : "No trades found for this wallet yet."}</p>}
+          {history.slice(0, 150).map((t) => {
+            if (t.src === "chain") {
+              const word = { b: "Bought", l: "Launched, first buy", s: "Sold", i: "Received", o: "Sent" }[t.k] || "Moved";
+              const inn = t.k === "b" || t.k === "l" || t.k === "i";
+              return (
+                <div key={`c${t.s}${t.m}`} className="flex items-center gap-2.5 text-[11px] bg-black/30 rounded-lg px-2.5 py-2">
+                  {inn ? <ArrowDownRight className="w-4 h-4 text-emerald-400 shrink-0" /> : <ArrowUpRight className="w-4 h-4 text-red-400 shrink-0" />}
+                  <div className="min-w-0 flex-1">
+                    <p className="text-white font-bold truncate">{word} {hide ? "••••" : amt(t.q)} {t.symbol}</p>
+                    <p className="text-emerald-200/50 truncate">
+                      {new Date(t.at).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
+                      {t.u != null && t.q > 0 && (t.k === "b" || t.k === "l" || t.k === "s") ? ` · ${each(t.u / t.q)} each` : ""}
+                    </p>
+                  </div>
+                  <div className="text-right shrink-0">
+                    {t.u != null && (t.k === "b" || t.k === "l" || t.k === "s") ? (
+                      <p className={`font-black ${t.k === "s" ? "text-emerald-300" : "text-red-300"}`}>{t.k === "s" ? "+" : "−"}{money(t.u)}</p>
+                    ) : (
+                      <p className="text-emerald-200/40">{t.k === "i" ? "Nothing paid" : "—"}</p>
+                    )}
+                    <a href={`https://solscan.io/tx/${t.s}`} target="_blank" rel="noreferrer" className="text-[10px] text-emerald-300/70 hover:text-emerald-200">On Solscan</a>
+                  </div>
+                </div>
+              );
+            }
             if (t.src === "x")
               return (
                 <div key={`x${t.id}`} className="flex items-center justify-between gap-2 text-[11px] bg-black/30 rounded-lg px-2.5 py-2">

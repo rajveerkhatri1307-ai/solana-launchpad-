@@ -6,6 +6,7 @@ import { rpcFetch, patchConfirm } from "./rpcFallback";
 import { clusterApiUrl } from "@solana/web3.js";
 import "./walletAdapter.css";
 import WalletPickerModal from "./WalletPickerModal";
+import { walletApp } from "./walletApp";
 
 // The real wallet connection (WalletContextProvider.js loads it right after the first screen). It runs the
 // wallet library and hands what it knows up to the site's own contexts, so the page itself is never wrapped
@@ -44,6 +45,27 @@ function Report({ onWallet, onConnection }) {
   return null;
 }
 
+// Inside a wallet app's own browser the visitor came from that wallet: select it, and the provider's autoConnect asks
+// it to connect (its own approval the first time, silent after). Once per page load, so a visitor who disconnects
+// stays disconnected.
+let picked = false;
+function PickWalletApp() {
+  const { wallets, wallet, select, connected, connecting } = useWallet();
+  useEffect(() => {
+    if (picked || wallet || connected || connecting) return;
+    const app = walletApp();
+    if (!app) return;
+    const ok = (x) => x.readyState === "Installed" || x.readyState === "Loadable";
+    const hit =
+      wallets.find((x) => x.adapter.name === app && ok(x)) ||
+      wallets.find((x) => x.readyState === "Installed" && !/mobile wallet adapter/i.test(x.adapter.name));
+    if (!hit) return;
+    picked = true;
+    select(hit.adapter.name);
+  }, [wallets, wallet, select, connected, connecting]);
+  return null;
+}
+
 function WalletBridge({ onWallet, onConnection, pickerOpen, closePicker }) {
   const endpoint = useMemo(() => process.env.NEXT_PUBLIC_SOLANA_RPC_URL || clusterApiUrl("mainnet-beta"), []);
   const [wallets, setWallets] = useState(NO_WALLETS);
@@ -70,6 +92,7 @@ function WalletBridge({ onWallet, onConnection, pickerOpen, closePicker }) {
     <ConnectionProvider endpoint={endpoint} config={RPC_CONFIG}>
       <WalletProvider wallets={wallets} autoConnect={true}>
         <Report onWallet={onWallet} onConnection={onConnection} />
+        <PickWalletApp />
         <WalletPickerModal open={pickerOpen} onClose={closePicker} />
       </WalletProvider>
     </ConnectionProvider>

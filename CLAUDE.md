@@ -1281,6 +1281,21 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   on load and offered for cancelling: approve 0), delivery tracked by `/v1/status` (`pr_xtrades_v1`). LI.FI takes 0.25%. **The site's cross-chain fee is off (0%, the owner's choice)**:
   `CROSS_FEE_ON` = false in `siteFees.js`, so `NEXT_PUBLIC_LIFI_INTEGRATOR` + `NEXT_PUBLIC_LIFI_FEE` (integrator registered on portal.li.fi with a fee
   wallet) are ignored even while set on Hostinger; `CROSS_FEE_ON` true uses them again. Keep the Copilot facts in step.
+- My portfolio opens at once: the last portfolio of each wallet is kept in the browser (`pr_port_v1:<wallet>`, a data cache, 7 days) and
+  shown while the fresh one is read; balances come from Jupiter's holdings list (`jupHoldings`: `lite-api.jup.ag/ultra/v1/holdings/<wallet>`,
+  ~0.3 s, browser-readable), else `/api/wallet-tokens`, else the browser's connection. Invested / returns / realised P&L come from the wallet's
+  own trades on Solana (`walletHistory.js`: `readHistory` in the visitor's browser, api.mainnet-beta first (it keeps the whole history and
+  counts each visitor's own address; publicnode keeps only recent transactions), the site's RPC only when it refuses; 3 at a time, newest
+  first, up to 1,500 transactions; `parseTx`: the wallet's coin change vs its SOL change (fee in, token-account deposits out, wrapped SOL
+  as SOL) or USDC/USDT; a launch (the coin's mint made in the same transaction) costs only the SOL its first buy put into the curve;
+  `eventsOf`: b buy, l launch, s sale, i received, o sent; SOL priced at Binance's 1-minute close of that minute; `historyLedger`: average
+  cost, a sale takes known and received coins in proportion), kept per wallet in `pr_whist_v1:<wallet>` (only new transactions read again,
+  every 2 min while open); the site's own saved trades (`ledger`) only for coins the history found no buy of. Filters All / In profit /
+  In loss / My launches, sorts by value, returns %, 24h % and name (a coin without the figure goes last); History lists the wallet's
+  trades from the chain too (Solscan link), the site's own trades once.
+- Inside a wallet app's own browser (`walletApp.js`: the app's user agent and its wallet object, or any injected wallet on a phone, where
+  there are no extensions) the wallet library loads at once and `PickWalletApp` (WalletBridge.js) selects that wallet, so autoConnect
+  connects it with no tap (the wallet's own approval the first time); once per page load, so a visitor who disconnects stays disconnected.
 - My Coins starts with My portfolio (`WalletHoldings.js`, CoinDCX-style: total value in ₹/$ (spot + Futures + Options) with today's change, three account cards
   Spot / Futures / Options (tap = that tab), Invested / Unrealised P&L / Realised P&L / Futures + options P&L, an allocation bar, tabs Holdings (search, sort by
   value/P&L/24h/name; CoinDCX-style: a CURRENT / INVESTED / TOTAL RETURNS / TOTAL RETURNS % card for the coins bought here, then one card per coin on every screen size: name, amount, RETURNS (money and `fmtPct` since buying, never 24h; "Bought elsewhere" without a cost), CURRENT, INVESTED, Buy/Sell; a coin the wallet launched here (`/api/curve?creator=`) carries "Your coin" and TRADING FEES FOR YOU (curve + pool fees read on-chain with `readCreatorEarnings`, every 60 s while visible) with a Claim button: the same test-run, one-approval claims as "Claim everything" (`buildCreatorClaims`)), Futures (the Lighter account

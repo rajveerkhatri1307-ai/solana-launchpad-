@@ -1,6 +1,7 @@
 "use client";
 
 import { onFirstUse } from "./firstUse";
+import { walletApp } from "./walletApp";
 import React, { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { WalletContext } from "cc-wallet-context";
 import { ConnectionContext } from "cc-connection-context";
@@ -54,13 +55,19 @@ export default function WalletContextProvider({ children }) {
     // click or scroll, or when they open the wallet window, or after 20 s, so the first screen draws without it.
     let saved = false;
     try {
-      saved = Boolean(localStorage.getItem("walletName")) || Boolean(window.location.search);
+      saved = Boolean(localStorage.getItem("walletName")) || Boolean(window.location.search) || Boolean(walletApp());
     } catch {}
     if (saved) {
       setWant(true);
       return undefined;
     }
-    return onFirstUse(() => setWant(true), 20000);
+    // some wallet apps put their wallet on the page a moment after it opens
+    const late = [300, 1200, 3000].map((ms) => setTimeout(() => walletApp() && setWant(true), ms));
+    const off = onFirstUse(() => setWant(true), 20000);
+    return () => {
+      late.forEach(clearTimeout);
+      off?.();
+    };
   }, []);
   useEffect(() => {
     if (!want && !visible) return undefined;
