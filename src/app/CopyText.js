@@ -11,7 +11,7 @@ export default function CopyText({ value, children, className = "", title = "Tap
     e.preventDefault();
     if (!value) return;
     try {
-      navigator.clipboard?.writeText(String(value));
+      navigator.clipboard?.writeText(String(value))?.catch?.(() => {});
     } catch {}
     setDone(true);
     setTimeout(() => setDone(false), 1200);

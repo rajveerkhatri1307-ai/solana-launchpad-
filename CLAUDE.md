@@ -912,7 +912,7 @@ Deployed on Hostinger, which auto-deploys from GitHub `main`
   **2 Name your coin**, **3 Get noticed** (optional website / X / Telegram links and the free website card: a big highlighted card, `.cc-site` in
   globals.css: title, FREE badge, one line and "See an example"; no address, no feature chips, no small print, the owner's choice), **4 Your first buy**, **5 Launch**
   (King of the Hill extra, total, button). The "Same fair rules for every coin" box was removed at the owner's request (Dec 2026). On phones (<1024 px, the owner's order; desktop unchanged) the logo step comes just before Launch (`logoStep(n)`: 1 Name, 2 Get noticed,
-  3 First buy, 4 Logo, 5 Launch; one shared file picker) and "You earn" moves to the success screen after the launch.
+  3 First buy, 4 Logo, 5 Launch; one shared file picker) and "You earn" moves to the success screen after the launch. The success screen shows the coin's website address (`createcrypto.in/<name>`) with a small Copy button and an Open link.
 - `CreateModal.js` launches with `createPoolWithFirstBuy` (minimum $1 first buy by the creator, `MIN_FIRST_BUY_USD`),
   simulates, then re-sends the signed transaction until confirmed. Fast path (measured 1.1 s from the Launch tap to the wallet's request): the coin's address and its logo +
   details are uploaded while the form is filled in (`uploadMeta`, 2.5 s after the fields stop changing, 6 uploads at most, reused

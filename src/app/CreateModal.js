@@ -28,6 +28,7 @@ import {
   TrendingUp,
   Repeat,
   Wallet,
+  Copy,
 } from "lucide-react";
 import {
   Connection,
@@ -678,16 +679,31 @@ export default function CreateModal({ onClose, onOpenMyCoins, openLogo = false }
                 Your coin is live and trades like any other, but its name, description or picture didn&apos;t pass the check for adult, sexual, hateful or violent content, so CreateCrypto won&apos;t make a website for it.
               </div>
             ) : (
-            <a
-              href={siteSlug ? `/${siteSlug}` : `/site/${createdMint}`}
-              target="_blank"
-              rel="noopener"
-              className="block rounded-xl border border-emerald-500/50 bg-gradient-to-r from-emerald-500/15 to-cyan-500/10 p-3 text-left hover:border-emerald-400"
-            >
+            <div className="rounded-xl border border-emerald-500/50 bg-gradient-to-r from-emerald-500/15 to-cyan-500/10 p-3 text-left">
               <span className="block text-[10px] font-black uppercase tracking-wide text-emerald-300">Your free coin website is ready</span>
-              <span className="block text-sm font-black text-white mt-0.5 break-all">createcrypto.in/{siteSlug || `site/${createdMint.slice(0, 6)}…`}</span>
-              <span className="block text-[11px] text-emerald-200/70 mt-0.5">Its own page with your logo come alive as a video, live price and a Buy button. Open it →</span>
-            </a>
+              {/* the coin's website address with a small copy button, so the creator can paste it in posts and groups */}
+              <div className="mt-1.5 flex items-center gap-1.5 rounded-lg border border-emerald-900/70 bg-[#040a07] py-1.5 pl-2.5 pr-1.5">
+                <span className="min-w-0 flex-1 truncate text-[13px] font-black text-white">createcrypto.in/{siteSlug || `site/${createdMint}`}</span>
+                <CopyText
+                  value={`https://createcrypto.in/${siteSlug || `site/${createdMint}`}`}
+                  title="Copy the website link"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-md bg-emerald-500 px-2 py-1 text-[10px] font-black text-black hover:bg-emerald-400"
+                >
+                  <Copy className="h-3 w-3" /> Copy
+                </CopyText>
+              </div>
+              <div className="mt-1.5 flex items-center justify-between gap-2">
+                <span className="text-[11px] text-emerald-200/70">Your logo come alive as a video, live price and a Buy button.</span>
+                <a
+                  href={siteSlug ? `/${siteSlug}` : `/site/${createdMint}`}
+                  target="_blank"
+                  rel="noopener"
+                  className="inline-flex shrink-0 items-center gap-1 text-[11px] font-black text-emerald-300 hover:text-emerald-200"
+                >
+                  Open <ExternalLink className="h-3 w-3" />
+                </a>
+              </div>
+            </div>
             )}
             <div className="bg-emerald-500/10 border border-emerald-500/40 rounded-xl p-3 text-left text-[11px] text-emerald-100 leading-relaxed space-y-1">
               <div>• It graduates to a Meteora pool automatically at a ~{mcapTxt(GRADUATION_MCAP_USD)} market cap.</div>
